@@ -33,6 +33,8 @@ export function fretboardNotes({ key, scale, current, next, tuning = STANDARD_TU
   const cur = chordPcs(current);
   const nxt = chordPcs(next);
   const curRoot = cur[0]; // Grundton ist der erste Akkordton
+  // Septime: 10 oder 11 Halbtöne über dem Grundton; bei Septakkorden mit 9 (dim7) die verminderte, bei Sext-Akkorden ist die 9 die Sexte
+  const seventhAt9 = CHORDS[current?.quality]?.group === 'seventh';
   const notes = [];
   tuning.forEach((open, string) => {
     for (let fret = 0; fret <= frets; fret++) {
@@ -41,7 +43,11 @@ export function fretboardNotes({ key, scale, current, next, tuning = STANDARD_TU
       const isCur = cur.includes(pc);
       const isNext = nxt.includes(pc);
       if (!inScale && !isCur && !isNext) continue;
-      notes.push({ string, fret, pc, name: noteName(key, pc), degree: degreeLabel(key, pc), scale: inScale, current: isCur, next: isNext, root: isCur && pc === curRoot });
+      const iv = mod12(pc - curRoot);
+      notes.push({
+        string, fret, pc, name: noteName(key, pc), degree: degreeLabel(key, pc), scale: inScale, current: isCur, next: isNext,
+        root: isCur && iv === 0, third: isCur && (iv === 3 || iv === 4), seventh: isCur && (iv === 10 || iv === 11 || (iv === 9 && seventhAt9)),
+      });
     }
   });
   return notes;

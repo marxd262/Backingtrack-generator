@@ -284,8 +284,11 @@ private:
     juce::Label status;
     juce::WebBrowserComponent browser { juce::WebBrowserComponent::Options()
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
-        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2().withUserDataFolder (
-            juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("BackingtrackGenerator/WebView2")))
+        // BTG_WEBVIEW2_DIR=<absolute folder>: an own WebView2 profile. A second app on the same profile joins the first one's
+        // browser process and ignores its own debug port (checks running next to another session).
+        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2().withUserDataFolder (juce::File (
+            juce::SystemStats::getEnvironmentVariable ("BTG_WEBVIEW2_DIR", juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                .getChildFile ("BackingtrackGenerator/WebView2").getFullPathName()))))
         .withNativeIntegrationEnabled()
         .withResourceProvider ([this] (const juce::String& url) { return url.startsWith ("/media/video") ? video() : resource (url); })
         .withEventListener ("btg", [this] (const juce::var& message) { handle (message); }) };

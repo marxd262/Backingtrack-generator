@@ -22,12 +22,31 @@ test('Konstanten: Standardstimmung und 22 Bünde', () => {
 
 test('fretboardNotes: Rollen auf der tiefen E-Saite in A-Moll', () => {
   const notes = fretboardNotes(base);
-  assert.deepEqual(at(notes, 5, 0), { string: 5, fret: 0, pc: 4, name: 'E', degree: '5', scale: true, current: true, next: false, root: false });
-  assert.deepEqual(at(notes, 5, 5), { string: 5, fret: 5, pc: 9, name: 'A', degree: '1', scale: true, current: true, next: true, root: true });
-  assert.deepEqual(at(notes, 5, 1), { string: 5, fret: 1, pc: 5, name: 'F', degree: 'b6', scale: false, current: false, next: true, root: false });
+  const none = { third: false, seventh: false };
+  assert.deepEqual(at(notes, 5, 0), { string: 5, fret: 0, pc: 4, name: 'E', degree: '5', scale: true, current: true, next: false, root: false, ...none });
+  assert.deepEqual(at(notes, 5, 5), { string: 5, fret: 5, pc: 9, name: 'A', degree: '1', scale: true, current: true, next: true, root: true, ...none });
+  assert.deepEqual(at(notes, 5, 1), { string: 5, fret: 1, pc: 5, name: 'F', degree: 'b6', scale: false, current: false, next: true, root: false, ...none });
   const g = at(notes, 5, 3);
   assert.deepEqual([g.scale, g.current, g.next], [true, false, false]);
   assert.equal(at(notes, 5, 2), undefined);
+});
+
+test('fretboardNotes: Terz und Septime des jetzigen Akkords, auch kleine, verminderte und keine bei Sexte und sus4', () => {
+  // Ton -> Funktion über alle Töne des jetzigen Akkords (Akkordtöne stehen auch außerhalb der Leiter auf dem Brett)
+  const marks = (current) => {
+    const out = {};
+    for (const n of fretboardNotes({ key: aMinor, scale: 'minorPentatonic', current, next: null })) {
+      if (n.current) out[n.name] = n.root ? '1' : n.third ? '3' : n.seventh ? '7' : '-';
+    }
+    return out;
+  };
+  assert.deepEqual(marks({ root: 'A', quality: 'min7' }), { A: '1', C: '3', E: '-', G: '7' });
+  assert.deepEqual(marks({ root: 'C', quality: 'maj7' }), { C: '1', E: '3', G: '-', B: '7' });
+  assert.deepEqual(marks({ root: 'B', quality: 'dim7' }), { B: '1', D: '3', F: '-', 'G#': '7' });
+  assert.deepEqual(marks({ root: 'C', quality: 'maj6' }), { C: '1', E: '3', G: '-', A: '-' });
+  assert.deepEqual(marks({ root: 'A', quality: 'sus4' }), { A: '1', D: '-', E: '-' });
+  // der folgende Akkord allein bekommt keine
+  assert.ok(fretboardNotes({ ...base, current: null }).every((n) => !n.third && !n.seventh));
 });
 
 test('fretboardNotes: Anzahl entspricht Brute-Force-Zählung, Reihenfolge Saite dann Bund', () => {

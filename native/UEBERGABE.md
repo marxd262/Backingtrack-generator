@@ -35,6 +35,7 @@ Der Generator ist nicht Teil dieses Laufs (dafür gibt es die Web-Version als R�
 | generierter Testsatz | `node native/tools/analysis-set.mjs` nach `native/build/analysis-set` |
 | Akkordanzeige aus Videos schneiden | `node native/tools/chord-frames.mjs` |
 | Oberfläche in der echten App prüfen | `node native/tools/ui-check.mjs`, `node native/tools/track-check.mjs <track>` |
+| zweite App neben einer laufenden prüfen | `BTG_DEBUG_PORT=<Port>` (liest der Prüflauf, sonst 9333) und `BTG_WEBVIEW2_DIR=<absoluter Ordner>` (eigenes WebView2-Profil; auf demselben Profil hängt sich die zweite App an den Browser der ersten und öffnet keinen eigenen Port) |
 
 Echte Testtracks und Labels: `C:\dev\samples-raw\analysis-tests\` (außerhalb des Repos; Format in `LIESMICH-labels.txt` dort). Videos unter `video\`. `yt-dlp` liegt unter `%LOCALAPPDATA%\Microsoft\WinGet\Packages\yt-dlp.yt-dlp_*\yt-dlp.exe`. Python mit Demucs und PyTorch: `C:\dev\samples-raw\tools\demucs-venv` (nur zum Messen).
 

@@ -13,7 +13,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const exe = process.argv[2] ?? join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 const out = process.argv[3] ?? join(repo, '.superpowers/native-screens');
 mkdirSync(out, { recursive: true });
-const PORT = 9333;
+const PORT = Number(process.env.BTG_DEBUG_PORT ?? 9333); // with BTG_WEBVIEW2_DIR (own profile) a second check can run beside another app
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const stats = (list) => {
   const sorted = [...list].sort((a, b) => a - b);

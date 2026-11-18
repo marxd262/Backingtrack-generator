@@ -17,7 +17,7 @@ const out = process.argv[4] ?? join(repo, '.superpowers/native-screens');
 const work = join(repo, 'native/build/format-test');
 mkdirSync(out, { recursive: true });
 mkdirSync(work, { recursive: true });
-const PORT = 9333;
+const PORT = Number(process.env.BTG_DEBUG_PORT ?? 9333); // with BTG_WEBVIEW2_DIR (own profile) a second check can run beside another app
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // one minute of the track in every format to try

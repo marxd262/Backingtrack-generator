@@ -586,7 +586,8 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .fretboard .inlay { fill: #6f6d66; }
 .fretboard .fret-num { fill: #3c3c3a; font-size: 12px; font-weight: 600; text-anchor: middle; }
 /* Rollen, auch ohne Farbe unterscheidbar: Leiterton Ring, jetziger Akkord gefüllter Kreis, folgender gefülltes
-   Quadrat, beide gefüllte Raute (gedrehtes Quadrat), Grundton Außenring, außerhalb der Leiter gestrichelt und blass */
+   Quadrat, beide gefüllte Raute (gedrehtes Quadrat), außerhalb der Leiter gestrichelt und blass. Außenring für den jetzigen Akkord:
+   Grundton durchgezogen, Terz gestrichelt, Septime gepunktet, Quinte und Zusatztöne ohne */
 .fret-note[hidden] { display: none; }
 .fret-note { --r: 11px; } /* Notenradius; fretboard.js setzt ihn je Bund kleiner, wenn der Bund eng ist */
 .fret-note .dot { x: calc(var(--r) * -1); y: calc(var(--r) * -1); width: calc(var(--r) * 2); height: calc(var(--r) * 2); rx: var(--r); fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
@@ -601,7 +602,10 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
   transform: rotate(45deg); transform-box: fill-box; transform-origin: center;
   fill: var(--accent); stroke: var(--accent2); stroke-width: 2;
 }
-.fret-note[data-role~="root"] .ring { display: inline; }
+.fret-note:is([data-role~="root"], [data-role~="third"], [data-role~="seventh"]) .ring { display: inline; }
+/* in Einheiten des Ringumfangs 48 (pathLength, fretboard.js): 8 Striche, 16 runde Punkte */
+.fret-note[data-role~="third"] .ring { stroke-dasharray: 4 2; }
+.fret-note[data-role~="seventh"] .ring { stroke-dasharray: 0 3; stroke-linecap: round; stroke-width: 3; }
 .fret-note:is([data-role~="current"], [data-role~="next"], [data-role~="both"]) text { fill: var(--on-accent); }
 .fret-note[data-role~="outside"] .dot { fill-opacity: 0.2; stroke-dasharray: 3 2; }
 .fret-note[data-role~="outside"] text { fill: var(--ink); }

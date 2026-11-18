@@ -576,6 +576,8 @@ export default {
   'ui.legendScale': 'Leiterton',
   'ui.legendCurrent': 'Jetziger Akkord',
   'ui.legendRoot': 'Grundton des jetzigen Akkords',
+  'ui.legendThird': 'Terz des jetzigen Akkords',
+  'ui.legendSeventh': 'Septime des jetzigen Akkords',
   'ui.legendNext': 'Folgender Akkord',
   'ui.legendBoth': 'In beiden Akkorden',
   'ui.legendOutside': 'Akkordton außerhalb der Leiter',
