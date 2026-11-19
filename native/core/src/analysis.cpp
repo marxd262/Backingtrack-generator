@@ -253,8 +253,11 @@ Analysis analyze(const float* mono, size_t frames, double sampleRate, const std:
                 if (t - last < 0.75 * usual) { say(b, "drop-between"); continue; } // the one in between
                 // the passage starts here: begin it on the beat that keeps the model's bar starts
                 if (t - last > 1.5 * usual && b + 1 < n && model.beats[b + 1] - t < 0.75 * usual && !isOne(t) && isOne(model.beats[b + 1])) { say(b, "drop-start"); continue; }
-            } else if (t - last < knob("EXTRA", 0.6) * around[b] && b + 1 < n && std::fabs((model.beats[b + 1] - last) / around[b] - 1) < knob("EXTRA_NEXT", 0.15)) {
-                say(b, "drop-extra"); // a single beat too many: the beats before and after it are the usual distance apart
+            } else if (t - last < knob("EXTRA", 0.8) * around[b] && b + 1 < n && std::fabs((model.beats[b + 1] - last) / around[b] - 1) < knob("EXTRA_NEXT", 0.15)) {
+                // a single beat too many: the beats before and after it are the usual distance apart. It may sit
+                // anywhere between them (in 12/8 a model puts such beats on the eighths, a third or two thirds of
+                // the way), short of where the next beat's own tolerance begins.
+                say(b, "drop-extra");
                 continue;
             } else if (b > 0 && !result.beats.empty()) {
                 const double gap = t - model.beats[b - 1], unit = slower ? usual : around[b];

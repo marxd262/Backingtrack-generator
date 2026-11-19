@@ -1324,3 +1324,28 @@ MP3:
 == verstimmt: 6 tracks | tempo 6/6 | meter 6/6 | key root 5/6, with mode 5/6 | scale 5/6 | chords root 82.3 %, maj/min 82.3 %, kind 80.2 % (triads 80.2 %, others –) | changes on the one 100.0 % | timing +12 ms, apart 21 ms, within 83.3 %, 90 % under 32 ms, drift 11 ms/min, missed 16.7 % | tempo steady 3.1 % at most, 0.3 % off | beats +14 ms, within 50 ms 99.2 %, bars 99.0 %
 == tempo: 8 tracks | tempo 0/0 | meter 8/8 | key root 8/8, with mode 8/8 | scale 8/8 | chords root 98.9 %, maj/min 97.3 %, kind 97.3 % (triads 97.3 %, others –) | changes on the one 96.7 % | timing +12 ms, apart 23 ms, within 94.4 %, 90 % under 56 ms, drift 47 ms/min, missed 0.0 % | tempo steady 27.4 % at most, 6.9 % off | beats +12 ms, within 50 ms 95.8 %, bars 92.2 %
 ```
+
+### Nach Phase 2: Vorschlag Nr. 11 angenommen (2026-11-18, Zweig `fix/extra-beat-anywhere`)
+
+Der Nutzer hat entschieden, Vorschlag Nr. 11 zu nehmen: Versuch 1 von Phase 2, der nach der Prüfung zurückgenommen war, weil sein Gewinn sich in der Zeile des Satzes „echt“ nicht zeigt.
+
+- **Änderung:** `EXTRA` 0,6 → 0,8. Ein Schlag zwischen zwei Schlägen im üblichen Abstand fällt weg, wo immer er liegt, nicht nur in den ersten 60 % der Strecke. Test: ein überzähliger Schlag bei 0,66 des Abstands fällt weg (schlug vorher fehl). `analysisVersion` `2026-11-18a`.
+- **Zahlen** (gegen den Stand mit Vorschlag Nr. 9, zweimal gemessen, Ausgabe gleich): Zwei Tracks ändern sich, die übrigen 61 sind Zeile für Zeile gleich.
+
+| Track | vorher | nachher |
+|---|---|---|
+| `dreamy-128-90` `bars` / auf der Eins / `tempo steady` daneben | 93,8 / 93,3 / 6,9 % | 100,0 / 100,0 / 0,0 % |
+| `dreamy-128-90` `root` / `maj/min` / `timing` innerhalb | 91,8 / 79,4 / 80,0 | 93,2 / 80,8 / 86,7 |
+| Back Door Blues `tempo steady` daneben | 1,2 % | 0,3 % |
+| generiert-2 `bars` / `tempo steady` / `timing` / `root` | 92,9 / 6,4 / 97,1 / 95,6 | 93,3 / 6,0 / 97,4 / 95,7 |
+
+- **An den Kopien:** andere Rate: `dreamy-128-90` `bars` 93,8 → 100 %, `tempo steady` 6,9 → 0,0 %, Back Door Blues 1,2 → 0,3 %; MP3: Back Door Blues 1,2 → 0,3 %. Kein Track verliert.
+- **Geprüft:** `native\build.ps1 -NoApp` grün (5 von 5); App und `btg_analyze` liefern für Letting Go, Back Door Blues und `pGi9fs2HhZ0` dasselbe JSON.
+
+```
+== echt: 13 tracks | tempo 12/12 | meter 13/13 | key root 12/13, with mode 12/13 | scale 12/13 | chords root 95.2 %, maj/min 94.7 %, kind 77.8 % (triads 89.8 %, others 36.3 %) | changes on the one 80.6 % | timing +102 ms, apart 125 ms, within 93.1 %, 90 % under 250 ms, drift 9 ms/min, missed 0.5 % | tempo steady 14.9 % at most, 0.2 % off
+== generiert: 18 tracks | tempo 18/18 | meter 18/18 | key root 17/18, with mode 17/18 | scale 17/18 | chords root 98.5 %, maj/min 97.8 %, kind 93.8 % (triads 93.8 %, others –) | changes on the one 100.0 % | timing +16 ms, apart 24 ms, within 100.0 %, 90 % under 32 ms, drift 9 ms/min, missed 0.0 % | tempo steady 6.8 % at most, 1.4 % off | beats +15 ms, within 50 ms 99.0 %, bars 98.6 %
+== generiert-2: 18 tracks | tempo 17/18 | meter 15/18 | key root 17/18, with mode 17/18 | scale 17/18 | chords root 95.7 %, maj/min 95.5 %, kind 70.9 % (triads 94.8 %, others 39.0 %) | changes on the one 95.4 % | timing +20 ms, apart 20 ms, within 97.4 %, 90 % under 101 ms, drift 147 ms/min, missed 1.4 % | tempo steady 37.3 % at most, 6.0 % off | beats +23 ms, within 50 ms 98.9 %, bars 93.3 %
+== verstimmt: 6 tracks | tempo 6/6 | meter 6/6 | key root 5/6, with mode 5/6 | scale 5/6 | chords root 82.2 %, maj/min 82.2 %, kind 81.2 % (triads 81.2 %, others –) | changes on the one 100.0 % | timing +12 ms, apart 22 ms, within 83.3 %, 90 % under 31 ms, drift 10 ms/min, missed 16.7 % | tempo steady 3.1 % at most, 0.3 % off | beats +14 ms, within 50 ms 98.7 %, bars 99.0 %
+== tempo: 8 tracks | tempo 0/0 | meter 8/8 | key root 8/8, with mode 8/8 | scale 8/8 | chords root 97.8 %, maj/min 96.2 %, kind 96.2 % (triads 96.2 %, others –) | changes on the one 90.9 % | timing +19 ms, apart 26 ms, within 92.2 %, 90 % under 154 ms, drift 109 ms/min, missed 0.0 % | tempo steady 27.4 % at most, 6.4 % off | beats +19 ms, within 50 ms 94.5 %, bars 85.9 %
+```

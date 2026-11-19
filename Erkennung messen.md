@@ -1,6 +1,6 @@
 # Akkord- und Takterkennung verbessern: Auftrag und Messung
 
-Diese Datei ist für einen Agenten, der die Akkorderkennung und die Takterkennung der nativen App verbessern soll. Sie beschreibt den Auftrag, womit und wie man misst, und woran man erkennt, ob eine Änderung die Erkennung besser gemacht hat. Stand der Zahlen: 2026-11-17, Branch `exp/analysis-agent`. **Alle drei Phasen sind abgeschlossen; der Schlussbericht ist [native/BERICHT.md](native/BERICHT.md).** Danach hat der Nutzer Vorschlag Nr. 9 angenommen; was heute auf `develop` gilt, steht im Abschnitt „Stand auf `develop` nach Vorschlag Nr. 9“ (`analysisVersion` `2026-11-17h`). Der Abschnitt „Endstand nach Phase 2“ ist mit dem Commit `4179a5b` gemessen (`analysisVersion` `2026-11-17g`). Der Abschnitt „Ausgangsstand für Phase 2“ ist mit dem Commit `da62e4e` gemessen (gleich dem Stand nach Phase 1, `a622b53`, dazu nur eine Protokollzeile); „Ausgangsstand vor Phase 1“ ist mit `955b5e8` gemessen (nach dem gemeinsamen Dekodierweg, gleich dem Stand nach Phase 0). App und `btg_analyze` liefern für drei Tracks dasselbe JSON, vor und nach den Versuchen (siehe [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 1“).
+Diese Datei ist für einen Agenten, der die Akkorderkennung und die Takterkennung der nativen App verbessern soll. Sie beschreibt den Auftrag, womit und wie man misst, und woran man erkennt, ob eine Änderung die Erkennung besser gemacht hat. Stand der Zahlen: 2026-11-17, Branch `exp/analysis-agent`. **Alle drei Phasen sind abgeschlossen; der Schlussbericht ist [native/BERICHT.md](native/BERICHT.md).** Danach hat der Nutzer die Vorschläge Nr. 9 und Nr. 11 angenommen; was heute gilt, steht im Abschnitt „Stand nach den Vorschlägen Nr. 9 und 11“ (`analysisVersion` `2026-11-18a`). Der Abschnitt „Endstand nach Phase 2“ ist mit dem Commit `4179a5b` gemessen (`analysisVersion` `2026-11-17g`). Der Abschnitt „Ausgangsstand für Phase 2“ ist mit dem Commit `da62e4e` gemessen (gleich dem Stand nach Phase 1, `a622b53`, dazu nur eine Protokollzeile); „Ausgangsstand vor Phase 1“ ist mit `955b5e8` gemessen (nach dem gemeinsamen Dekodierweg, gleich dem Stand nach Phase 0). App und `btg_analyze` liefern für drei Tracks dasselbe JSON, vor und nach den Versuchen (siehe [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 1“).
 
 ## Auftrag
 
@@ -130,15 +130,17 @@ Verglichen wird alle 0,1 s innerhalb der Strecke, die das Label abdeckt. Die Zah
 
 Die Messung ist deterministisch: derselbe Stand ergibt dieselben Zahlen (in Phase 0 zweimal gemessen, Ausgabe identisch).
 
-## Stand auf `develop` nach Vorschlag Nr. 9 (gilt heute)
+## Stand nach den Vorschlägen Nr. 9 und 11 (gilt heute)
 
-Der Nutzer hat am 2026-11-17 Vorschlag Nr. 9 angenommen: Knappe Akkordarten folgen der Mehrheit im Track, und ein sus4 wird nur bei schwacher Terz gemeldet. Gemessen auf `develop`, zweimal, Ausgabe gleich; `analysisVersion` `2026-11-17h`. Gegenüber dem „Endstand nach Phase 2“ darunter ändern sich nur `kind`, `triads` und `others`; Tempo, Taktart, Tonart, `root`, `maj/min`, `timing`, `tempo steady`, `beats` und `bars` sind in allen Sätzen gleich geblieben.
+Der Nutzer hat nach Phase 2 zwei Vorschläge angenommen. Nr. 9 (2026-11-17, auf `develop`): Knappe Akkordarten folgen der Mehrheit im Track, und ein sus4 wird nur bei schwacher Terz gemeldet. Nr. 11 (2026-11-18, Zweig `fix/extra-beat-anywhere`): Ein überzähliger Schlag fällt weg, wo immer er zwischen zwei Schlägen im üblichen Abstand liegt. Gemessen mit beiden, zweimal, Ausgabe gleich; `analysisVersion` `2026-11-18a`.
+
+Gegenüber dem „Endstand nach Phase 2“ darunter ändert Nr. 9 nur `kind`, `triads` und `others`. Nr. 11 ändert zwei Tracks: `dreamy-128-90` (generiert-2: `bars` 93,8 → 100 %, `tempo steady` 6,9 → 0,0 %, `root` 91,8 → 93,2 %, `timing` 80,0 → 86,7 %) und Back Door Blues (`tempo steady` 1,2 → 0,3 %). Damit steht generiert-2 bei `bars` 93,3 %, `tempo steady` 6,0 %, `timing` 97,4 %, auf der Eins 95,4 %. Alles andere in den Tabellen des Endstands gilt weiter.
 
 | Satz | `root` | `maj/min` | `kind` (`triads` / `others`) | vorher `kind` (`triads` / `others`) |
 |---|---|---|---|---|
 | echt (13) | 95,2 % | 94,7 % | 77,8 % (89,8 / 36,3) | 76,2 % (87,2 / 43,6) |
 | generiert (18) | 98,5 % | 97,8 % | 93,8 % (93,8 / –) | 92,4 % (92,4 / –) |
-| generiert-2 (18) | 95,6 % | 95,4 % | 70,8 % (94,7 / 39,0) | 70,1 % (93,6 / 39,6) |
+| generiert-2 (18) | 95,7 % | 95,5 % | 70,9 % (94,8 / 39,0) | 70,1 % (93,6 / 39,6) |
 | verstimmt (6) | 82,2 % | 82,2 % | 81,2 % (81,2 / –) | 78,1 % (78,1 / –) |
 | tempo (8) | 97,8 % | 96,2 % | 96,2 % (96,2 / –) | 95,1 % (95,1 / –) |
 
