@@ -92,6 +92,10 @@ async function launch(folder, { prepare = null } = {}) {
     if (!page) await sleep(250);
   }
   if (!page) throw new Error('no page from the resource provider');
+  // no page downloads (a file leaves through the shell, Task 35); should one, WebView2 would write it into the user's Downloads folder: denied
+  // over the debug port, and counted as a problem
+  await (await run.browser.newBrowserCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'deny' });
+  page.on('download', (d) => problems.push(`a download: ${d.suggestedFilename()}`));
   run.page = page;
   run.navigations = []; // the page's main frame navigating, with the time
   page.on('framenavigated', (f) => { if (f === page.mainFrame()) run.navigations.push(`${Math.round(performance.now())} ms: ${f.url()}`); });
@@ -126,16 +130,6 @@ async function launch(folder, { prepare = null } = {}) {
       emit(name, data);
     };
     window.bridge = (type, data = {}) => emit('btg', { type, ...data });
-    // a download the page starts (a.click() on a blob URL with `download`) is recorded, not saved: no check writes into the user's folders
-    window.downloads = [];
-    const blobs = new Map();
-    const createUrl = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (blob) => { const url = createUrl(blob); blobs.set(url, blob); return url; };
-    const anchorClick = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function click() {
-      if (this.download && blobs.has(this.href)) window.downloads.push({ name: this.download, blob: blobs.get(this.href) });
-      else anchorClick.call(this);
-    };
     window.wait = (ms) => new Promise((r) => setTimeout(r, ms));
     window.lastEngine = () => window.got.engine.at(-1);
     // the answer to the last action the page sent: its state event (the seq it names covers the action) and the lanes it names, at most 15 s each
@@ -718,10 +712,12 @@ try {
   if (afterDrag.profiles.drag !== null || !findNode(findNode(afterDrag.profiles.items, idB)?.items ?? [], idA)) problems.push(`(a) after the drop Profil A2 is not in the folder: ${JSON.stringify(afterDrag.profiles)}`);
   else if (JSON.stringify(await profilesShown()) !== JSON.stringify(profilesWanted(afterDrag))) problems.push('(a) after the drop the window is not what profiles() says');
 
-  // export Profil A2 to a file (the page's download, recorded by the check) and import that file into "Meine Profile"
+  // export Profil A2 to a file (the shell writes it without its dialog into the check's storage folder: BTG_SAVE_DIR, startApp) and import that
+  // file into "Meine Profile"
   await profileStep('profile select A2 again', () => click(row(idA)));
   await operation('profile file', () => click('#profile-file'), profilesShown, (got) => profilesWanted(got, 'ui.profileFileSaved'), { sends: 0 });
-  const saved = await page.evaluate(async () => { const d = window.downloads.at(-1); return d ? { name: d.name, text: await d.blob.text() } : null; });
+  const savedName = readdirSync(storage).find((n) => n.startsWith('backingtrack-'));
+  const saved = savedName ? { name: savedName, text: readFileSync(join(storage, savedName), 'utf8') } : null;
   const exported = (() => { try { return JSON.parse(saved.text); } catch { return null; } })();
   if (exported?.name !== 'Profil A2' || !/^backingtrack-profil-\d{4}-\d\d-\d\d\.json$/.test(saved?.name)) problems.push(`(a) the profile's file: ${JSON.stringify(saved)?.slice(0, 300)}`);
   await profileStep('profile select mine again', () => click(row('mine')));

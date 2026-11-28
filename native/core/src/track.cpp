@@ -207,13 +207,6 @@ const std::vector<std::string>* variantsOf(const std::string& layer, const std::
     return nullptr;
 }
 bool isVoiceLayer(const std::string& layer) { return std::any_of(music().voices.begin(), music().voices.end(), [&](const auto& l) { return l.first == layer; }); }
-// MOVED: the successor of a removed voice, or none
-const std::pair<std::string, std::string>* movedTo(const std::string& layer, const std::string& id, const std::string& variant) {
-    const auto moves = music().moved.find(layer);
-    if (moves == music().moved.end()) return nullptr;
-    const auto to = moves->second.find(id + "/" + variant);
-    return to == moves->second.end() ? nullptr : &to->second;
-}
 // voices.js isVoice: the layer knows the voice `id` and, when `variant` is given, that variant (a removed voice with a successor counts as known)
 bool isVoice(const std::string& layer, Val id, Val variant = nullptr) {
     if (!isString(id)) return false;
@@ -643,6 +636,13 @@ Json parseTrack(const std::string& text) {
 std::string dump(const Json& j) { return j.dump(-1, ' ', false, Json::error_handler_t::replace); }
 
 } // namespace
+
+const std::pair<std::string, std::string>* movedTo(const std::string& layer, const std::string& id, const std::string& variant) {
+    const auto moves = music().moved.find(layer);
+    if (moves == music().moved.end()) return nullptr;
+    const auto to = moves->second.find(id + "/" + variant);
+    return to == moves->second.end() ? nullptr : &to->second;
+}
 
 Json completeVoices(const Json& voices) {
     Json out = Json::object();

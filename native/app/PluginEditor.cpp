@@ -54,8 +54,9 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 
 // Messages that build the song (and read its packs) or start, stop or move the transport: they run on the processor's loader
 // thread in the order the page sent them, so a start waits for its song's packs and a stop sent meanwhile comes after it.
-// `action`, `playSession`, `sync` and `export` are the session's (native/PROTOKOLL.md section 7): `sync` and `export` answer after the actions before them.
-const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export" };
+// `action`, `playSession`, `sync`, `export` and `saveFile` are the session's (native/PROTOKOLL.md section 7): `sync`, `export` and `saveFile` answer
+// after the actions before them.
+const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file
 struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; };
@@ -79,7 +80,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             answered (p.answerNow());
             done.lanes = p.lanesNow();
             done.status = p.engine.voiceStatus();
-        } else if (type == "export") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
+        } else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
         else if (type == "seek") p.transport.seek ((double) message["beats"]);
         else if (type == "loop") p.transport.setLoop ((double) message["start"], (double) message["end"]);
         else if (type == "playFile") {
@@ -95,6 +96,30 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         done.failed = e.what();
     }
     return done;
+}
+
+// The file name a page sends with `saveFile`, as a name inside a folder: its last path part, legal for the system (JUCE's rule, no trailing dot
+// or space, which Win32 drops), never empty, `.`, `..` nor a device name (con, con.json: Windows before 11 opens the device, Explorer cannot handle
+// such a file), which get a "_" in front.
+juce::String legalFileName (const juce::String& sent) {
+    const auto name = juce::File::createLegalFileName (sent.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false)).trimCharactersAtEnd (". ");
+    return name.isEmpty() || FileStorage::deviceName (name) ? "_" + name : name;
+}
+
+// The export's text into `file` as the page's download wrote it: its UTF-8 bytes as they are, no byte order mark. Written beside it first (on the
+// disk), then it replaces `file` in one step: a write that fails leaves an existing file whole, and nothing beside it. Gives the system's answer
+// (its reason when it failed). Not juce::File::replaceWithData: it ignores a failed write and would put the partial file in place.
+juce::Result writeFile (const juce::File& file, const std::string& text) {
+    const juce::TemporaryFile beside (file); // <name>_temp<hex>.json in the same folder; its destructor removes what is left of it
+    juce::Result written = juce::Result::ok();
+    {
+        juce::FileOutputStream out (beside.getFile());
+        if (out.failedToOpen()) return out.getStatus();
+        out.write (text.data(), text.size());
+        out.flush(); // FlushFileBuffers
+        written = out.getStatus();
+    } // closed before it is moved
+    return written.failed() ? written : FileStorage::replaceFile (beside.getFile(), file);
 }
 
 juce::AudioDeviceManager* deviceManager() {
@@ -338,6 +363,11 @@ private:
             emit ("export", juce::var (file));
             return;
         }
+        if (type == "saveFile") {
+            if (r.failed.isNotEmpty()) saved (message, "failed", r.failed); // taking the text threw: not "nothing to back up"
+            else save (message, r.text);
+            return;
+        }
         if (r.failed.isNotEmpty()) error = r.failed; // a failed message of any type shows in the strip (the engine's next track or voices sets it anew)
         if (type == "playSession" && message.hasProperty ("seq")) run = (int) message["seq"]; // the first report of this run tells the page whether its start plays
         if (r.lanes) emitLanes (*r.lanes);
@@ -349,6 +379,44 @@ private:
             const auto state = voices[juce::Identifier (layer)].toString();
             if (error.isEmpty() && state.startsWith ("error: ")) error = layer + ": " + state.fromFirstOccurrenceOf ("error: ", false, false);
         }
+    }
+
+    // Message thread: `saveFile` (PROTOKOLL.md section 7) with the export's text, taken in order with the queued messages. No text: nothing is
+    // written. With BTG_SAVE_DIR (tests and checks) the file goes into that folder under the page's name, without a dialog; else into the file the
+    // user picks in the save dialog. Every way ends in one answer: saved, cancelled, failed (with the system's reason) or nothing.
+    void save (const juce::var& message, const std::string& json) {
+        const auto name = legalFileName (message["file"].toString());
+        if (json.empty()) saved (message, "nothing");
+        else if (saveDir.isNotEmpty()) saveTo (juce::File (saveDir).getChildFile (name), message, json);
+        // one dialog at a time: a second save that comes while it is open (sent just before it opened; the window takes no clicks while the
+        // system's dialog is open) is answered cancelled, without a word on the page. shortcut: untested (no test opens the dialog), upgrade:
+        // when a second save is seen to come through, queue it behind the open dialog
+        else if (saveDialog != nullptr) saved (message, "cancelled");
+        else {
+            saveDialog = std::make_unique<juce::FileChooser> (text ("Datei speichern", "Save file"), saveFolder.getChildFile (name), "*.json");
+            saveDialog->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                     [this, message, json] (const juce::FileChooser& c) {
+                const auto file = c.getResult();
+                saveDialog.reset(); // FileChooser::finished touches nothing of the chooser after this callback
+                if (file == juce::File()) { saved (message, "cancelled"); return; }
+                saveFolder = file.getParentDirectory();
+                saveTo (file, message, json);
+            });
+        }
+    }
+
+    // Both ways of a save end here: the file written, and the answer.
+    void saveTo (const juce::File& file, const juce::var& message, const std::string& json) {
+        const auto written = writeFile (file, json);
+        saved (message, written.wasOk() ? "saved" : "failed", written.getErrorMessage().trim()); // the system's text ends with a line break
+    }
+
+    void saved (const juce::var& message, const char* result, const juce::String& reason = {}) {
+        auto* answer = new juce::DynamicObject();
+        answer->setProperty ("seq", message["seq"]);
+        answer->setProperty ("result", result);
+        if (reason.isNotEmpty()) answer->setProperty ("error", reason);
+        emit ("saveFile", juce::var (answer));
     }
 
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
@@ -467,6 +535,10 @@ private:
     bool ownTrack = false; // which page shows: the generator's UI or the page for a loaded track
     bool english = false;  // the language of the app, as the page that shows last said or the strip chose
     std::unique_ptr<juce::FileChooser> chooser;
+    // saveFile: the folder of the tests and checks (no dialog); the dialog while it is open; the folder it opens in (the last save's of this run)
+    const juce::String saveDir = juce::SystemStats::getEnvironmentVariable ("BTG_SAVE_DIR", {});
+    std::unique_ptr<juce::FileChooser> saveDialog;
+    juce::File saveFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
     juce::TextButton page { "Eigener Track" };
     juce::ComboBox language;
     juce::Label status;

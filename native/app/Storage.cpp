@@ -1,6 +1,7 @@
 #include "Storage.h"
 
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <stdexcept>
 
@@ -25,11 +26,7 @@ bool plainName (const std::string& name) {
     const auto text = juce::String::fromUTF8 (name.data(), static_cast<int> (name.size()));
     if (text.isEmpty() || text.toStdString() != name || text == "." || text == ".." || juce::File::createLegalFileName (text) != text) return false;
     if (text.endsWithIgnoreCase (".tmp") || text.endsWithIgnoreCase (".bak") || text.endsWithChar ('.') || text.endsWithChar (' ')) return false; // NTFS ignores case
-    const auto stem = text.upToFirstOccurrenceOf (".", false, false).trimEnd().toUpperCase();
-    const juce::String digits (juce::CharPointer_UTF8 ("0123456789\xc2\xb9\xc2\xb2\xc2\xb3"));
-    const bool device = juce::StringArray { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" }.contains (stem)
-                     || ((stem.startsWith ("COM") || stem.startsWith ("LPT")) && stem.length() == 4 && digits.containsChar (stem[3]));
-    return ! device;
+    return ! FileStorage::deviceName (text);
 }
 
 // a scanner, an indexer or a backup holds a file for a moment: three tries over about 300 ms before giving up
@@ -87,6 +84,25 @@ bool replace (const juce::File& from, const juce::File& to) {
 }
 
 } // namespace
+
+juce::Result FileStorage::replaceFile (const juce::File& from, const juce::File& to) {
+    if (tries ([&] { return replace (from, to); })) return juce::Result::ok();
+#if JUCE_WINDOWS
+    const DWORD error = GetLastError(); // of the last try: tries returns right after it
+    wchar_t text[512] = {};
+    FormatMessageW (FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, error, 0, text, 511, nullptr);
+    return juce::Result::fail (juce::String (text).trim());
+#else
+    return juce::Result::fail (juce::String (std::strerror (errno)));
+#endif
+}
+
+bool FileStorage::deviceName (const juce::String& name) {
+    const auto stem = name.upToFirstOccurrenceOf (".", false, false).trimEnd().toUpperCase();
+    const juce::String digits (juce::CharPointer_UTF8 ("0123456789\xc2\xb9\xc2\xb2\xc2\xb3"));
+    return juce::StringArray { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" }.contains (stem)
+        || ((stem.startsWith ("COM") || stem.startsWith ("LPT")) && stem.length() == 4 && digits.containsChar (stem[3]));
+}
 
 bool FileStorage::nothingStored (unsigned long error, bool folderMissing) {
 #if JUCE_WINDOWS

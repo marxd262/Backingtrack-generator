@@ -85,11 +85,13 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, brows
   // keeps apart; whether one desktop for all would do as well with that is not measured.
   const downloads = join(folder, 'downloads');
   mkdirSync(downloads, { recursive: true });
+  // "Als Datei" and "Alles sichern": the shell writes the file into this folder of the test, never through its save dialog (BTG_SAVE_DIR)
+  mkdirSync(join(folder, 'saved'), { recursive: true });
   run.step = 'wait at the gate of startApp (no two spawns within START_GAP_MS)';
   // BTG_NO_CACHE: a track the app loads is analysed anew, as in a new browser context; without it the analysis would be kept in the test's
   // folder (PluginProcessor.cpp run()) and go with it. No page test loads a track today, so none behaves otherwise for it
   // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on)
-  const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder,
+  const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder, BTG_SAVE_DIR: join(folder, 'saved'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-features=msSmartScreenProtection --disable-accelerated-2d-canvas ${browserArgs}`.trim() } }));
   if (run.closing) { app.kill(); return; } // the deadline came during the wait, and quit() found no app to end
   run.step = `attach to the app's WebView2 on port ${port}`;
@@ -97,9 +99,9 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, brows
     if (run.closing) return; // the deadline came and quit() ended the app
     if (app.exitCode !== null) throw new Error(`the app ended at its start (exit code ${app.exitCode})`);
     await sleep(100);
-    // an attempt that stands (its default waits 30 s) is made again. Downloads go into the test's folder, never to the user's Downloads: at every
-    // attach Playwright sends Browser.setDownloadBehavior (allowAndName) with artifactsDir as the place; a download is then a `download` event
-    // whose path() is that file
+    // an attempt that stands (its default waits 30 s) is made again. No page downloads (a file leaves through the shell, Task 35); should one,
+    // the file goes into the test's folder, never to the user's Downloads (at every attach Playwright sends Browser.setDownloadBehavior,
+    // allowAndName, with artifactsDir as the place), and the test fails (below)
     run.browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 3000, artifactsDir: downloads }).catch(() => null);
   }
   run.step = 'find the page of its own (juce.backend)';
@@ -133,6 +135,7 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, brows
   await page.evaluate(() => document.fonts.ready); // nothing of the first load is under way when it loads again
   page.on('console', (m) => { if (!run.closing && m.type() === 'error') problems.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => { if (!run.closing) problems.push(`pageerror: ${e.message}`); });
+  page.on('download', (d) => problems.push(`a download: ${d.suggestedFilename()}`));
   // shortcut: the fixture's own reload is aborted now and then (about 1 start in 500, 6 ms after it was asked for; apart from a test's own reload,
   // which page.reload below treats alike, it is the only navigation asked for, and a whole new document with the init script loads all the same);
   // who aborts it is not known: an aborted navigation belongs to no
@@ -216,8 +219,8 @@ async function remove(folder) {
 }
 
 export const test = base.extend({
-  // { page, folder, restart(files, env), strip(press) }: restart ends the app, writes `files` ({ name: text }) into its storage folder and starts it
-  // again on the folder, with `env` added to its environment (BTG_PACKS_DIR: a packs folder of the test's); it gives the new page. strip gives the
+  // { page, folder, saved, restart(files, env), strip(press) }: saved is the folder the shell saves files into (BTG_SAVE_DIR); restart ends the
+  // app, writes `files` ({ name: text }) into its storage folder and starts it again on the folder, with `env` added to its environment (BTG_PACKS_DIR: a packs folder of the test's); it gives the new page. strip gives the
   // text of the button in the app's strip (a JUCE component, not the page's) and with `press` presses it (stripButton in app-window.mjs). Console
   // errors, page errors and failed requests of every page fail the test.
   // browserArgs: more arguments for the app's WebView2 (credits.spec.js: no host name resolves but 127.0.0.1)
@@ -235,6 +238,7 @@ export const test = base.extend({
       await use({
         page: run.page,
         folder,
+        saved: join(folder, 'saved'),
         async restart(files = {}, env = {}) {
           await quit(run, port);
           run = null;

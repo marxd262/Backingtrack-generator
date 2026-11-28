@@ -2383,6 +2383,17 @@ int main(int argc, char** argv) {
             return e;
         };
         const auto both = [](const Result& r) { std::vector<float> x(r.left); x.insert(x.end(), r.right.begin(), r.right.end()); return x; };
+        // A removed voice plays its successor, as the web's player completes the voices (synth.js 107, 274): chords sample/organ (a profile of
+        // the web version from before 2026-11-15) plays the organ chords/organ/jazz, not silence.
+        {
+            auto e = organ(keys, R"({"chords":{"id":"sample","variant":"organ"}})");
+            btg::Transport t;
+            t.play(64.0, e->bpm());
+            const Result r = render(*e, t, 2.0, 480);
+            const float level = e->takePeak(btg::Engine::chords);
+            std::printf("removed voice chords sample/organ: %s, chords peak %.3f\n", e->voiceStatus().c_str(), level);
+            CHECK(e->voiceStatus().find(R"("chords":"ready")") != std::string::npos && r.finite && level > 0.01f);
+        }
         // It plays in two channels: the chords with chords/organ/jazz are ready and have a level; with the Leslie on (always fast) the two
         // channels are no longer one signal (their correlation below 0.99; the layer's balance alone scales them), with it off they are (0.9999).
         for (const int leslie : { 3, 0 }) {

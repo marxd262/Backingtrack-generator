@@ -42,6 +42,12 @@ public:
     // and its parent answers (`folderMissing`: the first start). Every other error (a network path that does not answer, an invalid name, a path
     // component that is a file, no permission) is a file that cannot be read.
     static bool nothingStored (unsigned long error, bool folderMissing);
+    // A name Win32 opens as a device in any folder: CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM0 to COM9, LPT0 to LPT9 (also with a superscript 1, 2 or 3), any case,
+    // with or without an extension
+    static bool deviceName (const juce::String& name);
+    // `from` replaces `to` in one step, as step (3) of write (a rename in the folder, three tries over about 300 ms): `to` is the old file or the
+    // new one, never gone. Fails with the system's reason, both files as they were (a read-only `to`, a vanished folder)
+    static juce::Result replaceFile (const juce::File& from, const juce::File& to);
 
 private:
     juce::File folder;

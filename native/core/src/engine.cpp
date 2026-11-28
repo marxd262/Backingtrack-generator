@@ -14,6 +14,7 @@
 #include "sampler.h"
 #include "sound_data.h"
 #include "sound_model.h"
+#include "track_internal.h"
 
 #include <nlohmann/json.hpp>
 
@@ -477,7 +478,11 @@ unsigned Engine::Impl::chooseVoices(const std::string& voicesJson, Voices& voice
             const auto f = named->find(field);
             return f != named->end() && f->is_string() ? f->get<std::string>() : std::string();
         };
-        const std::string key = std::string(LAYER_NAMES[l]) + "/" + text("id") + "/" + text("variant");
+        // a removed voice plays its successor, as completeVoices gives it to the web's player (synth.js 107, 274: chords sample/organ is
+        // organ/jazz); the rest stays as given (a layer not named keeps its voice, an unknown voice is silent)
+        std::pair<std::string, std::string> voice { text("id"), text("variant") };
+        if (const auto* to = detail::movedTo(LAYER_NAMES[l], voice.first, voice.second)) voice = *to;
+        const std::string key = std::string(LAYER_NAMES[l]) + "/" + voice.first + "/" + voice.second;
         Impl::Chosen& c = voices[l];
         if (key == c.key && c.status.rfind("error: ", 0) != 0) continue; // unchanged: its state goes on
         changed |= 1u << l;

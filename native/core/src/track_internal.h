@@ -63,6 +63,8 @@ private:
 // voices.js: per layer { id, variant }; what is missing or invalid gets the default (the first sample variant), a valid voice with no or an
 // invalid variant its first variant, a removed voice (chords sample/organ) its successor. A new object.
 Json completeVoices(const Json& voices);
+// voices.js MOVED: the successor { id, variant } of a removed voice of `layer` (chords sample/organ: organ/jazz), or none
+const std::pair<std::string, std::string>* movedTo(const std::string& layer, const std::string& id, const std::string& variant);
 // layers.js: per layer with jobs the given job when it is one, else the first. A new object.
 Json completeJobs(const Json& jobs);
 // form.js: calls add("badForm", { reason }) once for each reason, in the order of the web app; null (or missing) is valid.

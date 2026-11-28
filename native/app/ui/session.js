@@ -92,6 +92,20 @@ on('export', (m) => {
   const i = exports.findIndex((e) => e.key === m.key && e.name === m.name);
   if (i >= 0) exports.splice(i, 1)[0].resolve(m.json);
 });
+const saves = new Map(); // number -> resolve of saveFile()
+/** The file of exportFile(key, name), as it stands after the actions sent before, saved by the shell under the name `file` (section 7: a save dialog,
+ *  or the tests' folder). Resolves with the shell's answer { result, error }: result 'saved', 'cancelled', 'failed' (error: the system's reason) or
+ *  'nothing' (no text, no file). It can take as long as the user looks at the dialog. Numbered as the actions are: an answer to the page loaded
+ *  before matches none. */
+export function saveFile(key, name, file) {
+  const n = ++sent;
+  post('saveFile', { key, name, file, seq: n });
+  return new Promise((resolve) => saves.set(n, resolve));
+}
+on('saveFile', (m) => {
+  saves.get(m.seq)?.(m);
+  saves.delete(m.seq);
+});
 on('position', (m) => { session.position = JSON.parse(m.json); tell('position'); });
 on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, events: JSON.parse(m.json) }; tell('lanes'); });
 on('voices', (m) => {

@@ -60,10 +60,15 @@ export async function passGate(spawnApp) {
  *  starts never failed); gives the spawned child (the runner: its exit code is the app's, kill() ends the app). The app reads the repository's
  *  pages (BTG_UI_DIR), unless the environment of `options` names a folder already, or asks for none (BTG_UI_DIR empty: the pages beside the program).
  *  It never starts the system's browser (BTG_NO_BROWSER, always: a browser of a test would show on the user's screen): an external link gives the
- *  page the event `external` instead (native/PROTOKOLL.md section 7). */
+ *  page the event `external` instead (native/PROTOKOLL.md section 7). It never opens the save dialog (a dialog on a desktop nobody sees would wait
+ *  for ever): BTG_SAVE_DIR, if the environment names none, is the app's storage folder (BTG_STORAGE_DIR), so a saved file lies with the caller's
+ *  own files; a start without either is refused. */
 export async function startApp(exe, desktop, options) {
   for (const file of shown ? [exe] : [exe, desktopRun]) if (!existsSync(file)) throw new Error(`no app at ${file}: build it first (native/build.ps1)`);
-  options = { ...options, env: { BTG_UI_DIR: repositoryPages, ...(options.env ?? process.env), BTG_NO_BROWSER: '1' } };
+  const env = { BTG_UI_DIR: repositoryPages, ...(options.env ?? process.env), BTG_NO_BROWSER: '1' };
+  env.BTG_SAVE_DIR ||= env.BTG_STORAGE_DIR;
+  if (!env.BTG_SAVE_DIR) throw new Error('startApp: no BTG_STORAGE_DIR, so no folder of its own for BTG_SAVE_DIR');
+  options = { ...options, env };
   // windowsHide: the runner is a console program, and a parent without a console (an IDE's test runner) would get a console window of it on the
   // user's screen per start; not for the app itself (BTG_SHOW=1), whose first window would then be hidden
   return shown ? spawn(exe, [], options) : passGate(() => spawn(desktopRun, [desktop, exe], { ...options, windowsHide: true }));

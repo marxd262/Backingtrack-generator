@@ -3,7 +3,7 @@
 // Sitzung (native/PROTOKOLL.md Abschnitt 3); die Seite hält nur das offene Feld, die Haken, den Inhalt der Felder und den Austausch der Dateien.
 // Verschieben geht immer über "Verschieben nach …"; Ziehen am Griff (profile-drag.js) ist der zweite Weg.
 import { t, getLanguage } from './i18n/index.js';
-import { session, send, exportFile } from './session.js';
+import { session, send, exportFile, saveFile } from './session.js';
 import { $, setText, setAttr } from './dom.js';
 import { createTreeView } from './profile-tree-view.js';
 import { attachDrag } from './profile-drag.js';
@@ -50,9 +50,9 @@ function find(items, id, parentId = null) {
 }
 
 export function initProfiles() {
-  const { LIMITS, FORMAT_FOLDER } = session.tables;
+  const { LIMITS } = session.tables;
   let mode = null; // offenes Feld rechts: 'overwrite', 'rename', 'subfolder', 'move' oder 'confirm' (Rückfrage beim Löschen)
-  let local = null; // Meldung des Austauschs (Datei, Zwischenablage): ein Schlüssel, bis zur nächsten Aktion des Fensters
+  let local = null; // Meldung des Austauschs (Datei, Zwischenablage): { key, params }, bis zur nächsten Aktion des Fensters
   const p = () => session.profiles;
 
   // eine Aktion des Fensters; mit ihrer Antwort (und dem neuen profiles()) taken() und das Feld zu, wenn sie übernommen ist, sonst refusedThen()
@@ -246,31 +246,27 @@ export function initProfiles() {
 
   // --- Austausch ---
   // Export folgt der Auswahl: Sitzung (alle 10 Teile), Werksprofil, Profil, Ordner samt Inhalt; "Meine Profile" = alles. Den Text gibt die
-  // Sitzung (Hülle: export); `name` ist der Name der Datei der festen Zeilen
-  function exportOf(key) {
-    const s = selected();
-    const named = { session: t('ui.profileSession'), mine: t('ui.profileMine') }[key] ?? (key.startsWith(FACTORY) ? t(`style.${key.slice(FACTORY.length)}`) : s.node?.name ?? '');
-    return exportFile(key, named);
-  }
-  const say = (key) => { local = key; render(); };
+  // Sitzung (Hülle: export, saveFile); `name` ist der Name der Datei der festen Zeilen
+  const nameOf = (key) => ({ session: t('ui.profileSession'), mine: t('ui.profileMine') }[key] ?? (key.startsWith(FACTORY) ? t(`style.${key.slice(FACTORY.length)}`) : selected().node?.name ?? ''));
+  const say = (key, params) => { local = { key, params }; render(); };
 
-  // ein Ordner ohne Einträge gibt keinen Text (er ließe sich nicht wieder importieren)
-  function download(json) {
-    if (!json) { say('ui.profileNothing'); return; }
+  // Die Datei schreibt die Hülle (saveFile: ihr Dateidialog), der Name ist nur ein Vorschlag; ein Ordner ohne Einträge gibt keinen Text (er ließe
+  // sich nicht wieder importieren): dann schreibt sie nichts. Abgebrochen: keine Meldung
+  async function saveAs(key) {
+    const folderish = key === 'mine' || find(p().items, key)?.node.type === 'folder';
     const date = new Date().toISOString().slice(0, 10);
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = el('a', { href: url, download: t(JSON.parse(json).format === FORMAT_FOLDER ? 'ui.profileFolderFileName' : 'ui.profileFileName', { date }) });
-    a.click();
-    URL.revokeObjectURL(url);
-    say('ui.profileFileSaved');
+    const { result, error } = await saveFile(key, nameOf(key), t(folderish ? 'ui.profileFolderFileName' : 'ui.profileFileName', { date }));
+    if (result === 'saved') say('ui.profileFileSaved');
+    else if (result === 'nothing') say('ui.profileNothing');
+    else if (result === 'failed') say('ui.profileFileFailed', { reason: error ?? '' });
   }
 
   // „Als Datei“ und „Kopieren“ nehmen die Auswahl, die die Antworten davor zeigen (ein Klick auf eine andere Zeile gleich davor zählt)
-  file.addEventListener('click', () => whenAnswered(file, async () => download(await exportOf(p().selection))));
-  backup.addEventListener('click', async () => download(await exportOf('mine')));
+  file.addEventListener('click', () => whenAnswered(file, () => saveAs(p().selection)));
+  backup.addEventListener('click', () => saveAs('mine'));
 
   copy.addEventListener('click', () => whenAnswered(copy, async () => {
-    const json = await exportOf(p().selection);
+    const json = await exportFile(p().selection, nameOf(p().selection));
     if (!json) { say('ui.profileNothing'); return; }
     text.value = json; // steht danach auch im Feld: zum Kopieren von Hand, falls die Zwischenablage gesperrt ist
     try {
@@ -407,7 +403,7 @@ export function initProfiles() {
     setText(storage, problem ? t(`ui.storage.profiles.${problem}`, { version: session.state.storage.profilesVersion }) : '');
     show(storageRow, problem === 'unreadable');
     setText(reload, t('ui.profileReload'));
-    setText(status, local ? t(local) : messageText(p().message));
+    setText(status, local ? t(local.key, local.params) : messageText(p().message));
     setText(undoButton, t('ui.profileUndo'));
     setText(backup, t('ui.profileBackup'));
   }

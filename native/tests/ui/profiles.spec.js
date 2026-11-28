@@ -3,11 +3,11 @@
 // (echte Seite der App).
 // Portiert aus tests/e2e/profiles.spec.js: die App lädt ihre Seite; den gespeicherten Baum (die Web-App: localStorage backingtrack.profiles) hält
 // die App als profiles.json in ihrem Ordner: gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt, vorgegeben (auch kaputt) mit dem
-// Neustart der App, und dass er gemerkt ist, beweist ein Neustart. Eine Datei, die die Seite herunterlädt, landet im Ordner des Tests (fixture.js).
+// Neustart der App, und dass er gemerkt ist, beweist ein Neustart. Eine Datei („Als Datei“, „Alles sichern“) schreibt die Hülle ohne Dialog in den
+// Ordner des Tests (fixture.js).
 // Die Sprache wählt die Leiste der App. Was die Web-App in einem eigenen Browser-Kontext prüfte (360 px, Touch), läuft auf der Seite des Tests,
 // die frisch ist wie jener Kontext; Touch schaltet eine CDP-Sitzung der Seite ein.
-import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 
@@ -91,10 +91,17 @@ const saveIn = async (page, name, folderName) => {
   await page.getByLabel('Name des Profils').fill(name);
   await acted(page, page.locator('#profile-save').click());
 };
-// die Datei, die die Seite herunterlädt (Playwright legt sie in den Ordner des Tests, fixture.js)
-const downloadJson = async (page, button) => {
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator(button).click()]);
-  return { name: download.suggestedFilename(), text: await readFile(await download.path(), 'utf8') };
+// die Datei, die die Hülle für „Als Datei“ oder „Alles sichern“ schreibt, wenn ihre Antwort da ist: ohne Dialog in den Ordner des Tests
+// (BTG_SAVE_DIR, fixture.js), der vorher geleert wird und danach genau sie hält. `click`: der Selektor der Taste oder ein Klick, der sie drückt
+const savedJson = async (page, click) => {
+  rmSync(app.saved, { recursive: true, force: true });
+  mkdirSync(app.saved);
+  await page.evaluate(() => { window.__saved = new Promise((resolve) => window.__JUCE__.backend.addEventListener('saveFile', resolve)); });
+  await (typeof click === 'string' ? page.locator(click).click() : click());
+  expect(await page.evaluate(() => window.__saved)).toEqual({ seq: expect.any(Number), result: 'saved' });
+  const names = readdirSync(app.saved);
+  expect(names).toHaveLength(1);
+  return { name: names[0], text: readFileSync(join(app.saved, names[0]), 'utf8') };
 };
 // "Kopieren": den Text gibt die Hülle (export, in ihrer Schlange nach den Aktionen); settled wartet, bis er im Feld steht
 const copied = async (page) => {
@@ -637,8 +644,6 @@ test('Die Meldung einer Aktion mit „Rückgängig“ bleibt beim Wechseln der A
 });
 
 test('Leerer Ordner und leeres „Alles sichern“: „Nichts zu sichern.“, keine Datei, nichts im Textfeld', async ({ page }) => {
-  let downloads = 0;
-  page.on('download', () => downloads++);
   await page.locator('#profile-backup').click();
   await expect(message(page)).toHaveText('Nichts zu sichern.');
   const nothing = async (name) => {
@@ -653,10 +658,9 @@ test('Leerer Ordner und leeres „Alles sichern“: „Nichts zu sichern.“, ke
   await nothing('Meine Profile'); // leerer Baum
   await newFolder(page, 'Meine Profile', 'Leer');
   await nothing('Leer');
-  await settled(page); // jeder Export ist beantwortet (die Seite hätte den Text dann ins Feld geschrieben)
+  await settled(page); // jedes Speichern und jeder Export ist beantwortet (die Hülle hätte die Datei geschrieben, die Seite den Text ins Feld)
   await expect(page.locator('#profile-text')).toHaveValue('');
-  await page.waitForTimeout(300);
-  expect(downloads).toBe(0);
+  expect(readdirSync(app.saved)).toEqual([]);
   // mit Inhalt wieder wie gewohnt
   await saveIn(page, 'P', 'Leer');
   await acted(page, item(page, 'Leer').click());
@@ -769,12 +773,12 @@ test('Export folgt der Auswahl: Sitzung mit 10 Teilen, Profil nur mit seinen Tei
   expect(file.items.map((n) => n.name)).toEqual(['Ordner']);
   // als Datei: Werksprofil
   await acted(page, item(page, 'Reggae').click());
-  const { name, text } = await downloadJson(page, '#profile-file');
+  const { name, text } = await savedJson(page, '#profile-file');
   expect(name).toMatch(/\.json$/);
   expect(JSON.parse(text).parts.style.style).toBe('reggae');
 });
 
-test('„Alles sichern“ ist bei jeder Auswahl sichtbar und lädt „Meine Profile“ als Ordner-Datei mit allen Einträgen herunter', async ({ page }) => {
+test('„Alles sichern“ ist bei jeder Auswahl sichtbar und speichert „Meine Profile“ als Ordner-Datei mit allen Einträgen', async ({ page }) => {
   await saveSession(page, 'A1');
   await newFolder(page, 'Meine Profile', 'F');
   await saveIn(page, 'B1', 'F');
@@ -784,7 +788,7 @@ test('„Alles sichern“ ist bei jeder Auswahl sichtbar und lädt „Meine Prof
     await expect(page.locator('#profile-backup')).toBeVisible();
   }
   await acted(page, item(page, 'B1').click());
-  const { name, text } = await downloadJson(page, '#profile-backup');
+  const { name, text } = await savedJson(page, '#profile-backup');
   expect(name).toMatch(/\.json$/);
   const file = JSON.parse(text);
   expect(file.format).toBe('backingtrack-folder');
@@ -799,7 +803,7 @@ test('„Alles sichern“ und wieder einlesen: derselbe Baum samt Profil auf Ebe
   const chain = (i) => (i < 8 ? dir(`r${i}`, `R${i}`, [chain(i + 1)]) : prof('r8', 'R8')); // R1 … R7, Profil R8 auf Ebene 8
   page = await seed([chain(1), dir('z', 'Z', [prof('zp', 'P')]), prof('p', 'P')]);
   const before = await storedTree(page);
-  const { text } = await downloadJson(page, '#profile-backup');
+  const { text } = await savedJson(page, '#profile-backup');
   expect(JSON.parse(text).backup).toBe(true);
   page = await seed([]);
   await acted(page, item(page, 'Meine Profile').click());
@@ -828,7 +832,7 @@ test('Import einer Ordner-Datei in einen anderen Ordner: Struktur, „ (2)“ be
   await newFolder(page, 'Meine Profile', 'Ziel');
   await newFolder(page, 'Ziel', 'Quelle');
   await acted(page, item(page, 'Quelle').first().click());
-  const { text } = await downloadJson(page, '#profile-file');
+  const { text } = await savedJson(page, '#profile-file');
   await acted(page, item(page, 'Ziel').click());
   await expect(page.locator('#profile-import-text')).toHaveText('In den Ordner importieren');
   await page.locator('#profile-import-file').setInputFiles({ name: 'quelle.json', mimeType: 'application/json', buffer: Buffer.from(text) });
@@ -894,7 +898,7 @@ test('Werksprofil kopieren bei zugeklapptem „Meine Profile“: der Ordner geht
 
 test('Dateinamen folgen der Sprache: profil/ordner auf Deutsch, profile/folder auf Englisch, mit Datum', async ({ page }) => {
   await saveSession(page, 'A');
-  const named = async (button, kind) => expect((await downloadJson(page, button)).name).toMatch(new RegExp(`^backingtrack-${kind}-\\d{4}-\\d{2}-\\d{2}\\.json$`));
+  const named = async (button, kind) => expect((await savedJson(page, button)).name).toMatch(new RegExp(`^backingtrack-${kind}-\\d{4}-\\d{2}-\\d{2}\\.json$`));
   await named('#profile-file', 'profil');
   await named('#profile-backup', 'ordner');
   await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
@@ -902,6 +906,92 @@ test('Dateinamen folgen der Sprache: profil/ordner auf Deutsch, profile/folder a
   await openWindow(page);
   await named('#profile-file', 'profile');
   await named('#profile-backup', 'folder');
+});
+
+// ---------- Die Datei schreibt die Hülle (Task 35): ohne Dialog in den Ordner BTG_SAVE_DIR des Tests; den Dialog selbst probiert der Nutzer von Hand ----------
+test('Als Datei: die Hülle schreibt die Bytes des Exports, UTF-8 ohne Byte-Order-Mark, und meldet „gespeichert“', async ({ page }) => {
+  page = await seed([{ ...prof('u', 'Ärger ♪'), parts: { tempo: { bpm: 77 } } }]);
+  await pickRow(page, 'Ärger ♪');
+  const { name } = await savedJson(page, '#profile-file');
+  await expect(message(page)).toHaveText('Die Datei ist gespeichert.');
+  const exported = await page.evaluate(async () => (await import('./session.js')).exportFile('u', 'Ärger ♪'));
+  expect(exported).toContain('Ärger ♪');
+  expect(readFileSync(join(app.saved, name)).equals(Buffer.from(exported, 'utf8'))).toBe(true);
+});
+
+test('Als Datei: ein Ordner zum Speichern, der eine Datei ist, meldet den Grund des Systems; geschrieben ist nichts', async ({ page }) => {
+  rmSync(app.saved, { recursive: true, force: true });
+  writeFileSync(app.saved, 'kein Ordner');
+  await acted(page, item(page, 'Reggae').click());
+  await page.locator('#profile-file').click();
+  await expect(message(page)).toHaveText(/^Nicht gespeichert: Die Datei ließ sich nicht schreiben\. \S.*\S$/);
+  expect(readFileSync(app.saved, 'utf8')).toBe('kein Ordner');
+  expect(readdirSync(app.folder).filter((n) => n.startsWith('backingtrack-'))).toEqual([]);
+});
+
+test('Als Datei über eine Datei, die sich nicht ersetzen lässt (schreibgeschützt): sie bleibt Byte für Byte, nichts liegt daneben, die Seite meldet den Grund', async ({ page }) => {
+  // die Hülle schreibt neben die Datei und ersetzt sie dann in einem Schritt; scheitert das, bleibt die alte ganz
+  const date = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  const name = `backingtrack-profil-${date}.json`;
+  const target = join(app.saved, name);
+  const old = Buffer.from('{"alt": "Ärger ♪"}\r\n', 'utf8');
+  writeFileSync(target, old);
+  chmodSync(target, 0o444);
+  try {
+    await acted(page, item(page, 'Reggae').click());
+    await page.locator('#profile-file').click();
+    await expect(message(page)).toHaveText(/^Nicht gespeichert: Die Datei ließ sich nicht schreiben\. \S.*\S$/);
+    expect(readFileSync(target).equals(old)).toBe(true);
+    expect(readdirSync(app.saved)).toEqual([name]);
+  } finally {
+    chmodSync(target, 0o666);
+  }
+});
+
+test('Der Name der Datei ist nur ein Name: Pfadteile, ungültige Zeichen, Punkte und Leerzeichen am Ende fallen weg, Gerätenamen bekommen „_“, alles bleibt im Ordner', async ({ page }) => {
+  rmSync(app.saved, { recursive: true, force: true });
+  mkdirSync(app.saved);
+  const results = await page.evaluate(async () => {
+    const { saveFile } = await import('./session.js');
+    const out = [];
+    for (const file of ['..\\x', 'a/b', 'con', 'a:b', '..', 'p.', 'q ', 'r. .']) out.push((await saveFile('session', 'S', file)).result);
+    return out;
+  });
+  expect(results).toEqual(['saved', 'saved', 'saved', 'saved', 'saved', 'saved', 'saved', 'saved']);
+  expect(readdirSync(app.saved).sort()).toEqual(['_', '_con', 'ab', 'b', 'p', 'q', 'r', 'x']);
+  for (const name of readdirSync(app.saved)) expect(JSON.parse(readFileSync(join(app.saved, name), 'utf8')).name).toBe('S');
+  expect(existsSync(join(app.folder, 'x'))).toBe(false);
+});
+
+test('Ein Profil der Web-Version mit der entfernten Stimme „Orgel (Sample)“: über das Fenster eingelesen und geladen, spielen die Akkorde die Orgel', async ({ page }) => {
+  // die Web-Version schrieb chords sample/organ bis 2026-11-15; der Nachfolger ist organ/jazz (src/core/voices.js MOVED, im Kern dieselbe Regel)
+  await acted(page, item(page, 'Aktuelle Sitzung').click());
+  const file = { format: 'backingtrack-profile', version: 2, name: 'Alte Orgel', parts: { voices: { voices: { chords: { id: 'sample', variant: 'organ' } } } } };
+  await page.locator('#profile-import-file').setInputFiles({ name: 'alte-orgel.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  await expect(message(page)).toHaveText('Profil Alte Orgel aufgenommen.');
+  await answered(page);
+  await acted(page, page.locator('#profile-load').click());
+  await expect(message(page)).toHaveText('Profil übernommen.');
+  await hideWindow(page);
+  await expect(page.locator('#voice-chords')).toHaveValue('organ/jazz');
+  // der Track behält den alten Namen wie in der Web-Version (state); die Stimme, die gilt, nennt derived
+  expect((await fromSession(page, 'state')).track.voices.chords).toEqual({ id: 'sample', variant: 'organ' });
+  expect((await fromSession(page, 'derived')).voices.chords).toMatchObject({ id: 'organ', variant: 'jazz' });
+  // es klingt: gespielt, an den ersten Ton der Akkorde im Verlauf gesprungen (die Schichten setzen im Lied nach und nach ein), dort Pegel
+  await page.locator('#play-go').click();
+  await expect(page.locator('#play-position')).toHaveText(/^Takt \d+ von/, { timeout: 15_000 });
+  const peak = await page.evaluate(async () => {
+    const { session, post, on } = await import('./session.js');
+    const first = session.lanes.events.find((e) => e.layer === 'chords' && e.type === 'note');
+    const peaks = [];
+    on('engine', (m) => { if (m.playing && !m.standing) peaks.push(m.peaks.chords); });
+    post('seek', { beats: Math.max(0, (first.t * session.lanes.bpm) / 60 - 0.5) });
+    await new Promise((r) => setTimeout(r, 2500));
+    return Math.max(0, ...peaks);
+  });
+  expect(peak, 'der Pegel der Akkorde an ihrem ersten Ton').toBeGreaterThan(0.01);
+  expect((await fromSession(page, 'voices')).chords).toBe('ready');
+  await page.locator('#play-go').click();
 });
 
 test('englisch: Felder für eigene Profile und Ordner übersetzt', async ({ page }) => {
@@ -1527,7 +1617,7 @@ test('Export und Import eines Profils mit Songform: Rundlauf; „Alles sichern�
   expect((await sessionForm(page)).form).toEqual(saved.form);
   // alles sichern
   await acted(page, item(page, 'Meine Profile').click());
-  const { text } = await downloadJson(page, '#profile-backup');
+  const { text } = await savedJson(page, '#profile-backup');
   const backup = JSON.parse(text);
   expect(backup.items.map((n) => n.name)).toEqual(['Form', 'Kopie']);
   for (const n of backup.items) expect(n.parts.form.form.sections).toEqual(saved.form.sections);
@@ -1721,8 +1811,7 @@ test('Klick auf ein anderes Profil und gleich „Als Datei“: die Datei ist die
   // die Web-App: der Klick wählt das Profil und zeichnet sofort (onSelect 52), „Als Datei“ gibt die Datei der Auswahl (exportOf, 299–322)
   page = await seed([prof('a', 'A'), { ...prof('b', 'B'), parts: { tempo: { bpm: 120 } } }]);
   await pickRow(page, 'A');
-  const [download] = await Promise.all([page.waitForEvent('download'), rowThen(page, 'b', 'profile-file')]);
-  const file = JSON.parse(await readFile(await download.path(), 'utf8'));
+  const file = JSON.parse((await savedJson(page, () => rowThen(page, 'b', 'profile-file'))).text);
   expect([file.name, file.parts.tempo.bpm]).toEqual(['B', 120]);
   await expect(item(page, 'B')).toHaveAttribute('aria-selected', 'true');
 });
