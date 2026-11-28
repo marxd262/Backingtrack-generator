@@ -58,10 +58,12 @@ export async function passGate(spawnApp) {
 /** Starts the app `exe` as spawn(exe, [], options) does, through the runner on the desktop `desktop` (one per debug port: no two apps share one),
  *  START_GAP_MS after any other start through the runner on this machine, or itself with BTG_SHOW=1 (at once: on the user's desktop coincident
  *  starts never failed); gives the spawned child (the runner: its exit code is the app's, kill() ends the app). The app reads the repository's
- *  pages (BTG_UI_DIR), unless the environment of `options` names a folder already, or asks for none (BTG_UI_DIR empty: the pages beside the program). */
+ *  pages (BTG_UI_DIR), unless the environment of `options` names a folder already, or asks for none (BTG_UI_DIR empty: the pages beside the program).
+ *  It never starts the system's browser (BTG_NO_BROWSER, always: a browser of a test would show on the user's screen): an external link gives the
+ *  page the event `external` instead (native/PROTOKOLL.md section 7). */
 export async function startApp(exe, desktop, options) {
   for (const file of shown ? [exe] : [exe, desktopRun]) if (!existsSync(file)) throw new Error(`no app at ${file}: build it first (native/build.ps1)`);
-  options = { ...options, env: { BTG_UI_DIR: repositoryPages, ...(options.env ?? process.env) } };
+  options = { ...options, env: { BTG_UI_DIR: repositoryPages, ...(options.env ?? process.env), BTG_NO_BROWSER: '1' } };
   // windowsHide: the runner is a console program, and a parent without a console (an IDE's test runner) would get a console window of it on the
   // user's screen per start; not for the app itself (BTG_SHOW=1), whose first window would then be hidden
   return shown ? spawn(exe, [], options) : passGate(() => spawn(desktopRun, [desktop, exe], { ...options, windowsHide: true }));

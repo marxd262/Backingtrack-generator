@@ -104,6 +104,26 @@ juce::AudioDeviceManager* deviceManager() {
     return nullptr;
 }
 
+// The window shows the app's own pages only (Task 35b). JUCE adds its bridge's script to every document and takes the messages of the top
+// document whatever its origin, so a foreign page loaded at the top could send the shell any message (native/PROTOKOLL.md section 7); a frame's
+// messages do not reach the shell. A navigation of the top document that leaves the resource provider's root does not happen, nor does any new
+// window: an http(s) address goes to `leaves` (the system's browser), any other scheme is refused.
+class Browser final : public juce::WebBrowserComponent {
+public:
+    using WebBrowserComponent::WebBrowserComponent;
+    std::function<void (const juce::String&)> leaves;
+
+    bool pageAboutToLoad (const juce::String& url) override {
+        if (url.startsWith (getResourceProviderRoot())) return true;
+        newWindowAttemptingToLoad (url);
+        return false;
+    }
+    void newWindowAttemptingToLoad (const juce::String& url) override { // JUCE marks the request handled: no window opens
+        const bool web = url.startsWithIgnoreCase ("https://") || url.startsWithIgnoreCase ("http://");
+        if (web && ! url.startsWith (getResourceProviderRoot())) leaves (url);
+    }
+};
+
 class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit Editor (BackingtrackProcessor& p) : AudioProcessorEditor (p), processor (p) {
@@ -127,6 +147,11 @@ public:
         addAndMakeVisible (status);
         status.setFont (juce::FontOptions (13.0f));
 
+        // BTG_NO_BROWSER (every app of a test or check, app-window.mjs startApp): no browser on the user's screen, the page is told instead
+        browser.leaves = [this, tell = juce::SystemStats::getEnvironmentVariable ("BTG_NO_BROWSER", {}).isNotEmpty()] (const juce::String& url) {
+            if (tell) browser.emitEventIfBrowserIsVisible ("external", juce::var (url));
+            else juce::URL (url).launchInDefaultBrowser();
+        };
         addAndMakeVisible (browser);
         setResizable (true, true);
         setSize (1440, 930);
@@ -445,7 +470,7 @@ private:
     juce::TextButton page { "Eigener Track" };
     juce::ComboBox language;
     juce::Label status;
-    juce::WebBrowserComponent browser { juce::WebBrowserComponent::Options()
+    Browser browser { juce::WebBrowserComponent::Options()
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
         // the browser's profile (the pages' localStorage) beside the session's files: a check's BTG_STORAGE_DIR moves it too
         .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2().withUserDataFolder (FileStorage::defaultFolder().getChildFile ("WebView2")))

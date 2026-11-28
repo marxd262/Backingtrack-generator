@@ -2,10 +2,10 @@
 //   node native/tools/package-check.mjs
 // It copies the folder of the built program (native/build/app/BackingtrackApp_artefacts/Release/Standalone, with the ui/, samples/ and models/ the
 // build put beside it) to a folder of its own in the temp directory and marks the copy: its generator page gets a meta tag, a licence text of its
-// packs a line. Then page-check.mjs runs against the copy (0 problems). Then it removes a pack of the start choice from the copy (bass-finger, which
+// packs a line, and one of the software of others in its pages' folder (ui/licenses, Task 35b) too. Then page-check.mjs runs against the copy (0 problems). Then it removes a pack of the start choice from the copy (bass-finger, which
 // stays in the repository) and starts the copy once more, unseen and muted, on a storage folder of its own, with neither BTG_UI_DIR nor BTG_PACKS_DIR
 // (startApp would otherwise give it the repository's pages): the page that runs carries the mark, the shell reports the removed pack as not loading
-// and the drums' pack as ready, and the licence text it serves carries the mark. The repository is not renamed or moved (the user's editor and his
+// and the drums' pack as ready, and the two licence texts it serves carry the mark. The repository is not renamed or moved (the user's editor and his
 // worktrees hang on it): the marks show from where the copy reads. The copy's folder has characters outside ASCII and Windows-1252 in its name.
 // The page check has PAGE_CHECK_S; the folder is removed at the end, also after a failure; the exit code is 1 when a claim fails.
 import { spawnSync } from 'node:child_process';
@@ -19,7 +19,7 @@ const repo = join(import.meta.dirname, '../..');
 const program = join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone');
 const PORT = 9335;
 const PAGE_CHECK_S = 600;
-const PACK = 'bass-finger', LICENCE = 'LICENSE-drums-naked.md';
+const PACK = 'bass-finger', LICENCE = 'LICENSE-drums-naked.md', SOFTWARE_LICENCE = 'licenses/JUCE.txt';
 const mark = `package-check ${process.pid} ${Date.now()}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const portOpen = () => fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
@@ -44,6 +44,7 @@ try {
   const index = join(copy, 'ui/index.html');
   writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', `<head><meta name="btg-mark" content="${mark}">`));
   appendFileSync(join(copy, 'samples', LICENCE), `\n${mark}\n`);
+  appendFileSync(join(copy, 'ui', SOFTWARE_LICENCE), `\n${mark}\n`);
 
   // page-check.mjs prints its result (JSON) and nothing else
   console.log('page-check.mjs against the copy ...');
@@ -72,18 +73,20 @@ try {
   }
   if (!page) throw new Error('no page from the resource provider');
   await page.waitForLoadState('load');
-  const shown = await page.evaluate(async (licence) => {
+  const shown = await page.evaluate(async ([licence, software]) => {
     const { session } = await import('./session.js');
     const told = () => session.voices && ['bass', 'drums'].every((l) => session.voices[l] && session.voices[l] !== 'silent');
     for (let i = 0; i < 300 && !told(); i++) await new Promise((r) => setTimeout(r, 50));
+    const text = (url) => fetch(url).then((r) => r.text(), (e) => `not served: ${e.message}`);
     return { url: location.href, mark: document.querySelector('meta[name="btg-mark"]')?.content ?? null, voices: session.voices,
-      licence: await fetch(`/samples/${licence}`).then((r) => r.text(), (e) => `not served: ${e.message}`) };
-  }, LICENCE);
+      licence: await text(`/samples/${licence}`), software: await text(software) };
+  }, [LICENCE, SOFTWARE_LICENCE]);
   claim('the page that runs is the copy\'s (it carries the mark)', shown.url.includes('/app/index.html') && shown.mark === mark, `${shown.url}, mark ${JSON.stringify(shown.mark)}`);
   claim(`the removed pack ${PACK} is reported as not loading, while it lies in the repository`,
     shown.voices?.bass?.startsWith('error') && shown.voices.bass.includes(PACK) && existsSync(join(repo, 'src/assets/samples', `${PACK}.json`)), `bass: ${JSON.stringify(shown.voices?.bass)}`);
   claim('another pack (the drums\') loads', shown.voices?.drums === 'ready', `drums: ${JSON.stringify(shown.voices?.drums)}`);
   claim(`the licence text ${LICENCE} is served from the copy (it carries the mark)`, shown.licence.includes(mark), shown.licence.slice(-120));
+  claim(`the licence text ${SOFTWARE_LICENCE} of the software of others is served from the copy's pages (it carries the mark)`, shown.software.includes(mark), shown.software.slice(-120));
 } catch (error) {
   claim('the check ran to its end', false, error.message.split('\n')[0]);
 } finally {

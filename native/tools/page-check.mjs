@@ -5,7 +5,8 @@
 // user's profiles and the pages' storage are never touched) and with the WebView2 debug port, attaches Playwright and records every error of the
 // page's console, its failed requests, what the page sends and what the shell sends it.
 // The app serves only its own pages (Task 32d): none of the web's files under /ui/, /core/, /audio/, /assets/, nor the old own songs' page; the
-// fonts the page shows come from its folder; credits.html opens from the start page and each licence link gives the pack's licence text.
+// fonts the page shows come from its folder; credits.html opens from the start page and each licence link gives its text (the packs' and, from
+// the pages' folder, those of the software of others, every file of licenses/ linked).
 // (b) The page plays and shows: the variant typed into the page's field (5, or the one given) and the lead's job melody make the song;
 //     the song (state and lanes) is the session's for these actions; "Los" plays it: every layer has a level where the lanes give it a note, the
 //     position line and the lanes move, the position shows no bar before the engine's clock moves; the window minimised for a moment and restored
@@ -32,7 +33,7 @@
 // cannot be read (or is damaged) at the first start leaves no mark, and a later start on a working storage takes the profiles.
 // Writes .superpowers/native-screens/page-check.json and prints it.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +46,8 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const exe = process.argv[3] ?? join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 // the packs' folder the app reads (appFolder, PluginProcessor.cpp): the variable's, else beside the program, else the repository's
 const packs = process.env.BTG_PACKS_DIR ? resolve(process.env.BTG_PACKS_DIR) : [join(dirname(exe), 'samples'), join(repo, 'src/assets/samples')].find((d) => existsSync(d));
+// the pages' folder the app reads: as startApp gives it (the variable's; empty: beside the program; else the repository's)
+const pages = process.env.BTG_UI_DIR ? resolve(process.env.BTG_UI_DIR) : process.env.BTG_UI_DIR === '' ? join(dirname(exe), 'ui') : join(repo, 'native/app/ui');
 const program = join(repo, 'native/build/core/Release/btg_session.exe');
 const out = join(repo, '.superpowers/native-screens');
 mkdirSync(out, { recursive: true });
@@ -911,18 +914,23 @@ try {
     return out;
   });
 
-  // ---------- credits.html opens from the start page, and each of its licence links gives the pack's licence text (served from the packs' folder) ----------
+  // ---------- credits.html opens from the start page, and each of its licence links gives its text: the packs' (served from the packs' folder) and
+  // those of the software of others (Task 35b: licenses/ and the fonts' OFL.txt, served from the pages' folder); every file of licenses/ is linked ----------
   await page.locator('#play-back').click();
   await Promise.all([page.waitForURL(/\/app\/credits\.html$/, { timeout: 15000 }), page.locator('a.credits').click()]);
-  const licences = await page.evaluate(() => Promise.all([...document.querySelectorAll('a[href^="/samples/"]')].map(async (a) => {
+  const licences = await page.evaluate(() => Promise.all([...document.querySelectorAll('a[href^="/samples/"], a[href^="licenses/"], a[href$="/OFL.txt"]')].map(async (a) => {
     const r = await fetch(a.href).catch(() => null);
     return { href: a.getAttribute('href'), status: r?.status ?? null, type: r?.headers.get('content-type') ?? null, text: r?.ok ? await r.text() : null };
   })));
   result.credits = licences.map(({ href, status, type, text }) => ({ href, status, type, chars: text?.length ?? null }));
-  if (licences.length !== 4) problems.push(`credits.html links ${licences.length} licence texts, not the packs' 4`);
+  const ofPacks = licences.filter((l) => l.href.startsWith('/samples/'));
+  if (ofPacks.length !== 4) problems.push(`credits.html links ${ofPacks.length} licence texts of the packs, not the packs' 4`);
   for (const l of licences) {
-    const file = join(packs, l.href.slice('/samples/'.length));
+    const file = l.href.startsWith('/samples/') ? join(packs, l.href.slice('/samples/'.length)) : join(pages, l.href);
     if (l.text !== readFileSync(file, 'utf8') || !l.type?.startsWith('text/plain')) problems.push(`credits.html: ${l.href} gives ${l.status} ${l.type}, not the text of ${file}`);
+  }
+  for (const name of readdirSync(join(pages, 'licenses'))) {
+    if (!licences.some((l) => l.href === `licenses/${name}`)) problems.push(`credits.html does not link licenses/${name}`);
   }
 
   // ---------- the storage's problems (PROTOKOLL.md section 3a): a line at the box of the last session and one at the mixer ----------

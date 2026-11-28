@@ -72,7 +72,7 @@ async function launch(options) {
   }
 }
 
-async function start(run, { folder, port, locale, viewport, reducedMotion, problems, env = {} }, retry) {
+async function start(run, { folder, port, locale, viewport, reducedMotion, browserArgs, refusedNavigations, problems, env = {} }, retry) {
   if (await portOpen(port)) throw new Error(`port ${port} is taken: does an app of an earlier run still run?`);
   if (run.closing) return; // the deadline came meanwhile and quit() found no app to end: none is started after it
   // The app's settings file (the audio device's setup) lies in the test's folder too (settings.spec.js): on the new folder there is none, and the
@@ -90,7 +90,7 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, probl
   // folder (PluginProcessor.cpp run()) and go with it. No page test loads a track today, so none behaves otherwise for it
   // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on)
   const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-features=msSmartScreenProtection --disable-accelerated-2d-canvas` } }));
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-features=msSmartScreenProtection --disable-accelerated-2d-canvas ${browserArgs}`.trim() } }));
   if (run.closing) { app.kill(); return; } // the deadline came during the wait, and quit() found no app to end
   run.step = `attach to the app's WebView2 on port ${port}`;
   while (!run.browser) {
@@ -141,6 +141,9 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, probl
   const reloading = () => run.step === 'load the page again' || run.step === 'the drawing after the new load';
   page.on('requestfailed', (r) => {
     if (run.closing || (r.isNavigationRequest() && reloading())) return;
+    // refusedNavigations (credits.spec.js only): a navigation away from the app's pages fails by design there, the shell refuses it
+    // (PluginEditor.cpp Browser) and the spec asserts it; in every other spec such a failure is a problem
+    if (refusedNavigations && r.isNavigationRequest() && !r.url().startsWith('https://juce.backend/')) return;
     const where = r.isNavigationRequest() ? ` [a navigation, ${Date.now() - run.since} ms after the app's start, at the step: ${run.step}]` : '';
     problems.push(`request failed: ${r.url()} ${r.failure()?.errorText ?? ''}${where}`);
   });
@@ -217,11 +220,15 @@ export const test = base.extend({
   // again on the folder, with `env` added to its environment (BTG_PACKS_DIR: a packs folder of the test's); it gives the new page. strip gives the
   // text of the button in the app's strip (a JUCE component, not the page's) and with `press` presses it (stripButton in app-window.mjs). Console
   // errors, page errors and failed requests of every page fail the test.
-  app: [async ({ locale, viewport, reducedMotion }, use, testInfo) => {
+  // browserArgs: more arguments for the app's WebView2 (credits.spec.js: no host name resolves but 127.0.0.1)
+  browserArgs: ['', { option: true }],
+  // refusedNavigations: a failed navigation outside the app's pages is not a problem (credits.spec.js: the shell's refusals it tests)
+  refusedNavigations: [false, { option: true }],
+  app: [async ({ locale, viewport, reducedMotion, browserArgs, refusedNavigations }, use, testInfo) => {
     const folder = mkdtempSync(join(tmpdir(), 'btg-ui-test-'));
     const port = 9340 + testInfo.parallelIndex;
     const problems = [];
-    const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, problems };
+    const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, browserArgs, refusedNavigations, problems };
     let run = null;
     try {
       run = await launch(options);

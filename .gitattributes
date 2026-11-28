@@ -1,1 +1,2 @@
 * text=auto eol=lf
+native/app/ui/licenses/** -text

@@ -11,7 +11,7 @@ Jede Abhängigkeit und jedes Modell (Code **und** Gewichte) steht hier, bevor si
 | WebView2-Laufzeit | läuft auf dem Rechner des Nutzers | Microsoft, Evergreen-Verteilung | geplant (Schritt 7: Installer) |
 | WebKitGTK 4.1 | WebView unter Linux, Systembibliothek | LGPL 2.1, dynamisch gebunden | geplant (nur CI-Build) |
 | dr_flac 0.13.5 (dr_libs, Commit `c2d31fe`) | FLAC der Sample-Packs im Kern | wahlweise gemeinfrei (Unlicense) oder MIT-0 | geprüft 2026-11-17 (Lizenztext am Ende der Datei), eingebunden seit Schritt 4 |
-| dr_mp3 0.7.5, dr_wav 0.14.7 (dr_libs, Commit `c2d31fe`) | Dekodieren im Werkzeug `btg_analyze` (ohne JUCE); nicht in der App | wahlweise gemeinfrei (Unlicense) oder MIT-0 | geprüft 2026-11-17 (Kopf der Dateien), eingebunden seit Schritt 5 |
+| dr_mp3 0.7.5, dr_wav 0.14.7 (dr_libs, Commit `c2d31fe`) | Dekodieren im Werkzeug `btg_analyze` (ohne JUCE) und in der App: MP3 und WAV eigener Tracks (`core/src/decode.cpp`, vor den Decodern von JUCE) | wahlweise gemeinfrei (Unlicense) oder MIT-0 | geprüft 2026-11-17 (Kopf der Dateien), eingebunden seit Schritt 5 |
 | Media Foundation, WASAPI | M4A/AAC dekodieren, Systemton mitschneiden (nur Windows, hinter `native/platform`) | Teil von Windows, nichts wird mitgeliefert | eingebunden seit Schritt 5 |
 | JUCE-Decoder (WAV, AIFF, FLAC, Ogg Vorbis, MP3) | eigene Tracks in der App laden | Teil von JUCE (dessen Lizenz); FLAC und Ogg Vorbis darin BSD-artig | eingebunden seit Schritt 5 |
 | yt-dlp | nur Werkzeug: lädt die Videos der Testtracks für die Labels; wird nicht ausgeliefert | Unlicense | auf dem Rechner des Nutzers installiert (winget), 2026-11-17 |
