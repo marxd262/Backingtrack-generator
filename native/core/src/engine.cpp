@@ -111,6 +111,8 @@ struct Engine::Impl {
     std::atomic<float> fader[layerCount], pan[layerCount], master { 1.0f }, peaks[layerCount + 1];
     std::atomic<bool> muted[layerCount];
     std::atomic<bool> limiterOn { true };
+    std::atomic<int> note { -1 }; // playNote's layer until the next block takes it
+    VoiceState noteState;         // audio side: a standing note's own voice state, fresh for each (the web's audition builds its voice anew per note)
     float trim[layerCount]; // synth.js, LAYER_AUDIO
     bool roomLayer[layerCount]; // LAYER_AUDIO room: the layer goes into the reverb through roomSend
     bool echoLayer[layerCount]; // LAYER_AUDIO echo: the layer feeds the echo
@@ -187,12 +189,13 @@ struct Engine::Impl {
         release();
     }
     void release() { std::erase_if(keep, [](const std::shared_ptr<const void>& set) { return set.use_count() == 1; }); }
-    // Control thread: `c`'s voice prepared for `forSong` at the current rate (Voice::prepare; a voice that computes nothing ahead stays as it
-    // is; without a song or a rate it waits). `same`: the layer's voice as it was prepared for this song and rate before it was built again,
+    // Control thread: `c`'s voice prepared for `forSong` (nullptr: no song yet, an empty one) at the current rate (Voice::prepare; a voice that
+    // computes nothing ahead stays as it is; without a rate it waits). `same`: the layer's voice as it was prepared for this song and rate before it was built again,
     // or nullptr.
     std::shared_ptr<const Voice> prepared(const Chosen& c, const PlaySong* forSong, const Voice* same) const {
-        if (!c.voice || !forSong || !(rate > 0)) return c.voice;
-        std::shared_ptr<const Voice> made = c.voice->prepare(*forSong, rate, same);
+        if (!c.voice || !(rate > 0)) return c.voice;
+        static const PlaySong none; // before any song: a string voice still prepares the audition's note (Engine::playNote)
+        std::shared_ptr<const Voice> made = c.voice->prepare(forSong ? *forSong : none, rate, same);
         return made ? made : c.voice;
     }
     // Control thread: the voices a call built and prepared (a copy of `chosen` it changed) become the chosen ones, their sets of buffers
@@ -324,8 +327,9 @@ struct Engine::Impl {
     // are over); the other keeps the values it had when it was left. The modulation chain also follows the tempo (setTempo -> applyFx in
     // synth.js): a change of more than 1e-9 bpm gets a ramp of its rate. The chains run in two channels from a start whose voice feeds two
     // (Voice::stereo) or from a later block whose setup has such a voice (a setup that arrived while playing), until they are reset.
-    void applyFx(bool atStart, double tempo) {
+    void applyFx(bool atStart, double tempo, int only = -1) { // only: that layer's chains, else every layer's
         for (const Layer l : FX_LAYERS) {
+            if (only >= 0 && l != only) continue;
             const double v = setup->vibrato[l], c = setup->chorus[l];
             const bool twoChannels = setup->voice[l] && setup->voice[l]->stereo();
             int g = tones.gen[l];
@@ -553,6 +557,7 @@ void Engine::setMuted(Layer layer, bool muted) { impl_->muted[layer] = muted; }
 void Engine::setPan(Layer layer, float pan) { impl_->pan[layer] = std::isnan(pan) ? pan : std::clamp(pan, -1.0f, 1.0f); }
 void Engine::setMaster(float fader) { impl_->master = std::clamp(fader, 0.0f, 1.0f); }
 void Engine::setLimiter(bool on) { impl_->limiterOn = on; }
+void Engine::playNote(Layer layer) { if (layer != drums && layer != percussion && layer >= 0 && layer < layerCount) impl_->note = layer; }
 float Engine::takePeak(int channel) { return impl_->peaks[channel].exchange(0.0f); }
 int Engine::activeSynthTones() const {
     const auto& synth = impl_->tones.synth;
@@ -626,7 +631,7 @@ void Engine::prepare(double sampleRate) {
     m.clearSends(); // a cached convolver may hold an old tail
     m.wetFadeFrames = std::max(1, static_cast<int>(std::lround(0.05 * sampleRate)));
     m.wetFadeLeft = -1;
-    m.wetClosed = false;
+    m.wetClosed = true; // as after a stop: a standing note is dry, and the first play opens the returns on empty sends
     m.quiet = false;
     m.reseek = true;
     m.wasPlaying = false;
@@ -637,8 +642,16 @@ void Engine::prepare(double sampleRate) {
 
 void Engine::render(float* left, float* right, int frames, const Transport::Block& block) {
     Impl& m = *impl_;
+    // playNote's note, taken before the pending setup: a control call published before the note is seen with it (both atomics are sequentially
+    // consistent), so the note never plays on the setup before the actions that came before it
+    int asked = m.note.exchange(-1);
     if (m.hasPending) {
         const std::unique_lock<std::mutex> lock(m.swap, std::try_to_lock); // never waits: a busy lock means next block
+        if (!lock.owns_lock() && asked >= 0) { // the setup waits for the next block: so does the note, unless a newer one replaced it
+            int none = -1;
+            m.note.compare_exchange_strong(none, asked);
+            asked = -1;
+        }
         if (lock.owns_lock()) {
             // retired is empty here: every publish emptied it before it set pending, so nothing is freed on this thread
             if (m.pendingSong) {
@@ -733,19 +746,33 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     // that block builds them in its other generation (applyFx). Not in the echo's block: a start inside the wet fade must still build the chains.
     // The vibrato's rate follows the tempo of the moment: the moving clock's (as the echo's), in a lead the block's own (Transport::Block::bpm),
     // else the song's.
+    // playNote's note. Standing, it meets its layer's chains built anew from the sound in force, as a start builds them (the web's audition builds
+    // its instruments per note): the same note sounds the same whatever played before
+    const Voice* noteVoice = asked >= 0 && m.setup ? m.setup->voice[asked].get() : nullptr;
     if (block.playing && m.setup) {
         m.applyFx(m.fxAtOnce, step > 0 ? step * sr * 60 : block.bpm > 0 ? block.bpm : m.bpm.load());
         m.fxAtOnce = false;
+    } else if (noteVoice) {
+        // shortcut: a standing note within about 60 ms of a stop resets its layer's chains and so cuts the stopped song's faded effect tail on that layer,
+        // upgrade: build the note's chains in the other generation when the tail still drains, if that cut is heard
+        m.applyFx(true, m.bpm.load(), asked);
     }
     // Stopped, the fade over, no tone left and the layer chains drained: the shelf and the compressors start empty, and the chain is skipped
-    // until playing resumes.
-    if (block.playing) {
+    // until playing resumes. A note wakes it as a play does; the returns stay closed while it stands (dry, as the web's audition renders it).
+    if (block.playing || noteVoice) {
         if (m.quiet) { // a new song's sound is there from its first frame, not gliding in from the last song's (every state it touches is empty)
-            for (int l = 0; l < layerCount; ++l) m.panNow[l] = m.panTarget(l);
+            for (int l = 0; l < layerCount; ++l) {
+                m.panNow[l] = m.panTarget(l);
+                m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l]; // a level set while quiet stands at once, as the web sets it at a start
+            }
+            m.masterNow = m.master * m.master;
             m.settleSum();
+            // a standing note's render quanta count from its own first frame, as a start's do. shortcut: only when it wakes the engine; a second standing
+            // note while the first rings counts on (only a synth voice's first block depends on it), upgrade: if two such notes must start alike
+            if (!block.playing) m.tones.quantum = 0;
         }
         m.quiet = false;
-        if (m.wetClosed) {
+        if (block.playing && m.wetClosed) {
             m.clearSends();
             m.wetClosed = false;
         }
@@ -761,6 +788,24 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         std::fill(left, left + frames, 0.0f);
         std::fill(right, right + frames, 0.0f);
         return;
+    }
+    if (noteVoice) { // at one beat a second; NaN time: it never joins a strum of the song's chord tones
+        PlayEvent e;
+        e.layer = static_cast<Layer>(asked);
+        static constexpr int NOTE_MIDI[layerCount] = { 0, 40, 57, 60, 72, 0 };
+        e.midi = NOTE_MIDI[asked];
+        e.vel = 0.8;
+        e.durBeats = e.dur = 1.2;
+        e.t = NAN;
+        m.tones.late = 0.0;
+        if (block.playing) noteVoice->play(e, 0, 1.0, m.states[asked], m.tones); // as a note of the song on the layer: it moves the layer's variation on
+        else { // standing: a fresh state, its organ chain (if it takes one) orphaned at once, so that it rings out and is freed
+            m.noteState = VoiceState {};
+            m.noteState.rng = noteVoice->startRng;
+            m.noteState.serial = m.setup->serial[asked];
+            noteVoice->play(e, 0, 1.0, m.noteState, m.tones);
+            if (m.noteState.chain >= 0) m.tones.chains[static_cast<size_t>(m.noteState.chain)].orphan = true;
+        }
     }
 
     for (int done = 0; done < frames; done += CHUNK) {

@@ -54,9 +54,9 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 
 // Messages that build the song (and read its packs) or start, stop or move the transport: they run on the processor's loader
 // thread in the order the page sent them, so a start waits for its song's packs and a stop sent meanwhile comes after it.
-// `action`, `playSession`, `sync`, `export` and `saveFile` are the session's (native/PROTOKOLL.md section 7): `sync`, `export` and `saveFile` answer
-// after the actions before them.
-const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile" };
+// `action`, `playSession`, `sync`, `export`, `saveFile` and `exportTunables` are the session's (native/PROTOKOLL.md section 7): `sync`, `export`,
+// `saveFile` and `exportTunables` answer after the actions before them; `note` sounds with the voices and fine values the actions before it gave.
+const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file
 struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; };
@@ -81,7 +81,10 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             done.lanes = p.lanesNow();
             done.status = p.engine.voiceStatus();
         } else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
-        else if (type == "seek") p.transport.seek ((double) message["beats"]);
+        else if (type == "exportTunables") done.text = p.tunablesNow();
+        else if (type == "note") { // the audition's note of a layer (bass, chords, pad, lead); another name: nothing
+            if (const int layer = layerNames.indexOf (message["layer"].toString()); layer >= 0) p.engine.playNote (static_cast<btg::Engine::Layer> (layer));
+        } else if (type == "seek") p.transport.seek ((double) message["beats"]);
         else if (type == "loop") p.transport.setLoop ((double) message["start"], (double) message["end"]);
         else if (type == "playFile") {
             p.playsFile = true; // the page sets and clears the loop itself
@@ -222,7 +225,7 @@ private:
             // the newer one replaces its effect whole (PROTOKOLL.md section 7), it gets no answer of its own. Any other message between keeps it.
             // Only the actions named here can have a key: any other text (an import of megabytes) is not parsed on the message thread.
             const auto json = type == "action" ? message["json"].toString() : juce::String();
-            const bool keyed = json.contains ("\"setTimbre\"") || json.contains ("\"setRhythmKnob\"") || json.contains ("\"editPart\"");
+            const bool keyed = json.contains ("\"setTimbre\"") || json.contains ("\"setRhythmKnob\"") || json.contains ("\"editPart\"") || json.contains ("\"setTunable\"");
             const auto key = keyed ? btg::Session::replaceKey (json.toStdString()) : std::string();
             if (! key.empty() && key == lastKey) lastDropped->store (true);
             const auto dropped = key.empty() ? nullptr : std::make_shared<std::atomic<bool>> (false);
@@ -361,6 +364,10 @@ private:
             file->setProperty ("name", message["name"]);
             file->setProperty ("json", utf8 (r.text));
             emit ("export", juce::var (file));
+            return;
+        }
+        if (type == "exportTunables") {
+            emitText ("exportTunables", r.text);
             return;
         }
         if (type == "saveFile") {

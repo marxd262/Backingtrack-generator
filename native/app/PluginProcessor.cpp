@@ -233,6 +233,11 @@ std::string BackingtrackProcessor::exportNow (const std::string& key, const std:
     return session.exportFile (key, name);
 }
 
+std::string BackingtrackProcessor::tunablesNow() const {
+    const juce::ScopedLock lock (sessionLock);
+    return session.tunablesFile();
+}
+
 juce::File appFolder (const char* variable, const char* name, const char* repository) {
     const auto given = juce::SystemStats::getEnvironmentVariable (variable, {});
     if (given.isNotEmpty()) return juce::File::getCurrentWorkingDirectory().getChildFile (given);

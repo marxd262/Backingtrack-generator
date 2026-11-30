@@ -37,6 +37,9 @@
 #include <stdexcept>
 #include <tuple>
 
+extern const unsigned char btg_sound_json[]; // native/core/data/sound.json, embedded by CMake
+extern const unsigned int btg_sound_json_size;
+
 using json = nlohmann::json;
 using namespace btg::detail;
 using btg::Engine;
@@ -205,6 +208,8 @@ std::vector<Candidate> replaceCandidates(const json& s, size_t k) {
         { [](const json&) { return actionText("addPart", json::object()); }, { 0, 0, 0 } },
         { [](const json&) { return actionText("toggleAllVoices", json::object()); }, { 0, 0, 0 } },
         { [chord = t.at("bars").at(0).at("chord")](const json&) { return actionText("addChord", { { "root", chord.at("root") }, { "quality", chord.at("quality") } }); }, { 0, 0, 0 } },
+        // Task 35a-1: a fine value of the audition (held beside the state: no value of the state shows it; 4 is the table's)
+        { [](const json& v) { return actionText("setTunable", { { "key", "bass/sample/finger" }, { "name", "level" }, { "value", v } }); }, { 2.5, 7, 4 } },
     };
 }
 // `one` and `other`, each played on its own copy of `at` (with a copy of its stored texts): the same state, track, sound, tuning, profile view, flags
@@ -1302,15 +1307,164 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of importLegacy threw: %s\n", error.what()); ++legacyWrong; }
     std::printf("legacy: %d of %d checks wrong (importLegacy takes a text of the old page as a session made on it does, a damaged one not, nothing over a stored one, nothing twice;"
                 " state().legacy says per text taken, stored, damaged or failed)\n", legacyWrong, legacyChecks);
+    // Task 35a-1: the audition's fine values (PROTOKOLL.md section 3), cases of their own (the web's generator has no such state): set, held to the table's min and max,
+    // refused (as every action that is not valid: nothing changes, every flag false), replaced (replaceKey), dropped; tuning() with and without the organ's values;
+    // derived().tunables for a chosen voice with a table and without; the export with none, one and several changed values, laid over sound.json's entries; never stored:
+    // after every one of these the stored texts, state(), the profile view and the session's export are byte for byte those of a twin session that got the same other
+    // actions, and a new session on the same storage has none
+    int tunablesWrong = 0, tunablesChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++tunablesChecks; if (!ok && ++tunablesWrong <= 10) std::printf("FAIL: fine values: %s\n", what.c_str()); };
+        const Json sound = Json::parse(btg_sound_json, btg_sound_json + btg_sound_json_size).at("tunables");
+        const auto set = [](const std::string& key, const std::string& name, const json& value) { return actionText("setTunable", { { "key", key }, { "name", name }, { "value", value } }); };
+        const std::string RESET = actionText("resetTunables", json::object()), START = R"({"action":"start","variant":3})";
+        SequenceStorage st, twinSt;
+        btg::Session s(st), twin(twinSt);
+        const auto same = [&](const std::string& what) {
+            check(st.files == twinSt.files && s.state() == twin.state() && s.exportFile("session", "E") == twin.exportFile("session", "E") && s.profiles() == twin.profiles(),
+                  "a fine value reached what the session stores or shows elsewhere (" + what + ")");
+        };
+        const auto both = [&](const std::string& a) { s.apply(a); twin.apply(a); same(a); };
+        const auto only = [&](const std::string& a) { const btg::Session::Change c = s.apply(a); same(a); return changeOf(c); };
+        const auto tuning = [&] { return json::parse(s.tuning()); };
+        const auto tables = [&] { return Json::parse(s.derived()).at("tunables"); };
+        const auto entry = [&](const std::string& key) { for (const Json& e : tables()) if (e.at("key") == key) return e; return Json(); };
+        const auto valueOf = [&](const std::string& key, const std::string& name) {
+            const Json e = entry(key);
+            for (const Json& v : e.at("values")) if (v.at("name") == name) return v;
+            return Json();
+        };
+        json soundOnly = changeOf({});
+        soundOnly["sound"] = true;
+        both(START);
+        both(R"({"action":"setVoice","layer":"bass","id":"sample","variant":"finger"})");
+        check(tuning() == json::object(), "tuning() at the start is not empty: " + s.tuning());
+        // set and clamped
+        check(only(set("bass/sample/finger", "level", 2)) == soundOnly && tuning() == json { { "bass/sample/finger", { { "level", 2 } } } }, "set: " + s.tuning());
+        only(set("bass/sample/finger", "level", 100));
+        check(tuning().at("bass/sample/finger").at("level") == 8, "not held to the max: " + s.tuning());
+        only(set("bass/sample/finger", "level", -3));
+        check(tuning().at("bass/sample/finger").at("level") == 0.05, "not held to the min: " + s.tuning());
+        // refused: a key or a name that is no fine value, a value that is no number, a field missing; mix/timing and mix/art (they shape the event stream, which the
+        // core's generator does not take them for: no fine values of the audition); a value between min and max off the table's steps (a switch at 0.5, a level
+        // between two steps)
+        const std::string tuned = s.tuning(), state = s.state();
+        const std::vector<std::string> refused { set("bass/sample/none", "level", 2), set("bass/sample/finger", "loudness", 2), set("mix/pan", "level", 0), set("bass/sample/finger", "level", "2"),
+                                                 set("bass/sample/finger", "level", nullptr), actionText("setTunable", { { "key", "bass/sample/finger" }, { "name", "level" } }),
+                                                 actionText("setTunable", { { "key", 5 }, { "name", "level" }, { "value", 2 } }), set("mix/timing", "amount", 2), set("mix/art", "on", 0),
+                                                 set("mix/bus", "on", 0.5), set("drums/synth/classic", "hatPedal", 0.5), set("bass/sample/finger", "level", 2.03) };
+        for (const std::string& a : refused)
+            check(only(a) == changeOf({}) && s.tuning() == tuned && s.state() == state && btg::Session::replaceKey(a).empty(), "not refused: " + a);
+        // on the steps: a decimal step to its rounding (0.05 + 39 steps of 0.05 is 2.0000000000000004 in doubles), a switch at 1; outside min and max held (above)
+        check(only(set("mix/bus", "on", 1)) == soundOnly && only(set("bass/sample/finger", "level", 0.05 + 39 * 0.05)) == soundOnly && tuning().at("mix/bus").at("on") == 1,
+              "a value on the steps refused: " + s.tuning());
+        only(RESET);
+        // replaced: one key per table and name, none for one that is refused; the newer alone gives what both give
+        const std::string k1 = btg::Session::replaceKey(set("bass/sample/finger", "level", 3)), k2 = btg::Session::replaceKey(set("bass/sample/finger", "level", 6));
+        check(!k1.empty() && k1 == k2 && k1 != btg::Session::replaceKey(set("bass/sample/finger", "decay", 3)) && k1 != btg::Session::replaceKey(set("bass/sample/pick", "level", 3))
+                  && btg::Session::replaceKey(set("bass/sample/finger", "loudness", 3)).empty() && btg::Session::replaceKey(set("bass/sample/finger", "level", "3")).empty(),
+              "replaceKey: " + k1);
+        check(sameWays(s, st, { set("bass/sample/finger", "level", 3), set("bass/sample/finger", "level", 6) }, { set("bass/sample/finger", "level", 6) }), "the newer alone is not both");
+        // derived: per voice layer the table of its chosen voice if it has one, then the mix tables; per value its spec, the value in force, changed
+        only(set("bass/sample/finger", "level", 2));
+        only(set("bass/sample/finger", "decay", sound.at("bass/sample/finger").at("decay").at("value").get<double>())); // set to the table's own value: held, not changed
+        const auto keysWanted = [&] {
+            const Json voices = Json::parse(s.derived()).at("voices");
+            Json want = Json::array();
+            for (const std::string& layer : voiceLayers()) {
+                const std::string key = layer + "/" + voices.at(layer).at("id").get<std::string>() + "/" + voices.at(layer).at("variant").get<std::string>();
+                if (sound.contains(key)) want.push_back(key);
+            }
+            for (auto it = sound.begin(); it != sound.end(); ++it) // the mix tables but mix/timing and mix/art (they shape the event stream: no fine values of the audition)
+                if (it.key().rfind("mix/", 0) == 0 && it.key() != "mix/timing" && it.key() != "mix/art") want.push_back(it.key());
+            return want;
+        };
+        const auto keysGiven = [&] { Json keys = Json::array(); for (const Json& e : tables()) keys.push_back(e.at("key")); return keys; };
+        const auto bassKeys = [&] { size_t n = 0; for (const Json& k : keysGiven()) n += k.get<std::string>().rfind("bass/", 0) == 0; return n; };
+        check(keysGiven() == keysWanted() && keysGiven().size() >= 6 && !entry("bass/sample/finger").is_null() && bassKeys() == 1, "the tables' keys: " + keysGiven().dump());
+        const Json bassTable = entry("bass/sample/finger");
+        bool specs = bassTable.at("values").size() == sound.at("bass/sample/finger").size();
+        for (const Json& v : bassTable.at("values")) {
+            const std::string name = v.at("name");
+            const Json& spec = sound.at("bass/sample/finger").at(name);
+            specs = specs && v.at("min") == spec.at("min") && v.at("max") == spec.at("max") && v.at("step") == spec.at("step") && v.at("value") == spec.at("value")
+                    && v.at("now").get<double>() == (name == "level" ? 2.0 : spec.at("value").get<double>()) && v.at("changed") == (name == "level");
+        }
+        check(specs, "the bass's table: " + entry("bass/sample/finger").dump());
+        both(R"({"action":"setVoice","layer":"bass","id":"synth","variant":"classic"})"); // no table: the bass has no entry, its value stays held
+        check(keysGiven() == keysWanted() && entry("bass/synth/classic").is_null() && bassKeys() == 0 && tuning().at("bass/sample/finger").at("level") == 2,
+              "a voice without a table: " + keysGiven().dump());
+        both(R"({"action":"setVoice","layer":"bass","id":"sample","variant":"finger"})");
+        // with the organ's values: an override stands over the organ's while it is set, the organ's others stay
+        both(R"({"action":"setVoice","layer":"chords","id":"organ","variant":"jazz"})");
+        both(R"({"action":"setLeslie","mode":"fast"})");
+        both(R"({"action":"setOrganDrive","value":70})");
+        json organ = json::parse(twin.tuning()); // the organ's alone
+        check(organ.contains("chords/organ/jazz") && organ.at("chords/organ/jazz").at("drive") == 0.7, "the organ's tuning: " + twin.tuning());
+        json withBass = organ;
+        withBass["bass/sample/finger"] = { { "level", 2 }, { "decay", sound.at("bass/sample/finger").at("decay").at("value").get<double>() } };
+        check(tuning() == withBass, "tuning() with the organ: " + s.tuning());
+        check(only(set("chords/organ/jazz", "drive", 0.2)) == soundOnly && tuning().at("chords/organ/jazz").at("drive") == 0.2
+                  && tuning().at("chords/organ/jazz").at("leslie") == organ.at("chords/organ/jazz").at("leslie") && tuning().at("chords/organ/rock") == organ.at("chords/organ/rock"),
+              "an override over the organ's: " + s.tuning());
+        check(valueOf("chords/organ/jazz", "drive").at("now") == 0.2 && valueOf("chords/organ/jazz", "drive").at("changed") == true
+                  && valueOf("chords/organ/jazz", "leslie").at("now").get<double>() == organ.at("chords/organ/jazz").at("leslie").get<double>()
+                  && valueOf("chords/organ/jazz", "leslie").at("changed") == false,
+              "the organ's table: " + entry("chords/organ/jazz").dump());
+        both(START); // a new song keeps the fine values: they hold for the app's run
+        check(tuning().at("chords/organ/jazz").at("drive") == 0.2 && tuning().at("bass/sample/finger").at("level") == 2, "start dropped a fine value: " + s.tuning());
+        both(R"({"action":"setVoice","layer":"chords","id":"organ","variant":"jazz"})");
+        both(R"({"action":"setVoice","layer":"bass","id":"sample","variant":"finger"})");
+        both(R"({"action":"setOrganDrive","value":70})");
+        // what is stored with them held: the last session, a profile, the mixer
+        both(R"({"action":"rememberSession","bar":3,"at":7})");
+        both(R"({"action":"saveProfile","name":"P","folder":null,"parts":["tempo","voices","sound"],"id":"p"})");
+        both(R"({"action":"setLevel","channel":"bass","value":40})");
+        { SequenceStorage copy = st; btg::Session again(copy); check(again.tuning() == "{}" && copy.files == twinSt.files, "a new session on the storage has a fine value: " + again.tuning()); }
+        // the export: the changed values in sound.json's order and form, laid over its entries a valid entry
+        const auto laidOver = [&](const Json& file) {
+            bool ok = file.is_object();
+            for (auto key = file.begin(); ok && key != file.end(); ++key) {
+                Json entryNow = sound.at(key.key());
+                for (auto value = key.value().begin(); value != key.value().end(); ++value) {
+                    const Json& spec = sound.at(key.key()).at(value.key());
+                    const Json& given = value.value();
+                    ok = ok && given.size() == 4 && given.at("min") == spec.at("min") && given.at("max") == spec.at("max") && given.at("step") == spec.at("step")
+                         && given.at("value").get<double>() != spec.at("value").get<double>();
+                    entryNow[value.key()] = given;
+                }
+                for (auto value = entryNow.begin(); ok && value != entryNow.end(); ++value)
+                    ok = value.value().at("min").get<double>() <= value.value().at("value").get<double>() && value.value().at("value").get<double>() <= value.value().at("max").get<double>();
+                ok = ok && entryNow.size() == sound.at(key.key()).size();
+            }
+            return ok;
+        };
+        const Json several = Json::parse(s.tunablesFile());
+        check(laidOver(several) && several.size() == 2 && several.begin().key() == "bass/sample/finger" && several.at("bass/sample/finger").size() == 1
+                  && several.at("bass/sample/finger").at("level").at("value") == 2 && several.at("chords/organ/jazz").at("drive").at("value") == 0.2
+                  && s.tunablesFile().rfind("{\n  \"bass/sample/finger\": {\n    \"level\": {\n      \"min\": 0.05,", 0) == 0,
+              "the export of several: " + s.tunablesFile());
+        // dropped
+        check(only(RESET) == soundOnly && s.tuning() == twin.tuning() && s.tunablesFile() == "{}" && valueOf("chords/organ/jazz", "drive").at("changed") == false
+                  && valueOf("chords/organ/jazz", "drive").at("now") == 0.7, "dropped: " + s.tuning());
+        check(only(RESET) == soundOnly, "a drop with nothing held does not call the player");
+        only(set("mix/pan", "drums", 0.35));
+        const Json one = Json::parse(s.tunablesFile());
+        check(laidOver(one) && one.dump() == R"({"mix/pan":{"drums":{"min":-1,"max":1,"step":0.05,"value":0.35}}})", "the export of one: " + s.tunablesFile());
+        SequenceStorage none;
+        check(btg::Session(none).tunablesFile() == "{}" && none.files.empty(), "the export of none");
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the fine values threw: %s\n", error.what()); ++tunablesWrong; }
+    std::printf("tunables: %d of %d checks wrong (the audition's fine values: set, held to min and max, refused, replaced, dropped, over the organ's, derived, the export; never stored)\n",
+                tunablesWrong, tunablesChecks);
     // the replace check ran inside the sequences (playSession); a key it never met was not proven
     std::set<std::string> kinds; // setTimbre/<path> and setRhythmKnob/<knob> by their action, editPart's by field
     for (const std::string& key : replaceMet) kinds.insert(key.rfind("editPart/", 0) == 0 ? key : key.substr(0, key.find('/')));
     std::string met;
     for (const std::string& kind : kinds) met += (met.empty() ? "" : ", ") + kind;
-    const bool replaceUnmet = kinds.size() != 5;
+    const bool replaceUnmet = kinds.size() != 6;
     std::printf("replace: %lld of %lld checks wrong (an action and, directly after it, a newer one of its replaceKey give what the newer alone gives; "
                 "%zu keys of the kinds %s)\n", replaceWrong, replaceChecks, replaceMet.size(), met.c_str());
-    if (replaceUnmet) std::printf("FAIL: the replace check met %zu kinds of key, the core gives 5 (setTimbre, setRhythmKnob, editPart level, density, transition)\n", kinds.size());
+    if (replaceUnmet) std::printf("FAIL: the replace check met %zu kinds of key, the core gives 6 (setTimbre, setRhythmKnob, editPart level, density, transition, setTunable)\n", kinds.size());
     int untested = 0; // a function of the table that the file brings no case for was not checked
     for (const auto& entry : FUNCTIONS) if (!seen.count(entry.first)) { std::printf("no case for %s in %s\n", entry.first.c_str(), argv[1]); ++untested; }
     std::printf("displays: %lld of %lld cases wrong (chordDisplays: what the displays of the own songs' page show, against the old page's track.js and the web's functions);"
@@ -1324,5 +1478,5 @@ int main(int argc, char** argv) {
     // by the owner and named here (function and field, from the line above), not passed.
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     return different || untested || close || deepWrong || seedWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                   || derivedWrong || derivedChecks == 0 || legacyWrong ? 1 : 0;
+                   || derivedWrong || derivedChecks == 0 || legacyWrong || tunablesWrong ? 1 : 0;
 }

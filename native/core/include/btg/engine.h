@@ -48,6 +48,14 @@ public:
     void setPan(Layer layer, float pan);     // -1 left .. 1 right; NaN: where the fine value mix/pan puts the layer (the default)
     void setMaster(float fader);
     void setLimiter(bool on);                // default on; off (for measuring): no bus compressor, no limiter (so no delay and no make-up), the sum only gets the master gain, the sends and the shelf
+    // One note of `layer` as the web's audition page plays it ("Ton anspielen", src/ui/render-harness.html 154-158: bass MIDI 40, chords 57, pad 60,
+    // lead 72; 1.2 s, velocity 0.8) with the layer's voice and the fine values in force, at the next block's first frame, through the layer's chain
+    // (effects, fader, place, mute) beside the song, after the control calls made before it; the song's events, place and loop stay as they are.
+    // Standing, the same note sounds the same whatever played before (but for the two shortcuts at the note in render): chains built anew from the
+    // sound in force, the sends closed, a voice state of its own. Playing, it is a note of the layer like the song's (it takes the layer's voice state:
+    // the layer's later notes vary on from it; a string voice plays the note's own buffer and moves no turn on). Drums
+    // and percussion have none: nothing. A second call before that block replaces the first.
+    void playNote(Layer layer);
     float takePeak(int channel);             // a Layer, or layerCount for the output: peak since the last call
     int activeSynthTones() const;            // tests only, never while render runs (it reads the audio side): the synth tones that sound
     int busyOrganChains() const;             // tests only, as activeSynthTones: the organ chains with a tone or a tail to process

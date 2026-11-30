@@ -638,6 +638,32 @@ int main(int argc, char** argv) {
         std::printf("fader: level 0.5 gives %.6f of the RMS at 1, master 0.3 gives %.6f\n", half / full, quiet / full);
         CHECK(full > 0.01 && std::fabs(half / full / 0.25 - 1) < 1e-4 && std::fabs(quiet / full / 0.09 - 1) < 1e-4);
     }
+    // Task 35a-1 (deferred from Phase 7): a level and a master the engine gets while it stands quiet are there at the first block of the next play,
+    // not gliding in from the ones before: the same output, bit for bit, as an engine that had them before its prepare. Red when the start out of
+    // quiet sets only the places (the faders' smoothing then starts from 1).
+    {
+        const auto stored = [&](bool beforePrepare) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setMuted(btg::Engine::drums, true);
+            engine.setLimiter(false);
+            const auto levels = [&] { engine.setLevel(btg::Engine::bass, 0.5f); engine.setMaster(0.3f); };
+            if (beforePrepare) levels();
+            engine.prepare(rate);
+            btg::Transport t;
+            render(engine, t, 0.1, 480); // stopped, no tone: quiet from the first block
+            if (!beforePrepare) levels();
+            t.play(64.0, engine.bpm());
+            return render(engine, t, 0.5, 480);
+        };
+        const Result before = stored(true), after = stored(false);
+        double most = 0.0;
+        for (size_t i = 0; i < before.left.size(); ++i) most = std::max(most, static_cast<double>(std::fabs(before.left[i] - after.left[i])));
+        std::printf("levels stored while quiet: largest difference to levels set before prepare %.3e (rms %.4f)\n", most, before.rms);
+        CHECK(before.rms > 0.001 && most == 0.0);
+    }
 
     // mix/bus on 0 takes the old limiter alone (-10 dB with its make-up), on 1 the glue and the limiter: both finite, below 1.0, not the same.
     // The fine value's default is on 0 (tunables.js, MIX_TUNABLES), so no tuning is the old limiter.
@@ -1513,6 +1539,152 @@ int main(int argc, char** argv) {
     CHECK(synth.first == 0.0 && synth.second.find(R"("bass":"silent")") != std::string::npos);
     CHECK(plain.second.find(R"({"drums":"ready","bass":"ready",)") == 0);
 
+    // Task 35a-1: one note (Engine::playNote), dry, no limiter, the peaks of every layer (takePeak) over the note. Standing (quiet before it): it sounds
+    // on its layer only, with the layer's voice (finger and pick: the test packs of amplitude 0.5 and 0.25) and the fine values in force (finger's
+    // level 2 of 4 halves it: the same draws, so to float rounding); drums and percussion have none. Playing from beat 64: the pad (off in the track:
+    // no note of the song) has a level with the note and none without; the drums' and the bass's peaks are the run's without the note, and with the
+    // pad muted the output is the one without the note (the song's events, place and loop untouched) to float rounding: the note's tone takes a slot
+    // of Tones::all, so two tones of a layer that sound together may be summed in the other order (the first run: 1.8e-7 at peaks of about 2).
+    {
+        struct Heard { Result out; float peak[btg::Engine::layerCount]; };
+        const auto heard = [&](const char* voices, const char* tuning, int note, bool playing, bool mutePad = false) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setVoices(voices);
+            engine.setTuning(tuning);
+            engine.setLimiter(false);
+            engine.setMuted(btg::Engine::pad, mutePad);
+            engine.prepare(rate);
+            btg::Transport t;
+            if (playing) t.play(64.0, engine.bpm());
+            render(engine, t, 0.5, 480); // standing: quiet from the first block
+            for (int l = 0; l <= btg::Engine::layerCount; ++l) engine.takePeak(l);
+            if (note >= 0) engine.playNote(static_cast<btg::Engine::Layer>(note));
+            Heard h { render(engine, t, 1.5, 480), {} };
+            for (int l = 0; l < btg::Engine::layerCount; ++l) h.peak[l] = engine.takePeak(l);
+            return h;
+        };
+        const auto onlyOn = [](const Heard& h, int layer) {
+            bool others = true;
+            for (int l = 0; l < btg::Engine::layerCount; ++l) if (l != layer) others = others && h.peak[l] == 0.0f;
+            return others && h.peak[layer] > 0.01f && h.out.peak > 0.001;
+        };
+        const char* pick = R"({"bass":{"id":"sample","variant":"pick"}})";
+        const Heard bass = heard(finger, "{}", btg::Engine::bass, false), picked = heard(pick, "{}", btg::Engine::bass, false);
+        const Heard halved = heard(finger, R"({"bass/sample/finger":{"level":2}})", btg::Engine::bass, false);
+        const Heard pad = heard(finger, "{}", btg::Engine::pad, false), lead = heard(finger, "{}", btg::Engine::lead, false);
+        const Heard drums = heard(finger, "{}", btg::Engine::drums, false), percussion = heard(finger, "{}", btg::Engine::percussion, false);
+        std::printf("one note standing: bass finger %.4f, pick %.4f, finger at level 2 %.4f of it (%.6f), pad %.4f, lead %.4f\n", bass.peak[btg::Engine::bass],
+                    picked.peak[btg::Engine::bass], halved.peak[btg::Engine::bass], halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass], pad.peak[btg::Engine::pad],
+                    lead.peak[btg::Engine::lead]);
+        CHECK(onlyOn(bass, btg::Engine::bass) && onlyOn(picked, btg::Engine::bass) && onlyOn(halved, btg::Engine::bass));
+        CHECK(onlyOn(pad, btg::Engine::pad) && onlyOn(lead, btg::Engine::lead));
+        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.1);
+        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / 0.5 - 1) < 1e-3);
+        CHECK(drums.out.peak == 0.0 && percussion.out.peak == 0.0);
+        const Heard song = heard(finger, "{}", -1, true), withNote = heard(finger, "{}", btg::Engine::pad, true), mutedNote = heard(finger, "{}", btg::Engine::pad, true, true);
+        double most = 0.0;
+        for (size_t i = 0; i < song.out.left.size(); ++i) most = std::max(most, static_cast<double>(std::fabs(song.out.left[i] - mutedNote.out.left[i])));
+        std::printf("one note playing: pad %.4f (without the note %.4f), drums %.4f and %.4f, bass %.4f and %.4f; muted note against none: %.3e\n", withNote.peak[btg::Engine::pad],
+                    song.peak[btg::Engine::pad], withNote.peak[btg::Engine::drums], song.peak[btg::Engine::drums], withNote.peak[btg::Engine::bass], song.peak[btg::Engine::bass], most);
+        CHECK(song.peak[btg::Engine::pad] == 0.0f && withNote.peak[btg::Engine::pad] > 0.01f && song.peak[btg::Engine::bass] > 0.01f);
+        CHECK(withNote.peak[btg::Engine::drums] == song.peak[btg::Engine::drums] && withNote.peak[btg::Engine::bass] == song.peak[btg::Engine::bass]);
+        CHECK(most < 1e-6 && song.out.left.size() == mutedNote.out.left.size());
+    }
+    // Task 35a-1, fix round 1: a note while the song stands sounds the same whatever played before: through its layer's effects of the sound in force, with the
+    // sends closed. The bass note with fuzz and the default sends (reverb, room, echo): before any play; after a play and its stop, quiet again; in an engine that
+    // played without fuzz and got it while it stood: the same samples. Without the fuzz it is another sound.
+    {
+        const char* FUZZ = R"({"bass":{"fuzz":0.8}})";
+        const auto standing = [&](const char* sound, bool playedBefore, const char* soundBefore = nullptr) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(soundBefore ? soundBefore : sound);
+            engine.setTrack(track);
+            engine.prepare(rate);
+            btg::Transport t;
+            render(engine, t, 0.1, 480);
+            if (playedBefore) {
+                t.play(64.0, engine.bpm());
+                render(engine, t, 2.0, 480);
+                t.stop();
+                render(engine, t, 6.0, 480); // the stop's fade, the tails, the chains drained: quiet
+            }
+            if (soundBefore) engine.setSound(sound);
+            engine.playNote(btg::Engine::bass);
+            return render(engine, t, 1.5, 480);
+        };
+        const Result first = standing(FUZZ, false), after = standing(FUZZ, true), given = standing(FUZZ, true, "{}"), plain = standing("{}", false);
+        double most = 0.0, apart = 0.0;
+        for (size_t i = 0; i < first.left.size(); ++i) {
+            most = std::max({ most, static_cast<double>(std::fabs(first.left[i] - after.left[i])), static_cast<double>(std::fabs(first.left[i] - given.left[i])),
+                              static_cast<double>(std::fabs(first.right[i] - after.right[i])) });
+            apart = std::max(apart, static_cast<double>(std::fabs(first.left[i] - plain.left[i])));
+        }
+        std::printf("standing note with fuzz: peak %.4f; largest difference after a play, and with the fuzz given while it stood: %.3e; to the note without fuzz %.4f\n",
+                    first.peak, most, apart);
+        CHECK(first.peak > 0.01 && first.finite && most == 0.0 && apart > 0.01);
+    }
+    // Fix round 1: the note sounds on the string voices, without a song (the voices prepared for none) and with a song that lacks its key (the fixture track has no
+    // chords: no chord note of the song holds MIDI 57)
+    {
+        const char* STRINGS = R"({"bass":{"id":"string","variant":"finger"},"chords":{"id":"string","variant":"electric"}})";
+        const auto noteOn = [&](btg::Engine::Layer layer, bool song) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            if (song) engine.setTrack(track);
+            engine.setVoices(STRINGS);
+            engine.prepare(rate);
+            btg::Transport t;
+            render(engine, t, 0.1, 480);
+            for (int l = 0; l <= btg::Engine::layerCount; ++l) engine.takePeak(l);
+            engine.playNote(layer);
+            render(engine, t, 1.5, 480);
+            return engine.takePeak(layer);
+        };
+        const float bassNone = noteOn(btg::Engine::bass, false), chordsNone = noteOn(btg::Engine::chords, false);
+        const float bassSong = noteOn(btg::Engine::bass, true), chordsSong = noteOn(btg::Engine::chords, true);
+        std::printf("note on the string voices: without a song bass %.4f, chords %.4f; with the fixture's song bass %.4f, chords %.4f\n", bassNone, chordsNone, bassSong, chordsSong);
+        CHECK(bassNone > 0.01f && chordsNone > 0.01f && bassSong > 0.01f && chordsSong > 0.01f);
+    }
+    // Fix round 2: the note's buffer is the audition's alone. A song note on the audition's key (bass MIDI 40, velocity 0.8, 0.5 s) that misses its exact
+    // buffer (played at another tempo: its 0.5 s scaled to 1.1 s) falls back as before this task, to the song's own buffer of that key and velocity, never to
+    // the note's (1.2 s, the nearer dur). What "before" gives: the same note at the song's tempo, which finds that buffer exactly (a buffer plays whole at rate 1,
+    // so the tempo changes nothing else): the same samples.
+    {
+        using namespace btg::detail;
+        const auto voice = makeVoice(btg::Engine::bass, "bass/string/finger", nullptr, {}, Timbre {}, rate);
+        PlayEvent e;
+        e.layer = btg::Engine::bass;
+        e.midi = 40;
+        e.vel = 0.8;
+        e.t = 0.0;
+        e.dur = e.durBeats = 0.5;
+        PlaySong song;
+        song.events.push_back(e);
+        song.lengthBeats = 4.0;
+        const auto ready = voice->prepare(song, rate, nullptr);
+        const auto heard = [&](double secondsPerBeat) {
+            auto tones = std::make_unique<Tones>();
+            tones->sr = rate;
+            VoiceState state;
+            state.rng = ready->startRng;
+            ready->play(e, 0, secondsPerBeat, state, *tones);
+            std::vector<float> l(static_cast<size_t>(2 * rate)), r(l.size());
+            for (size_t at = 0; at < l.size(); at += SYNTH_FRAMES)
+                for (SynthTone& t : tones->synth) if (t.active) t.render(&l[at], &r[at], static_cast<int>(std::min<size_t>(SYNTH_FRAMES, l.size() - at)), tones->scratch);
+            return l;
+        };
+        const std::vector<float> exact = heard(1.0), slower = heard(2.2);
+        double most = 0.0, level = 0.0;
+        for (size_t i = 0; i < exact.size(); ++i) { most = std::max(most, static_cast<double>(std::fabs(exact[i] - slower[i]))); level = std::max(level, static_cast<double>(std::fabs(exact[i]))); }
+        std::printf("a song note on the audition's key that misses its buffer: peak %.4f, largest difference to its own buffer %.3e\n", level, most);
+        CHECK(level > 0.01 && most == 0.0);
+    }
+
     // Review Focus 1: a pack that is missing or cut off. Its layer is silent and says which pack and why; the others play.
     {
         btg::Engine engine;
@@ -2359,6 +2531,18 @@ int main(int argc, char** argv) {
             t.play(64.0, e->bpm());
             counted(1.0);
             t.seek(32.0);
+            counted(0.5);
+            t.stop();
+            counted(0.5);
+            // Task 35a-1: notes of playNote standing, after the engine fell quiet (the note wakes it), and playing
+            e->playNote(btg::Engine::chords);
+            counted(0.5);
+            counted(4.0);
+            e->playNote(btg::Engine::bass);
+            counted(0.5);
+            t.play(64.0, e->bpm());
+            counted(0.2);
+            e->playNote(btg::Engine::chords);
             counted(0.5);
             t.stop();
             counted(0.5);

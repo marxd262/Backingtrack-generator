@@ -28,6 +28,8 @@
 
 extern const unsigned char btg_grooves_json[]; // native/core/data/grooves.json, embedded by CMake
 extern const unsigned int btg_grooves_json_size;
+extern const unsigned char btg_sound_json[]; // native/core/data/sound.json, embedded by CMake
+extern const unsigned int btg_sound_json_size;
 
 namespace btg {
 namespace {
@@ -72,6 +74,29 @@ std::vector<std::string> groovesFor(const std::string& key) { // grooves.js: Obj
     return out;
 }
 const Json& jobsFor(const std::string& layer) { return music().at("layers").at(layer).at("jobs"); } // layers.js jobsFor (a layer of LAYER_IDS)
+// sound.json's fine values in its order (tunables.js TUNABLES, then MIX_TUNABLES): key -> name -> { min, max, step, value }
+const Json& tunableTables() { static const Json tables = Json::parse(btg_sound_json, btg_sound_json + btg_sound_json_size).at("tunables"); return tables; }
+// A table of the audition's fine values: mix/timing and mix/art shape the event stream (the web's play() hands them to buildEvents), which the core's
+// generator does not take, so they are none (the controller's ruling, Task 35a-1)
+bool isAuditionTable(const std::string& key) { return key != "mix/timing" && key != "mix/art"; }
+const Json* tunableSpec(const Json& key, const Json& name) { // the spec of a fine value, nullptr for a key or a name that is none
+    if (!key.is_string() || !name.is_string() || !isAuditionTable(key.get<std::string>())) return nullptr;
+    const Json* table = detail::member(tunableTables(), key.get<std::string>());
+    return table != nullptr ? detail::member(*table, name.get<std::string>()) : nullptr;
+}
+// what the audition's slider can send for `spec`: a finite number, on the table's steps from `min` (to the rounding of a decimal step) or outside
+// min and max (then held to them, as tunedValue holds it)
+bool isTunableValue(const Json& spec, const Json& value) {
+    if (!value.is_number() || !std::isfinite(value.get<double>())) return false;
+    const double v = value.get<double>(), min = numberOf(spec.at("min")), max = numberOf(spec.at("max")), k = (v - min) / numberOf(spec.at("step"));
+    return v < min || v > max || std::fabs(k - std::round(k)) < 1e-9;
+}
+// what the player gets: the organ's values (organ-panel.js) with the audition's fine values over them
+Json tuningOf(const Json& organ, const Json& tuned) {
+    Json out = detail::organTuning(organ);
+    for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
+    return out;
+}
 
 // ---------- what the controls can send (session-reference.mjs: int, oneOf, isDraw, isFrom) ----------
 
@@ -382,6 +407,7 @@ struct Step {
     const Json& tree;               // the profiles before the action
     const Json& undo;               // what "Rückgängig" keeps: null or { tree, selection, message }
     Json& last;                     // the last session: null or { parts, bar, at }
+    Json& tuned;                    // the audition's fine values: { key: { name: value } }
     Storage& shell;                 // the shell's storage: reloadProfiles reads it
     const Json& problems;           // state().storage before the action
     Pending pending {};
@@ -631,6 +657,17 @@ const std::map<std::string, Handler>& handlers() {
                 if (detail::jsRound((drive.is_null() ? detail::presetDrive(variant) : numberOf(drive)) * 100) != 0) { x.s["organ"]["drive"] = 0; x.renderOrgan(); }
                 x.s["organ"]["drive"] = nullptr;
             } } },
+        // the audition's fine values (PROTOKOLL.md section 3; the web's render-harness.html, which hands them to its instruments): held beside the state for the app's
+        // run, never stored; a value is held to its table's min and max as tunedValue holds it
+        { "setTunable", { [](const Json&, const Json& a) {
+                const Json* spec = tunableSpec(field(a, "key"), field(a, "name"));
+                return spec != nullptr && isTunableValue(*spec, field(a, "value")); },
+            [](Step& x) {
+                const Json& spec = *tunableSpec(x.a.at("key"), x.a.at("name"));
+                x.tuned[x.a.at("key").get<std::string>()][x.a.at("name").get<std::string>()] = num(std::clamp(numberOf(x.a.at("value")), numberOf(spec.at("min")), numberOf(spec.at("max"))));
+                x.c.sound = true;
+            } } },
+        { "resetTunables", { [](const Json&, const Json&) { return true; }, [](Step& x) { x.tuned = Json::object(); x.c.sound = true; } } },
     };
     return table;
 }
@@ -1141,6 +1178,7 @@ struct Session::Memory {
     Json tree;            // the profiles { items }
     Json undo;            // what "Rückgängig" keeps: null or { tree, selection, message }
     Json last;            // the last session: null or { parts, bar, at }
+    Json tuned = Json::object(); // the audition's fine values { key: { name: value } } (PROTOKOLL.md section 3): beside the state, so nothing that is stored reads them
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
     std::string view;     // what profiles() gives
@@ -1214,6 +1252,12 @@ std::string Session::replaceKey(const std::string& actionJson) {
             const Json& knob = field(a, "knob");
             return oneOf(knob, std::vector<std::string> { "complexity", "loose", "ornaments" }) && isInt(value, 0, 100) ? "setRhythmKnob/" + knob.get<std::string>() : "";
         }
+        if (name == "setTunable") { // one fine value of the audition, set whole (its table's min and max hold it)
+            const Json& key = field(a, "key");
+            const Json& tunable = field(a, "name");
+            const Json* spec = tunableSpec(key, tunable);
+            return spec != nullptr && isTunableValue(*spec, value) ? "setTunable/" + key.get<std::string>() + "/" + tunable.get<std::string>() : "";
+        }
         if (name == "editPart") { // form-ui.js editPart of the selected part with one field
             const Json& f = field(a, "field");
             if (f == "level" && isInt(value, formLimit("levelMin"), formLimit("levelMax"))) return "editPart/level";
@@ -1239,11 +1283,11 @@ Session::Change Session::apply(const std::string& actionJson) {
             if (!handler->second.valid(s, a)) return {};
             if (handler->second.same && handler->second.same(s, a)) return {}; // the value the control shows: the web sends no event
         }
-        Json last = m.last;
+        Json last = m.last, tuned = m.tuned;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
         std::string pushed = detail::organTuning(s.at("organ")).dump();
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, storage_, m.storage };
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -1289,6 +1333,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         const bool window = step.newTree.has_value() || s.at("profiles") != m.state.at("profiles"); // what profiles() shows (undo changes only with the tree)
         m.state = std::move(s);
         m.last = std::move(last);
+        m.tuned = std::move(tuned);
         if (step.newTree) { m.tree = std::move(*step.newTree); m.undo = std::move(*step.newUndo); }
         if (step.reloaded) {
             m.storage["profiles"] = step.reloaded->problem;
@@ -1314,7 +1359,7 @@ std::string Session::track() const {
     } catch (...) { return ""; }
 }
 std::string Session::sound() const { try { return dump(detail::resolveTrackTimbre(memory_->state.at("track"))); } catch (...) { return ""; } }
-std::string Session::tuning() const { try { return dump(detail::organTuning(memory_->state.at("organ"))); } catch (...) { return ""; } }
+std::string Session::tuning() const { try { return dump(tuningOf(memory_->state.at("organ"), memory_->tuned)); } catch (...) { return ""; } }
 std::string Session::state() const {
     try {
         const Memory& m = *memory_;
@@ -1374,12 +1419,32 @@ std::string Session::derived() const {
         // JSON.stringify's text: its numbers as JavaScript writes them (a whole double as 1, not 1.0: the blocks, presetDrive, the knobs)
         Json progression = Json::array();
         for (const Json& b : t.at("bars")) progression.push_back(b.at("chord"));
+        // render-harness.html 175-198 (renderTuning): the table of the voice chosen per layer, where it has one, then the mix tables; per value its spec, the value in
+        // force (tunedValue on tuning()) and whether the audition holds a value of it other than the table's
+        const Json& tuned = memory_->tuned;
+        const detail::Tuning force = detail::parseTuning(dump(tuningOf(s.at("organ"), tuned)));
+        std::vector<std::string> keys;
+        for (const std::string& layer : voiceLayers()) keys.push_back(layer + "/" + voices.at(layer).at("id").get<std::string>() + "/" + voices.at(layer).at("variant").get<std::string>());
+        for (auto it = tunableTables().begin(); it != tunableTables().end(); ++it) if (it.key().rfind("mix/", 0) == 0 && isAuditionTable(it.key())) keys.push_back(it.key());
+        Json tunables = Json::array();
+        for (const std::string& key : keys) {
+            const Json* table = detail::member(tunableTables(), key);
+            if (table == nullptr) continue;
+            Json values = Json::array();
+            for (auto it = table->begin(); it != table->end(); ++it) {
+                const Json& spec = it.value();
+                const Json* held = tuned.contains(key) ? detail::member(tuned.at(key), it.key()) : nullptr;
+                values.push_back(Json::object({ { "name", it.key() }, { "min", spec.at("min") }, { "max", spec.at("max") }, { "step", spec.at("step") }, { "value", spec.at("value") },
+                                                { "now", num(detail::tunedValue(key, it.key(), force)) }, { "changed", held != nullptr && numberOf(*held) != numberOf(spec.at("value")) } }));
+            }
+            tunables.push_back(Json::object({ { "key", key }, { "values", std::move(values) } }));
+        }
         return detail::stringify(Json::object({ { "chordOptions", std::move(options) }, { "wheel", wheelOf(t.at("key"), progression) }, { "tagEffect", std::move(effects) }, { "voices", std::move(voices) },
                                    { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "timbre", detail::resolveTrackTimbre(t) },
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
-                                   { "form", std::move(form) } }));
+                                   { "form", std::move(form) }, { "tunables", std::move(tunables) } }));
     } catch (...) { return ""; }
 }
 
@@ -1811,6 +1876,26 @@ std::string trackView(const std::string& requestJson) {
         }
         return detail::stringify(Json::object({ { "beats", std::move(grid_) }, { "tempo", std::move(tempos) }, { "bars", std::move(barsOut) }, { "changes", std::move(changesOut) },
                                                 { "sections", std::move(partsOut) }, { "legend", std::move(legend) } }));
+    } catch (...) { return ""; }
+}
+
+// PROTOKOLL.md section 3: the audition's export, in sound.json's order and form, so that it lays over that file's entries (the web's page exported every value of the
+// chosen voices as a plain number; after Phase 9 sound.json is the source)
+std::string Session::tunablesFile() const {
+    try {
+        const Json& tuned = memory_->tuned;
+        Json out = Json::object();
+        for (auto key = tunableTables().begin(); key != tunableTables().end(); ++key) {
+            if (!tuned.contains(key.key())) continue;
+            for (auto name = key.value().begin(); name != key.value().end(); ++name) {
+                const Json* held = detail::member(tuned.at(key.key()), name.key());
+                if (held == nullptr || numberOf(*held) == numberOf(name.value().at("value"))) continue;
+                Json spec = name.value();
+                spec["value"] = *held;
+                out[key.key()][name.key()] = std::move(spec);
+            }
+        }
+        return detail::stringify(out, 2);
     } catch (...) { return ""; }
 }
 

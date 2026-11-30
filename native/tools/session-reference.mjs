@@ -59,6 +59,7 @@ const { VOICES, VOICE_LAYERS, completeVoices, setAllVoices, voiceKind, usesTimbr
 const { LAYER_IDS, jobsFor, completeJobs } = await load('core/layers.js');
 const { DEFAULT_TIMBRE, resolveTrackTimbre } = await load('core/timbre.js');
 const { MIX_NAMES } = await load('audio/mix.js');
+const { TUNABLES, MIX_TUNABLES, tunedValue } = await load('audio/voices/tunables.js');
 const { validateTrack } = await load('index.js');
 
 const initial = structuredClone(state); // the literal of state.js 58-90 as loaded (its seed is replaced by start's variant)
@@ -990,6 +991,15 @@ export function derived() {
         limits: limits(form, i), maxBars: Math.min(FORM_LIMITS.bars, FORM_LIMITS.length - (total - s.bars)),
       })),
     } : null,
+    // render-harness.html 175-198 (renderTuning, a developer page of one inline script: a transcription): the table of the voice chosen per layer, where it has one,
+    // then the mix tables but mix/timing and mix/art (ruled against the web, Task 35a-1: they shape the event stream, which the core's generator does not take them
+    // for); per value its spec, the value in force (tunedValue on what the player gets) and whether the audition changed it. The web's generator has no audition: no
+    // fine value of its own, so the organ's values alone are in force and nothing is changed (the core's own cases: test_logic.cpp, "tunables")
+    tunables: [...VOICE_LAYERS.map((layer) => `${layer}/${voices[layer].id}/${voices[layer].variant}`), ...Object.keys(MIX_TUNABLES).filter((key) => key !== 'mix/timing' && key !== 'mix/art')]
+      .filter((key) => TUNABLES[key] ?? MIX_TUNABLES[key])
+      .map((key) => ({ key, values: Object.entries(TUNABLES[key] ?? MIX_TUNABLES[key]).map(([name, spec]) => ({
+        name, min: spec.min, max: spec.max, step: spec.step, value: spec.value, now: tunedValue(key, name, organTuning(state.organ)), changed: false,
+      })) })),
   }));
 }
 /** The constants the page lists and labels (PROTOKOLL.md section 4, tables()); of VOICES, CHORDS and STYLE_PRESETS the fields the page reads. */

@@ -38,6 +38,7 @@ struct Key {
 struct Buffers {
     std::vector<Key> keys;
     std::vector<std::vector<float>> data;
+    std::vector<float> note; // Engine::playNote's note: apart from the song's, so that no song note falls back to it
 };
 
 int durStepOf(double dur) { return static_cast<int>(jsRound(std::min(MAX_DUR, std::max(0.05, dur)) * 20)); } // 43
@@ -57,28 +58,32 @@ public:
         // the web plays at the note's time: the engine triggers a glide (slideIn, scoop; only the sampler glides) its lead earlier. At the
         // song's tempo the note's dur is the event's own seconds, as the web's (the beats round); at another tempo the web's dur / rate.
         const double lead = e.leadBeats * secondsPerBeat, scaled = (e.durBeats - e.leadBeats) * secondsPerBeat;
-        const int durStep = durStepOf(std::fabs(scaled - e.dur) < 1e-9 ? e.dur : scaled);
-        const int velStep = velStepOf(e.vel);
-        uint8_t& turns = state.turns[e.midi & 127][velStep]; // 46 to 48
-        const int turn = turns;
-        turns = static_cast<uint8_t>((turn + 1) % ROUND_ROBIN);
-        // 49, 50: the prepared buffer. shortcut: a key the set does not hold (a start elsewhere than bar 0, a loop's later lap whose turn has
-        // none, a live tempo other than the song's) plays the buffer of the same midi and velocity step with the nearest dur, any turn
-        // (ruling 11): the laps after the first replay the first one's buffers, another tempo the song's tempo's; prepare per start bar, lap
-        // or tempo when such a play must sound as the web's.
-        const std::vector<Key>& keys = buffers->keys;
-        const Key want { e.midi, velStep, durStep, turn };
-        auto found = std::lower_bound(keys.begin(), keys.end(), want);
-        if (found != keys.end() && *found == want) ++exactFound;
-        else {
-            const auto from = std::lower_bound(keys.begin(), keys.end(), Key { e.midi, velStep, INT_MIN, INT_MIN });
-            const auto to = std::upper_bound(from, keys.end(), Key { e.midi, velStep, INT_MAX, INT_MAX });
-            if (from == to) { ++noneFound; return; }
-            found = std::lower_bound(from, to, Key { e.midi, velStep, durStep, INT_MIN }); // the shortest dur from durStep on
-            if (found == to || (found != from && durStep - std::prev(found)->dur < found->dur - durStep)) found = std::prev(found);
-            ++(found->dur == durStep ? turnFound : durFound);
+        const std::vector<float>* chosen = &buffers->note; // Engine::playNote's note (the one event whose time is NaN): its own buffer, no turn moved on
+        if (!std::isnan(e.t)) {
+            const int durStep = durStepOf(std::fabs(scaled - e.dur) < 1e-9 ? e.dur : scaled);
+            const int velStep = velStepOf(e.vel);
+            uint8_t& turns = state.turns[e.midi & 127][velStep]; // 46 to 48
+            const int turn = turns;
+            turns = static_cast<uint8_t>((turn + 1) % ROUND_ROBIN);
+            // 49, 50: the prepared buffer. shortcut: a key the set does not hold (a start elsewhere than bar 0, a loop's later lap whose turn has
+            // none, a live tempo other than the song's) plays the buffer of the same midi and velocity step with the nearest dur, any turn
+            // (ruling 11): the laps after the first replay the first one's buffers, another tempo the song's tempo's; prepare per start bar, lap
+            // or tempo when such a play must sound as the web's.
+            const std::vector<Key>& keys = buffers->keys;
+            const Key want { e.midi, velStep, durStep, turn };
+            auto found = std::lower_bound(keys.begin(), keys.end(), want);
+            if (found != keys.end() && *found == want) ++exactFound;
+            else {
+                const auto from = std::lower_bound(keys.begin(), keys.end(), Key { e.midi, velStep, INT_MIN, INT_MIN });
+                const auto to = std::upper_bound(from, keys.end(), Key { e.midi, velStep, INT_MAX, INT_MAX });
+                if (from == to) { ++noneFound; return; }
+                found = std::lower_bound(from, to, Key { e.midi, velStep, durStep, INT_MIN }); // the shortest dur from durStep on
+                if (found == to || (found != from && durStep - std::prev(found)->dur < found->dur - durStep)) found = std::prev(found);
+                ++(found->dur == durStep ? turnFound : durFound);
+            }
+            chosen = &buffers->data[static_cast<size_t>(found - keys.begin())];
         }
-        const std::vector<float>& data = buffers->data[static_cast<size_t>(found - keys.begin())];
+        const std::vector<float>& data = *chosen;
         // 63 to 71: the chords strum the tones of one song time (e.t), in the events' order
         double later = 0.0;
         if (layer == Engine::chords) {
@@ -131,7 +136,12 @@ public:
             const auto seed = static_cast<uint32_t>(std::floor(rng.next() * 2147483648.0)); // 52: drawn on a miss only
             cache.emplace(key, renderString(e->midi, dur + 0.3, dur, static_cast<double>(velStep) / VEL_STEPS, sampleRate, seed, params));
         }
+        // Engine::playNote's note (bass MIDI 40, chords 57; 1.2 s, velocity 0.8), apart from the song's buffers and with a seed of its own, so that the
+        // song's lookup and seeds stay as they are: the audition's note sounds with any song and without one
         auto set = std::make_shared<Buffers>();
+        const Key note { layer == Engine::bass ? 40 : 57, velStepOf(0.8), durStepOf(1.2), 0 };
+        const auto seed = static_cast<uint32_t>(std::floor(startRng.fork("note").next() * 2147483648.0));
+        set->note = renderString(note.midi, note.dur / 20.0 + 0.3, note.dur / 20.0, static_cast<double>(note.vel) / VEL_STEPS, sampleRate, seed, params);
         for (auto& [key, data] : cache) {
             set->keys.push_back(key);
             set->data.push_back(std::move(data));

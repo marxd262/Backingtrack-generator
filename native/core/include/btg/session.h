@@ -36,7 +36,7 @@ public:
     Change apply(const std::string& actionJson);   // never throws; an action that is not valid changes nothing
     // The key of an action whose effect a newer action with the same key replaces whole, empty for every other action (native/PROTOKOLL.md section 7,
     // "Was ein Schritt kostet": one knob's value; setTimbre of a group's field, setRhythmKnob of a knob, editPart of the selected part's level, density
-    // or transition). On any state: an action with a key and directly after it a newer one with the same key give what the newer alone gives: state(),
+    // or transition, setTunable of a fine value). On any state: an action with a key and directly after it a newer one with the same key give what the newer alone gives: state(),
     // track(), sound(), tuning(), profiles(), the newer's flags, every stored text (btg_logic_tests holds it on the states of its sequences). Not with
     // another action between (leaving out the first would change the order of the timbre's fields). The shell drops a queued action whose next one has
     // its key. Never throws.
@@ -44,7 +44,7 @@ public:
     // The accessors never throw; each gives an empty text if something unexpected throws (none is known: an allocation that fails), and the caller keeps what it had.
     std::string track() const;                     // for Engine::setTrack: every layer on, as the web hands its player; the mutes are state().track.layers, for Engine::setMuted
     std::string sound() const;                     // for Engine::setSound
-    std::string tuning() const;                    // for Engine::setTuning
+    std::string tuning() const;                    // for Engine::setTuning: the organ's values with the audition's fine values over them (PROTOKOLL.md section 3)
     std::string state() const;                     // everything the page shows but the profile window and what depends on the playback's position
     std::string profiles() const;                  // the profile window (PROTOKOLL.md section 4); built when an action changes it, not per call
     // what the building blocks show that follows from the state alone (the chord options, the wheel, the words' effects, the voices, the knobs, the strip ...: PROTOKOLL.md
@@ -57,6 +57,9 @@ public:
     // the text of the file that "Als Datei" gives for the row `key` of the profile window (PROTOKOLL.md section 3); `name` is the file's name for the session, a factory
     // profile and "mine"; empty for a key without a row and for an empty folder
     std::string exportFile(const std::string& key, const std::string& name) const;
+    // the audition's export (PROTOKOLL.md section 3): exactly the fine values set and other than their table's, in the form and order of sound.json's
+    // tunables ({ key: { name: { min, max, step, value } } }, the value the new one), JSON.stringify(…, null, 2); "{}" when there is none
+    std::string tunablesFile() const;
 
 private:
     struct Memory; // the state, the tree of profiles, what "undo" keeps, the last session (session.cpp)

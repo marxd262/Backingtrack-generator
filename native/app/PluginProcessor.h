@@ -87,6 +87,7 @@ public:
     std::optional<Lanes> lanesNow() const; // any thread: the last lanes built
     std::optional<std::string> positionNow (double beats); // any thread: position(beats), nothing when the session's lock is held (the caller never waits)
     std::string exportNow (const std::string& key, const std::string& name) const; // any thread: Session::exportFile
+    std::string tunablesNow() const; // any thread: Session::tunablesFile
     std::atomic<bool> sessionPlays { false }; // the transport's last start was the session's song
 
 private:
