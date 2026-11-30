@@ -30,6 +30,13 @@
 //     So the sets through a 4x stage (any fuzz or distortion knob above 0, at the start or in a change) take the browser's own spread of
 //     their kind with a margin of 1.5: fuzz 4.5e-4 per sample and 0.007 dB per window, distortion 1.6e-4 and 0.021 dB, all three 4.2e-4 and
 //     0.035 dB. Without fuzz and distortion (overdrive only, 2x) nothing is left to explain and the tight limit holds.
+//     Task FX: since the fuzz has its input gain (fxChainParams fuzzInput), a fuzz behind the overdrive is driven harder than the fuzz
+//     alone, and the browser's own spread grows with it. Measured the same way (the browser against itself over the seven phases) on
+//     "fuzz 1 overdrive 1" of lead, chords, bass and pad: residual(k) - residual(0) is at most 2.3e-4 in a sample (bass) and the windows
+//     move by up to 0.0119 dB (lead; chords 0.0117, bass 0.0079, pad 0.0036), against 0.0046 dB on the fuzz alone in the same run. So a
+//     set with fuzz and overdrive and no distortion is a kind of its own, "driven": 1.5 times 2.3e-4 = 3.5e-4 per sample and 1.5 times
+//     0.0119 = 0.018 dB per window. The fuzz alone keeps its limit. The driven sets' "(2x exact)" twins are
+//     bit-identical (at most 6e-38), so the core computes the web's chain there too.
 //   in time: the creation fade and the bias ramp on signal from frame 0 ("now"); the first loud chord 0.15 s after the build, as in the app
 //     since the transport has a lead ("lead"; the browser's source starts at 0.15 s, so the chain's input is silent, nothing feeding it, until
 //     then, the core is given the zeros); a chain built by set(..., false) while sound runs (the lazy fade); knobs changed in the middle of
@@ -71,7 +78,8 @@
 //     browser's chain with an ideal LFO bit for bit, so a difference of a plain set is the browser's chain with its own oscillators against
 //     its chain with an ideal LFO. A kind's limit is a ceiling for sets far below it: chorus 0.3 (3.5e-5 against 1.4e-4), "vibrato then
 //     chorus" (5.5e-5) and "then all 0" (3.1e-6) against 3.6e-4. The two series sets are each 1.5 times their own measurement, chords all three
-//     0.5 with both 0.5 (9.1e-5, 0.0013 dB, also the 4x stages' residual of the distortion chain) 1.4e-4 and 0.002 dB, bass overdrive 0.3
+//     0.5 with both 0.5 (9.3e-5, 0.0026 dB since Task FX's input gain drives its fuzz harder, before that 9.1e-5 and 0.0013 dB; also the 4x
+//     stages' residual of the distortion chain) 1.4e-4 and 0.004 dB, bass overdrive 0.3
 //     with vibrato 1 (3.6e-4, 0.0001 dB) 5.5e-4 and 0.0005 dB; that is not ruling H (no spread over shifted inputs was run, and the reason
 //     for the bass's larger value, a larger change per frame behind the clipping overdrive, was not measured). The proof there is the
 //     "(2x exact) (ideal LFO)" twins at 1e-6. What the twins cannot prove: that the page's LFO model equals Chromium's oscillator (the plain
@@ -126,11 +134,12 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
 
 const knobs = (fuzz = 0, overdrive = 0, distortion = 0) => ({ fuzz, overdrive, distortion });
 // a set goes through a 4x stage when one of its knobs, at the start or in a change, has fuzz or distortion above 0; its kind is fuzz,
-// distortion, or all three (both, wherever they are) and brings its limits (see the head of this file)
-const FOUR_X = { fuzz: [4.5e-4, 0.007], distortion: [1.6e-4, 0.021], all: [4.2e-4, 0.035] };
+// driven (the fuzz behind the overdrive), distortion, or all three (both, wherever they are) and brings its limits (see the head of this file)
+const FOUR_X = { fuzz: [4.5e-4, 0.007], driven: [3.5e-4, 0.018], distortion: [1.6e-4, 0.021], all: [4.2e-4, 0.035] };
 const guitar = (name, layer, knob, extra = {}) => {
   const all = [knob, ...(extra.changes ?? []).map((c) => c.knob)], fuzz = all.some((k) => k.fuzz > 0), distortion = all.some((k) => k.distortion > 0);
-  const [limit, windows] = fuzz || distortion ? FOUR_X[fuzz && distortion ? 'all' : fuzz ? 'fuzz' : 'distortion'] : [1e-6, 0.001];
+  const driven = all.some((k) => k.fuzz > 0 && k.overdrive > 0);
+  const [limit, windows] = fuzz || distortion ? FOUR_X[fuzz && distortion ? 'all' : driven ? 'driven' : fuzz ? 'fuzz' : 'distortion'] : [1e-6, 0.001];
   return { name: `guitar ${name}`, rate: 48000, kind: 'guitar', layer, knob, limit, windows, signal: 'standard', ...extra };
 };
 const MID = 43136; // frame 337 * 128 (0.899 s): the first loud chord is sounding
@@ -145,9 +154,14 @@ const BASE = [
   guitar('bass all 0.5', 'bass', knobs(0.5, 0.5, 0.5)),
   guitar('chords all 0.5 44.1 kHz', 'chords', knobs(0.5, 0.5, 0.5), { rate: 44100 }),
   guitar('chords all 0.5 96 kHz', 'chords', knobs(0.5, 0.5, 0.5), { rate: 96000 }),
-  // Task 32g: the lead with fuzz and overdrive at 1 is silent in the web's chain too (the overdrive's output stays below the fuzz's bias, the
-  // Fuzz Face curve sits at its end and the 35 Hz highpass takes that constant away); at fuzz 0.5 its level is falling
-  guitar('lead fuzz 1 overdrive 1', 'lead', knobs(1, 1)), guitar('lead fuzz 0.5 overdrive 1', 'lead', knobs(0.5, 1)),
+  // Task 32g: the lead with fuzz and overdrive at 1 was silent in web and core alike (the overdrive's output stayed below the fuzz's bias);
+  // since Task FX the fuzz's input gain (fxChainParams fuzzInput) brings it back to the level the bias was made for. A comparison of web
+  // and core alone passes a layer silent in both, so these sets and the next carry a floor (`floor`, judged below): web and core each sound
+  // in the -1 dBFS chord at no more than 6 dB under the quieter of the web's single stages at the same amounts
+  guitar('lead fuzz 1 overdrive 1', 'lead', knobs(1, 1), { floor: true }), guitar('lead fuzz 0.5 overdrive 1', 'lead', knobs(0.5, 1), { floor: true }),
+  // Task FX: the fuzz behind another stage on each layer (the fuzz's input gain above 1)
+  ...['bass', 'chords', 'pad'].map((layer) => guitar(`${layer} fuzz 1 overdrive 1`, layer, knobs(1, 1), { floor: true })),
+  ...['bass', 'chords', 'pad', 'lead'].map((layer) => guitar(`${layer} fuzz 1 distortion 0.25`, layer, knobs(1, 0, 0.25), { floor: true })),
 ];
 const all = knobs(0.5, 0.5, 0.5), off = knobs();
 const TIME = [
@@ -187,7 +201,7 @@ const MOD_TIME = [
 ];
 // a distortion chain into a modulation chain: the limits of a set are 1.5 times its own measured spread (head of this file)
 const series = (name, layer, knob, limit, windows) => ({ name: `series ${name}`, rate: 48000, kind: 'series', layer, knob, limit, windows, signal: 'standard' });
-const SERIES = [series('chords all 0.5 and both 0.5', 'chords', { fuzz: 0.5, overdrive: 0.5, distortion: 0.5, ...vc(0.5, 0.5) }, 1.4e-4, 0.002),
+const SERIES = [series('chords all 0.5 and both 0.5', 'chords', { fuzz: 0.5, overdrive: 0.5, distortion: 0.5, ...vc(0.5, 0.5) }, 1.4e-4, 0.004),
   series('bass overdrive 0.3 and vibrato 1', 'bass', { fuzz: 0, overdrive: 0.3, distortion: 0, ...vc(1, 0) }, 5.5e-4, 5e-4)];
 // Task 20b: the chains in two channels (the head of this file); the limits are those of each set's mono kind, through the chorus times
 // what the panner's formula for a stereo input adds to a copy's kept side
@@ -354,6 +368,7 @@ try {
   });
   await page.goto('http://btg.local/ui/credits.html'); // any page of the origin, for the module imports
   let live = null; // the curves of the live nodes, for the shaper sets
+  const alone = {}; // the floors' reference levels (dBFS): a single stage by layer, knobs and twin
   const POINTS = 16385, NAMES = ['soft', 'hard', 'fuzz', 'muff'];
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7); // a substring of the set names, for working on one set
   for (const set of SETS) {
@@ -422,10 +437,25 @@ try {
       dryOk = !NONE ? w === 0 && c === 0 : true;
       dry = `  dry again from ${(set.dryFrom / rate).toFixed(3)} s: web ${w.toExponential(1)} core ${c.toExponential(1)}`;
     }
+    // Task FX, the floor (the sets with the fuzz behind another stage): the level in the -1 dBFS chord, from 0.1 s into it, of the web's
+    // output and of the core's, each at most 6 dB under the quieter of the web's single stages at the same amounts (the fuzz alone and the
+    // other stage alone, each rendered once per layer, amount and twin). Not the fuzz alone only: on this chord the overdrive 1 alone lies
+    // far under it (lead 24 dB, chords 18, pad 17, bass 10), and the sound with both lies under it too (bass 14 dB, lead 8), above the overdrive
+    let floor = '', floorOk = true;
+    if (set.floor) {
+      const s = segments.findIndex(([, k, d]) => k === 'chord' && d === -1), from = starts[s] + Math.round(0.1 * rate), to = starts[s + 1];
+      const level = (x) => { let q = 0; for (let i = from; i < to; i++) q += x[i] * x[i]; return 10 * Math.log10(Math.max(q / (to - from), 1e-30)); };
+      const single = async (knob) => (alone[`${set.layer} ${JSON.stringify(knob)} ${set.two ?? ''}`] ??= level(f32(Buffer.from((await renderWeb(page, { ...set, knob }, [samples], null)).left, 'base64'))));
+      const { fuzz, overdrive, distortion } = set.knob;
+      const quieter = Math.min(await single(knobs(fuzz)), ...(overdrive ? [await single(knobs(0, overdrive))] : []), ...(distortion ? [await single(knobs(0, 0, distortion))] : []));
+      const [w, c] = [level(webs[0]), level(cores[0])];
+      floorOk = w >= quieter - 6 && c >= quieter - 6;
+      floor = `  level in the -1 dBFS chord: web ${w.toFixed(1)} core ${c.toFixed(1)} dBFS, quieter single stage ${quieter.toFixed(1)}, floor ${(quieter - 6).toFixed(1)}${floorOk ? '' : ' UNDER THE FLOOR'}`;
+    }
     const segment = starts.findLastIndex((s) => s <= at), [, what, db] = segments[segment];
-    const pass = largest <= limit && windows <= set.windows && dryOk;
+    const pass = largest <= limit && windows <= set.windows && dryOk && floorOk;
     failed ||= !pass;
-    console.log(`${name}  max difference ${largest.toExponential(1)}  windows ${windows.toFixed(4)} dB${set.windows === Infinity ? ' (not judged)' : ''}  at ${(at / rate).toFixed(3)} s${twoSides ? ` ${side ? 'right' : 'left'}` : ''} (${what}${db === undefined ? '' : ` ${db} dBFS`}, web ${web[at].toExponential(3)} core ${core[at].toExponential(3)})${dry}  ${pass ? 'PASS' : 'FAIL'}`);
+    console.log(`${name}  max difference ${largest.toExponential(1)}  windows ${windows.toFixed(4)} dB${set.windows === Infinity ? ' (not judged)' : ''}  at ${(at / rate).toFixed(3)} s${twoSides ? ` ${side ? 'right' : 'left'}` : ''} (${what}${db === undefined ? '' : ` ${db} dBFS`}, web ${web[at].toExponential(3)} core ${core[at].toExponential(3)})${dry}${floor}  ${pass ? 'PASS' : 'FAIL'}`);
   }
 } finally {
   await browser.close();

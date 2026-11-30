@@ -21,7 +21,9 @@ double lin(double x, double lo, double mid, double hi) { return x < 0.5 ? lo + (
 // fx-params.js
 double num(double x) { return std::isfinite(x) ? std::min(1.0, std::max(0.0, x)) : 0.0; }
 double db(double x) { return std::pow(10.0, x / 20); }
-const double OD_MAKEUP = 0.19, DIST_MAKEUP = 0.055, FUZZ_MAKEUP = 0.113;
+const double OD_MAKEUP = 0.19, DIST_MAKEUP = 0.055, FUZZ_MAKEUP = 0.113, NOMINAL = 0.15;
+// Math.tanh(2.5 * NOMINAL) as V8 computes it, written out so that no platform's tanh moves its last bit
+const double OD_AT_NOMINAL = 0.35835739835078595;
 double mix(double a) { return std::min(1.0, 8 * a); }
 
 } // namespace
@@ -180,8 +182,12 @@ FxChainParams fxChainParams(double fuzz, double overdrive, double distortion, En
     p.active = f > 0 || o > 0 || d > 0;
     p.od = { mix(o), db(30 * o), OD_MAKEUP * fx.trim.od * std::pow(db(30 * o) / 3, -fx.odSlope) };
     p.dist = { mix(d), db(50 * d), DIST_MAKEUP * fx.trim.dist };
+    // the peak level the overdrive and the distortion leave the fuzz (input NOMINAL); fuzzInput brings it back to NOMINAL, its bias's level
+    const double odLevel = (1 - p.od.mix) * NOMINAL + p.od.mix * p.od.makeup * OD_AT_NOMINAL;
+    const double level = (1 - p.dist.mix) * odLevel + p.dist.mix * p.dist.makeup * std::min(1.0, p.dist.drive * odLevel / 0.1);
     p.fuzz = { mix(f), db(6 + 40 * f), FUZZ_MAKEUP * fx.trim.fuzz };
     p.cab = mix(std::max(std::max(f, o), d));
+    p.fuzzInput = NOMINAL / level;
     return p;
 }
 

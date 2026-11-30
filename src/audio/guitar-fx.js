@@ -53,7 +53,7 @@ export function createGuitarFx(ctx, layer, destination) {
   const shaper = (name, oversample) => { const s = ctx.createWaveShaper(); s.curve = curve(name); s.oversample = oversample; return s; };
   const series = (...nodes) => nodes.reduce((a, b) => { a.connect(b); return b; });
 
-  let chain = null; // { wetOut, stages: {od, dist, fuzz}, cabDry, cabWet }
+  let chain = null; // { wetOut, stages: {od, dist, fuzz}, fuzzIn, cabDry, cabWet }
   const sources = []; // laufende Quellen, dispose hält sie an
   let disposed = false;
 
@@ -89,7 +89,9 @@ export function createGuitarFx(ctx, layer, destination) {
       return drive;
     });
 
-    // Fuzz: Fuzz-Face-Stufe, Hochpass gegen den Gleichanteil, Big-Muff-Stufe, dann dessen Klangregelung (Tief- plus Hochpass, Mittensenke)
+    // Fuzz: Fuzz-Face-Stufe, Hochpass gegen den Gleichanteil, Big-Muff-Stufe, dann dessen Klangregelung (Tief- plus Hochpass, Mittensenke).
+    // fuzzIn hebt das Signal vor der Vorspannung auf den Pegel, für den sie gemacht ist (fxChainParams: fuzzInput)
+    const fuzzIn = gain(1);
     const fuzz = stage(dist.out, (from, makeup) => {
       const drive = gain(1);
       // Vorspannung vor der Verstärkung (Fuzz Face): ein fester Bruchteil des Eingangspegels verschiebt die Nulldurchgänge, egal wie
@@ -100,7 +102,7 @@ export function createGuitarFx(ctx, layer, destination) {
       bias.connect(drive);
       bias.start();
       sources.push(bias);
-      const muff = series(from, drive, shaper('fuzz', '4x'), filter('highpass', 35), gain(1.5), shaper('muff', '2x'));
+      const muff = series(from, fuzzIn, drive, shaper('fuzz', '4x'), filter('highpass', 35), gain(1.5), shaper('muff', '2x'));
       series(muff, filter('lowpass', profile.toneHz), gain(0.7), makeup);
       series(muff, filter('highpass', profile.toneHz), gain(0.6), makeup);
       return drive;
@@ -115,7 +117,7 @@ export function createGuitarFx(ctx, layer, destination) {
       filter('lowpass', profile.cabLp), filter('lowpass', profile.cabLp * 1.2), cabWet);
     series(cabOut, gain(1 / profile.ref), wetOut);
 
-    chain = { wetOut, stages: { od, dist, fuzz }, cabDry, cabWet };
+    chain = { wetOut, stages: { od, dist, fuzz }, fuzzIn, cabDry, cabWet };
   };
 
   return {
@@ -148,6 +150,7 @@ export function createGuitarFx(ctx, layer, destination) {
         to(s.drive.gain, v.drive, name === 'fuzz' ? { tc: FUZZ_DRIVE_TC } : undefined);
         to(s.makeup.gain, v.makeup);
       }
+      to(chain.fuzzIn.gain, p.fuzzInput);
       to(chain.cabDry.gain, 1 - p.cab);
       to(chain.cabWet.gain, p.cab);
     },

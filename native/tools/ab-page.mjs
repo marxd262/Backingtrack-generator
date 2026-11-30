@@ -6,7 +6,8 @@
 // Both files of a pair play through Web Audio from one clock (two sources started at the same context time and offset, each
 // through its own gain); A/B is a 50 ms cross-fade of the two gains, which always add up to 1. Two <audio> elements had two clocks.
 // Pairs whose name is in none of the case files (native/tools/sound-cases/*.json) are listed last, as older runs. A folder of ab-quirks.mjs
-// (<name>-mit.wav and <name>-ohne.wav: the core with and without the browser's oddities) gets those labels, and a LIESMICH.txt is shown.
+// (<name>-mit.wav and <name>-ohne.wav: the core with and without the browser's oddities) gets those labels, one of ab-fuzz.mjs
+// (<name>-vorher.wav and <name>-nachher.wav) its own, and a LIESMICH.txt is shown.
 // sound-compare.mjs calls writeAbPage(folder) at the end of every run of cases.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFile, readFileSync, writeFileSync } from 'node:fs';
@@ -21,8 +22,12 @@ const repo = resolve(dirname(here), '../..');
 export function writeAbPage(folder) {
   const files = new Set(readdirSync(folder));
   // the set of ab-quirks.mjs holds <name>-mit.wav and <name>-ohne.wav (the core with and without the browser's oddities): its own labels
-  const quirks = [...files].some((f) => f.endsWith('-mit.wav'));
-  const [fileA, fileB] = quirks ? ['mit', 'ohne'] : ['web', 'nativ'], [labelA, labelB] = quirks ? ['Mit', 'Ohne'] : ['Web', 'Nativ'];
+  // the set of ab-fuzz.mjs holds <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change of the sound); both sets list
+  // their pairs by layer and bring a LIESMICH.txt
+  const before = [...files].some((f) => f.endsWith('-vorher.wav'));
+  const quirks = before || [...files].some((f) => f.endsWith('-mit.wav'));
+  const [fileA, fileB] = before ? ['vorher', 'nachher'] : quirks ? ['mit', 'ohne'] : ['web', 'nativ'];
+  const [labelA, labelB] = before ? ['Vorher', 'Nachher'] : quirks ? ['Mit', 'Ohne'] : ['Web', 'Nativ'];
   const names = [...files].filter((f) => f.endsWith(`-${fileA}.wav`)).map((f) => f.slice(0, -`-${fileA}.wav`.length))
     .filter((n) => /^[\w.-]+$/.test(n) && files.has(`${n}-${fileB}.wav`)).sort();
   if (!names.length) throw new Error(`no pairs <name>-${fileA}.wav / <name>-${fileB}.wav in ${folder}`);
@@ -48,7 +53,7 @@ export function writeAbPage(folder) {
 
   const page = join(folder, 'index.html');
   // String.raw: the page's script keeps its backslashes; it uses no backticks and no dollar-brace of its own
-  writeFileSync(page, String.raw`<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${quirks ? 'A/B: mit und ohne die Eigenheiten des Browsers' : 'A/B: Web gegen nativ'}</title>
+  writeFileSync(page, String.raw`<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${before ? 'A/B: vorher und nachher' : quirks ? 'A/B: mit und ohne die Eigenheiten des Browsers' : 'A/B: Web gegen nativ'}</title>
 <style>
 body{font:16px system-ui;max-width:900px;margin:24px auto;padding:0 16px}
 #now{font-size:96px;font-weight:700;margin:8px 0;line-height:1}
@@ -70,7 +75,7 @@ button.file[aria-current=true]{background:#18a2a6;color:#111;border-color:#18a2a
 <p id="msg" role="status"></p>
 <p id="folder" hidden><button id="folder-btn">Ordner mit den Hörproben wählen</button><input id="folder-input" type="file" webkitdirectory hidden>
 <span id="folder-why">Aus einer geöffneten Datei darf die Seite ihre Nachbardateien nicht selbst lesen, deshalb dieser Schritt. Ohne ihn geht es mit ab-open.cmd im selben Ordner (Doppelklick).</span></p>
-<p class="keys">${quirks ? 'A = mit den Eigenheiten des Browsers (der heutige Klang), B = ohne sie.' : 'A = Web-Version, B = nativer Kern.'} Beide Dateien laufen aus einer Uhr im Gleichschritt; Umschalten blendet an derselben Stelle in 50 ms über, die beiden Lautstärken ergeben zusammen immer 1. <span id="time"></span></p>
+<p class="keys">${before ? 'A = der Klang vor der Änderung, B = der Klang danach.' : quirks ? 'A = mit den Eigenheiten des Browsers (der heutige Klang), B = ohne sie.' : 'A = Web-Version, B = nativer Kern.'} Beide Dateien laufen aus einer Uhr im Gleichschritt; Umschalten blendet an derselben Stelle in 50 ms über, die beiden Lautstärken ergeben zusammen immer 1. <span id="time"></span></p>
 ${list}${readme}
 <script>
 const $ = (id) => document.getElementById(id);

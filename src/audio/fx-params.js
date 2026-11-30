@@ -32,15 +32,25 @@ export const LAYER_FX = Object.freeze({
  * Kettenparameter aus { fuzz, overdrive, distortion } (fehlende oder ungültige Werte zählen 0, begrenzt auf 0..1).
  *  - je Stufe (od, dist, fuzz): mix 0..1 (0 = Stufe umgangen), drive = Verstärkung vor der Kappung, makeup = Pegelausgleich danach (für `layer`)
  *  - cab: Anteil der Box am Ausgang (0 = sauberer Durchgang), active: irgendein Regler über 0
+ *  - fuzzInput: Verstärkung vor dem Fuzz (ohne Vorspannung), gleicht den Pegelausgleich der Stufen davor aus
  */
 export function fxChainParams({ fuzz, overdrive, distortion } = {}, layer = 'chords') {
   const f = num(fuzz), o = num(overdrive), d = num(distortion);
   const { trim, odSlope } = LAYER_FX[layer];
+  const od = { mix: mix(o), drive: db(30 * o), makeup: OD_MAKEUP * trim.od * (db(30 * o) / 3) ** -odSlope };
+  const dist = { mix: mix(d), drive: db(50 * d), makeup: DIST_MAKEUP * trim.dist };
+  // Spitzenpegel, den Overdrive und Distortion dem Fuzz hinterlassen (Eingang NOMINAL): der Overdrive als sein sauberer Weg durch die
+  // weiche Kennlinie, die Distortion bis zu ihrem Knie (0.1) linear, darüber 1; jeweils mal Pegelausgleich, die Umgehung trägt den Rest
+  const odLevel = (1 - od.mix) * NOMINAL + od.mix * od.makeup * Math.tanh(2.5 * NOMINAL);
+  const level = (1 - dist.mix) * odLevel + dist.mix * dist.makeup * Math.min(1, dist.drive * odLevel / 0.1);
   return {
     active: f > 0 || o > 0 || d > 0,
-    od: { mix: mix(o), drive: db(30 * o), makeup: OD_MAKEUP * trim.od * (db(30 * o) / 3) ** -odSlope },
-    dist: { mix: mix(d), drive: db(50 * d), makeup: DIST_MAKEUP * trim.dist },
+    od,
+    dist,
     fuzz: { mix: mix(f), drive: db(6 + 40 * f), makeup: FUZZ_MAKEUP * trim.fuzz },
     cab: mix(Math.max(f, o, d)),
+    // Eingangsverstärkung des Fuzz: bringt das Signal hinter den anderen Stufen wieder auf NOMINAL, für das seine Vorspannung gemacht ist
+    // (sonst liegt es ganz unter ihr und die Schicht verstummt); ohne Overdrive und Distortion genau 1
+    fuzzInput: NOMINAL / level,
   };
 }

@@ -104,7 +104,7 @@ private:
     double rate_ = 48000.0;
     float ref_ = 1.0f, invRef_ = 1.0f;
     bool built_ = false, stereo_ = false;
-    Ramp dry_, wetOut_, cabDry_, cabWet_, bias_;
+    Ramp dry_, wetOut_, cabDry_, cabWet_, bias_, fuzzIn_;
     Stage od_, dist_, fuzz_;
     Channel channel_[2];
 };

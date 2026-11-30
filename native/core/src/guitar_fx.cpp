@@ -369,7 +369,7 @@ void GuitarFx::prepare(Engine::Layer layer, double sampleRate, bool hardFourX, b
 
 void GuitarFx::reset() {
     built_ = stereo_ = false;
-    for (Ramp* r : { &dry_, &wetOut_, &cabDry_, &cabWet_, &bias_, &od_.bypass, &od_.wet, &od_.drive, &od_.makeup, &dist_.bypass, &dist_.wet, &dist_.drive,
+    for (Ramp* r : { &dry_, &wetOut_, &cabDry_, &cabWet_, &bias_, &fuzzIn_, &od_.bypass, &od_.wet, &od_.drive, &od_.makeup, &dist_.bypass, &dist_.wet, &dist_.drive,
                      &dist_.makeup, &fuzz_.bypass, &fuzz_.wet, &fuzz_.drive, &fuzz_.makeup }) r->jump(0.0f);
     dry_.jump(1.0f);
     for (Channel& c : channel_) {
@@ -386,6 +386,7 @@ void GuitarFx::set(const FxChainParams& p, bool atStart) {
         // build(): the nodes' first values; the chain itself fades in after a delay (the first 80 ms or 150 ms are the dry path)
         for (Stage* s : { &od_, &dist_, &fuzz_ }) { s->bypass.jump(1.0f); s->wet.jump(0.0f); s->drive.jump(1.0f); s->makeup.jump(1.0f); }
         wetOut_.jump(0.0f);
+        fuzzIn_.jump(1.0f);
         cabDry_.jump(1.0f);
         cabWet_.jump(0.0f);
         bias_.jump(0.0f);
@@ -410,6 +411,7 @@ void GuitarFx::set(const FxChainParams& p, bool atStart) {
         to(stages[i]->drive, values[i]->drive, i == 2 ? Fade { 0.0, FUZZ_DRIVE_TC } : Fade { 0.0, TC });
         to(stages[i]->makeup, values[i]->makeup);
     }
+    to(fuzzIn_, p.fuzzInput);
     to(cabDry_, 1 - p.cab);
     to(cabWet_, p.cab);
 }
@@ -428,7 +430,7 @@ void GuitarFx::process(float* left, float* right, int count, bool stereo) {
     for (int i = 0; i < count; ++i) {
         const float odBypassGain = od_.bypass.next(), odDrive = od_.drive.next(), odMakeup = od_.makeup.next(), odWet = od_.wet.next();
         const float distBypassGain = dist_.bypass.next(), distDrive = dist_.drive.next(), distMakeup = dist_.makeup.next(), distWet = dist_.wet.next();
-        const float fuzzBypassGain = fuzz_.bypass.next(), bias = bias_.next(), fuzzDrive = fuzz_.drive.next(), fuzzMakeup = fuzz_.makeup.next(), fuzzWet = fuzz_.wet.next();
+        const float fuzzBypassGain = fuzz_.bypass.next(), fuzzIn = fuzzIn_.next(), bias = bias_.next(), fuzzDrive = fuzz_.drive.next(), fuzzMakeup = fuzz_.makeup.next(), fuzzWet = fuzz_.wet.next();
         const float cabDry = cabDry_.next(), cabWet = cabWet_.next(), wetOut = wetOut_.next(), dry = dry_.next();
         for (int c = 0; c < channels; ++c) {
             Channel& ch = channel_[c];
@@ -444,10 +446,10 @@ void GuitarFx::process(float* left, float* right, int count, bool stereo) {
             const float distDriven = f[distHp].step(odOut) * distDrive;
             const float distClipped = ch.hard.process(f[distLp1].step(distDriven));
             const float distOut = distBypass + (f[distLp2].step(distClipped) * distMakeup) * distWet;
-            // fuzz: the bias in front of the drive (a mono source, in both channels), the Fuzz Face curve at 4x, highpass, 1.5, the Big Muff
-            // curve at 2x, the tone's two branches
+            // fuzz: its input gain (fuzzIn), the bias in front of the drive (a mono source, in both channels), the Fuzz Face curve at 4x,
+            // highpass, 1.5, the Big Muff curve at 2x, the tone's two branches
             const float fuzzBypass = distOut * fuzzBypassGain;
-            const float fuzzDriven = (distOut + bias) * fuzzDrive;
+            const float fuzzDriven = (distOut * fuzzIn + bias) * fuzzDrive;
             const float muff = ch.muff.process(f[fuzzHp].step(ch.fuzz.process(fuzzDriven)) * 1.5f);
             const float tone = f[toneLp].step(muff) * 0.7f + f[toneHp].step(muff) * 0.6f;
             const float fuzzOut = fuzzBypass + (tone * fuzzMakeup) * fuzzWet;

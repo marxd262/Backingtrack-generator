@@ -359,16 +359,14 @@ try {
   result.everyLayer = await everyLayer('its own voice');
 
   // the engine with every effect on and under load (the old page's check: its effects step and its "alle Synth" step): every layer on its synth voice
-  // (the page's key "alle Synth", pressed until it shows the synth), then two passes of 4 s from the same beat, one after which bass, chords and pad
+  // (the page's key "alle Synth", pressed until it shows the synth), then two passes of 4 s from the same beat, one after which bass, chords, pad and lead
   // each start a note 0.3 to 3.5 s into the song (in the lanes the engine plays): with the song's own effects, then with every layer effect at 100
   // (the timbre knobs of bass, chords, pad and lead that are not greyed out, turned as a user turns them). The six voices are ready; derived().timbre
-  // has every turned field at 1; with every effect on bass, chords and pad have a level, the peak of at least one of them moves by 1.5 dB or more
+  // has every turned field at 1; with every effect on bass, chords, pad and lead have a level, the peak of at least one of them moves by 1.5 dB or more
   // against the pass without (the old bar: the engine runs the effects), and the engine's load (the slowly falling peak of its block's share) is at
-  // most 25 % with no dropout in either pass. Then the knobs back where they were.
-  // shortcut: the lead is left out of the levels and the 1.5 dB: with fuzz and overdrive both at 100 the lead's chain is silent, in the web app as
-  // in the core (the overdrive's output stays below the fuzz's bias; fx-compare.mjs holds it with "lead fuzz 1 overdrive 1"); its peaks are in the
-  // result (load.lead), upgrade: when the web app's sound changes there, the lead joins the assertion
-  const FX = ['bass', 'chords', 'pad'];
+  // most 25 % with no dropout in either pass. Then the knobs back where they were. The lead is among them since Task FX (until then its
+  // chain was silent with fuzz and overdrive both at 100).
+  const FX = ['bass', 'chords', 'pad', 'lead'];
   const played = await page.evaluate(() => { const e = window.got.events.at(-1); return { bpm: e.bpm, beats: e.beats, events: JSON.parse(e.json) }; });
   const starts = (layer, beat) => played.events.some((e) => e.layer === layer && (e.type === 'note' || e.type === 'hit')
     && e.t >= (beat * 60) / played.bpm + 0.3 && e.t < (beat * 60) / played.bpm + 3.5);
@@ -398,10 +396,9 @@ try {
       knobs.forEach((k, i) => turn(k, before[i]));
       await window.answered();
       return { beat, key: key.dataset.state, voices: window.got.voices.at(-1), knobs: knobs.length, notOne, plain, every };
-    }, [fxBeat, [...FX, 'lead']]);
+    }, [fxBeat, FX]);
     const L = result.load;
     L.gainDb = Object.fromEntries(FX.map((l) => [l, L.plain.peaks[l] > 0 && L.every.peaks[l] > 0 ? +(20 * Math.log10(L.every.peaks[l] / L.plain.peaks[l])).toFixed(2) : null]));
-    L.lead = { plain: L.plain.peaks.lead, every: L.every.peaks.lead };
     const moved = Math.max(0, ...Object.values(L.gainDb).filter((g) => g !== null).map(Math.abs));
     if (L.key !== 'synth' || !SIX.every((l) => L.voices?.[l] === 'ready')) problems.push(`(b) "alle Synth": ${JSON.stringify({ key: L.key, voices: L.voices })}`);
     if (!L.knobs || L.notOne.length) problems.push(`(b) every effect on: derived().timbre does not have ${JSON.stringify(L.notOne)} at 1 (${L.knobs} knobs turned)`);

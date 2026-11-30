@@ -720,9 +720,9 @@ test('createInstruments: setTimbre schaltet die Verzerrer mitten im Spiel um und
     const all = { fuzz: 1, overdrive: 1, distortion: 1 };
     const render = async (live) => {
       const ctx = new OfflineAudioContext(1, 66150, 44100);
-      // Echo und Hall aus: sie spielten sonst noch verzerrte Töne nach dem Ausschalten weiter
+      // Echo, Hall und gemeinsamer Raum aus: sie spielten sonst noch verzerrte Töne nach dem Ausschalten weiter
       const room = { echo: 0, reverb: 0 };
-      const inst = createInstruments(ctx, { voices: (await import('/core/voices.js')).setAllVoices({}, 'synth'), bpm: 100, limiter: false, timbre: { master: room } });
+      const inst = createInstruments(ctx, { voices: (await import('/core/voices.js')).setAllVoices({}, 'synth'), bpm: 100, limiter: false, timbre: { master: room }, tuning: { 'mix/room': { wet: 0 } } });
       inst.output.connect(ctx.destination);
       const note = (layer, midi, dur) => ({ type: 'note', layer, midi, dur, vel: 1 });
       for (const layer of ['bass', 'chords', 'pad']) inst.layers[layer].trigger(note(layer, layer === 'bass' ? 40 : 57, 0.7), 0.05);

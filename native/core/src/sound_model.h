@@ -27,7 +27,7 @@ struct BassParams { double sawDetune, q, lpStart, lpEnd, lpTime, sawMix, triMix,
 struct ChordParams { double lpStart, lpEnd, lpTime, holdScale, release, peak, attack, chorusMix, chorusDetune, tremRate, tremDepth, tremBase; };
 struct PadParams { double attack, peak, holdMin, holdCut, holdAttack, release, cutoff, q, lfoSpeed, lfoDepth, spread, extraMix, shimmerMix; };
 struct FxStage { double mix, drive, makeup; bool operator==(const FxStage&) const = default; };
-struct FxChainParams { bool active; FxStage od, dist, fuzz; double cab; bool operator==(const FxChainParams&) const = default; };
+struct FxChainParams { bool active; FxStage od, dist, fuzz; double cab; double fuzzInput = 1; bool operator==(const FxChainParams&) const = default; };
 // LAYER_FX of fx-params.js: what the distortion chain and fxChainParams read of a layer (frequencies in Hz, gains in dB).
 struct LayerFx { double ref; struct { double od, dist, fuzz; } trim; double odSlope, distHp, toneHz, cabHp, cabLp, cabPeakHz, cabPeakDb; };
 struct ModParams { bool active; struct { bool on; double hz, depth; } vibrato; struct { double wet, norm; } chorus; };
