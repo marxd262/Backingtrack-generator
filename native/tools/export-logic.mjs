@@ -1139,7 +1139,6 @@ add('presetDrive', presetDrive, [...VOICES.chords.organ.variants, 'nope', '', nu
   const STYLES = STYLE_PRESETS.map((p) => p.id);
   const FEEL_TOP = { structure: 100, dynamics: 130, pauses: 100, randomness: 100 };
   const GROUPS = Object.keys(DEFAULT_TIMBRE);
-  const shown = (layer) => Object.keys(VOICES[layer]).filter((id) => !VOICES[layer][id].hidden);
 
   // 1. the random sequences
   const R = createRng(2029).fork('session-sequences');
@@ -1203,7 +1202,7 @@ add('presetDrive', presetDrive, [...VOICES.chords.organ.variants, 'nope', '', nu
     toggleMute: () => ({ layer: any(LAYER_IDS) }),
     toggleAllVoices: () => ({}),
     setVoice: () => {
-      const layer = any(VOICE_LAYERS), id = layer === 'chords' && R.next() < 0.5 ? 'organ' : any(shown(layer));
+      const layer = any(VOICE_LAYERS), id = layer === 'chords' && R.next() < 0.5 ? 'organ' : any(Object.keys(VOICES[layer])); // every voice, the hidden string models too: setVoice takes them (the audition page chooses them)
       return { layer, id, variant: any(VOICES[layer][id].variants) };
     },
     setJob: () => { const layer = any(['lead', 'percussion']); return { layer, job: any(jobsFor(layer)) }; },
@@ -1419,6 +1418,9 @@ add('presetDrive', presetDrive, [...VOICES.chords.organ.variants, 'nope', '', nu
   LIMITS.setVoice = build([() => act('setVoice', { layer: 'drums', ...st().track.voices.drums }), // a repeat
     ...VOICE_LAYERS.flatMap((layer) => Object.keys(VOICES[layer]).flatMap((id) => VOICES[layer][id].variants.map((variant) => act('setVoice', { layer, id, variant })))),
     () => act('setVoice', { layer: 'percussion', ...st().track.voices.percussion }),
+    // a string voice for bass and for chords (hidden in the generator's select, valid here), then the state has that voice's table of fine values (derived().tunables, compared at each step) and back
+    act('setVoice', { layer: 'bass', id: 'string', variant: 'finger' }), act('setVoice', { layer: 'chords', id: 'string', variant: 'electric' }), act('setVoice', { layer: 'bass', id: 'string', variant: 'finger' }),
+    act('setVoice', { layer: 'bass', id: 'sample', variant: 'finger' }), act('setVoice', { layer: 'chords', id: 'sample', variant: 'guitar' }),
     act('setVoice', { layer: 'chords', id: 'sample', variant: 'organ' }), act('setVoice', { layer: 'bass', id: 'sample', variant: 'nope' }), act('setVoice', { layer: 'master', id: 'synth', variant: 'classic' }),
     act('setVoice', { layer: 'bass', id: 'toString', variant: 'classic' }), act('setVoice', { layer: 'bass', id: 'synth' })]);
   LIMITS.setJob = build([act('setJob', { layer: 'lead', job: jobsFor('lead')[0] }), ...['lead', 'percussion'].flatMap((layer) => jobsFor(layer).map((job) => act('setJob', { layer, job }))),

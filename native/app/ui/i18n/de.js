@@ -610,4 +610,19 @@ export default {
   'mod.master': 'Gesamtklang',
   'mod.start': 'Start',
   'mod.go': 'Spielen',
+
+  // Hörprobe-Seite (audition.html)
+  'audition.title': 'Hörprobe',
+  'audition.songHint': 'Spielt den Song, den der Generator zeigt.',
+  'audition.voices': 'Stimmen',
+  'audition.note': 'Ton anspielen',
+  'audition.noteLabel': 'Ton anspielen: {layer}',
+  'audition.tunables': 'Feinwerte',
+  'audition.hint': 'Die Feinwerte wirken auf neue Töne. Sie gelten, bis die App schließt, und werden nirgends gespeichert. Ein Feinwert der Orgel (leslie, drive) gilt vor den Knöpfen der Orgel, solange er gesetzt ist. Der Export gibt die geänderten Werte in der Form von sound.json.',
+  'audition.changed': 'geändert, Tabelle {value}',
+  'audition.reset': 'Alle zurücksetzen',
+  'audition.resetDone': 'Alle Feinwerte sind zurückgesetzt.',
+  'audition.export': 'Werte exportieren',
+  'audition.exportLabel': 'Geänderte Werte, in der Form von sound.json',
+  'audition.nothing': 'Es ist nichts geändert, also gibt es nichts zu exportieren.',
 };

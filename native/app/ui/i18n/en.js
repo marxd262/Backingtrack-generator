@@ -610,4 +610,19 @@ export default {
   'mod.master': 'Master sound',
   'mod.start': 'Start',
   'mod.go': 'Play',
+
+  // Audition page (audition.html)
+  'audition.title': 'Audition',
+  'audition.songHint': 'Plays the song the generator shows.',
+  'audition.voices': 'Voices',
+  'audition.note': 'Play a note',
+  'audition.noteLabel': 'Play a note: {layer}',
+  'audition.tunables': 'Fine values',
+  'audition.hint': 'The fine values act on new notes. They hold until the app closes and are stored nowhere. A fine value of the organ (leslie, drive) stands over the organ\'s knobs while it is set. The export gives the changed values in the form of sound.json.',
+  'audition.changed': 'changed, table {value}',
+  'audition.reset': 'Reset all',
+  'audition.resetDone': 'All fine values are reset.',
+  'audition.export': 'Export values',
+  'audition.exportLabel': 'Changed values, in the form of sound.json',
+  'audition.nothing': 'Nothing is changed, so there is nothing to export.',
 };

@@ -329,3 +329,21 @@ test('Orgel: Wähler und Zerre gehen als Feinwerte an den Player (beim Start und
   await expect(page.locator('#organ-drive')).toHaveValue('25');
   expect((await state()).drive).toBeNull();
 });
+
+test('Eine verborgene Stimme (Saitenmodell), die gilt, steht in der Auswahl des Generators: das Display zeigt sie, eine andere ist wählbar, danach ist die Zeile wieder weg', async ({ page }) => {
+  const groups = (layer) => voice(page, layer).locator('optgroup').evaluateAll((els) => els.map((e) => e.label));
+  expect(await groups('bass')).toEqual(['Synthese', 'Samples']);
+  // chosen as the audition page does (setVoice takes a hidden voice), or carried by a profile: the voice that plays shows
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setVoice', layer: 'bass', id: 'string', variant: 'finger' }));
+  await answered(page);
+  await expect(voice(page, 'bass')).toHaveValue('string/finger');
+  await expect(voice(page, 'bass')).toHaveAttribute('title', 'E-Bass (Finger)');
+  await expect(kind(page, 'bass')).toHaveText('SYN');
+  expect(await groups('bass')).toEqual(['Synthese', 'Saitenmodell', 'Samples']); // in the order of the kinds
+  await expect(voice(page, 'bass').locator('option[value="string/finger"]')).toHaveText('E-Bass (Finger)');
+  // another voice can be chosen, and the row of the hidden one goes
+  await choose(page, 'bass', 'sample/pick');
+  await expect(voice(page, 'bass')).toHaveValue('sample/pick');
+  expect(await groups('bass')).toEqual(['Synthese', 'Samples']);
+  await expect(voice(page, 'bass').locator('option[value="string/finger"]')).toHaveCount(0);
+});

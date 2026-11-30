@@ -221,7 +221,8 @@ async function remove(folder) {
 export const test = base.extend({
   // { page, folder, saved, restart(files, env), strip(press) }: saved is the folder the shell saves files into (BTG_SAVE_DIR); restart ends the
   // app, writes `files` ({ name: text }) into its storage folder and starts it again on the folder, with `env` added to its environment (BTG_PACKS_DIR: a packs folder of the test's); it gives the new page. strip gives the
-  // text of the button in the app's strip (a JUCE component, not the page's) and with `press` presses it (stripButton in app-window.mjs). Console
+  // texts of the two buttons in the app's strip (JUCE components, not the page's; each leads to a page that does not show) and with `press` (the text of
+  // one) presses it (stripButton in app-window.mjs). Console
   // errors, page errors and failed requests of every page fail the test.
   // browserArgs: more arguments for the app's WebView2 (credits.spec.js: no host name resolves but 127.0.0.1)
   browserArgs: ['', { option: true }],
@@ -246,7 +247,7 @@ export const test = base.extend({
           run = await launch({ ...options, env });
           return run.page;
         },
-        strip: (press = false) => stripButton(run.app, press),
+        strip: (press = null) => stripButton(run.app, press),
       });
     } finally {
       if (run) await quit(run, port);

@@ -128,22 +128,37 @@ export function showWindow(app, how) {
 }
 
 let reads = 0;
-/** The text of the button of the app's strip (the JUCE button before the language box, which leads to the other page), read through UI Automation
- *  in the app's window (about 0.5 s a read); with `press` the button is pressed after the read, as a click does (UI Automation's Invoke). Throws
- *  when the window or the button is not found. */
-export function stripButton(app, press = false) {
-  // the runner passes no output on: the text comes through a file
+/** The texts of the two buttons of the app's strip (the JUCE buttons before the language box; each leads to a page that does not show, in the order
+ *  generator, own track, audition), read through UI Automation in the app's window (about 0.5 s a read), as an array of two. With `press`, the text of
+ *  one of them, that button is pressed after the read, as a click does (UI Automation's Invoke); `null` presses nothing, anything else throws. Throws
+ *  too when the window or the buttons are not found, or none has the text `press`. */
+export function stripButton(app, press = null) {
+  if (press !== null && typeof press !== 'string') throw new TypeError(`stripButton: press is a button's text or null, not ${JSON.stringify(press)}`);
+  if (typeof press === 'string') { // by its text: read first (the script's text stays free of the page names' umlauts)
+    const index = stripButton(app).indexOf(press);
+    if (index < 0) throw new Error(`the strip has no button ${JSON.stringify(press)}`);
+    return pressStrip(app, index);
+  }
+  return pressStrip(app, null);
+}
+
+// reads the two buttons' texts; with `index` (0 or 1) presses that one after the read
+function pressStrip(app, index) {
+  // the runner passes no output on: the texts come through a file
   const file = join(tmpdir(), `btg-strip-${process.pid}-${++reads}.txt`);
   try {
     const ran = onAppDesktop(app, `Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
+$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $box = $A::FromHandle($window).FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Sprache / Language')))
-if ($box) { $button = [System.Windows.Automation.TreeWalker]::ControlViewWalker.GetPreviousSibling($box) }
-if (-not $button -or $button.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { exit 4 }
-[System.IO.File]::WriteAllText('${file.replace(/'/g, "''")}', $button.Current.Name)
-${press ? '$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()' : ''}`);
-    if (ran.status !== 0) throw new Error(`the strip's button could not be read: ${{ ...FAILED, 4: 'no button before the language box' }[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
-    return readFileSync(file, 'utf8');
+if ($box) { $second = $walker.GetPreviousSibling($box) }
+if ($second) { $first = $walker.GetPreviousSibling($second) }
+$buttons = @($first, $second)
+foreach ($b in $buttons) { if (-not $b -or $b.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { exit 4 } }
+[System.IO.File]::WriteAllText('${file.replace(/'/g, "''")}', ($buttons | ForEach-Object { $_.Current.Name }) -join '|')
+${index === null ? '' : `$buttons[${index}].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()`}`);
+    if (ran.status !== 0) throw new Error(`the strip's buttons could not be read: ${{ ...FAILED, 4: 'no two buttons before the language box' }[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+    return readFileSync(file, 'utf8').split('|');
   } finally {
     rmSync(file, { force: true });
   }

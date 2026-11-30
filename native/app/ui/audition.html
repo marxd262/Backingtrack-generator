@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hörprobe</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<style>
+  /* The audition page: voices and fine values of the sound. Modules, voice select, buttons and sliders are the other pages' (app.css);
+     below only what this page adds. It scrolls down, never sideways. */
+  body { display: block; min-height: 100dvh; }
+  .audition-page { display: flex; flex-direction: column; gap: 3px; padding: 3px; min-height: 100dvh; }
+  .audition-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 3px; }
+  #tunables { grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); align-items: start; }
+  .audition-grid > .module { display: flex; flex-direction: column; gap: 6px; }
+  .audition-head, .audition-tools { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .audition-head > .go { align-self: flex-start; }
+  .audition-head p, .audition-tools p { margin: 0; }
+  .audition-head .message, .audition-tools .message { margin: 0; max-width: none; }
+  .audition-page .hint { color: var(--ink-soft); font-size: 12px; max-width: 60rem; }
+  .audition-tools textarea { width: 100%; max-width: 60rem; font: 12px var(--mono); background: var(--field); color: var(--ink); border: 1px solid var(--ink-soft); border-radius: 4px; }
+  .tune { display: grid; grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr) 4.5rem; gap: 0 8px; align-items: center; }
+  .tune .lbl { display: block; }
+  .tune .tune-note:empty::before { content: "\00a0"; } /* the line stays, so a value that turns "changed" moves nothing */
+  .tune .lcd { text-align: center; }
+  .tune[data-changed="true"] .lcd { color: var(--lcd-ink-2); }
+  .tune input[type="range"] { width: 100%; min-width: 0; accent-color: var(--teal); min-height: var(--target); }
+  .instrument .chip { align-self: flex-start; }
+</style>
+</head>
+<body>
+<main class="audition-page">
+  <h1 class="visually-hidden" data-i18n="audition.title"></h1>
+  <section class="module audition-head" aria-labelledby="head-title">
+    <h2 class="module-title" id="head-title" data-i18n="audition.title"></h2>
+    <button type="button" class="go" id="go"></button>
+    <p class="lcd" id="song"></p>
+    <p class="hint" data-i18n="audition.songHint"></p>
+    <p class="message" id="play-message" role="status"></p>
+  </section>
+  <div class="audition-grid" id="voices" role="group" data-i18n-label="audition.voices"></div>
+  <section class="module audition-tools" aria-labelledby="tools-title">
+    <h2 class="module-title" id="tools-title" data-i18n="audition.tunables"></h2>
+    <p class="hint" data-i18n="audition.hint"></p>
+    <div class="chips">
+      <button type="button" class="chip" id="reset" data-i18n="audition.reset"></button>
+      <button type="button" class="chip" id="export" data-i18n="audition.export"></button>
+    </div>
+    <p class="message" id="tools-message" role="status"></p>
+    <label class="lbl" for="export-text" data-i18n="audition.exportLabel"></label>
+    <textarea id="export-text" readonly rows="8" spellcheck="false"></textarea>
+  </section>
+  <div class="audition-grid" id="tunables" role="group" data-i18n-label="audition.tunables"></div>
+</main>
+<script type="module" src="audition.js"></script>
+</body>
+</html>

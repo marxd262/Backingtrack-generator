@@ -620,7 +620,9 @@ const std::map<std::string, Handler>& handlers() {
                 const Json& layer = field(a, "layer");
                 const Json& id = field(a, "id");
                 if (!oneOf(layer, voiceLayers()) || !id.is_string() || !voiceKinds().at(layer.get<std::string>()).contains(id.get<std::string>())) return false;
-                return voiceKinds().at(layer.get<std::string>()).at(id.get<std::string>()).at("hidden") == false && oneOf(field(a, "variant"), music().at("voices").at(layer.get<std::string>()).at(id.get<std::string>())); },
+                // Deliberately not the web surface: its voice select never sent a hidden voice (the string models), but `hidden` only keeps the generator's panel from
+                // offering one; the audition page chooses it, as a profile or a track may carry it (isVoice, completeVoices, the engine all know it).
+                return oneOf(field(a, "variant"), music().at("voices").at(layer.get<std::string>()).at(id.get<std::string>())); },
             [](Step& x) {
                 Json voices = x.t().at("voices");
                 voices[x.a.at("layer").get<std::string>()] = Json::object({ { "id", x.a.at("id") }, { "variant", x.a.at("variant") } });

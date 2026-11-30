@@ -15,7 +15,7 @@
 // analysis before the lists (tables) keeps its scale and throws nothing; a click on the wheel before any answer throws nothing, and an answer that
 // was lost is asked for again on pageshow. The pages share the language: the one opposite to the system's, chosen on the generator's page as the
 // app's strip chooses it, shows here; the system's, chosen here, shows on the generator's page after "Zum Generator", which leads there. Task 34c:
-// the track plays and the browser goes back to the generator's page by itself: the track stops, and the strip's button leads to the own songs'
+// the track plays and the browser goes back to the generator's page by itself: the track stops, and the strip's first button leads to the own songs'
 // page again. No error in the page's console. Writes .superpowers/native-screens/track-page-check.json and prints it.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -427,12 +427,12 @@ try {
   // shows, the track no longer plays and the strip's button leads to the own songs' page (read through UI Automation); forward again for the step below
   await page.evaluate(() => window.bridge('playFile', { from: 0, rate: 1 }));
   await sleep(1500);
-  const leave = { playing: await page.evaluate(() => window.got.engine.at(-1).playing), strip: stripButton(run.app) };
+  const leave = { playing: await page.evaluate(() => window.got.engine.at(-1).playing), strip: stripButton(run.app)[0] };
   await page.evaluate(() => history.back());
   await page.waitForURL(/\/app\/index\.html$/, { timeout: 15000 });
   await page.waitForFunction(() => document.getElementById('variant')?.value, null, { timeout: 15000 });
   await sleep(1000);
-  result.back = { before: leave, after: { playing: await page.evaluate(() => window.got.engine.at(-1).playing), strip: stripButton(run.app) } };
+  result.back = { before: leave, after: { playing: await page.evaluate(() => window.got.engine.at(-1).playing), strip: stripButton(run.app)[0] } };
   const ownTrack = system === 'en' ? 'Own track' : 'Eigener Track';
   if (JSON.stringify(result.back) !== JSON.stringify({ before: { playing: true, strip: 'Generator' }, after: { playing: false, strip: ownTrack } }))
     problems.push(`the track plays and the browser goes back to the generator's page: ${JSON.stringify(result.back)} (before: playing, the strip "Generator"; after: stopped, the strip "${ownTrack}")`);

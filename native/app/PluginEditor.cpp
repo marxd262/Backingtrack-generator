@@ -23,6 +23,15 @@ const juce::File& appRoot() {
 }
 const juce::String generatorPage = "app/index.html";
 const juce::String trackPage = "app/track.html";
+const juce::String auditionPage = "app/audition.html";
+
+// The pages that say which they are with their `sync`, in the order of the strip's buttons (the button of the page that shows is left out).
+enum class Page { generator, track, audition };
+const Page allPages[] { Page::generator, Page::track, Page::audition };
+const juce::String pageFiles[] { generatorPage, trackPage, auditionPage };
+
+// The name in a page's `sync` (native/PROTOKOLL.md section 7); a missing or unknown name is the generator's, as a `sync` without a name always was.
+Page pageNamed (const juce::String& name) { return name == "track" ? Page::track : name == "audition" ? Page::audition : Page::generator; }
 
 juce::String mimeType (const juce::File& file) {
     static const std::map<juce::String, juce::String> types {
@@ -156,12 +165,16 @@ class Editor final : public juce::AudioProcessorEditor, private juce::Timer {
 public:
     explicit Editor (BackingtrackProcessor& p) : AudioProcessorEditor (p), processor (p) {
         // The strip: what holds for every page (which page, the language) and the measurements.
-        addAndMakeVisible (page);
-        page.onClick = [this] {
-            leave();
-            shows (! ownTrack);
-            browser.goToURL (juce::WebBrowserComponent::getResourceProviderRoot() + (ownTrack ? trackPage : generatorPage));
-        };
+        for (int i = 0; i < 2; ++i) {
+            addAndMakeVisible (leads[i]);
+            leads[i].onClick = [this, i] {
+                const auto to = leadsTo[i];
+                leave();
+                shows (to);
+                browser.goToURL (juce::WebBrowserComponent::getResourceProviderRoot() + pageFiles[static_cast<int> (to)]);
+            };
+        }
+        shows (Page::generator);
         addAndMakeVisible (language);
         language.addItem ("Deutsch", 1);
         language.addItem ("English", 2);
@@ -169,7 +182,7 @@ public:
         language.setTitle ("Sprache / Language");
         language.onChange = [this] { // the page that shows switches and remembers the choice for the other one
             english = language.getSelectedId() == 2;
-            shows (ownTrack);
+            shows (shown);
             browser.emitEventIfBrowserIsVisible ("language", juce::var (english ? "en" : "de"));
         };
         addAndMakeVisible (status);
@@ -190,7 +203,8 @@ public:
     void resized() override {
         auto area = getLocalBounds();
         auto strip = area.removeFromTop (30).reduced (4, 3);
-        page.setBounds (strip.removeFromLeft (110));
+        leads[0].setBounds (strip.removeFromLeft (110));
+        leads[1].setBounds (strip.removeFromLeft (114).withTrimmedLeft (4));
         language.setBounds (strip.removeFromLeft (104).withTrimmedLeft (4));
         status.setBounds (strip.withTrimmedLeft (10));
         browser.setBounds (area);
@@ -206,18 +220,25 @@ private:
         lastKey.clear(); // a job between two steps of one knob: neither is dropped
     }
 
-    // Which page shows: the button leads to the other one.
-    void shows (bool track) {
-        ownTrack = track;
-        page.setButtonText (track ? "Generator" : text ("Eigener Track", "Own track"));
+    // Which page shows: the two buttons lead to the two others, in the order generator, own track, audition.
+    void shows (Page page) {
+        shown = page;
+        int n = 0;
+        for (const auto to : allPages) {
+            if (to == page) continue;
+            leadsTo[n] = to;
+            leads[n++].setButtonText (to == Page::generator ? "Generator" : to == Page::track ? text ("Eigener Track", "Own track") : text ("Hörprobe", "Audition"));
+        }
     }
 
     // UI -> engine. Messages come from the pages' door native/app/ui/session.js (native/PROTOKOLL.md section 7).
     void handle (const juce::var& message) {
         const auto type = message["type"].toString();
-        if (type == "sync" && (bool) message["track"] != ownTrack) { // another page than the one that showed loaded: the browser went there itself (back, forward)
-            leave();
-            shows (! ownTrack);
+        if (type == "sync") {
+            if (const auto loaded = pageNamed (message["page"].toString()); loaded != shown) { // another page than the one that showed loaded: the browser went there itself (back, forward)
+                leave();
+                shows (loaded);
+            }
         }
         if (queued.contains (type)) {
             auto& p = processor;
@@ -278,7 +299,7 @@ private:
         } else if (type == "language") { // a page says which language it shows (it remembers the choice)
             english = message["lang"].toString() == "en";
             language.setSelectedId (english ? 2 : 1, juce::dontSendNotification);
-            shows (ownTrack);
+            shows (shown);
         } else if (type == "hello") {
             sentTrack = -1; // a page that just opened gets the analysis of the loaded track again
         } else if (type == "buffer") { // measurement only: another buffer size of the audio device
@@ -539,14 +560,15 @@ private:
     // the replaceKey of the last queued message (empty: no action of a key) and the flag that drops its job
     std::string lastKey;
     std::shared_ptr<std::atomic<bool>> lastDropped;
-    bool ownTrack = false; // which page shows: the generator's UI or the page for a loaded track
+    Page shown = Page::generator; // which page shows
+    Page leadsTo[2] { Page::track, Page::audition }; // the pages the strip's two buttons lead to
     bool english = false;  // the language of the app, as the page that shows last said or the strip chose
     std::unique_ptr<juce::FileChooser> chooser;
     // saveFile: the folder of the tests and checks (no dialog); the dialog while it is open; the folder it opens in (the last save's of this run)
     const juce::String saveDir = juce::SystemStats::getEnvironmentVariable ("BTG_SAVE_DIR", {});
     std::unique_ptr<juce::FileChooser> saveDialog;
     juce::File saveFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    juce::TextButton page { "Eigener Track" };
+    juce::TextButton leads[2];
     juce::ComboBox language;
     juce::Label status;
     Browser browser { juce::WebBrowserComponent::Options()

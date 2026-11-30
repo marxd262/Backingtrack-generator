@@ -402,9 +402,10 @@ const ACTIONS = {
     valid: () => true,
     run: () => { state.track.voices = setAllVoices(state.track.voices, voiceKind(state.track.voices) === 'sample' ? 'synth' : 'sample'); change.voices = true; },
   },
-  // voices-panel.js 40-44, 74-84: the options are the voices that are not hidden, each variant; the select shows `${id}/${variant}` (100)
+  // voices-panel.js 40-44, 74-84: the select shows `${id}/${variant}` (100). The web's select offers the voices that are not hidden; a deliberate difference from
+  // that surface: the audition page (Task 35a-2) also chooses the hidden ones (the string models), so they are valid here (and in the core's setVoice)
   setVoice: {
-    valid: (a) => oneOf(a.layer, VOICE_LAYERS) && typeof a.id === 'string' && Object.hasOwn(VOICES[a.layer], a.id) && !VOICES[a.layer][a.id].hidden && oneOf(a.variant, VOICES[a.layer][a.id].variants),
+    valid: (a) => oneOf(a.layer, VOICE_LAYERS) && typeof a.id === 'string' && Object.hasOwn(VOICES[a.layer], a.id) && oneOf(a.variant, VOICES[a.layer][a.id].variants),
     same: (a) => { const { id, variant } = completeVoices(state.track.voices)[a.layer]; return `${id}/${variant}` === `${a.id}/${a.variant}`; },
     run: (a) => { state.track.voices = completeVoices({ ...state.track.voices, [a.layer]: { id: a.id, variant: a.variant } }); change.voices = true; },
   },
