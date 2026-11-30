@@ -927,6 +927,60 @@ export function trackView(text) {
   } catch { return ''; }
 }
 
+// ---------- the corrections of the page of the user's own songs (native/app/ui/track.js at a689249, the base of Task TC-1): its rules (PROTOKOLL.md section 4d, Corrections) ----------
+// The page's lines without the DOM, with their line numbers: the corrections and their storage (27, 34, 87, 103-104, 313), a chord entered (107-113, at the place the action
+// brings where the page took intended()), the controls (252-258), the scale its select shows (319). Its localStorage is a map of its own. The page could not send what its
+// controls do not send; the core refuses that, and so does this, outside the page's lines: no song yet, an unknown action, a field of another kind, a scale the select does not
+// have, a chord name trackView refuses; and the select reports no change when it is set to the scale it shows. The view's storage and take-over are the core's own (its tests,
+// test_logic.cpp `tracks`): a storage in memory that never fails, so none named, and no take-over.
+const canonical = (f) => ({ shift: f.shift, ...(f.tempo !== undefined && { tempo: f.tempo }), edits: f.edits, ...(f.scale !== undefined && { scale: f.scale }) }); // as the core writes it
+export function corrections() {
+  const kept = new Map(); // localStorage
+  let track = null; // { name, seconds, analysis }
+  let fix = { shift: 0, edits: {} }; // 27
+  const storeKey = () => `btg.track.${track.name}.${Math.round(track.seconds)}`; // 34
+  const request = () => JSON.stringify({ analysis: track.analysis, seconds: track.seconds, shift: fix.shift, tempo: fix.tempo, edits: fix.edits }); // 87
+  const save = () => kept.set(storeKey(), JSON.stringify(fix)); // 103-104 (derive() is view() below)
+  const shown = () => fix.scale ?? track.analysis.scale ?? null; // 319
+  function editBar(chord, intended) { // 107-113; bars: what the page's last trackView answer gave, the view of the corrections as they stand
+    const text = trackView(request());
+    const bars = text === '' ? [] : JSON.parse(text).bars;
+    const bar = bars.find((b) => intended < b.end) ?? bars.at(-1);
+    if (!bar) return;
+    fix.edits[bar.first] = chord;
+    save();
+  }
+  return {
+    load(name, seconds, json) { // 312-313
+      track = { name, seconds, analysis: JSON.parse(json) };
+      try { fix = JSON.parse(kept.get(storeKey()) ?? null) ?? { shift: 0, edits: {} }; } catch { fix = { shift: 0, edits: {} }; }
+    },
+    // true when the corrections changed
+    apply(text) {
+      let a;
+      try { a = JSON.parse(text); } catch { return false; }
+      if (!isObject(a) || !track) return false;
+      const before = JSON.stringify(canonical(fix));
+      switch (a.action) {
+        case 'enterChord': if (typeof a.at !== 'number' || !named(a.chord)) return false; editBar(a.chord, a.at); break; // 251, the wheel's click (60)
+        case 'setScale': if (!Object.keys(SCALES).includes(a.scale) || a.scale === shown()) return false; fix.scale = a.scale; save(); break; // 252
+        case 'oneBack': fix = { ...fix, shift: fix.shift - 1, edits: {} }; save(); break; // 253
+        case 'oneOn': fix = { ...fix, shift: fix.shift + 1, edits: {} }; save(); break; // 254
+        case 'tempoHalf': fix = { ...fix, tempo: fix.tempo === 2 ? 1 : 0.5, shift: 0, edits: {} }; save(); break; // 256
+        case 'tempoDouble': fix = { ...fix, tempo: fix.tempo === 0.5 ? 1 : 2, shift: 0, edits: {} }; save(); break; // 257
+        case 'reset': fix = { shift: 0, edits: {} }; save(); break; // 258
+        default: return false;
+      }
+      return JSON.stringify(canonical(fix)) !== before;
+    },
+    view() {
+      const head = JSON.stringify({ fix: track ? canonical(fix) : null, scale: track ? shown() : null, storage: { tracks: null, version: null, notStored: false }, legacy: null });
+      const text = track ? trackView(request()) : '';
+      return `${head.slice(0, -1)},"view":${text === '' ? 'null' : text}}`;
+    },
+  };
+}
+
 // ---------- what the building blocks show that follows from the state (PROTOKOLL.md section 4: derived, tables) ----------
 // form-ui.js 12-15, 37-47 (levelLabel, densityLabel) with their texts as messages, for the page that translates: a text needs none, { key, params } is t(key, params) after every
 // param that is a message is translated. A transcription; every label is checked against the real function in both languages below.

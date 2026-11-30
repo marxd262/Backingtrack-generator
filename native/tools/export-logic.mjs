@@ -1862,6 +1862,87 @@ add('presetDrive', presetDrive, [...VOICES.chords.organ.variants, 'nope', '', nu
       view(`${path} ${JSON.stringify(value)}`, set(path, value), (v) => v === null);
     for (const [path, value] of [[['edits'], {}], [['tempo'], 'half'], [['a', 'bars'], [0, 4, 2000]], [['a', 'chords'], [{ t: 0, chord: 'Hm' }, { t: 3, chord: 'valueOf2' }]]]) view(`${path} ${JSON.stringify(value)}`, set(path, value), (v) => v !== null);
     console.log(`trackView: ${cases.length - before} cases`);
+
+    // Task TC-1: the corrections (Corrections, PROTOKOLL.md section 4d) against the page's rules (session-reference.mjs corrections): sequences of loads and actions, per
+    // step of an action whether the corrections changed, and per step the view's text. Each rule and each pair of rules in both orders on a song with every correction in
+    // force; the bar a chord is entered in, at places before the first bar, on a bar's end and just before it, after the last, with each tempo and the "one" moved; songs kept
+    // apart by name and by length; actions that are not valid; seeded sequences. Each case that names what it reaches holds it on the reference's answers.
+    const C = createRng(2033).fork('corrections');
+    const fromCorrections = cases.length;
+    const loaded = (a, name = 'song.mp3', seconds = ms((a.beats.at(-1) ?? 0) + 0.5)) => ({ load: { name, seconds, analysis: JSON.stringify(a) } });
+    const act = (action, fields = {}) => JSON.stringify({ action, ...fields });
+    const play = (name, steps, reaches) => {
+      const c = ref.corrections();
+      const out = steps.map((s) => {
+        if (typeof s !== 'string') { c.load(s.load.name, s.load.seconds, s.load.analysis); return { view: c.view() }; }
+        const changed = c.apply(s);
+        return { changed, view: c.view() };
+      });
+      const views = out.map((o) => JSON.parse(o.view));
+      if (reaches && !reaches(views, out)) throw new Error(`corrections: the case "${name}" does not reach what it names: ${out.at(-1).view.slice(0, 300)}`);
+      cases.push({ fn: 'corrections', in: steps, out });
+    };
+    const SCALE_IDS = ref.tables().SCALES;
+    const tune = analysisOf({ progression: times(P4, 2), pickup: 1 }); // eight bars and a short first one
+    const RULES = {
+      enterChord: (k) => act('enterChord', { at: 1.4 + k, chord: KEYS[5 + k] }),
+      oneBack: () => act('oneBack'), oneOn: () => act('oneOn'), tempoHalf: () => act('tempoHalf'), tempoDouble: () => act('tempoDouble'),
+      setScale: (k) => act('setScale', { scale: SCALE_IDS[3 + k] }),
+      reset: () => act('reset'),
+    };
+    // each rule and each pair in both orders (a rule twice with the same value: the select's scale reports no change), after every correction is in force
+    const prelude = [loaded(tune), act('setScale', { scale: SCALE_IDS[1] }), act('tempoDouble'), act('oneOn'), act('enterChord', { at: 2.2, chord: 'C' })];
+    play('the prelude', prelude, (v) => v.at(-1).fix.tempo === 2 && v.at(-1).fix.shift === 1 && Object.keys(v.at(-1).fix.edits).length === 1 && v.at(-1).fix.scale === SCALE_IDS[1]);
+    for (const [first, one] of Object.entries(RULES)) {
+      play(`rule ${first}`, [...prelude, one(0)]);
+      for (const [second, other] of Object.entries(RULES)) play(`rules ${first}, ${second}`, [...prelude, one(0), other(first === second ? 0 : 1)]);
+    }
+    play('half after double counts as found, double after half too', [...prelude, act('tempoHalf'), act('tempoHalf'), act('tempoDouble'), act('tempoDouble')],
+      (v) => v[5].fix.tempo === 1 && v[6].fix.tempo === 0.5 && v[7].fix.tempo === 1 && v[8].fix.tempo === 2);
+    play('the analysis\'s scale chosen: no change', [loaded(tune), act('setScale', { scale: tune.scale }), act('setScale', { scale: SCALE_IDS[2] }), act('setScale', { scale: tune.scale }), act('reset'), act('setScale', { scale: tune.scale })],
+      (v, out) => out[1].changed === false && out[3].changed === true && v[3].fix.scale === tune.scale && out[5].changed === false);
+    // the bar found: with each tempo and the "one" moved, at places before the first bar, on and just before a bar's end, inside, after the last
+    const sixteen = analysisOf({ progression: times(P4, 4), pickup: 1 }); // eight bars at half the tempo
+    for (const tempo of [[], ['tempoHalf'], ['tempoDouble']]) for (const shift of [[], ['oneOn'], ['oneBack'], ['oneOn', 'oneOn', 'oneOn']]) {
+      const setup = [loaded(sixteen), ...tempo.map((x) => act(x)), ...shift.map((x) => act(x))];
+      const probe = ref.corrections();
+      probe.load(setup[0].load.name, setup[0].load.seconds, setup[0].load.analysis);
+      setup.slice(1).forEach((s) => probe.apply(s));
+      const bars = JSON.parse(probe.view()).view.bars, last = bars.at(-1);
+      const places = [[-1, 0], [0, 0], [bars[0].start - 0.01, 0], [bars[0].end - 1e-9, 0], [bars[0].end, 1], [(bars[2].start + bars[2].end) / 2, 2], [bars[3].end, 4], [last.start, bars.length - 1],
+        [last.end - 1e-9, bars.length - 1], [last.end, bars.length - 1], [last.end + 5, bars.length - 1], [1e9, bars.length - 1]];
+      play(`the bar found, tempo ${tempo}, the "one" ${shift}`, [...setup, ...places.map(([at], k) => act('enterChord', { at, chord: KEYS[k] }))],
+        (v) => places.every(([, bar], k) => v[setup.length + k].fix.edits[bars[bar].first] === KEYS[k]));
+    }
+    // songs kept apart: by name, by the length in whole seconds (two lengths that round alike are one song); corrections read back when a song comes again
+    const other = analysisOf({ progression: times(['Dm', 'G'], 4) });
+    play('songs kept apart', [loaded(tune, 'a.mp3', 40.2), act('oneOn'), act('enterChord', { at: 3, chord: 'E' }), loaded(other, 'b.mp3', 40.2), act('tempoDouble'), loaded(tune, 'a.mp3', 40.2),
+      loaded(tune, 'a.mp3', 41), act('setScale', { scale: SCALE_IDS[4] }), loaded(tune, 'a.mp3', 39.6), loaded(tune, 'b.mp3', 40.2), loaded(tune, 'a.mp3', 40.8)],
+    (v) => v[5].fix.shift === 1 && v[5].fix.edits && Object.keys(v[5].fix.edits).length === 1 && v[6].fix.shift === 0 && v[8].fix.shift === 1 && v[9].fix.tempo === 2 && v[10].fix.scale === SCALE_IDS[4]);
+    // not valid: before a song, texts that are no action, unknown actions, fields of another kind; a song whose analysis has no chords (no bars: no chord can be entered)
+    play('not valid', [act('oneOn'), act('enterChord', { at: 1, chord: 'C' }), act('setScale', { scale: SCALE_IDS[2] }), act('reset'), act('tempoHalf'), loaded(tune), '', 'x', '[]', 'null', '5', '"oneOn"', '{}',
+      act('nope'), act('toString'), act('__proto__'), act('OneOn'), '{"action":5}', '{"action":null}', act('enterChord', { chord: 'C' }), act('enterChord', { at: '1', chord: 'C' }), act('enterChord', { at: 1 }),
+      act('enterChord', { at: null, chord: 'C' }), act('enterChord', { at: 1, chord: 5 }), act('enterChord', { at: 1, chord: null }), act('enterChord', { at: 1, chord: 'toString' }),
+      act('enterChord', { at: 1, chord: '__proto__' }), act('enterChord', { at: 1, chord: ['C'] }), act('setScale', {}), act('setScale', { scale: 'nope' }), act('setScale', { scale: 5 }),
+      act('setScale', { scale: 'toString' }), act('setScale', { scale: null }), act('oneOn', { extra: [1, { a: 2 }] }), act('enterChord', { at: 1.5, chord: '' }), act('enterChord', { at: 1.5, chord: 'N' }),
+      loaded({ ...tune, chords: [] }, 'none.mp3'), act('enterChord', { at: 1, chord: 'C' }), act('oneOn'), act('setScale', { scale: SCALE_IDS[2] })],
+    (v, out) => out.slice(0, 5).every((o) => o.changed === false) && v[0].fix === null && out.filter((o) => o.changed).length === 5 && v.at(-1).view === null);
+    // seeded: two or three songs, corrections of every kind, now and then a song again or an action that is not valid
+    const songs = [tune, other, analysisOf({ progression: times(['Am', 'C', 'G', 'E'], 3), per: 3, meter: '3/4', pickup: 2 }), analysisOf({ progression: times(P4, 3), pushed: [1, 5] })];
+    const KINDS = ['enterChord', 'enterChord', 'enterChord', 'oneBack', 'oneOn', 'tempoHalf', 'tempoDouble', 'setScale', 'reset', 'load', 'nope'];
+    for (let n = 0; n < 24; n++) {
+      const pool = songs.slice(0, C.int(2, 4)), steps = [loaded(pool[0], 's0.mp3')];
+      let song = pool[0];
+      for (let k = 0; k < 20; k++) {
+        const kind = C.pick(KINDS);
+        if (kind === 'load') { const s = C.int(0, pool.length - 1); song = pool[s]; steps.push(loaded(song, `s${s}.mp3`)); }
+        else if (kind === 'enterChord') steps.push(act('enterChord', { at: C.int(-2, Math.ceil(song.beats.at(-1)) + 2) + C.pick([0, 0.25, 0.5]), chord: C.pick([...KEYS, 'N', 'C7', 'Gmaj7']) }));
+        else if (kind === 'setScale') steps.push(act('setScale', { scale: C.pick([...SCALE_IDS, song.scale, 'nope']) }));
+        else steps.push(act(kind));
+      }
+      play(`seeded ${n}`, steps);
+    }
+    console.log(`corrections: ${cases.length - fromCorrections} cases`);
   }
   // texts that are no action, and the reader's edges (track.cpp's Reader, JSON.parse's rules): a key twice (the last value), a field more (not read), a byte order
   // mark (no JSON), a lone surrogate in a field not read, a field nested so that the text is 64 levels deep (the reader's limit, see PROTOKOLL.md: deeper is no JSON there)

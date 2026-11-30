@@ -1816,13 +1816,10 @@ Derived derive(const Json& a, double length, const Json& fix) {
     return d;
 }
 
-} // namespace
-
 // PROTOKOLL.md section 4c: what native/app/ui/track.js derived (derive above) and read of it at the playhead (draw, 423-445) and in the lane, line by line on the request;
-// session-reference.mjs trackView holds the page's lines
-std::string trackView(const std::string& requestJson) {
+// session-reference.mjs trackView holds the page's lines. On the request as read: trackView, and Corrections for the song it holds
+std::string viewOf(const Json& r) {
     try {
-        const Json r = detail::parsedText(requestJson);
         if (!validView(r)) return "";
         const Json& a = r.at("analysis");
         const Derived d = derive(a, r.at("seconds").get<double>(), r); // the request's shift, tempo and edits are the page's fix
@@ -1878,6 +1875,261 @@ std::string trackView(const std::string& requestJson) {
         }
         return detail::stringify(Json::object({ { "beats", std::move(grid_) }, { "tempo", std::move(tempos) }, { "bars", std::move(barsOut) }, { "changes", std::move(changesOut) },
                                                 { "sections", std::move(partsOut) }, { "legend", std::move(legend) } }));
+    } catch (...) { return ""; }
+}
+
+} // namespace
+
+std::string trackView(const std::string& requestJson) {
+    try { return viewOf(detail::parsedText(requestJson)); } catch (...) { return ""; }
+}
+
+// ---------- the corrections of the page for the user's own songs (PROTOKOLL.md section 4d): native/app/ui/track.js at a689249, as session-reference.mjs corrections copies it ----------
+namespace {
+
+constexpr const char* TRACKS_NAME = "tracks.json";
+constexpr const char* TRACKS_DAMAGED_NAME = "tracks.damaged.json";
+constexpr const char* TRACKS_NEWER_NAME = "tracks.newer.json";
+constexpr const char* TRACKS_FORMAT = "backingtrack-tracks";
+constexpr double TRACKS_VERSION = 1;
+
+const std::vector<std::string>& scaleIds() { static const std::vector<std::string> ids = keysOf(music().at("scales")); return ids; } // the page's select (tables().SCALES)
+
+// A correction as the page held it (track.js 27, 252-258), in the order the core writes it: { shift, tempo?, edits, scale? } with shift a whole number, tempo 0.5, 1 or 2,
+// edits { <first beat of a bar>: name } ascending, scale an id of the page's select. Nothing else is one: the page never held anything else.
+std::optional<Json> fixOf(const Json& v) {
+    if (!v.is_object()) return std::nullopt;
+    const Json& shift = field(v, "shift");
+    const Json& edits = field(v, "edits");
+    const Json* tempo = detail::member(v, "tempo");
+    const Json* scale = detail::member(v, "scale");
+    if (!isWhole(shift) || !edits.is_object()) return std::nullopt;
+    if (tempo != nullptr && !(tempo->is_number() && (tempo->get<double>() == 0.5 || tempo->get<double>() == 1 || tempo->get<double>() == 2))) return std::nullopt;
+    if (scale != nullptr && !oneOf(*scale, scaleIds())) return std::nullopt;
+    std::vector<std::pair<unsigned long long, Json>> sorted; // JSON.stringify writes the keys of an index ascending
+    for (auto it = edits.begin(); it != edits.end(); ++it) {
+        if (!detail::isArrayIndexOf(it.key()) || !isChordName(it.value())) return std::nullopt;
+        sorted.emplace_back(std::stoull(it.key()), it.value());
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    Json out = Json::object({ { "shift", num(shift.get<double>()) } });
+    if (tempo != nullptr) out["tempo"] = num(tempo->get<double>());
+    Json byBar = Json::object();
+    for (auto& [bar, name] : sorted) byBar[std::to_string(bar)] = std::move(name);
+    out["edits"] = std::move(byBar);
+    if (scale != nullptr) out["scale"] = *scale;
+    return out;
+}
+Json noFix() { return Json::object({ { "shift", 0 }, { "edits", Json::object() } }); } // track.js 27, 313
+
+Json entryOf(const std::string& name, double seconds, const Json& fix) { return Json::object({ { "name", name }, { "seconds", num(seconds) }, { "fix", fix } }); }
+// The tie the page used (track.js 34): the file's name and its length in whole seconds, so a moved file keeps its corrections, and two files of one name and length share them.
+// shortcut: a new analysis of the same file that moves its beats or bars (another model, a fix of the analysis) leaves the entered chords on the bar numbers of the old one,
+// where they then name other bars, upgrade: keep a mark of the analysis with the entry and drop the chords when it differs
+size_t tieOf(const Json& tracks, const std::string& name, double seconds) { // the first entry of the song, tracks.size() for none
+    size_t i = 0;
+    while (i < tracks.size() && !(tracks[i].at("name") == name && tracks[i].at("seconds").get<double>() == seconds)) ++i;
+    return i;
+}
+std::string tracksText(const Json& tracks) { return detail::stringify(Json::object({ { "format", TRACKS_FORMAT }, { "version", 1 }, { "tracks", tracks } })); }
+
+// tracks.json as read: its usable entries (an entry that is not usable is left out, as profiles.json's reader leaves out a node), and what the view names; a damaged or newer
+// text is kept for tracks.damaged.json or tracks.newer.json (PROTOKOLL.md section 4d, as profiles.json in section 3a)
+struct LoadedTracks { Json tracks = Json::array(); Json problem; std::string keep; Json version; };
+LoadedTracks loadTracks(const Stored& stored) {
+    if (stored.unreadable) return { Json::array(), "unreadable", "", Json() };
+    if (!stored.text) return {};
+    const Json raw = detail::parsedText(*stored.text);
+    const Json& list = field(raw, "tracks");
+    if (field(raw, "format") != TRACKS_FORMAT || !list.is_array()) return { Json::array(), "damaged", *stored.text, Json() };
+    LoadedTracks out;
+    for (const Json& e : list) {
+        const Json& seconds = field(e, "seconds");
+        const std::optional<Json> fix = fixOf(field(e, "fix"));
+        if (field(e, "name").is_string() && isWhole(seconds) && seconds.get<double>() >= 0 && fix) out.tracks.push_back(entryOf(e.at("name").get<std::string>(), seconds.get<double>(), *fix));
+    }
+    const Json* version = detail::member(raw, "version");
+    if (version != nullptr && version->is_number() && version->get<double>() > TRACKS_VERSION) { out.problem = "newer"; out.keep = *stored.text; out.version = *version; }
+    return out;
+}
+
+} // namespace
+
+struct Corrections::Memory {
+    bool loaded = false;  // a song was given
+    std::string name;     // its file's name
+    double seconds = 0;   // its length (the end of its last bar)
+    double whole = 0;     // Math.round(seconds): with the name the tie of its corrections (track.js 34)
+    Json analysis;        // as the shell gave it, read (null: not JSON)
+    Json fix = noFix();   // its corrections
+    Json tracks = Json::array(); // tracks.json as last read or written: every song's entry
+    Json problem;         // what the view's storage.tracks names: null, unreadable, damaged, damagedKept, newer, newerKept
+    Json version;         // the version of a newer tracks.json
+    std::string keep;     // the text of a damaged or newer tracks.json, while it is not kept yet
+    bool notStored = false; // the corrections shown are not all in tracks.json: a write failed, or tracks.json could not be read
+    Json legacy;          // what the take-over did, until the next change
+    std::string view;     // what view() gives
+
+    Json scaleInForce() const { const Json* s = detail::member(fix, "scale"); return s != nullptr ? *s : field(analysis, "scale"); } // track.js 319: fix.scale ?? a.scale
+    Json request() const { // track.js 87: the request derive() sent
+        Json r = Json::object({ { "analysis", analysis }, { "seconds", seconds }, { "shift", fix.at("shift") } });
+        if (const Json* tempo = detail::member(fix, "tempo")) r["tempo"] = *tempo;
+        r["edits"] = fix.at("edits");
+        return r;
+    }
+    void rebuild() {
+        const Json head = Json::object({ { "fix", loaded ? fix : Json() }, { "scale", loaded ? scaleInForce() : Json() },
+                                         { "storage", Json::object({ { "tracks", problem }, { "version", version }, { "notStored", notStored } }) }, { "legacy", legacy } });
+        const std::string shown = loaded ? viewOf(request()) : "";
+        std::string text = detail::stringify(head);
+        text.pop_back(); // its closing brace: trackView's text goes in as it is
+        view = text + ",\"view\":" + (shown.empty() ? std::string("null") : shown) + "}";
+    }
+    // the song's corrections into tracks.json (track.js 104 wrote them at every change); never over a text that could not be read, a damaged or newer one kept first
+    void store(Storage& storage) {
+        Json next = tracks;
+        const size_t i = tieOf(next, name, whole);
+        if (i < next.size()) next[i] = entryOf(name, whole, fix); else next.push_back(entryOf(name, whole, fix));
+        notStored = true; // until a write holds
+        if (problem == "unreadable") return;
+        if (problem == "damaged" || problem == "newer") {
+            if (!written(storage, problem == "damaged" ? TRACKS_DAMAGED_NAME : TRACKS_NEWER_NAME, keep)) return;
+            problem = problem.get<std::string>() + "Kept";
+            keep.clear();
+        }
+        if (!written(storage, TRACKS_NAME, tracksText(next))) return;
+        tracks = std::move(next);
+        notStored = false;
+    }
+    // The take-over of what the page kept in the WebView's storage: `entries` { key: text } as localStorage gives them. Each key btg.track.<name>.<whole seconds> is said:
+    // taken; stored (tracks.json holds the song already); damaged (its text is no correction); failed (the storage could not be read or written, tracks.json or the song's
+    // load had a problem, or the song shown holds corrections not stored). Other keys are not the page's corrections: not said. Like Session's importLegacy (PROTOKOLL.md
+    // section 3a): nothing over a stored correction, nothing twice, and a write that fails takes nothing.
+    bool takeOver(const Json& a, Storage& storage) {
+        const Json& entries = field(a, "entries");
+        if (!entries.is_object()) return false;
+        for (const Json& text : entries) if (!text.is_string()) return false;
+        struct Found { std::string key, name; double seconds; std::optional<Json> fix; };
+        std::vector<Found> found;
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            const std::string& key = it.key();
+            const size_t dot = key.rfind('.');
+            if (key.rfind("btg.track.", 0) != 0 || dot == std::string::npos || dot < 10 || !detail::isArrayIndexOf(key.substr(dot + 1))) continue;
+            found.push_back({ key, key.substr(10, dot - 10), std::stod(key.substr(dot + 1)), fixOf(detail::parsedText(it.value().get<std::string>())) });
+        }
+        Json said = Json::object();
+        if (!found.empty()) {
+            LoadedTracks base;
+            try { base = loadTracks(readStored(storage, TRACKS_NAME)); } catch (...) { base.problem = "unreadable"; }
+            const bool doubtful = !base.problem.is_null() || (loaded && !problem.is_null());
+            Json next = std::move(base.tracks);
+            std::optional<Json> mine; // the song shown, taken
+            for (const Found& f : found) {
+                const bool shown = loaded && f.name == name && f.seconds == whole;
+                const char* what = !f.fix ? "damaged" : doubtful ? "failed" : tieOf(next, f.name, f.seconds) < next.size() ? "stored" : shown && notStored ? "failed" : "taken";
+                said[f.key] = what;
+                if (std::string(what) != "taken") continue;
+                next.push_back(entryOf(f.name, f.seconds, *f.fix));
+                if (shown) mine = f.fix;
+            }
+            const bool taking = std::any_of(said.begin(), said.end(), [](const Json& v) { return v == "taken"; });
+            if (taking && !written(storage, TRACKS_NAME, tracksText(next))) {
+                for (Json& v : said) if (v == "taken") v = "failed";
+            } else if (taking) {
+                tracks = std::move(next);
+                if (mine) fix = std::move(*mine);
+            }
+        }
+        legacy = std::move(said);
+        rebuild();
+        return true;
+    }
+};
+
+Corrections::Corrections(Storage& storage) : storage_(storage), memory_(std::make_unique<Memory>()) {
+    try { memory_->rebuild(); } catch (...) {}
+}
+
+Corrections::~Corrections() = default;
+
+void Corrections::load(const std::string& name, double seconds, const std::string& analysisJson) {
+    try {
+        Memory& m = *memory_;
+        LoadedTracks read;
+        try { read = loadTracks(readStored(storage_, TRACKS_NAME)); } catch (...) { read = { Json::array(), "unreadable", "", Json() }; }
+        const double whole = detail::jsRound(seconds);
+        const size_t i = tieOf(read.tracks, name, whole);
+        m.fix = i < read.tracks.size() ? read.tracks[i].at("fix") : noFix(); // track.js 313
+        m.loaded = true;
+        m.name = name;
+        m.seconds = seconds;
+        m.whole = whole;
+        m.analysis = detail::parsedText(analysisJson);
+        m.tracks = std::move(read.tracks);
+        m.problem = std::move(read.problem);
+        m.version = std::move(read.version);
+        m.keep = std::move(read.keep);
+        m.notStored = false;
+        m.legacy = Json();
+        m.rebuild();
+    } catch (...) {}
+}
+
+// The page's controls (track.js 107-113, 251-258) as actions; the rules as the page had them, refused where the page could not send the action (no song, an unknown action,
+// a field of another kind, a scale its select does not have, a name trackView refuses) and nothing changed where its select reports no change
+bool Corrections::apply(const std::string& actionJson) {
+    try {
+        const Json a = detail::parsedText(actionJson);
+        if (!a.is_object() || !field(a, "action").is_string()) return false;
+        const std::string& action = a.at("action").get_ref<const std::string&>();
+        Memory& m = *memory_;
+        if (action == "importLegacy") return m.takeOver(a, storage_);
+        if (!m.loaded) return false;
+        Json fix = m.fix;
+        if (action == "enterChord") { // 107-113: the bar of the place last sought (the action's `at`), from the bars the view shows
+            const Json& at = field(a, "at");
+            const Json& chord = field(a, "chord");
+            if (!at.is_number() || !isChordName(chord)) return false;
+            const Json r = m.request();
+            if (!validView(r)) return false;
+            const Derived d = derive(r.at("analysis"), m.seconds, r); // throws where trackView gives nothing (an analysis without chords): no bars shown, nothing entered
+            if (d.bars.empty()) return false; // 110
+            const auto bar = std::find_if(d.bars.begin(), d.bars.end(), [&](const Bar& b) { return at.get<double>() < b.end; }); // 109
+            fix["edits"][std::to_string((bar != d.bars.end() ? *bar : d.bars.back()).first)] = chord;
+        } else if (action == "oneBack" || action == "oneOn") { // 253-254: the bars move, so the entered chords no longer fit
+            fix["shift"] = num(fix.at("shift").get<double>() + (action == "oneOn" ? 1 : -1));
+            fix["edits"] = Json::object();
+        } else if (action == "tempoHalf" || action == "tempoDouble") { // 256-257: so do the "one" and the entered chords
+            const Json& tempo = field(fix, "tempo");
+            const bool half = action == "tempoHalf";
+            fix["tempo"] = tempo.is_number() && tempo.get<double>() == (half ? 2 : 0.5) ? 1 : half ? 0.5 : 2;
+            fix["shift"] = 0;
+            fix["edits"] = Json::object();
+        } else if (action == "setScale") { // 252
+            const Json& scale = field(a, "scale");
+            if (!oneOf(scale, scaleIds()) || scale == m.scaleInForce()) return false; // the select reports no change to the scale it shows
+            fix["scale"] = scale;
+        } else if (action == "reset") fix = noFix(); // 258
+        else return false;
+        std::optional<Json> next = fixOf(fix);
+        if (!next || detail::stringify(*next) == detail::stringify(m.fix)) return false;
+        m.fix = std::move(*next);
+        m.legacy = Json();
+        m.store(storage_);
+        m.rebuild();
+        return true;
+    } catch (...) { return false; }
+}
+
+std::string Corrections::view() const { try { return memory_->view; } catch (...) { return ""; } }
+
+std::string Corrections::displays(const std::string& requestJson) const {
+    try {
+        const Memory& m = *memory_;
+        Json r = detail::parsedText(requestJson);
+        if (!m.loaded || !r.is_object()) return chordDisplays(requestJson);
+        r["scale"] = m.scaleInForce();
+        return chordDisplays(detail::stringify(r));
     } catch (...) { return ""; }
 }
 

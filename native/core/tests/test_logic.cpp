@@ -623,6 +623,20 @@ const std::map<std::string, std::function<json(const json&)>> FUNCTIONS {
         songsMs += ms;
         if (ms > songsLongest) { songsLongest = ms; songsLongestBytes = request.size(); }
         return json(std::move(text)); } },
+    // Task TC-1: the corrections of the own songs' page (PROTOKOLL.md section 4d), one case per sequence: a step is an action's text, or { load: { name, seconds, analysis } };
+    // per step { changed, view } of an action and { view } of a load, the view's text byte for byte (the summary line `corrections`)
+    { "corrections", [](const json& in) {
+        SequenceStorage storage;
+        btg::Corrections corrections(storage);
+        json out = json::array();
+        for (const json& step : in) {
+            json record = json::object();
+            if (step.is_string()) record["changed"] = corrections.apply(step.get<std::string>());
+            else corrections.load(step.at("load").at("name").get<std::string>(), step.at("load").at("seconds").get<double>(), step.at("load").at("analysis").get<std::string>());
+            record["view"] = corrections.view();
+            out.push_back(std::move(record));
+        }
+        return out; } },
 };
 
 } // namespace
@@ -654,7 +668,7 @@ int main(int argc, char** argv) {
     if (listed != count(manifest.at("total"))) { std::printf("%s lists %zu cases in its chunks, its total is %zu\n", argv[1], listed, count(manifest.at("total"))); return 1; }
     if (listed == 0) { std::printf("%s has no case: nothing was checked\n", argv[1]); return 1; } // a gate must not pass on nothing
     const std::filesystem::path directory = std::filesystem::path(argv[1]).parent_path();
-    long long identical = 0, close = 0, different = 0, closeString = 0, displaysChecks = 0, displaysWrong = 0, songsChecks = 0, songsWrong = 0;
+    long long identical = 0, close = 0, different = 0, closeString = 0, displaysChecks = 0, displaysWrong = 0, songsChecks = 0, songsWrong = 0, correctionsChecks = 0, correctionsWrong = 0;
     std::map<std::string, int> seen; // cases per function in the file
     size_t read = 0;                 // cases read so far: the number of the next case
     for (const json& chunk : manifest.at("chunks")) {
@@ -680,6 +694,17 @@ int main(int argc, char** argv) {
                 else { got = fn->second(c.at("in")); compare.value("out", c.at("out"), got); }
                 if (c.at("fn") == "chordDisplays") { ++displaysChecks; if (compare.result != btg::test::Match::identical) ++displaysWrong; }
                 if (c.at("fn") == "trackView") { ++songsChecks; if (compare.result != btg::test::Match::identical) ++songsWrong; }
+                if (c.at("fn") == "corrections") {
+                    ++correctionsChecks;
+                    if (compare.result != btg::test::Match::identical && ++correctionsWrong <= 10) // the first step that differs, and where its view's text does
+                        for (size_t k = 0; k < c.at("out").size() && k < got.size(); ++k) {
+                            if (c.at("out")[k] == got[k]) continue;
+                            std::printf("corrections: case #%zu differs at step %zu (%.200s): changed %s, got %s; view %s\n", i, k, c.at("in")[k].dump().c_str(),
+                                        c.at("out")[k].value("changed", json()).dump().c_str(), got[k].value("changed", json()).dump().c_str(),
+                                        firstDifference(c.at("out")[k].at("view").get<std::string>(), got[k].at("view").get<std::string>()).c_str());
+                            break;
+                        }
+                }
                 if (compare.result == btg::test::Match::identical) { ++identical; continue; }
                 if (compare.result == btg::test::Match::close && c.at("fn") == "renderString") { // the ruled exception (above): passes, counted
                     ++closeString;
@@ -1457,6 +1482,212 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of the fine values threw: %s\n", error.what()); ++tunablesWrong; }
     std::printf("tunables: %d of %d checks wrong (the audition's fine values: set, held to min and max, refused, replaced, dropped, over the organ's, derived, the export; never stored)\n",
                 tunablesWrong, tunablesChecks);
+    // Task TC-1: the corrections of the own songs' page in the storage (PROTOKOLL.md section 4d), cases of their own (the page kept them in the WebView's localStorage): none
+    // before a song; stored after each change and only then; read back by a new instance; two songs kept apart, one name with another length kept apart, two lengths that round
+    // alike one song; a write that fails or throws; a storage that cannot be read; damaged texts and partly usable ones; a newer version; the take-over (taken, stored, damaged,
+    // failed, not said; nothing over a stored correction, nothing twice, nothing lost when the write fails; the song shown); displays with the scale in force
+    int tracksWrong = 0, tracksChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++tracksChecks; if (!ok && ++tracksWrong <= 12) std::printf("FAIL: tracks: %s\n", what.c_str()); };
+        const auto act = [](const char* name, json fields = json::object()) { return actionText(name, std::move(fields)); };
+        const auto shown = [](const btg::Corrections& c) { return json::parse(c.view()); };
+        const auto song = [](const std::vector<std::string>& progression) { // bars of four beats at 120 bpm, one chord each, as btg::toJson writes an analysis
+            json beats = json::array(), bars = json::array(), chords = json::array();
+            for (size_t m = 0; m < progression.size(); ++m) {
+                bars.push_back(4 * m);
+                for (size_t k = 0; k < 4; ++k) beats.push_back(0.5 + 0.5 * static_cast<double>(4 * m + k));
+                chords.push_back({ { "t", 0.5 + 2.0 * static_cast<double>(m) }, { "chord", progression[m] } });
+            }
+            return json { { "bpm", 120 }, { "beatsPerBar", 4 }, { "meter", "4/4" }, { "beat1", 0 }, { "bars", bars }, { "key", { { "root", "A" }, { "mode", "minor" } } },
+                          { "scale", "minorPentatonic" }, { "beats", beats }, { "chords", chords } }.dump();
+        };
+        const std::string A = song({ "Am", "F", "C", "G", "Am", "F", "C", "G" }), B = song({ "Dm", "G", "Dm", "G" });
+        const json none = { { "shift", 0 }, { "edits", json::object() } };
+        const auto text = [](const char* fixes) { return std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":[)") + fixes + "]}"; };
+        const auto stored = [](const SequenceStorage& st) { return json::parse(st.files.at("tracks.json")).at("tracks"); };
+        const auto legacy = [&](btg::Corrections& c, const json& entries) { c.apply(act("importLegacy", { { "entries", entries } })); return shown(c).at("legacy"); };
+        {   // no song: the view's head, every action refused, nothing read or written
+            SequenceStorage st;
+            btg::Corrections c(st);
+            check(c.view() == R"({"fix":null,"scale":null,"storage":{"tracks":null,"version":null,"notStored":false},"legacy":null,"view":null})", "the view without a song: " + c.view());
+            bool refused = true;
+            for (const std::string& a : { act("oneOn"), act("oneBack"), act("tempoHalf"), act("tempoDouble"), act("reset"), act("setScale", { { "scale", "major" } }),
+                                          act("enterChord", { { "at", 1 }, { "chord", "C" } }) }) refused = refused && !c.apply(a);
+            check(refused && st.log.empty() && st.files.empty(), "an action without a song: " + st.log.dump());
+        }
+        {   // stored after each change and only then; the view's answer is trackView's; read back; songs kept apart
+            SequenceStorage st;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            const std::string request = json { { "analysis", json::parse(A) }, { "seconds", 16.4 }, { "shift", 0 }, { "edits", json::object() } }.dump();
+            const std::string tail = ",\"view\":" + btg::trackView(request) + "}";
+            check(st.log.empty() && shown(c).at("fix") == none && shown(c).at("scale") == "minorPentatonic" && c.view().size() > tail.size()
+                      && c.view().compare(c.view().size() - tail.size(), tail.size(), tail) == 0, "a song without corrections: " + c.view().substr(0, 300));
+            check(c.apply(act("oneOn")) && st.log.size() == 1
+                      && st.files.at("tracks.json") == text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{}}})"), "the text after a change: " + st.log.dump());
+            st.log = json::array();
+            check(c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.size() == 1 && stored(st).at(0).at("fix") == shown(c).at("fix"), "a chord entered: " + st.log.dump());
+            st.log = json::array();
+            check(!c.apply(act("setScale", { { "scale", "minorPentatonic" } })) && !c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.empty(),
+                  "an action that changes nothing writes: " + st.log.dump());
+            const json fixA = shown(c).at("fix");
+            c.load("b.mp3", 8.4, B);
+            check(shown(c).at("fix") == none && c.apply(act("tempoDouble")) && stored(st).size() == 2, "another song: " + c.view().substr(0, 200));
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix") == fixA, "a song's corrections after another: " + shown(c).at("fix").dump());
+            btg::Corrections again(st);
+            again.load("a.mp3", 15.6, A);
+            check(shown(again).at("fix") == fixA, "read back by a new instance, with a length that rounds alike: " + shown(again).at("fix").dump());
+            again.load("a.mp3", 17, A);
+            check(shown(again).at("fix") == none, "one name with another length: " + shown(again).at("fix").dump());
+            again.load("b.mp3", 8.4, B);
+            check(shown(again).at("fix").at("tempo") == 2 && shown(again).at("storage").at("tracks").is_null(), "the second song read back: " + shown(again).at("fix").dump());
+        }
+        for (const char* how : { "false", "throw" }) { // a write that fails: the correction holds for the run and is named; the next write that holds stores it
+            SequenceStorage st;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            c.apply(act("oneOn"));
+            const std::string before = st.files.at("tracks.json");
+            st.failWrites = how;
+            check(c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 2 && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == before,
+                  std::string("a write that fails (") + how + "): " + c.view().substr(0, 200));
+            st.failWrites.clear();
+            { btg::Corrections other(st); other.load("a.mp3", 16.4, A); check(shown(other).at("fix").at("shift") == 1, "a failed write read back: " + shown(other).at("fix").dump()); }
+            check(c.apply(act("tempoHalf")) && shown(c).at("storage").at("notStored") == false && stored(st).at(0).at("fix") == shown(c).at("fix"), "the next write: " + st.files.at("tracks.json"));
+        }
+        {   // a storage that cannot be read: the corrections hold for the run, nothing is written over the text; the next load reads it
+            SequenceStorage st;
+            st.files["tracks.json"] = text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":3,"edits":{}}})");
+            btg::Corrections c(st);
+            st.failReads = "throw";
+            c.load("a.mp3", 16.4, A);
+            st.failReads.clear();
+            check(shown(c).at("storage").at("tracks") == "unreadable" && shown(c).at("fix") == none, "unreadable: " + c.view().substr(0, 200));
+            check(c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 1 && shown(c).at("storage").at("notStored") == true && st.log.empty(), "written over what could not be read: " + st.log.dump());
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix").at("shift") == 3 && shown(c).at("storage").at("tracks").is_null(), "read again: " + c.view().substr(0, 200));
+        }
+        for (const std::string& damaged : { std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":[{"name":)"), std::string("[]"), std::string("null"),
+                                            std::string(R"({"format":"other","version":1,"tracks":[]})"), std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":{}})") }) {
+            SequenceStorage st; // damaged: kept as tracks.damaged.json before tracks.json is written; a keep that fails writes nothing over it
+            st.files["tracks.json"] = damaged;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("storage").at("tracks") == "damaged" && shown(c).at("fix") == none && st.log.empty(), "damaged (" + damaged + "): " + c.view().substr(0, 200));
+            st.failName = "tracks.damaged.json";
+            check(c.apply(act("oneOn")) && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == damaged && !st.files.count("tracks.damaged.json"),
+                  "a damaged text not kept first: " + st.log.dump());
+            st.failName.clear();
+            st.log = json::array();
+            check(c.apply(act("oneOn")) && st.files.at("tracks.damaged.json") == damaged && stored(st).at(0).at("fix").at("shift") == 2 && shown(c).at("storage").at("tracks") == "damagedKept"
+                      && shown(c).at("storage").at("notStored") == false && st.log.size() == 2 && st.log[0][0] == "tracks.damaged.json", "a damaged text kept: " + st.log.dump());
+            st.log = json::array();
+            check(c.apply(act("oneOn")) && st.log.size() == 1, "kept twice: " + st.log.dump());
+        }
+        {   // partly usable: an entry that is no correction is left out, the others read, in the order the core writes them
+            SequenceStorage st;
+            st.files["tracks.json"] = text(R"(5,{"name":"a.mp3","seconds":16,"fix":{"shift":0.5,"edits":{}}},{"name":"a.mp3","seconds":16,"fix":{"scale":"blues","edits":{"12":"C","4":"D"},"tempo":2,"shift":-2}})");
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("storage").at("tracks").is_null() && c.view().rfind(R"({"fix":{"shift":-2,"tempo":2,"edits":{"4":"D","12":"C"},"scale":"blues"},"scale":"blues",)", 0) == 0,
+                  "partly usable: " + c.view().substr(0, 200));
+        }
+        {   // a newer version: read as far as known, named, kept as tracks.newer.json before the first write over it
+            SequenceStorage st;
+            const std::string newer = R"({"format":"backingtrack-tracks","version":3,"tracks":[{"name":"a.mp3","seconds":16,"fix":{"shift":2,"edits":{}},"marks":[1]}],"more":true})";
+            st.files["tracks.json"] = newer;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix").at("shift") == 2 && shown(c).at("storage").at("tracks") == "newer" && shown(c).at("storage").at("version") == 3 && st.log.empty(), "newer: " + c.view().substr(0, 200));
+            check(c.apply(act("oneOn")) && st.files.at("tracks.newer.json") == newer && json::parse(st.files.at("tracks.json")).at("version") == 1 && stored(st).at(0).at("fix").at("shift") == 3
+                      && shown(c).at("storage").at("tracks") == "newerKept" && shown(c).at("storage").at("version") == 3, "newer kept: " + st.log.dump());
+            btg::Corrections again(st);
+            again.load("a.mp3", 16.4, A);
+            check(shown(again).at("storage").at("tracks").is_null() && shown(again).at("fix").at("shift") == 3, "after the newer: " + again.view().substr(0, 200));
+        }
+        const json entries = { { "btg.track.a.mp3.16", R"({"shift":1,"edits":{"4":"C"},"scale":"blues"})" }, { "btg.track.b.mp3.8", R"({"edits":{},"shift":0,"tempo":2})" },
+                               { "btg.track.c.mp3.9", "{" }, { "btg.track.d.mp3.9", "null" }, { "btg.track.e.mp3.9", R"({"shift":0.5,"edits":{}})" },
+                               { "btg.track.f.mp3.09", R"({"shift":1,"edits":{}})" }, { "btg.track.7", R"({"shift":1,"edits":{}})" }, { "btg.video", "on" }, { "backingtrack.lang", "de" } };
+        const json firstSaid = { { "btg.track.a.mp3.16", "taken" }, { "btg.track.b.mp3.8", "taken" }, { "btg.track.c.mp3.9", "damaged" }, { "btg.track.d.mp3.9", "damaged" },
+                                 { "btg.track.e.mp3.9", "damaged" } };
+        {   // taken, damaged, not said; read back; nothing twice; the next change ends what the view says of it
+            SequenceStorage st;
+            btg::Corrections c(st);
+            check(legacy(c, entries) == firstSaid && st.log.size() == 1 && stored(st).size() == 2, "the take-over: " + c.view().substr(0, 300));
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix") == json { { "shift", 1 }, { "edits", { { "4", "C" } } }, { "scale", "blues" } } && shown(c).at("legacy").is_null(), "taken, read back: " + c.view().substr(0, 200));
+            st.log = json::array();
+            json twice = firstSaid;
+            twice["btg.track.a.mp3.16"] = twice["btg.track.b.mp3.8"] = "stored";
+            check(legacy(c, entries) == twice && st.log.empty(), "taken twice: " + c.view().substr(0, 300));
+            c.apply(act("oneBack"));
+            check(shown(c).at("legacy").is_null() && stored(st).at(0).at("fix").at("shift") == 0, "a change after the take-over: " + c.view().substr(0, 300));
+            check(!c.apply(act("importLegacy")) && !c.apply(act("importLegacy", { { "entries", json::array() } })) && !c.apply(act("importLegacy", { { "entries", { { "btg.track.a.mp3.16", 5 } } } })),
+                  "a take-over that is not valid");
+            check(legacy(c, { { "btg.video", "on" } }) == json::object(), "nothing to take: " + c.view().substr(0, 200));
+        }
+        {   // nothing over a stored correction
+            SequenceStorage st;
+            st.files["tracks.json"] = text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":5,"edits":{}}})");
+            const std::string before = st.files.at("tracks.json");
+            btg::Corrections c(st);
+            const json said = legacy(c, { { "btg.track.a.mp3.16", R"({"shift":1,"edits":{}})" } });
+            check(said == json { { "btg.track.a.mp3.16", "stored" } } && st.files.at("tracks.json") == before && st.log.empty(), "over a stored correction: " + said.dump());
+        }
+        {   // a write that fails, a storage that cannot be read, a damaged tracks.json: nothing taken, nothing written, and the next try takes
+            SequenceStorage st;
+            btg::Corrections c(st);
+            json failed = firstSaid;
+            failed["btg.track.a.mp3.16"] = failed["btg.track.b.mp3.8"] = "failed";
+            st.failWrites = "false";
+            check(legacy(c, entries) == failed && st.files.empty(), "a take-over whose write fails: " + c.view().substr(0, 300));
+            st.failWrites = "throw";
+            check(legacy(c, entries) == failed && st.files.empty(), "a take-over whose write throws");
+            st.failWrites.clear();
+            st.failReads = "throw";
+            check(legacy(c, entries) == failed && st.files.empty(), "a take-over on a storage that cannot be read");
+            st.failReads.clear();
+            st.files["tracks.json"] = "x";
+            check(legacy(c, entries) == failed && st.files.size() == 1 && st.files.at("tracks.json") == "x", "a take-over over a damaged tracks.json: " + json(st.files).dump());
+            st.files.clear();
+            check(legacy(c, entries) == firstSaid, "the next try");
+        }
+        {   // the song shown: taken, it shows them; with corrections not stored, or a load that found a problem, its entry is not taken
+            SequenceStorage st;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(legacy(c, entries).at("btg.track.a.mp3.16") == "taken" && shown(c).at("fix").at("shift") == 1 && shown(c).at("scale") == "blues", "the song shown, taken: " + c.view().substr(0, 200));
+            SequenceStorage st2;
+            btg::Corrections d(st2);
+            d.load("a.mp3", 16.4, A);
+            st2.failWrites = "false";
+            d.apply(act("tempoHalf"));
+            st2.failWrites.clear();
+            const json said = legacy(d, entries);
+            check(said.at("btg.track.a.mp3.16") == "failed" && said.at("btg.track.b.mp3.8") == "taken" && shown(d).at("fix").at("tempo") == 0.5 && stored(st2).size() == 1,
+                  "the song shown with corrections not stored: " + said.dump());
+            SequenceStorage st3;
+            st3.files["tracks.json"] = "x";
+            btg::Corrections e(st3);
+            e.load("z.mp3", 16.4, A);
+            check(legacy(e, entries).at("btg.track.b.mp3.8") == "failed" && st3.files.size() == 1, "a load that found a problem: " + e.view().substr(0, 200));
+        }
+        {   // displays: the request's scale the one in force; without a song the request as it is
+            SequenceStorage st;
+            btg::Corrections c(st);
+            const json request = { { "key", { { "root", "A" }, { "mode", "minor" } } }, { "scale", "minorPentatonic" }, { "chords", { "Am", "C" } }, { "current", "Am" }, { "next", "C" } };
+            json blues = request;
+            blues["scale"] = "blues";
+            check(c.displays(request.dump()) == btg::chordDisplays(request.dump()), "displays without a song");
+            c.load("a.mp3", 16.4, A);
+            check(c.displays(blues.dump()) == btg::chordDisplays(request.dump()), "displays with the analysis's scale");
+            c.apply(act("setScale", { { "scale", "blues" } }));
+            check(c.displays(request.dump()) == btg::chordDisplays(blues.dump()) && c.displays(request.dump()) != btg::chordDisplays(request.dump()), "displays with the scale chosen");
+        }
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the corrections' storage threw: %s\n", error.what()); ++tracksWrong; }
+    std::printf("tracks: %d of %d checks wrong (the corrections of the own songs' page in tracks.json: stored at each change, read back, songs kept apart, failed writes, unreadable,"
+                " damaged and newer texts, the take-over, displays)\n", tracksWrong, tracksChecks);
     // the replace check ran inside the sequences (playSession); a key it never met was not proven
     std::set<std::string> kinds; // setTimbre/<path> and setRhythmKnob/<knob> by their action, editPart's by field
     for (const std::string& key : replaceMet) kinds.insert(key.rfind("editPart/", 0) == 0 ? key : key.substr(0, key.find('/')));
@@ -1473,11 +1704,13 @@ int main(int argc, char** argv) {
     std::printf("songs: %lld of %lld cases wrong (trackView: the bars, chord changes, parts and tempo of the own songs' page, against that page's track.js up to Task 32f);"
                 " %.3f ms per call, the longest %.3f ms (a request of %zu bytes)\n", songsWrong, songsChecks, songsChecks ? songsMs / static_cast<double>(songsChecks) : 0.0, songsLongest,
                 songsLongestBytes);
+    std::printf("corrections: %lld of %lld cases wrong (Corrections: the corrections of the own songs' page and its view after each step, against that page's track.js at a689249)\n",
+                correctionsWrong, correctionsChecks);
     std::printf("logic: functions %zu, cases %zu, identical %lld, close %lld, different %lld\n", FUNCTIONS.size(), read, identical, close, different);
     std::printf("renderString: %lld of %d cases close, passed by the ruled exception (a C runtime function's last bit against V8's)\n", closeString, seen["renderString"]);
     // A close is a difference in the last bits (possibly another platform's math library): it fails too. An exception has to be ruled
     // by the owner and named here (function and field, from the line above), not passed.
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     return different || untested || close || deepWrong || seedWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                   || derivedWrong || derivedChecks == 0 || legacyWrong || tunablesWrong ? 1 : 0;
+                   || derivedWrong || derivedChecks == 0 || legacyWrong || tunablesWrong || tracksWrong ? 1 : 0;
 }

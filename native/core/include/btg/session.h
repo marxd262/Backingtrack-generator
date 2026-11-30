@@ -10,8 +10,8 @@ namespace btg {
 // web keeps in the browser's storage. The page sends actions as JSON text and shows state(); the actions, their fields, the fields of state() and what is
 // stored when are listed in native/PROTOKOLL.md. Control thread only.
 
-// What the shell provides: lasting storage by name (profiles.json, session.json, mix.json, profiles.damaged.json, profiles.newer.json). The app writes files, a browser
-// shell later its own store.
+// What the shell provides: lasting storage by name (profiles.json, session.json, mix.json, profiles.damaged.json, profiles.newer.json; for Corrections below tracks.json,
+// tracks.damaged.json, tracks.newer.json). The app writes files, a browser shell later its own store.
 struct Storage {
     virtual ~Storage() = default;
     // nothing (nullopt) only when nothing is stored under the name; a storage that cannot read what is stored (locked, no permission, an error of the medium) throws.
@@ -78,5 +78,28 @@ std::string chordDisplays(const std::string& requestJson);
 // the chord changes, the repeating parts and the legend, as that page computed them up to Task 32f (native/tools/session-reference.mjs, trackView). Bound to no session: any
 // thread may call it. Empty for a request that is not valid and where that page threw (an analysis without chords); never throws.
 std::string trackView(const std::string& requestJson);
+
+// The user's corrections of his own songs (PROTOKOLL.md section 4d), as the page for them held them up to Task TC-1: per song, tied to its file's name and its length in whole
+// seconds, the "one" moved, the tempo counted at half or double, the chords entered in bars and the scale chosen; kept in the storage as tracks.json. The shell gives the song it
+// loaded (load), sends the page's inputs as actions (apply) and hands the page view(). Bound to no Session, on the same Storage. Not thread-safe: the shell calls it on one thread
+// (its loader thread, in order with the other queued messages) or under a lock. Never throws.
+class Corrections {
+public:
+    explicit Corrections(Storage& storage);  // reads and writes nothing; no song until load
+    ~Corrections();
+    Corrections(const Corrections&) = delete;
+    Corrections& operator=(const Corrections&) = delete;
+    // the song loaded: its file's name, its length in seconds and its analysis as btg::toJson gives it; reads tracks.json for its corrections (none stored: none made)
+    void load(const std::string& name, double seconds, const std::string& analysisJson);
+    bool apply(const std::string& actionJson);  // true: the corrections changed (or the take-over ran), view() is new; an action that is not valid changes nothing
+    std::string view() const;                   // what the page draws from: the corrections, the scale in force, the storage, the take-over, trackView's answer
+    // chordDisplays with the request's scale the one in force (the corrected one, else the analysis's); without a song the request as it is
+    std::string displays(const std::string& requestJson) const;
+
+private:
+    struct Memory; // the song, its corrections, tracks.json as last read or written (session.cpp)
+    Storage& storage_;
+    std::unique_ptr<Memory> memory_;
+};
 
 } // namespace btg
