@@ -41,7 +41,7 @@ const INVENTORY = [
   'JUCE 9.0.5', 'zlib 1.3.2', 'HarfBuzz 15.0.0', 'SheenBidi 2.9.0', 'LunaSVG 3.5.0', 'PlutoVG 1.3.2', 'FreeType', 'stb_image, stb_image_write, stb_truetype',
   'libpng 1.6.58', 'IJG JPEG library', 'libwebp 1.6.0', 'FLAC 1.5.0', 'libogg 1.3.6', 'libvorbis 1.3.7', 'Opus 1.6.1', 'opusfile 0.12', 'libopusenc 0.3',
   'WebView2 SDK 1.0.3485.44', 'nlohmann/json 3.12.0', 'signalsmith-stretch', 'signalsmith-linear 0.6.6', 'dr_flac 0.13.5', 'dr_mp3 0.7.5', 'dr_wav 0.14.7',
-  'ONNX Runtime 1.32.0', 'Beat This!', 'Barlow', 'Share Tech Mono', 'Chromium Web Audio',
+  'ONNX Runtime 1.32.0', 'Microsoft Visual C++ Runtime 14.52.37029', 'Beat This!', 'Barlow', 'Share Tech Mono', 'Chromium Web Audio',
 ];
 
 test('Die Credits nennen jedes Programmteil anderer, das mitkommt', async ({ page }) => {

@@ -36,11 +36,30 @@ set(btg_model ${CMAKE_SOURCE_DIR}/models/beat_this.onnx) # native/tools/get-mode
 if(BTG_BEAT_MODEL AND EXISTS ${btg_model})
     set(btg_copy_model COMMAND ${CMAKE_COMMAND} -E copy_if_different ${btg_model} ${btg_app_dir}/models/beat_this.onnx)
 endif()
+# Microsoft's C++ runtime, which the program and onnxruntime.dll import and a machine without the Visual C++ Redistributable lacks: the files of
+# Visual Studio's own redistributable (VC/Redist/MSVC/<version>/x64/Microsoft.VC*.CRT, release files only). Only what the folder imports, directly
+# or through each other (native/tools/imports-check.mjs, run by package-check.mjs, tells when that changes).
+# shortcut: MSVC only; a Linux or macOS package would need its own answer (the system's libstdc++ / libc++, or an RPATH), upgrade: when one is built.
+if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE) # only the list of paths, no install rule
+    include(InstallRequiredSystemLibraries)
+    foreach(btg_lib IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        if(btg_lib MATCHES "/(msvcp140|msvcp140_1|vcruntime140|vcruntime140_1)\\.dll$")
+            list(APPEND btg_runtime ${btg_lib})
+        endif()
+    endforeach()
+    list(LENGTH btg_runtime btg_runtime_count)
+    if(NOT btg_runtime_count EQUAL 4)
+        message(FATAL_ERROR "Visual Studio's redistributable gave ${btg_runtime_count} of the 4 runtime files the program imports (CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS: ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS}). Install Visual Studio's component with the C++ redistributable (\"MSVC v14x x64/x86 build tools\"), or configure without the app: -DBTG_BUILD_APP=OFF (native\\build.ps1 -NoApp).")
+    endif()
+    set(btg_copy_runtime COMMAND ${CMAKE_COMMAND} -E copy_if_different ${btg_runtime} ${btg_app_dir})
+endif()
 add_custom_target(btg_app_files ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${btg_app_dir}/ui
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/ui ${btg_app_dir}/ui
     COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${BTG_REPO_ROOT}/src/assets/samples ${btg_app_dir}/samples
     ${btg_copy_model}
+    ${btg_copy_runtime}
     VERBATIM)
 add_dependencies(btg_app_files BackingtrackApp_Standalone)
 if(BTG_BEAT_MODEL)

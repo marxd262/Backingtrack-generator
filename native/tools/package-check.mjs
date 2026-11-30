@@ -7,6 +7,7 @@
 // (startApp would otherwise give it the repository's pages): the page that runs carries the mark, the shell reports the removed pack as not loading
 // and the drums' pack as ready, and the two licence texts it serves carry the mark. The repository is not renamed or moved (the user's editor and his
 // worktrees hang on it): the marks show from where the copy reads. The copy's folder has characters outside ASCII and Windows-1252 in its name.
+// The copy's imports are read as well (imports-check.mjs): nothing of a compiler's runtime may come from the machine.
 // The page check has PAGE_CHECK_S; the folder is removed at the end, also after a failure; the exit code is 1 when a claim fails.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { startApp } from './app-window.mjs';
+import { checkImports } from './imports-check.mjs';
 
 const repo = join(import.meta.dirname, '../..');
 const program = join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone');
@@ -45,6 +47,10 @@ try {
   writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', `<head><meta name="btg-mark" content="${mark}">`));
   appendFileSync(join(copy, 'samples', LICENCE), `\n${mark}\n`);
   appendFileSync(join(copy, 'ui', SOFTWARE_LICENCE), `\n${mark}\n`);
+
+  // Task 34d: what the copy imports is in the copy or in Windows itself (the copy is what is judged)
+  const { problems: needs } = checkImports(copy);
+  claim('the copy needs no compiler runtime from the machine (imports-check.mjs)', needs.length === 0, needs.map((p) => `${p.import} (${p.file})`).join(', '));
 
   // page-check.mjs prints its result (JSON) and nothing else
   console.log('page-check.mjs against the copy ...');
