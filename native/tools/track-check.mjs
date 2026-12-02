@@ -8,7 +8,7 @@
 // It runs on a storage folder of its own (BTG_STORAGE_DIR, removed afterwards with the rendered song): the developer's profiles and analyses are never touched.
 // Its debug port 9333 is ui-check.mjs's too: the two cannot run at once.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,11 +56,24 @@ try {
   // helpers inside the page; a reload drops them
   const inject = () => page.evaluate(() => {
     const backend = window.__JUCE__.backend;
-    window.log = { engine: [], analysis: [] };
+    window.log = { engine: [], analysis: [], corrections: [], chordDisplays: [], sent: [] };
     backend.addEventListener('engine', (m) => window.log.engine.push({ ...m, at: performance.now() }));
-    backend.addEventListener('analysis', (m) => window.log.analysis.push(m));
+    // each with the count of the messages the page had sent when it came
+    for (const name of ['analysis', 'corrections', 'chordDisplays']) backend.addEventListener(name, (m) => window.log[name].push({ ...m, sentBefore: window.log.sent.length }));
+    const emit = backend.emitEvent.bind(backend);
+    backend.emitEvent = (name, data) => { window.log.sent.push(data); return emit(name, data); };
     window.bridge = (type, data = {}) => backend.emitEvent('btg', { type, ...data });
     window.engineNow = () => window.log.engine.at(-1);
+    // Task TC-2: the answer to the page's last input of the corrections, then (when it changed something) the answer to a displays' request sent
+    // after it: the board shows what the input changed. Gives the input's answer; throws after 3 s
+    window.settledFix = async () => {
+      const until = async (done) => { for (const t0 = performance.now(); !done(); await new Promise((r) => setTimeout(r, 20))) if (performance.now() - t0 > 3000) throw new Error('no answer within 3 s'); };
+      const seq = window.log.sent.findLast((s) => s.type === 'fix').seq;
+      await until(() => window.log.corrections.some((c) => c.seq === seq));
+      const answer = window.log.corrections.find((c) => c.seq === seq);
+      if (answer.json) await until(() => window.log.sent.slice(answer.sentBefore).some((s) => s.type === 'chordDisplays' && window.log.chordDisplays.some((d) => d.seq === s.seq)));
+      return answer;
+    };
   });
   // The generator page may still be loading; a navigation that cuts into that ends on the web view's error page.
   const trackPage = new URL('/app/track.html', page.url()).href;
@@ -232,8 +245,12 @@ try {
   await sleep(400);
   const chordBefore = await text('chord');
   await page.locator('#edit').selectOption('F#m');
+  await page.evaluate(() => window.settledFix()).catch((e) => problems.push(`a chord entered: ${e.message.split('\n')[0]}`)); // the core has answered (and written tracks.json)
   await sleep(300);
-  result.edit = { before: chordBefore, after: await text('chord'), stored: await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('btg.track.')).length) };
+  // the app's tracks.json holds it (Task TC-2: the core's corrections; the page's localStorage before), the page's storage nothing
+  result.edit = { before: chordBefore, after: await text('chord'), stored: JSON.parse(readFileSync(join(storage, 'tracks.json'), 'utf8')).tracks.flatMap((t) => Object.values(t.fix.edits)),
+    page: await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('btg.track.')).length) };
+  if (!result.edit.stored.includes('F#m') || result.edit.page) problems.push(`a chord entered: tracks.json holds ${JSON.stringify(result.edit.stored)}, the page's storage ${result.edit.page} keys`);
   await page.reload();
   await page.locator('#sections button').first().waitFor({ timeout: 10000 });
   await inject();
@@ -245,7 +262,9 @@ try {
     for (const [id, steps] of Object.entries(SCALES)) {
       select.value = id;
       select.dispatchEvent(new Event('change'));
-      await new Promise((r) => setTimeout(r, 120));
+      // the core's answer, then the displays' for its scale (Task TC-2: two round trips through the shell's queue), then one frame to draw
+      try { await window.settledFix(); } catch (e) { wrong.push(`${id}: ${e.message}`); }
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
       const shown = new Set([...document.querySelectorAll('#fretboard .fret-note[data-role~="scale"]:not([hidden]) text')].map((t) => t.textContent)).size;
       const sound = steps[0] === 0 && steps.every((s, i) => s < 12 && (i === 0 || s > steps[i - 1]));
       if (select.value !== id || shown !== steps.length || !sound) wrong.push(`${id}: ${shown} notes for ${steps.length} steps`);

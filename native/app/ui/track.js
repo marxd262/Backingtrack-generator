@@ -1,19 +1,17 @@
 // Page for a loaded track (track.html). The app decodes and analyses the file and plays it; this page shows
-// the result in sync with the playback and holds the user's corrections.
-// Data: the analysis as it came (beats, first "one", chords with times) plus corrections
-// { shift: beats the "one" is moved, tempo: 0.5 or 2 when the beats are to be counted at half or double the tempo,
-//   edits: { index of a bar's first beat: chord name }, scale }.
+// the result in sync with the playback and sends the user's corrections (the "one" moved, the tempo counted at half or double,
+// a chord entered in a bar, the scale) to the core, which holds and stores them (native/PROTOKOLL.md section 4d).
 // Fretboard, chord wheel, their texts and the remembered choices (language, labels, fret spacing) are the
 // generator's own (this folder), so both pages look and behave alike. What the page shows comes from the core: the bars,
-// chord changes, repeating parts and the tempo of the analysis with the corrections (trackView, native/PROTOKOLL.md section 4c),
+// chord changes, repeating parts and the tempo of the analysis with the corrections (the corrections' view, sections 4c and 4d),
 // what the fretboard and the wheel show for the chords at the playhead (chordDisplays, section 4b), the lists of the selects
-// from tables(). The page looks up by time in the core's lists, draws, and holds the corrections.
+// from tables(). The page looks up by time in the core's lists and draws.
 import { createFretboardModule } from './fretboard.js';
 import { createWheel } from './wheel.js';
 import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js'; // the language and the layout's storage, shared with the generator's page
 import { t, setLanguage } from './i18n/index.js';
-import { session, listen, post, on } from './session.js';
+import { session, listen, post, on, correct, holds } from './session.js';
 import TEXT from './track-text.js';
 
 const send = post; // a message to the shell (native/PROTOKOLL.md section 7)
@@ -23,15 +21,15 @@ let lang = readLang();
 const tr = (key, params) => (Object.hasOwn(TEXT[lang], key) ? TEXT[lang][key].replace(/\{(\w+)\}/g, (m, name) => String(params?.[name] ?? m)) : t(key, params));
 
 let engine = { playing: false, beats: 0, at: 0 };
-let track = null;                       // { name, seconds, analysis, peaks: Uint8Array, peakRate }
-let fix = { shift: 0, edits: {} };
-// the core's answer for the analysis and the corrections (trackView): the beats as counted, the tempo's text by the number of beats up to the
-// playhead, the bars, the chord changes, the parts; empty until it came for this song
+let track = null;                       // { name, version, seconds, analysis, peaks: Uint8Array, peakRate }
+// the core's last answer for the song's corrections (Corrections::view): the scale in force, what the storage says, and its view of the
+// analysis with the corrections (trackView's answer): the beats as counted, the tempo's text by the number of beats up to the playhead, the
+// bars, the chord changes, the parts; empty until it came for this song
+let corrected = null;
 let gridBeats = [], tempos = [], bars = [], changes = [], sections = [];
 let loop = null;                        // { start, end } in seconds
 let rate = 1;
 
-const storeKey = () => `btg.track.${track.name}.${Math.round(track.seconds)}`;
 const ran = (e) => e.beats + (e.playing ? ((performance.now() - e.at) / 1000) * rate : 0); // one beat of the transport is one second
 const seconds = () => Math.min(track ? track.seconds : 0, ran(engine));
 // What the page last asked the engine for (playFile, stop, seek), until a report of the engine shows it: an input counts from there, not from the
@@ -71,24 +69,21 @@ on('chordDisplays', (m) => {
   if (track) { boardView = answer; showBoard(); }
   wheel.update({ key: asked.key, wheel: answer.wheel, at: answer.at });
 });
-// the last questions again after every load and every return to the page: an answer that came while the page lay in the browser's history is not sent again
-addEventListener('pageshow', () => { ask(asked.request); askView(viewed.json); });
+// the last question again after every load and every return to the page: an answer that came while the page lay in the browser's history is not
+// sent again (the corrections' view comes with the answer to the page's sync, session.js)
+addEventListener('pageshow', () => ask(asked.request));
 
-// ---------- bars, chord changes and repeating parts: the core's (trackView) ----------
+// ---------- bars, chord changes and repeating parts: the core's (the corrections' view) ----------
 
-// The page asks when a song's analysis comes and after every correction, and draws from the answer to its last question (a late answer to an older
-// one is dropped; the numbers start at this load's time, as for chordDisplays above).
-const viewed = { seq: Date.now() % 1e9, json: null };
-function askView(json) {
-  if (json === null) return;
-  Object.assign(viewed, { seq: viewed.seq + 1, json });
-  send('trackView', { seq: viewed.seq, json });
-}
-const derive = () => askView(JSON.stringify({ analysis: track.analysis, seconds: track.seconds, shift: fix.shift, tempo: fix.tempo, edits: fix.edits }));
-on('trackView', (m) => {
-  if (m.seq !== viewed.seq || !m.json) return;
+// The view comes with a song's analysis, with the answer to the page's sync and to every input that changed the corrections. Drawn is a view of the
+// song the page shows (the shell names its track's version; an answer to an input sent for the song before belongs to that one).
+on('corrections', (m) => {
+  if (!m.json || (track && m.version !== track.version)) return; // nothing changed, or another song's: the page keeps what it shows
+  corrected = JSON.parse(m.json);
+  if (corrected.scale && !holds($('scale'))) $('scale').value = corrected.scale; // a scale chosen again since shows the hand until its answer
+  showStorage();
   let legend;
-  ({ beats: gridBeats, tempo: tempos, bars, changes, sections, legend } = JSON.parse(m.json));
+  ({ beats: gridBeats, tempo: tempos, bars, changes, sections, legend } = corrected.view ?? { beats: [], tempo: [], bars: [], changes: [], sections: [], legend: [] });
   $('sections').replaceChildren(...legend.map(({ name, pattern, count, places }) => {
     const button = Object.assign(document.createElement('button'), { type: 'button', textContent: `${name}:  ${pattern.join(' | ')}   (${count}×)` });
     button.dataset.name = name;
@@ -100,17 +95,34 @@ on('trackView', (m) => {
   shown.state = null;
   drawLane();
 });
-function save() {
-  try { localStorage.setItem(storeKey(), JSON.stringify(fix)); } catch { /* the corrections then live until the page closes */ }
-  derive();
+// What the storage of the corrections says (PROTOKOLL.md section 4d): could not be read, damaged or of a newer version (kept before the next save), not saved
+function showStorage() {
+  const { tracks, version, notStored } = corrected?.storage ?? {};
+  const text = [tracks && tr(`ui.storage.tracks.${tracks}`, { version }), notStored && tracks !== 'unreadable' && tr('ui.storage.tracks.notStored')].filter(Boolean).join(' ');
+  $('track-storage').hidden = !text;
+  if ($('track-storage').textContent !== text) $('track-storage').textContent = text;
 }
-function editBar(chord) {
-  if (!track) return;
-  const bar = bars.find((b) => intended() < b.end) ?? bars.at(-1); // the bar of the place last sought: a seek and an entry at once are two
-  if (!bar) return; // the core's answer for this song has not come yet
-  fix.edits[bar.first] = chord;
-  save();
-}
+// An input: the core applies it to the song the page shows (`version`) and answers with the view. A select whose last input changed nothing or was
+// refused (sent for the song before, the shell had the next one already) shows the page's view again
+const fixTrack = (action, control) => track && correct(action, control, { version: track.version }).then((json) => {
+  if (json || !control || holds(control)) return;
+  if (control === $('scale') && corrected?.scale) $('scale').value = corrected.scale;
+  shown.state = null; // draw() sets #edit from the bar at the playhead
+});
+// a chord into the bar of the place last sought (the core finds the bar): a seek and an entry at once are two
+const editBar = (chord, control) => fixTrack({ action: 'enterChord', at: intended(), chord }, control);
+
+// The take-over, once the page can send: what this page kept in the WebView's storage up to Task TC-2 (btg.track.<name>.<seconds>) goes to the core.
+// Removed is what the core took or holds already; a key it could not take (failed) is sent again at the next load, one that is no correction
+// (damaged) stays as the user's text.
+try {
+  const entries = Object.fromEntries(Object.keys(localStorage).filter((key) => key.startsWith('btg.track.')).map((key) => [key, localStorage.getItem(key)]));
+  if (Object.keys(entries).length) {
+    correct({ action: 'importLegacy', entries }).then((json) => {
+      for (const [key, said] of Object.entries((json && JSON.parse(json).legacy) ?? {})) if (said === 'taken' || said === 'stored') localStorage.removeItem(key);
+    }).catch(() => {}); // the storage refused: the keys are sent again at the next load
+  }
+} catch { /* no storage of the page: nothing to take over */ }
 
 // ---------- the lane: parts, chords, waveform, bar lines; scrolls and zooms in itself ----------
 
@@ -243,19 +255,15 @@ function build() {
   new ResizeObserver(() => fretboard.resize()).observe($('fretboard'));
   $('edit').append(...BAR_CHORDS.map((c) => Object.assign(document.createElement('option'), { value: c, textContent: c })));
   $('scale').append(...SCALES.map((id) => Object.assign(document.createElement('option'), { value: id })));
-  if (track) $('scale').value = fix.scale ?? track.analysis.scale; // an analysis that came before the lists: its scale, now that the select has it
+  if (corrected?.scale) $('scale').value = corrected.scale; // a view that came before the lists: its scale, now that the select has it
   shown.state = null; // draw() sets the bar's chord in its select, now that it has them
   language(lang);
   send('hello'); // the app sends the analysis of the loaded track again
 }
-$('edit').addEventListener('change', () => editBar($('edit').value));
-$('scale').addEventListener('change', () => { fix.scale = $('scale').value; save(); });
-$('one-back').addEventListener('click', () => { fix = { ...fix, shift: fix.shift - 1, edits: {} }; save(); }); // bars move, so edits of bars no longer fit
-$('one-on').addEventListener('click', () => { fix = { ...fix, shift: fix.shift + 1, edits: {} }; save(); });
-// the bars change with the count, so the moved "one" and the edits of bars no longer fit
-$('tempo-half').addEventListener('click', () => { fix = { ...fix, tempo: fix.tempo === 2 ? 1 : 0.5, shift: 0, edits: {} }; save(); });
-$('tempo-double').addEventListener('click', () => { fix = { ...fix, tempo: fix.tempo === 0.5 ? 1 : 2, shift: 0, edits: {} }; save(); });
-$('reset').addEventListener('click', () => { fix = { shift: 0, edits: {} }; $('scale').value = track.analysis.scale; save(); });
+// the corrections' rules are the core's (PROTOKOLL.md section 4d); a select shows the hand until the answer to its last input
+$('edit').addEventListener('change', () => editBar($('edit').value, $('edit')));
+$('scale').addEventListener('change', () => fixTrack({ action: 'setScale', scale: $('scale').value }, $('scale')));
+for (const [id, action] of [['one-back', 'oneBack'], ['one-on', 'oneOn'], ['tempo-half', 'tempoHalf'], ['tempo-double', 'tempoDouble'], ['reset', 'reset']]) $(id).addEventListener('click', () => fixTrack({ action }));
 // the picture takes room above the lane; the user may put it away (remembered)
 const videoWanted = () => { try { return localStorage.getItem('btg.video') !== 'off'; } catch { return true; } };
 function showVideo(on) {
@@ -310,13 +318,11 @@ on('pong', (m) => {
 on('analysis', (m) => {
   const bytes = atob(m.peaks);
   track = { name: m.name, version: m.version, seconds: m.seconds, analysis: JSON.parse(m.json), peaks: Uint8Array.from(bytes, (c) => c.charCodeAt(0)), peakRate: m.peakRate };
-  try { fix = JSON.parse(localStorage.getItem(storeKey())) ?? { shift: 0, edits: {} }; } catch { fix = { shift: 0, edits: {} }; }
   const a = track.analysis;
   delete $('title').dataset.i18n; // from here on the name of the file
   $('title').textContent = m.name;
   $('tempo').textContent = `${Math.round(a.bpm)} bpm · ${a.meter}`;
   $('key').textContent = `${a.key.root} ${tr(`mode.${a.key.mode}`)}`;
-  $('scale').value = fix.scale ?? a.scale;
   for (const id of ['play', 'one-back', 'one-on', 'tempo-half', 'tempo-double', 'reset', 'zoom-in', 'zoom-out', 'zoom-all', 'edit', 'scale', 'rate']) $(id).disabled = false;
   loop = null;
   send('loop', { start: 0, end: 0 });
@@ -336,10 +342,10 @@ on('analysis', (m) => {
     }).catch(() => {}); // no picture then; the track plays all the same
   }
   wished = null; // what the page asked for on the song before counts for none of this one
-  gridBeats = tempos = bars = changes = sections = []; // the song without bars, changes and parts until the core's answer for it comes
+  corrected = null;
+  gridBeats = tempos = bars = changes = sections = []; // the song without bars, changes and parts until the core's view of it comes (with the analysis)
   $('sections').replaceChildren();
   shown.state = null;
-  derive();
   setZoom(lane.clientWidth / (16 * 4 * 60 / a.bpm), 0, 0); // about sixteen bars in view; "Alles" shows the whole track
 });
 
@@ -371,16 +377,16 @@ function draw() {
   if (tempos.length) set('tempo', tempos[up]); // the tempo where the track is now (it may change); none with fewer than ten beats
   // what depends on the chord, the bar and the part: only when one of them changes
   const part = bar >= 0 ? bars[bar].part : -1;
-  const state = `${chord}|${next?.chord}|${bar}|${part}|${fix.scale}`;
+  const state = `${chord}|${next?.chord}|${bar}|${part}|${corrected?.scale}`; // the scale in force: a new one is shown at once, not at the next chord
   if (shown.state !== state) {
     shown.state = state;
     const s = sections[part]; // its pattern, when it repeats
-    // the fretboard and the wheel show the core's answer for the chord at the playhead, the next one and the chords of the part (chordDisplays)
-    ask({ key: track.analysis.key, scale: fix.scale ?? track.analysis.scale, chords: s ? s.used : [], current: chord, next: next?.chord ?? null });
+    // the fretboard and the wheel show the core's answer for the chord at the playhead, the next one and the chords of the part, in the scale in force (chordDisplays)
+    ask({ key: track.analysis.key, chords: s ? s.used : [], current: chord, next: next?.chord ?? null });
     set('pattern-label', s?.pattern ? tr('track.patternAt', { name: s.name, turn: bars[bar].turn, repeats: s.repeats }) : tr('track.noPattern'));
     $('pattern').replaceChildren(...(s?.pattern ?? []).map((p, i) => Object.assign(document.createElement('li'), { textContent: p, className: i === bars[bar].place ? 'on' : '' })));
     [...$('sections').children].forEach((b) => b.classList.toggle('on', b.dataset.name === s?.name));
-    if (session.tables?.BAR_CHORDS.includes(bars[bar]?.label)) $('edit').value = bars[bar].label; // the lists come with the answer to sync
+    if (session.tables?.BAR_CHORDS.includes(bars[bar]?.label) && !holds($('edit'))) $('edit').value = bars[bar].label; // the lists come with the answer to sync
   }
   if (!$('mod-video').hidden) { // the picture follows the engine: same place, same speed
     const video = $('video');
@@ -408,6 +414,7 @@ function language(next) {
   for (const el of document.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', tr(el.dataset.i18nLabel));
   for (const option of $('scale').options) option.textContent = tr(`scale.${option.value}`);
   if (track) $('key').textContent = `${track.analysis.key.root} ${tr(`mode.${track.analysis.key.mode}`)}`;
+  showStorage();
   for (const id of Object.keys(shown)) delete shown[id]; // draw() writes the rest anew
   send('language', { lang }); // the strip shows the choice
 }

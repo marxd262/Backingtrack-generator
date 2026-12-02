@@ -238,6 +238,22 @@ std::string BackingtrackProcessor::tunablesNow() const {
     return session.tunablesFile();
 }
 
+BackingtrackProcessor::Corrected BackingtrackProcessor::correct (const std::string& action, std::optional<int> version) {
+    const juce::ScopedLock lock (sessionLock);
+    if (version && *version != givenTrack) return { {}, givenTrack }; // sent for the track before: not this one's
+    return { corrections.apply (action) ? corrections.view() : std::string(), givenTrack };
+}
+
+BackingtrackProcessor::Corrected BackingtrackProcessor::correctionsNow() const {
+    const juce::ScopedLock lock (sessionLock);
+    return { corrections.view(), givenTrack };
+}
+
+std::string BackingtrackProcessor::displaysNow (const std::string& request) const {
+    const juce::ScopedLock lock (sessionLock);
+    return corrections.displays (request);
+}
+
 juce::File appFolder (const char* variable, const char* name, const char* repository) {
     const auto given = juce::SystemStats::getEnvironmentVariable (variable, {});
     if (given.isNotEmpty()) return juce::File::getCurrentWorkingDirectory().getChildFile (given);
@@ -420,9 +436,16 @@ void BackingtrackProcessor::run() {
             filePlayer.setClip (std::move (clip));
         }
     }
+    // the song's corrections first (PROTOKOLL.md section 7): when the page sees the analysis, the view is this song's, and an input it sent for the
+    // song before is not applied to this one. Only this thread writes `track`.
+    next.version = trackState().version + 1;
+    if (next.analysis.isNotEmpty()) {
+        const juce::ScopedLock lock (sessionLock);
+        corrections.load (next.name.toStdString(), next.seconds, next.analysis.toStdString());
+        givenTrack = next.version;
+    }
     {
         const juce::ScopedLock lock (trackLock);
-        next.version = track.version + 1;
         track = next;
     }
     trackProgress = 1.0f;

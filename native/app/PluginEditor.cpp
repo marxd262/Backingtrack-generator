@@ -65,10 +65,12 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 // thread in the order the page sent them, so a start waits for its song's packs and a stop sent meanwhile comes after it.
 // `action`, `playSession`, `sync`, `export`, `saveFile` and `exportTunables` are the session's (native/PROTOKOLL.md section 7): `sync`, `export`,
 // `saveFile` and `exportTunables` answer after the actions before them; `note` sounds with the voices and fine values the actions before it gave.
-const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note" };
+// `fix` and `chordDisplays` are the own songs' page's corrections and displays: a display asked after an input shows what the input changed.
+const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix", "chordDisplays" };
 
-// status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file
-struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; };
+// status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file,
+// the displays' answer, or the corrections' view (with `version`, the track it belongs to)
+struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; int version = 0; };
 using Answered = std::function<void (const BackingtrackProcessor::Answer&)>; // the session's answer, to the page at once
 
 // Loader thread: what a queued message does.
@@ -89,7 +91,17 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             answered (p.answerNow());
             done.lanes = p.lanesNow();
             done.status = p.engine.voiceStatus();
-        } else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
+            if (message["page"].toString() == "track") {
+                const auto c = p.correctionsNow();
+                done.text = c.view;
+                done.version = c.version;
+            }
+        } else if (type == "fix") { // an input of the own songs' page; `version` (none for the take-over): the track it was sent for
+            const auto c = p.correct (message["json"].toString().toStdString(), message.hasProperty ("version") ? std::optional<int> ((int) message["version"]) : std::nullopt);
+            done.text = c.view;
+            done.version = c.version;
+        } else if (type == "chordDisplays") done.text = p.displaysNow (message["json"].toString().toStdString());
+        else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
         else if (type == "exportTunables") done.text = p.tunablesNow();
         else if (type == "note") { // the audition's note of a layer (bass, chords, pad, lead); another name: nothing
             if (const int layer = layerNames.indexOf (message["layer"].toString()); layer >= 0) p.engine.playNote (static_cast<btg::Engine::Layer> (layer));
@@ -277,15 +289,6 @@ private:
             if (positionLog.isNotEmpty()) juce::File (positionLog).appendText (message["line"].toString() + "\n");
             return;
         }
-        if (type == "chordDisplays" || type == "trackView") { // the own songs' page (PROTOKOLL.md section 7): answered here at once, they read no session and change nothing
-            const bool view = type == "trackView";
-            const std::string request = message["json"].toString().toStdString();
-            auto* reply = new juce::DynamicObject();
-            reply->setProperty ("seq", message["seq"]);
-            reply->setProperty ("json", utf8 (view ? btg::trackView (request) : btg::chordDisplays (request)));
-            emit (view ? "trackView" : "chordDisplays", juce::var (reply));
-            return;
-        }
         if (type == "openFile") {
             chooser = std::make_unique<juce::FileChooser> (text ("Track laden", "Load track"), juce::File(), "*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.aiff;*.aif;*.wma;*.mp4;*.m4v;*.mov;*.mkv;*.webm");
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) {
@@ -361,6 +364,14 @@ private:
         emit ("state", juce::var (state));
         if (! a.profiles.empty()) emitText ("profiles", a.profiles);
     }
+    // the corrections' view of the track `version` (PROTOKOLL.md section 7); `seq`: of the input it answers, `json` empty when that changed nothing
+    void emitCorrections (const std::string& view, int version, const juce::var& seq) {
+        auto* corrected = new juce::DynamicObject();
+        if (! seq.isVoid()) corrected->setProperty ("seq", seq);
+        corrected->setProperty ("version", version);
+        corrected->setProperty ("json", utf8 (view));
+        emit ("corrections", juce::var (corrected));
+    }
     void emitLanes (const BackingtrackProcessor::Lanes& lanes) {
         auto* events = new juce::DynamicObject();
         events->setProperty ("number", lanes.number);
@@ -377,6 +388,18 @@ private:
             if (r.lanes) emitLanes (*r.lanes);
             browser.emitEventIfBrowserIsVisible ("voices", juce::JSON::parse (r.status));
             sentPosition.clear();
+            if (! r.text.empty()) emitCorrections (r.text, r.version, {}); // the own songs' page: its view as it stands
+            return;
+        }
+        if (type == "fix") {
+            emitCorrections (r.text, r.version, message["seq"]);
+            return;
+        }
+        if (type == "chordDisplays") {
+            auto* reply = new juce::DynamicObject();
+            reply->setProperty ("seq", message["seq"]);
+            reply->setProperty ("json", utf8 (r.text));
+            emit ("chordDisplays", juce::var (reply));
             return;
         }
         if (type == "export") {
@@ -517,6 +540,8 @@ private:
             result->setProperty ("video", track.video.isNotEmpty());
             result->setProperty ("version", track.version);
             browser.emitEventIfBrowserIsVisible ("analysis", juce::var (result));
+            const auto given = processor.correctionsNow(); // given before the track was published: this song's view (or a newer song's, whose analysis the next tick sends)
+            emitCorrections (given.view, given.version, {});
         }
         sentTrack = track.version;
 

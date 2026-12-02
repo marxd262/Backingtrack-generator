@@ -292,6 +292,13 @@ export default {
   'ui.storage.profiles.damagedKept': 'The damaged profiles are kept in profiles.damaged.json.',
   'ui.storage.profiles.newer': 'The saved profiles come from a newer version of the app (format version {version}); what this version knows of them is shown. The next save keeps them as profiles.newer.json before it overwrites them.',
   'ui.storage.profiles.newerKept': 'The profiles of the newer version are kept in profiles.newer.json.',
+  // the corrections of the page for own tracks (Corrections::view().storage, native/PROTOKOLL.md section 4d)
+  'ui.storage.tracks.unreadable': 'The saved corrections of your tracks could not be read. Until they can, the app saves no corrections; yours apply while this track stays loaded.',
+  'ui.storage.tracks.damaged': 'The saved corrections of your tracks are damaged. The next save keeps them as tracks.damaged.json.',
+  'ui.storage.tracks.damagedKept': 'The damaged corrections of your tracks are kept in tracks.damaged.json.',
+  'ui.storage.tracks.newer': 'The saved corrections of your tracks come from a newer version of the app (format version {version}); what this version knows of them applies. The next save keeps them as tracks.newer.json before it overwrites them.',
+  'ui.storage.tracks.newerKept': 'The corrections of the newer version are kept in tracks.newer.json.',
+  'ui.storage.tracks.notStored': 'The corrections could not be saved. They apply while this track stays loaded; when you load another one or close the app, the earlier ones apply.',
   'ui.profileReload': 'Read again',
   'ui.variant': 'Variant',
   'ui.language': 'Language',

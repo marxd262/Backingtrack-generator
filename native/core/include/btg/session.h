@@ -81,8 +81,8 @@ std::string trackView(const std::string& requestJson);
 
 // The user's corrections of his own songs (PROTOKOLL.md section 4d), as the page for them held them up to Task TC-1: per song, tied to its file's name and its length in whole
 // seconds, the "one" moved, the tempo counted at half or double, the chords entered in bars and the scale chosen; kept in the storage as tracks.json. The shell gives the song it
-// loaded (load), sends the page's inputs as actions (apply) and hands the page view(). Bound to no Session, on the same Storage. Not thread-safe: the shell calls it on one thread
-// (its loader thread, in order with the other queued messages) or under a lock. Never throws.
+// loaded (load), sends the page's inputs as actions (apply) and hands the page view(). Bound to no Session, on the same Storage. Not thread-safe, nor is the Storage: the shell
+// makes every call under the lock that covers the session's calls on that Storage (native/PROTOKOLL.md section 7). Never throws.
 class Corrections {
 public:
     explicit Corrections(Storage& storage);  // reads and writes nothing; no song until load

@@ -89,7 +89,7 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, brows
   mkdirSync(join(folder, 'saved'), { recursive: true });
   run.step = 'wait at the gate of startApp (no two spawns within START_GAP_MS)';
   // BTG_NO_CACHE: a track the app loads is analysed anew, as in a new browser context; without it the analysis would be kept in the test's
-  // folder (PluginProcessor.cpp run()) and go with it. No page test loads a track today, so none behaves otherwise for it
+  // folder (PluginProcessor.cpp run()) and go with it. corrections.spec.js loads tracks and has each analysed anew
   // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on)
   const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder, BTG_SAVE_DIR: join(folder, 'saved'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-features=msSmartScreenProtection --disable-accelerated-2d-canvas ${browserArgs}`.trim() } }));

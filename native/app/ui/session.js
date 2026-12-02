@@ -46,6 +46,18 @@ export function send(action, control) {
 }
 /** The control still shows the hand: an action it sent is not answered yet. */
 export const holds = (control) => held.has(control);
+// an answer to the number n covers every number before it (the shell's one queue answers in the order the page sent)
+const release = (n) => { for (const [control, last] of held) if (last <= n) held.delete(control); };
+
+const corrected = new Map(); // number -> resolve of correct()
+/** An input of the own songs' page (section 5b): an action of the core's corrections, numbered and held like send() (`fields`: the message's
+ *  others, `version` of the track it is for). Resolves with the answer's text: the corrections' view, empty when it changed nothing. */
+export function correct(action, control, fields = {}) {
+  const n = ++sent;
+  if (control) held.set(control, n);
+  post('fix', { json: JSON.stringify(action), seq: n, ...fields });
+  return new Promise((resolve) => corrected.set(n, resolve));
+}
 
 /** "Los": the shell plays the session's song from bar 1. Resolves with the engine's first report of this start (its `run` is the start's number):
  *  `playing` false and `error` when the start failed. */
@@ -55,7 +67,7 @@ export function start() {
   return new Promise((resolve) => { starting = { n, resolve }; });
 }
 
-/** fn(message) for each event `name` of the shell (section 7): the own songs' page hears its own (engine, analysis, pong, chordDisplays, trackView) through this door too. */
+/** fn(message) for each event `name` of the shell (section 7): the own songs' page hears its own (engine, analysis, pong, chordDisplays, corrections) through this door too. */
 export const on = (name, fn) => backend.addEventListener(name, fn);
 on('tables', (m) => { session.tables = JSON.parse(m.json); tell('tables'); });
 on('derived', (m) => { session.derived = JSON.parse(m.json); }); // comes before the state it belongs to, when its text changed
@@ -66,7 +78,7 @@ on('state', (m) => {
   if (c && (c.events || c.voices || c.restart)) session.voicesDue = true;
   const due = [];
   if (typeof m.seq === 'number' && m.seq > first) {
-    for (const [control, n] of held) if (n <= m.seq) held.delete(control);
+    release(m.seq);
     for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i].n <= m.seq) due.push(waiting.splice(i, 1)[0].resolve);
   }
   tell('state');
@@ -105,6 +117,12 @@ export function saveFile(key, name, file) {
 on('saveFile', (m) => {
   saves.get(m.seq)?.(m);
   saves.delete(m.seq);
+});
+on('corrections', (m) => { // before the own songs' page draws it: a control it answers shows the core again
+  if (typeof m.seq !== 'number' || m.seq <= first) return;
+  release(m.seq);
+  corrected.get(m.seq)?.(m.json);
+  corrected.delete(m.seq);
 });
 on('position', (m) => { session.position = JSON.parse(m.json); tell('position'); });
 on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, events: JSON.parse(m.json) }; tell('lanes'); });

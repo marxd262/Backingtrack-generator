@@ -90,12 +90,23 @@ public:
     std::string tunablesNow() const; // any thread: Session::tunablesFile
     std::atomic<bool> sessionPlays { false }; // the transport's last start was the session's song
 
+    // The corrections of the user's own songs (btg::Corrections, PROTOKOLL.md sections 4d and 7), under sessionLock. version: the track the view belongs to
+    // (TrackState.version, given to the corrections before the page can see its analysis; 0: none yet).
+    struct Corrected { std::string view; int version = 0; };
+    // Loader thread, in order with the queued messages: an input of the page. view empty: nothing changed, the action was not valid, or it was sent for
+    // another track (`version`) than the one given.
+    Corrected correct (const std::string& actionJson, std::optional<int> version);
+    Corrected correctionsNow() const;                                  // any thread: the view as it stands
+    std::string displaysNow (const std::string& requestJson) const;    // any thread: chordDisplays with the scale in force
+
 private:
     // The session is not thread-safe: every call of it holds sessionLock. Actions and the playback of its song run on the loader thread, in order with
     // the transport's messages; apply is short, the lanes and the engine calls after it run outside the lock.
     FileStorage storage { FileStorage::defaultFolder() };
     juce::CriticalSection sessionLock;
     btg::Session session { storage };
+    btg::Corrections corrections { storage }; // under sessionLock too: FileStorage is not thread-safe
+    int givenTrack = 0;                       // under sessionLock: the TrackState.version the corrections were given
     struct Texts;
     int barPlaying();                      // under sessionLock: the bar the session's song plays, -1 when it plays none
     void everything (const Texts& t);      // loader thread: the engine with the whole state

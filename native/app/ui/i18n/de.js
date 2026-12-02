@@ -292,6 +292,13 @@ export default {
   'ui.storage.profiles.damagedKept': 'Die beschädigten Profile liegen in profiles.damaged.json.',
   'ui.storage.profiles.newer': 'Die gespeicherten Profile stammen aus einer neueren Version der App (Format-Version {version}); angezeigt ist, was diese Version davon kennt. Beim nächsten Speichern hebt die App sie als profiles.newer.json auf, bevor sie sie überschreibt.',
   'ui.storage.profiles.newerKept': 'Die Profile der neueren Version liegen in profiles.newer.json.',
+  // die Korrekturen der Seite für eigene Tracks (Corrections::view().storage, native/PROTOKOLL.md Abschnitt 4d)
+  'ui.storage.tracks.unreadable': 'Die gespeicherten Korrekturen der Tracks ließen sich nicht lesen. Bis das wieder geht, speichert die App keine Korrekturen; deine gelten, solange dieser Track geladen ist.',
+  'ui.storage.tracks.damaged': 'Die gespeicherten Korrekturen der Tracks sind beschädigt. Beim nächsten Speichern hebt die App sie als tracks.damaged.json auf.',
+  'ui.storage.tracks.damagedKept': 'Die beschädigten Korrekturen der Tracks liegen in tracks.damaged.json.',
+  'ui.storage.tracks.newer': 'Die gespeicherten Korrekturen der Tracks stammen aus einer neueren Version der App (Format-Version {version}); es gilt, was diese Version davon kennt. Beim nächsten Speichern hebt die App sie als tracks.newer.json auf, bevor sie sie überschreibt.',
+  'ui.storage.tracks.newerKept': 'Die Korrekturen der neueren Version liegen in tracks.newer.json.',
+  'ui.storage.tracks.notStored': 'Die Korrekturen konnten nicht gespeichert werden. Sie gelten, solange dieser Track geladen ist; lädst du einen anderen oder endet die App, gelten die älteren.',
   'ui.profileReload': 'Erneut lesen',
   'ui.variant': 'Variante',
   'ui.language': 'Sprache',
