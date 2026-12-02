@@ -1,14 +1,13 @@
 // Only the app's own pages show in its window (Task 35b): a page of another origin loaded at the top would have the bridge to the shell
 // (native/PROTOKOLL.md section 7), so the shell lets no navigation leave the resource provider's root. An http(s) address goes to the system's
 // browser instead; under the tests (BTG_NO_BROWSER, set by startApp) the shell tells the page the address with the event `external` instead.
-// The foreign pages here are the test's own, served on 127.0.0.1; none of the tests depends on one loading. WebView2 sends a navigation's request
-// (and opens connections to its host) while the shell is still asked whether it may happen: so in these tests no host name resolves, and a click
-// on a link of the credits reaches no host (its navigation fails at once, refused all the same); 127.0.0.1 is reached.
+// The foreign pages here are the test's own, served on 127.0.0.1; none of the tests depends on one loading. A refused navigation's request still
+// arrives at its host (measured: the foreign page of 127.0.0.1 was asked although the shell refused the navigation); as in every test (startApp)
+// no host name resolves but 127.0.0.1, so a click on a link of the credits reaches no host (its navigation fails at once, refused all the same).
 import { createServer } from 'node:http';
 import { test, expect } from './fixture.js';
 
-// no proxy either: a system proxy set by address would carry a request past the resolver rules
-test.use({ locale: 'de-DE', browserArgs: '--host-resolver-rules="EXCLUDE 127.0.0.1, MAP * ~NOTFOUND" --no-proxy-server', refusedNavigations: true });
+test.use({ locale: 'de-DE', refusedNavigations: true });
 
 // a page of another origin on 127.0.0.1; `asked` lists what was asked of it
 const serve = async () => {
@@ -61,6 +60,14 @@ test('Die Links der Credits nach außen: die Credits bleiben, die Hülle nennt j
   }
   expect(page.url()).toMatch(/\/app\/credits\.html$/);
   expect(await pong(page)).toBe('credits');
+});
+
+// The app answers every path under its root itself: one it does not serve comes back empty, so that WebView2 never looks for juce.backend on the
+// network (a failed request, here the resolver's refusal, would be one of the fixture's problems and fail the test)
+test('Ein Pfad, den die App nicht hat, kommt leer von der App, nicht aus dem Netz', async ({ page }) => {
+  const answers = await page.evaluate(() => Promise.all(['/app/missing.js', '/app/assets/fonts/missing.woff2', '/samples/LICENSE-missing.md', '/missing'].map((path) =>
+    fetch(path).then(async (r) => `${path}: ${r.status}, ${(await r.arrayBuffer()).byteLength} bytes`, (e) => `${path}: ${e.message}`))));
+  expect(answers).toEqual(['/app/missing.js: 200, 0 bytes', '/app/assets/fonts/missing.woff2: 200, 0 bytes', '/samples/LICENSE-missing.md: 200, 0 bytes', '/missing: 200, 0 bytes']);
 });
 
 test('Eine Navigation per Skript zu einer fremden Seite lädt nicht im Fenster', async ({ page }) => {

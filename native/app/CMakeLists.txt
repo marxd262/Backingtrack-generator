@@ -25,16 +25,19 @@ target_compile_definitions(BackingtrackApp
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 # StandaloneApp.cpp: its settings file in the storage's folder
     PRIVATE
-        # the repository's packs (under src/assets/samples) and pages: where appFolder (PluginProcessor.cpp) looks last, while developing
+        # the repository's packs (under src/assets/samples) and pages: where appFolder (PluginProcessor.cpp) looks last, while developing.
+        # shortcut: the build machine's paths built into the program, read where it has no folder of its own beside it, upgrade: when the program
+        # is never run without its folder
         BTG_WEB_ROOT="${BTG_REPO_ROOT}/src"
         BTG_APP_UI="${CMAKE_CURRENT_SOURCE_DIR}/ui")
 
 # What the app reads at run time, beside the program at every build (a custom target is never up to date): the pages anew, so that a file removed
 # from native/app/ui goes; the packs (66 MB) and the beat model only where they differ.
 set(btg_app_dir $<TARGET_FILE_DIR:BackingtrackApp_Standalone>)
-set(btg_model ${CMAKE_SOURCE_DIR}/models/beat_this.onnx) # native/tools/get-models.mjs, which native/build.ps1 runs before it configures
-if(BTG_BEAT_MODEL AND EXISTS ${btg_model})
-    set(btg_copy_model COMMAND ${CMAKE_COMMAND} -E copy_if_different ${btg_model} ${btg_app_dir}/models/beat_this.onnx)
+# The model (native/tools/get-models.mjs, which native/build.ps1 runs before it configures; not in the repository) is looked for at every build,
+# not when CMake configured: copy-model.cmake copies it, or says in one line that the folder has no beat model (the build goes on).
+if(BTG_BEAT_MODEL)
+    set(btg_copy_model COMMAND ${CMAKE_COMMAND} -DMODEL=${CMAKE_SOURCE_DIR}/models/beat_this.onnx -DTO=${btg_app_dir}/models -P ${CMAKE_CURRENT_SOURCE_DIR}/copy-model.cmake)
 endif()
 # Microsoft's C++ runtime, which the program and onnxruntime.dll import and a machine without the Visual C++ Redistributable lacks: the files of
 # Visual Studio's own redistributable (VC/Redist/MSVC/<version>/x64/Microsoft.VC*.CRT, release files only). Only what the folder imports, directly

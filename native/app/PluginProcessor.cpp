@@ -260,6 +260,8 @@ juce::File appFolder (const char* variable, const char* name, const char* reposi
     // shortcut: beside the program is the executable's folder, in a macOS bundle Contents/MacOS, not Contents/Resources where a bundle keeps its
     // files, upgrade: when the app is built for macOS
     const auto beside = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (name);
+    // shortcut: without the folder beside it the program reads the build machine's repository (its path built in), upgrade: when the program is
+    // never run without its folder
     return beside.isDirectory() ? beside : juce::File (repository);
 }
 
@@ -341,22 +343,36 @@ void BackingtrackProcessor::run() {
     const auto started = juce::Time::getMillisecondCounterHiRes();
     // Beats and bars from the beat model when it is there (next to the program, or in the repository while
     // developing), then tempo, chords and key in the core. Without the model the core tracks the beats itself.
-    // The result is kept per file (path, size, date) and version of the analysis, so a track opened again is there
+    // The result is kept per file (path, size, date), version of the analysis and whether the model made it, so a track opened again is there
     // at once, in the storage's folder (a check's BTG_STORAGE_DIR moves them). BTG_NO_CACHE=1 analyses every time.
-    const auto kept = FileStorage::defaultFolder().getChildFile ("analysis")
-        .getChildFile (juce::String::toHexString ((trackFile.getFullPathName() + "|" + juce::String (trackFile.getSize()) + "|"
-                                                   + juce::String (trackFile.getLastModificationTime().toMilliseconds()) + "|" + analysisVersion).hashCode64()) + ".json");
+#ifdef BTG_BEAT_MODEL
+    // shortcut: a program without its ui/ beside it (a build tree without the folder's copy) reads the build machine's model, upgrade: when the
+    // program is never run without its folder
+    const auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+    const auto model = exe.getSiblingFile ("ui").isDirectory() ? exe.getSiblingFile ("models/beat_this.onnx") : juce::File (BTG_MODELS_DIR).getChildFile ("beat_this.onnx");
+    const bool withModel = model.existsAsFile();
+#else
+    const bool withModel = false;
+#endif
+    // the key of an analysis made with the model is the one it always was (the analyses kept before stay valid); one made without it has its own,
+    // so that it is not served once the model is there
+    const auto keptAs = [this] (bool madeWithModel) {
+        return FileStorage::defaultFolder().getChildFile ("analysis")
+            .getChildFile (juce::String::toHexString ((trackFile.getFullPathName() + "|" + juce::String (trackFile.getSize()) + "|"
+                                                       + juce::String (trackFile.getLastModificationTime().toMilliseconds()) + "|" + analysisVersion
+                                                       + (madeWithModel ? "" : "|without the beat model")).hashCode64()) + ".json");
+    };
+    const auto kept = keptAs (withModel);
     const bool useKept = juce::SystemStats::getEnvironmentVariable ("BTG_NO_CACHE", {}).isEmpty();
-    const auto analyse = [this, kept, useKept] (const std::vector<float>& mono, double rate) -> juce::String { // JSON; empty: too short or cancelled
+    const auto analyse = [&] (const std::vector<float>& mono, double rate) -> juce::String { // JSON; empty: too short or cancelled
         if (useKept && kept.existsAsFile()) return kept.loadFileAsString();
         btg::Grid grid;
+        std::string failed; // the model did not run: the analysis is one without it
 #ifdef BTG_BEAT_MODEL
-        auto model = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile ("models/beat_this.onnx");
-        if (! model.existsAsFile()) model = juce::File (BTG_MODELS_DIR).getChildFile ("beat_this.onnx");
         grid = btg::findBeats (mono.data(), mono.size(), rate, model.getFullPathName().toStdString(), [this] (double done) {
             trackProgress = 0.3f + 0.5f * static_cast<float> (done);
             return ! threadShouldExit();
-        });
+        }, &failed);
 #endif
         const float from = grid.beats.empty() ? 0.3f : 0.8f;
         const auto analysis = btg::analyze (mono.data(), mono.size(), rate, [this, from] (double done) {
@@ -365,8 +381,9 @@ void BackingtrackProcessor::run() {
         }, {}, grid);
         if (analysis.beats.empty() || threadShouldExit()) return {};
         const juce::String json = btg::toJson (analysis);
-        if (useKept && kept.getParentDirectory().createDirectory().wasOk()) {
-            kept.replaceWithText (json);
+        const auto keep = failed.empty() ? kept : keptAs (false);
+        if (useKept && keep.getParentDirectory().createDirectory().wasOk()) {
+            keep.replaceWithText (json);
             for (const auto& old : kept.getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.json")) // results nobody asked for in half a year
                 if (old.getLastAccessTime() < juce::Time::getCurrentTime() - juce::RelativeTime::days (180)) old.deleteFile();
         }

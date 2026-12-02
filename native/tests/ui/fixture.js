@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, chromium } from '@playwright/test';
-import { shown, startApp, stripButton } from '../../tools/app-window.mjs';
+import { shown, startApp, stripButton, stripText } from '../../tools/app-window.mjs';
 
 const exe = join(import.meta.dirname, '../../build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 // The app runs on a Windows desktop of its own (startApp; BTG_SHOW=1 starts the app itself, to watch a test).
@@ -72,12 +72,13 @@ async function launch(options) {
   }
 }
 
-async function start(run, { folder, port, locale, viewport, reducedMotion, browserArgs, refusedNavigations, problems, env = {} }, retry) {
+async function start(run, { folder, port, locale, viewport, reducedMotion, refusedNavigations, problems, env = {} }, retry) {
   if (await portOpen(port)) throw new Error(`port ${port} is taken: does an app of an earlier run still run?`);
   if (run.closing) return; // the deadline came meanwhile and quit() found no app to end: none is started after it
   // The app's settings file (the audio device's setup) lies in the test's folder too (settings.spec.js): on the new folder there is none, and the
   // app opens the system's default device.
-  // Without SmartScreen: on a new profile WebView2 holds its port and folder until about 6.5 s after its start, also after the app was ended.
+  // startApp adds what keeps the WebView2 off the network (no host but 127.0.0.1, no proxy, no SmartScreen: on a new profile WebView2 holds its port
+  // and folder until about 6.5 s after its start, also after the app was ended).
   // A 2D canvas drawn in software: an accelerated one goes over to software after the test's first reads (toDataURL), and the same drawing
   // then has other pixels; a test that compares pictures of a canvas would compare the two ways of drawing it.
   // One desktop per worker (btg-tests-<port>): with the apps of all workers on one desktop a start without a page came more often (6 in about
@@ -92,7 +93,7 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, brows
   // folder (PluginProcessor.cpp run()) and go with it. corrections.spec.js loads tracks and has each analysed anew
   // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on)
   const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder, BTG_SAVE_DIR: join(folder, 'saved'),
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-features=msSmartScreenProtection --disable-accelerated-2d-canvas ${browserArgs}`.trim() } }));
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-accelerated-2d-canvas` } }));
   if (run.closing) { app.kill(); return; } // the deadline came during the wait, and quit() found no app to end
   run.step = `attach to the app's WebView2 on port ${port}`;
   while (!run.browser) {
@@ -219,20 +220,18 @@ async function remove(folder) {
 }
 
 export const test = base.extend({
-  // { page, folder, saved, restart(files, env), strip(press) }: saved is the folder the shell saves files into (BTG_SAVE_DIR); restart ends the
+  // { page, folder, saved, restart(files, env), strip(press), stripText() }: saved is the folder the shell saves files into (BTG_SAVE_DIR); restart ends the
   // app, writes `files` ({ name: text }) into its storage folder and starts it again on the folder, with `env` added to its environment (BTG_PACKS_DIR: a packs folder of the test's); it gives the new page. strip gives the
   // texts of the two buttons in the app's strip (JUCE components, not the page's; each leads to a page that does not show) and with `press` (the text of
-  // one) presses it (stripButton in app-window.mjs). Console
+  // one) presses it (stripButton in app-window.mjs); stripText gives the strip's text after the language box (stripText there). Console
   // errors, page errors and failed requests of every page fail the test.
-  // browserArgs: more arguments for the app's WebView2 (credits.spec.js: no host name resolves but 127.0.0.1)
-  browserArgs: ['', { option: true }],
   // refusedNavigations: a failed navigation outside the app's pages is not a problem (credits.spec.js: the shell's refusals it tests)
   refusedNavigations: [false, { option: true }],
-  app: [async ({ locale, viewport, reducedMotion, browserArgs, refusedNavigations }, use, testInfo) => {
+  app: [async ({ locale, viewport, reducedMotion, refusedNavigations }, use, testInfo) => {
     const folder = mkdtempSync(join(tmpdir(), 'btg-ui-test-'));
     const port = 9340 + testInfo.parallelIndex;
     const problems = [];
-    const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, browserArgs, refusedNavigations, problems };
+    const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, refusedNavigations, problems };
     let run = null;
     try {
       run = await launch(options);
@@ -248,6 +247,7 @@ export const test = base.extend({
           return run.page;
         },
         strip: (press = null) => stripButton(run.app, press),
+        stripText: () => stripText(run.app),
       });
     } finally {
       if (run) await quit(run, port);

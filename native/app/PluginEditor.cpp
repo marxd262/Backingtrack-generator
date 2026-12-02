@@ -42,7 +42,8 @@ juce::String mimeType (const juce::File& file) {
     return found != types.end() ? found->second : "application/octet-stream";
 }
 
-// /app/...: the pages' folder; /samples/LICENSE-...: a licence text of the packs' folder (credits.html links them). Nothing else.
+// /app/...: the pages' folder; /samples/LICENSE-...: a licence text of the packs' folder (credits.html links them). Nothing else (nothing: the
+// resource provider answers zero bytes).
 std::optional<juce::WebBrowserComponent::Resource> resource (const juce::String& url) {
     const auto path = url.upToFirstOccurrenceOf ("?", false, false);
     const bool page = path.startsWith ("/app/");
@@ -131,8 +132,9 @@ juce::String legalFileName (const juce::String& sent) {
 }
 
 // The export's text into `file` as the page's download wrote it: its UTF-8 bytes as they are, no byte order mark. Written beside it first (on the
-// disk), then it replaces `file` in one step: a write that fails leaves an existing file whole, and nothing beside it. Gives the system's answer
-// (its reason when it failed). Not juce::File::replaceWithData: it ignores a failed write and would put the partial file in place.
+// disk), then it replaces `file` in one step: a write that fails, or leaves the file beside shorter or longer than the text, leaves an existing
+// file whole, and nothing beside it. Gives the system's answer (its reason when it failed). Not juce::File::replaceWithData: it ignores a failed
+// write and would put the partial file in place.
 juce::Result writeFile (const juce::File& file, const std::string& text) {
     const juce::TemporaryFile beside (file); // <name>_temp<hex>.json in the same folder; its destructor removes what is left of it
     juce::Result written = juce::Result::ok();
@@ -143,6 +145,8 @@ juce::Result writeFile (const juce::File& file, const std::string& text) {
         out.flush(); // FlushFileBuffers
         written = out.getStatus();
     } // closed before it is moved
+    if (written.wasOk() && beside.getFile().getSize() != static_cast<juce::int64> (text.size()))
+        written = juce::Result::fail ("the file was not written whole");
     return written.failed() ? written : FileStorage::replaceFile (beside.getFile(), file);
 }
 
@@ -226,9 +230,10 @@ private:
     // The strip's own texts in the language chosen.
     juce::String text (const char* german, const char* inEnglish) const { return juce::String::fromUTF8 (english ? inEnglish : german); }
 
-    // The page that shows is left: its sound stops, in order with the queued transport messages.
+    // The page that shows is left: its sound stops, in order with the queued transport messages, and a file it played gives the engine back the
+    // output (the track page's next playFile takes it again).
     void leave() {
-        processor.loader.addJob ([&p = processor] { p.stopTransport(); });
+        processor.loader.addJob ([&p = processor] { p.stopTransport(); p.playsFile = false; });
         lastKey.clear(); // a job between two steps of one knob: neither is dropped
     }
 
@@ -439,8 +444,9 @@ private:
         const auto name = legalFileName (message["file"].toString());
         if (json.empty()) saved (message, "nothing");
         else if (saveDir.isNotEmpty()) saveTo (juce::File (saveDir).getChildFile (name), message, json);
-        // one dialog at a time: a second save that comes while it is open (sent just before it opened; the window takes no clicks while the
-        // system's dialog is open) is answered cancelled, without a word on the page. shortcut: untested (no test opens the dialog), upgrade:
+        // one dialog at a time: a second save that comes while it is open (sent just before it opened, or while it is open: whether the window
+        // takes clicks then is not measured; JUCE gives the dialog the active window of the dialog's own thread as its owner) is answered
+        // cancelled, without a word on the page. shortcut: untested (no test opens the dialog), upgrade:
         // when a second save is seen to come through, queue it behind the open dialog
         else if (saveDialog != nullptr) saved (message, "cancelled");
         else {
@@ -604,7 +610,12 @@ private:
         // a minimised window keeps its page: JUCE's default blanks it (about:blank) and goes back on restore, a new load that lost what the page
         // showed (its page, an open window) while the engine played on
         .withKeepPageLoadedWhenBrowserIsHidden()
-        .withResourceProvider ([this] (const juce::String& url) { return url.startsWith ("/media/video") ? video() : resource (url); })
+        // every path under the root is answered here: one that is not served gets zero bytes (JUCE answers 200 always), never nothing, for which
+        // WebView2 would go on to the network and look for juce.backend there
+        .withResourceProvider ([this] (const juce::String& url) {
+            const auto served = url.startsWith ("/media/video") ? video() : resource (url);
+            return std::optional (served.value_or (juce::WebBrowserComponent::Resource { {}, "text/plain" }));
+        })
         .withEventListener ("btg", [this] (const juce::var& message) { handle (message); }) };
 };
 

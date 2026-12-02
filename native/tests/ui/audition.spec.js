@@ -54,6 +54,23 @@ test('Ein Feinwert der Bass-Stimme ändert den Pegel ihres Tons in der Engine; d
     humanCents: { min: 0, max: 10, step: 0.5, value: 0 } } });
 });
 
+// The fine values act on the session's song on every page and stand over the generator's organ knobs: its page says so in its message line (the
+// start page's and the play page's) while one is changed, with their number, in both languages; all back, the line is gone
+test('Die Seite des Generators sagt, solange Feinwerte der Hörprobe geändert sind, wie viele es sind; alle zurück, ist die Zeile weg', async ({ page }) => {
+  const act = async (action) => { await page.evaluate(async (a) => (await import('./session.js')).send(a), action); await answered(page); };
+  const lines = () => Promise.all(['#message', '#play-message'].map((id) => page.locator(id).textContent()));
+  expect(await lines()).toEqual(['', '']);
+  await act({ action: 'setTunable', key: 'mix/pan', name: 'drums', value: onStep('mix/pan', 'drums', 6) });
+  await act({ action: 'setTunable', key: 'mix/bus', name: 'glueDb', value: onStep('mix/bus', 'glueDb', 3) });
+  const two = de['ui.tunablesInForce'].replace('{n}', '2');
+  expect(two).toBe('Feinwerte der Hörprobe gelten (2 geändert). Sie gehen den Reglern hier vor; auf der Seite „Hörprobe“ setzt du sie zurück.');
+  expect(await lines()).toEqual([two, two]);
+  await chooseLanguage(page, 'en');
+  await expect(page.locator('#message')).toHaveText(en['ui.tunablesInForce'].replace('{n}', '2'));
+  await act({ action: 'resetTunables' });
+  expect(await lines()).toEqual(['', '']);
+});
+
 // ---------- Task 35a-2: the audition page (native/app/ui/audition.html) ----------
 // Carried over from tests/e2e/audition.spec.js as far as it fits the app: the voice choice per instrument (the string voices offered), one slider per
 // fine value of the chosen voices and the mix tables (with the table's min, max, step and value) that change with the voice, play and stop with voices
@@ -499,6 +516,14 @@ test('Beide Sprachen und Zugänglichkeit: Namen, Gruppen, Werttexte, Meldungen a
   const raw = await page.locator('main').evaluate((m) => m.innerText.match(/\b(audition|ui|layer|voice|variant|scale|style)\.[A-Za-z.]+/g) ?? []);
   expect(raw).toEqual([]);
   await fontsLoaded(page);
+});
+
+test('Eine Schrift, deren Laden nie endet, hält die Seite nicht leer: nach wenigen Sekunden zeichnet sie trotzdem', async ({ page }) => {
+  await page.addInitScript(() => { document.fonts.load = () => new Promise(() => {}); }); // every font the page waits for is held back for ever
+  await page.goto(new URL('/app/audition.html', page.url()).href);
+  await expect(page.locator('#go')).toHaveText('Los', { timeout: 10_000 });
+  await expect(page.locator('#tunables .tune').first()).toBeVisible();
+  await fontsLoaded(page); // the faces the drawn text asks for are loaded before the test ends
 });
 
 test('Die Seite hat jede Schrift, die sie braucht, geladen, wenn sie ihren ersten Text zeichnet', async ({ page }) => {

@@ -55,8 +55,8 @@ const PORT = 9336;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fnv = (text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
 const VARIANT = Number(process.argv[2] ?? process.env.BTG_UI_VARIANT ?? 5); // the variable as native/UEBERGABE.md names it, before Task 32d
-// what the app served before Task 32d and must not serve now: the web's page and modules, its fonts, the old own songs' page (asked for below; their
-// failed requests are no problem)
+// what the app served before Task 32d and must not serve now: the web's page and modules, its fonts, the old own songs' page (asked for below: the
+// app answers each with an empty text, never from the network)
 const UNSERVED = ['/ui/index.html', '/core/music.js', '/audio/play.js', '/assets/fonts/barlow-400.woff2', '/native/track.html'];
 const unserved = (url) => URL.canParse(url) && UNSERVED.includes(new URL(url).pathname);
 const SIX = ['drums', 'bass', 'chords', 'pad', 'lead', 'percussion'];
@@ -164,9 +164,10 @@ try {
   if (!url.includes('/app/index.html')) problems.push(`the app shows ${url}, not its new page`);
   const startVariant = Number(await page.locator('#variant').inputValue()); // the app's own start
   result.page = { url, startVariant };
-  // none of what the app served before Task 32d (a request the shell leaves unanswered fails: WebView2 then looks for juce.backend on the network)
-  result.page.unserved = await page.evaluate((paths) => Promise.all(paths.map((p) => fetch(p).then((r) => `${p}: ${r.ok ? 'served' : 'not served'}, ${r.status}`, () => `${p}: not served`))), UNSERVED);
-  for (const line of result.page.unserved) if (!line.includes('not served')) problems.push(`the app serves what only the web's page used: ${line}`);
+  // none of what the app served before Task 32d: the shell answers every path under its root, one it does not serve with zero bytes (a request it
+  // left unanswered would go to the network, a lookup of juce.backend)
+  result.page.unserved = await page.evaluate((paths) => Promise.all(paths.map((p) => fetch(p).then(async (r) => `${p}: ${r.status}, ${(await r.arrayBuffer()).byteLength} bytes`, (e) => `${p}: failed, ${e.message}`))), UNSERVED);
+  for (const line of result.page.unserved) if (!line.endsWith(': 200, 0 bytes')) problems.push(`the app does not answer with an empty text what only the web's page used: ${line}`);
   await page.screenshot({ path: join(out, 'page-1-start.png') });
 
   // ---------- (b) the page plays and shows ----------

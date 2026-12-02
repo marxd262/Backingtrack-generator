@@ -15,9 +15,12 @@ const NOTE_LAYERS = ['bass', 'chords', 'pad', 'lead']; // the layers the shell's
 
 let lang = readLang();
 // Every face the page uses is loaded before it draws its first text (its texts come with the answer to sync, and a face asked for only then, such as
-// Barlow 600 for the bold headings and the go button, would still be loading when the page is ready or a test ends).
+// Barlow 600 for the bold headings and the go button, would still be loading when the page is ready or a test ends). A load that does not settle
+// within FONTS_WAIT_MS does not keep the page blank: it draws then with what is there.
+const FONTS_WAIT_MS = 3000;
 let fontsLoaded = false;
-Promise.all(['400 16px Barlow', '500 16px Barlow', '600 16px Barlow', '400 14px "Share Tech Mono"'].map((face) => document.fonts.load(face))).catch(() => {}).then(() => { fontsLoaded = true; render(); });
+Promise.race([Promise.all(['400 16px Barlow', '500 16px Barlow', '600 16px Barlow', '400 14px "Share Tech Mono"'].map((face) => document.fonts.load(face))),
+  new Promise((done) => setTimeout(done, FONTS_WAIT_MS))]).catch(() => {}).then(() => { fontsLoaded = true; render(); });
 let starting = false; // "Los" sent, the engine has not reported the start yet: a second click does nothing (as on the generator's page)
 let stopped = false; // "Stopp" sent, the engine has not reported that it stands yet: a click until then starts
 let startFailed = false; // the last start did not play, until the next start

@@ -370,7 +370,10 @@ function render() {
   const place = current();
   const now = place ? position.name : '';
   const bar = place ? positionLabel(position.bar, loopBars) : '';
-  const message = [...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : [])].map((e) => t(`err.${e.code}`, e.params)).join(' ');
+  // the audition's fine values act on this song too and stand over the knobs here (PROTOKOLL.md section 3): said while one is changed
+  const tuned = derived.tunables.flatMap((table) => table.values).filter((v) => v.changed).length;
+  const message = [...[...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : [])].map((e) => t(`err.${e.code}`, e.params)),
+    ...(tuned ? [t('ui.tunablesInForce', { n: tuned })] : [])].join(' ');
   const loadingPacks = starting && !playing() && built.loading();
   for (const id of ['go', 'play-go']) {
     setText($(id), t(playing() ? 'ui.stop' : loadingPacks ? 'voice.status.loading' : 'ui.go'));

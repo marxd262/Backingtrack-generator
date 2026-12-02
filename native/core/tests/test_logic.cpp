@@ -1100,12 +1100,25 @@ int main(int argc, char** argv) {
             check(fileOf(empty, "profiles.newer.json") == newer && stateOf(e).at("storage").at("profiles") == "newerKept",
                   "a newer text taken over from the old page is written over without being kept");
         }
-        // Task 32e: as before the task: a tree of version 2, one without a version, a version that is no number or not above 2; a newer text that is damaged is damaged
+        // Task 32e: as before the task: a tree of version 2, one without a version, a version that is no number or not above 2
         const auto version = [](const json& s) { return s.at("state").at("storage").at("profilesVersion"); };
         for (const char* text : { R"({"version":2,"items":[]})", R"({"items":[]})", R"({"version":"99","items":[]})", R"({"version":1.5,"items":[]})" })
             start({ { "profiles.json", text } }, "", std::string("a stored tree ") + text + " is named", [&](const json& s) { return problems(s, nullptr, nullptr, nullptr) && version(s).is_null(); });
-        start({ { "profiles.json", R"({"version":99,"items":5})" } }, "", "a newer text that is damaged is not damaged", [&](const json& s) { return problems(s, "damaged", nullptr, nullptr) && version(s).is_null(); });
         start({ { "profiles.json", R"({"version":2.5,"items":[]})" } }, "", "a tree of version 2.5 is not named newer", [&](const json& s) { return problems(s, "newer", nullptr, nullptr) && version(s) == 2.5; });
+        // the fix wave of Phase 8 (the user's word: "Die App soll melden, wenn das Profil aus einer neueren Version stammt"): a text of a newer version in a shape this version
+        // cannot read is named newer with its version (an empty tree: this version knows nothing of it), and kept byte for byte as profiles.newer.json before the first write
+        {
+            const std::string newer = R"({"version":99,"items":5})";
+            SequenceStorage st;
+            st.files["profiles.json"] = newer;
+            btg::Session s(st);
+            const json named = stateOf(s).at("storage");
+            run(s, { json::parse(R"({"action":"saveProfile","name":"N","folder":null,"parts":["tempo"],"id":"n1"})") });
+            const auto kept = st.files.find("profiles.newer.json");
+            check(named.at("profiles") == "newer" && named.value("profilesVersion", json()) == 99 && kept != st.files.end() && kept->second == newer
+                      && stateOf(s).at("storage").at("profiles") == "newerKept" && profilesOf(s).at("nodes") == 1,
+                  "a newer text that this version cannot read is not named newer with its version, or not kept as profiles.newer.json: " + named.dump());
+        }
         // a write of session.json or mix.json that fails is named until one holds; the memory keeps the new value
         {
             SequenceStorage st;
@@ -1523,16 +1536,20 @@ int main(int argc, char** argv) {
             const std::string tail = ",\"view\":" + btg::trackView(request) + "}";
             check(st.log.empty() && shown(c).at("fix") == none && shown(c).at("scale") == "minorPentatonic" && c.view().size() > tail.size()
                       && c.view().compare(c.view().size() - tail.size(), tail.size(), tail) == 0, "a song without corrections: " + c.view().substr(0, 300));
-            check(c.apply(act("oneOn")) && st.log.size() == 1
-                      && st.files.at("tracks.json") == text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{}}})"), "the text after a change: " + st.log.dump());
+            // each failure message is built after the apply it checks (a message in the same call may be built first)
+            const bool changed = c.apply(act("oneOn")) && st.log.size() == 1
+                                 && st.files.at("tracks.json") == text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{}}})");
+            check(changed, "the text after a change: " + st.log.dump());
             st.log = json::array();
-            check(c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.size() == 1 && stored(st).at(0).at("fix") == shown(c).at("fix"), "a chord entered: " + st.log.dump());
+            const bool entered = c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.size() == 1 && stored(st).at(0).at("fix") == shown(c).at("fix");
+            check(entered, "a chord entered: " + st.log.dump());
             st.log = json::array();
-            check(!c.apply(act("setScale", { { "scale", "minorPentatonic" } })) && !c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.empty(),
-                  "an action that changes nothing writes: " + st.log.dump());
+            const bool nothing = !c.apply(act("setScale", { { "scale", "minorPentatonic" } })) && !c.apply(act("enterChord", { { "at", 3 }, { "chord", "E" } })) && st.log.empty();
+            check(nothing, "an action that changes nothing writes: " + st.log.dump());
             const json fixA = shown(c).at("fix");
             c.load("b.mp3", 8.4, B);
-            check(shown(c).at("fix") == none && c.apply(act("tempoDouble")) && stored(st).size() == 2, "another song: " + c.view().substr(0, 200));
+            const bool other = shown(c).at("fix") == none && c.apply(act("tempoDouble")) && stored(st).size() == 2;
+            check(other, "another song: " + c.view().substr(0, 200));
             c.load("a.mp3", 16.4, A);
             check(shown(c).at("fix") == fixA, "a song's corrections after another: " + shown(c).at("fix").dump());
             btg::Corrections again(st);
@@ -1550,11 +1567,12 @@ int main(int argc, char** argv) {
             c.apply(act("oneOn"));
             const std::string before = st.files.at("tracks.json");
             st.failWrites = how;
-            check(c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 2 && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == before,
-                  std::string("a write that fails (") + how + "): " + c.view().substr(0, 200));
+            const bool held = c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 2 && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == before;
+            check(held, std::string("a write that fails (") + how + "): " + c.view().substr(0, 200));
             st.failWrites.clear();
             { btg::Corrections other(st); other.load("a.mp3", 16.4, A); check(shown(other).at("fix").at("shift") == 1, "a failed write read back: " + shown(other).at("fix").dump()); }
-            check(c.apply(act("tempoHalf")) && shown(c).at("storage").at("notStored") == false && stored(st).at(0).at("fix") == shown(c).at("fix"), "the next write: " + st.files.at("tracks.json"));
+            const bool next = c.apply(act("tempoHalf")) && shown(c).at("storage").at("notStored") == false && stored(st).at(0).at("fix") == shown(c).at("fix");
+            check(next, "the next write: " + st.files.at("tracks.json"));
         }
         {   // a storage that cannot be read: the corrections hold for the run, nothing is written over the text; the next load reads it
             SequenceStorage st;
@@ -1564,26 +1582,30 @@ int main(int argc, char** argv) {
             c.load("a.mp3", 16.4, A);
             st.failReads.clear();
             check(shown(c).at("storage").at("tracks") == "unreadable" && shown(c).at("fix") == none, "unreadable: " + c.view().substr(0, 200));
-            check(c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 1 && shown(c).at("storage").at("notStored") == true && st.log.empty(), "written over what could not be read: " + st.log.dump());
+            const bool held = c.apply(act("oneOn")) && shown(c).at("fix").at("shift") == 1 && shown(c).at("storage").at("notStored") == true && st.log.empty();
+            check(held, "written over what could not be read: " + st.log.dump());
             c.load("a.mp3", 16.4, A);
             check(shown(c).at("fix").at("shift") == 3 && shown(c).at("storage").at("tracks").is_null(), "read again: " + c.view().substr(0, 200));
         }
         for (const std::string& damaged : { std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":[{"name":)"), std::string("[]"), std::string("null"),
-                                            std::string(R"({"format":"other","version":1,"tracks":[]})"), std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":{}})") }) {
+                                            std::string(R"({"format":"other","version":1,"tracks":[]})"), std::string(R"({"format":"backingtrack-tracks","version":1,"tracks":{}})"),
+                                            std::string(R"({"format":"other","version":3,"tracks":[]})") }) { // a version above this one's under another format's name: damaged
             SequenceStorage st; // damaged: kept as tracks.damaged.json before tracks.json is written; a keep that fails writes nothing over it
             st.files["tracks.json"] = damaged;
             btg::Corrections c(st);
             c.load("a.mp3", 16.4, A);
             check(shown(c).at("storage").at("tracks") == "damaged" && shown(c).at("fix") == none && st.log.empty(), "damaged (" + damaged + "): " + c.view().substr(0, 200));
             st.failName = "tracks.damaged.json";
-            check(c.apply(act("oneOn")) && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == damaged && !st.files.count("tracks.damaged.json"),
-                  "a damaged text not kept first: " + st.log.dump());
+            const bool notKept = c.apply(act("oneOn")) && shown(c).at("storage").at("notStored") == true && st.files.at("tracks.json") == damaged && !st.files.count("tracks.damaged.json");
+            check(notKept, "a damaged text not kept first: " + st.log.dump());
             st.failName.clear();
             st.log = json::array();
-            check(c.apply(act("oneOn")) && st.files.at("tracks.damaged.json") == damaged && stored(st).at(0).at("fix").at("shift") == 2 && shown(c).at("storage").at("tracks") == "damagedKept"
-                      && shown(c).at("storage").at("notStored") == false && st.log.size() == 2 && st.log[0][0] == "tracks.damaged.json", "a damaged text kept: " + st.log.dump());
+            const bool kept = c.apply(act("oneOn")) && st.files.at("tracks.damaged.json") == damaged && stored(st).at(0).at("fix").at("shift") == 2 && shown(c).at("storage").at("tracks") == "damagedKept"
+                              && shown(c).at("storage").at("notStored") == false && st.log.size() == 2 && st.log[0][0] == "tracks.damaged.json";
+            check(kept, "a damaged text kept: " + st.log.dump());
             st.log = json::array();
-            check(c.apply(act("oneOn")) && st.log.size() == 1, "kept twice: " + st.log.dump());
+            const bool once = c.apply(act("oneOn")) && st.log.size() == 1;
+            check(once, "kept twice: " + st.log.dump());
         }
         {   // partly usable: an entry that is no correction is left out, the others read, in the order the core writes them
             SequenceStorage st;
@@ -1600,11 +1622,25 @@ int main(int argc, char** argv) {
             btg::Corrections c(st);
             c.load("a.mp3", 16.4, A);
             check(shown(c).at("fix").at("shift") == 2 && shown(c).at("storage").at("tracks") == "newer" && shown(c).at("storage").at("version") == 3 && st.log.empty(), "newer: " + c.view().substr(0, 200));
-            check(c.apply(act("oneOn")) && st.files.at("tracks.newer.json") == newer && json::parse(st.files.at("tracks.json")).at("version") == 1 && stored(st).at(0).at("fix").at("shift") == 3
-                      && shown(c).at("storage").at("tracks") == "newerKept" && shown(c).at("storage").at("version") == 3, "newer kept: " + st.log.dump());
+            const bool kept = c.apply(act("oneOn")) && st.files.at("tracks.newer.json") == newer && json::parse(st.files.at("tracks.json")).at("version") == 1
+                              && stored(st).at(0).at("fix").at("shift") == 3 && shown(c).at("storage").at("tracks") == "newerKept" && shown(c).at("storage").at("version") == 3;
+            check(kept, "newer kept: " + st.log.dump());
             btg::Corrections again(st);
             again.load("a.mp3", 16.4, A);
             check(shown(again).at("storage").at("tracks").is_null() && shown(again).at("fix").at("shift") == 3, "after the newer: " + again.view().substr(0, 200));
+        }
+        // the fix wave of Phase 8 (the user's word: "Die App soll melden, wenn das Profil aus einer neueren Version stammt"): a newer version in a shape this version cannot
+        // read is named newer with its version, none of its entries read, and kept as tracks.newer.json before the first write over it
+        for (const std::string& newer : { std::string(R"({"format":"backingtrack-tracks","version":3,"tracks":{"a.mp3":{}}})"), std::string(R"({"format":"backingtrack-tracks","version":3})") }) {
+            SequenceStorage st;
+            st.files["tracks.json"] = newer;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            const json named = shown(c).at("storage");
+            const bool kept = named.at("tracks") == "newer" && named.at("version") == 3 && shown(c).at("fix") == none && st.log.empty() && c.apply(act("oneOn"))
+                              && st.files.count("tracks.newer.json") && st.files.at("tracks.newer.json") == newer && stored(st).at(0).at("fix").at("shift") == 1
+                              && shown(c).at("storage").at("tracks") == "newerKept";
+            check(kept, "a newer text this version cannot read (" + newer + "): named " + named.dump() + ", written " + st.log.dump());
         }
         const json entries = { { "btg.track.a.mp3.16", R"({"shift":1,"edits":{"4":"C"},"scale":"blues"})" }, { "btg.track.b.mp3.8", R"({"edits":{},"shift":0,"tempo":2})" },
                                { "btg.track.c.mp3.9", "{" }, { "btg.track.d.mp3.9", "null" }, { "btg.track.e.mp3.9", R"({"shift":0.5,"edits":{}})" },
@@ -1614,18 +1650,21 @@ int main(int argc, char** argv) {
         {   // taken, damaged, not said; read back; nothing twice; the next change ends what the view says of it
             SequenceStorage st;
             btg::Corrections c(st);
-            check(legacy(c, entries) == firstSaid && st.log.size() == 1 && stored(st).size() == 2, "the take-over: " + c.view().substr(0, 300));
+            const bool taken = legacy(c, entries) == firstSaid && st.log.size() == 1 && stored(st).size() == 2;
+            check(taken, "the take-over: " + c.view().substr(0, 300));
             c.load("a.mp3", 16.4, A);
             check(shown(c).at("fix") == json { { "shift", 1 }, { "edits", { { "4", "C" } } }, { "scale", "blues" } } && shown(c).at("legacy").is_null(), "taken, read back: " + c.view().substr(0, 200));
             st.log = json::array();
             json twice = firstSaid;
             twice["btg.track.a.mp3.16"] = twice["btg.track.b.mp3.8"] = "stored";
-            check(legacy(c, entries) == twice && st.log.empty(), "taken twice: " + c.view().substr(0, 300));
+            const bool notTwice = legacy(c, entries) == twice && st.log.empty();
+            check(notTwice, "taken twice: " + c.view().substr(0, 300));
             c.apply(act("oneBack"));
             check(shown(c).at("legacy").is_null() && stored(st).at(0).at("fix").at("shift") == 0, "a change after the take-over: " + c.view().substr(0, 300));
             check(!c.apply(act("importLegacy")) && !c.apply(act("importLegacy", { { "entries", json::array() } })) && !c.apply(act("importLegacy", { { "entries", { { "btg.track.a.mp3.16", 5 } } } })),
                   "a take-over that is not valid");
-            check(legacy(c, { { "btg.video", "on" } }) == json::object(), "nothing to take: " + c.view().substr(0, 200));
+            const bool nothingSaid = legacy(c, { { "btg.video", "on" } }) == json::object();
+            check(nothingSaid, "nothing to take: " + c.view().substr(0, 200));
         }
         {   // nothing over a stored correction
             SequenceStorage st;
@@ -1641,7 +1680,8 @@ int main(int argc, char** argv) {
             json failed = firstSaid;
             failed["btg.track.a.mp3.16"] = failed["btg.track.b.mp3.8"] = "failed";
             st.failWrites = "false";
-            check(legacy(c, entries) == failed && st.files.empty(), "a take-over whose write fails: " + c.view().substr(0, 300));
+            const bool refused = legacy(c, entries) == failed && st.files.empty();
+            check(refused, "a take-over whose write fails: " + c.view().substr(0, 300));
             st.failWrites = "throw";
             check(legacy(c, entries) == failed && st.files.empty(), "a take-over whose write throws");
             st.failWrites.clear();
@@ -1649,7 +1689,8 @@ int main(int argc, char** argv) {
             check(legacy(c, entries) == failed && st.files.empty(), "a take-over on a storage that cannot be read");
             st.failReads.clear();
             st.files["tracks.json"] = "x";
-            check(legacy(c, entries) == failed && st.files.size() == 1 && st.files.at("tracks.json") == "x", "a take-over over a damaged tracks.json: " + json(st.files).dump());
+            const bool overDamaged = legacy(c, entries) == failed && st.files.size() == 1 && st.files.at("tracks.json") == "x";
+            check(overDamaged, "a take-over over a damaged tracks.json: " + json(st.files).dump());
             st.files.clear();
             check(legacy(c, entries) == firstSaid, "the next try");
         }
@@ -1657,7 +1698,8 @@ int main(int argc, char** argv) {
             SequenceStorage st;
             btg::Corrections c(st);
             c.load("a.mp3", 16.4, A);
-            check(legacy(c, entries).at("btg.track.a.mp3.16") == "taken" && shown(c).at("fix").at("shift") == 1 && shown(c).at("scale") == "blues", "the song shown, taken: " + c.view().substr(0, 200));
+            const bool shownTaken = legacy(c, entries).at("btg.track.a.mp3.16") == "taken" && shown(c).at("fix").at("shift") == 1 && shown(c).at("scale") == "blues";
+            check(shownTaken, "the song shown, taken: " + c.view().substr(0, 200));
             SequenceStorage st2;
             btg::Corrections d(st2);
             d.load("a.mp3", 16.4, A);
@@ -1671,7 +1713,19 @@ int main(int argc, char** argv) {
             st3.files["tracks.json"] = "x";
             btg::Corrections e(st3);
             e.load("z.mp3", 16.4, A);
-            check(legacy(e, entries).at("btg.track.b.mp3.8") == "failed" && st3.files.size() == 1, "a load that found a problem: " + e.view().substr(0, 200));
+            const bool doubtful = legacy(e, entries).at("btg.track.b.mp3.8") == "failed" && st3.files.size() == 1;
+            check(doubtful, "a load that found a problem: " + e.view().substr(0, 200));
+            // the fix wave of Phase 8: once the damaged or newer text is kept aside, tracks.json is this version's again, and the take-over takes
+            for (const std::string& kept : { std::string("x"), std::string(R"({"format":"backingtrack-tracks","version":3,"tracks":[]})") }) {
+                SequenceStorage st4;
+                st4.files["tracks.json"] = kept;
+                btg::Corrections f(st4);
+                f.load("z.mp3", 16.4, A);
+                f.apply(act("oneOn"));
+                const json afterKeep = legacy(f, entries);
+                check(shown(f).at("storage").at("tracks") == (kept == "x" ? "damagedKept" : "newerKept") && afterKeep.at("btg.track.b.mp3.8") == "taken",
+                      "the take-over after a kept text (" + kept + "): " + afterKeep.dump() + " " + f.view().substr(0, 200));
+            }
         }
         {   // displays: the request's scale the one in force; without a song the request as it is
             SequenceStorage st;

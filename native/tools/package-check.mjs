@@ -5,17 +5,21 @@
 // packs a line, and one of the software of others in its pages' folder (ui/licenses, Task 35b) too. Then page-check.mjs runs against the copy (0 problems). Then it removes a pack of the start choice from the copy (bass-finger, which
 // stays in the repository) and starts the copy once more, unseen and muted, on a storage folder of its own, with neither BTG_UI_DIR nor BTG_PACKS_DIR
 // (startApp would otherwise give it the repository's pages): the page that runs carries the mark, the shell reports the removed pack as not loading
-// and the drums' pack as ready, and the two licence texts it serves carry the mark. The repository is not renamed or moved (the user's editor and his
-// worktrees hang on it): the marks show from where the copy reads. The copy's folder has characters outside ASCII and Windows-1252 in its name.
+// and the drums' pack as ready, and the two licence texts it serves carry the mark. The beat model beside the program is the repository's, byte for
+// byte; the copy's app analyses a rendered song with it, then, the model removed from the copy, without it: a second kept analysis under the key of
+// an analysis without the model shows that it read neither the copy's model (gone) nor the repository's. The repository is not renamed or moved (the
+// user's editor and his worktrees hang on it): the marks show from where the copy reads. The copy's folder has characters outside ASCII and
+// Windows-1252 in its name.
 // The copy's imports are read as well (imports-check.mjs): nothing of a compiler's runtime may come from the machine.
 // The page check has PAGE_CHECK_S; the folder is removed at the end, also after a failure; the exit code is 1 when a claim fails.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { startApp } from './app-window.mjs';
 import { checkImports } from './imports-check.mjs';
+import { renderSong } from './render-song.mjs';
 
 const repo = join(import.meta.dirname, '../..');
 const program = join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone');
@@ -25,9 +29,10 @@ const PACK = 'bass-finger', LICENCE = 'LICENSE-drums-naked.md', SOFTWARE_LICENCE
 const mark = `package-check ${process.pid} ${Date.now()}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const portOpen = () => fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
-// the environment of the copy's apps: no folder named for its pages or packs (BTG_UI_DIR empty: startApp then gives it none)
+// the environment of the copy's apps: no folder named for its pages or packs (BTG_UI_DIR empty: startApp then gives it none); its analyses kept
 const env = { ...process.env, BTG_UI_DIR: '' };
 delete env.BTG_PACKS_DIR;
+delete env.BTG_NO_CACHE;
 
 let failed = 0;
 const claim = (name, ok, detail) => {
@@ -40,6 +45,7 @@ if (!existsSync(join(program, 'ui')) || !existsSync(join(program, 'samples'))) t
 const work = mkdtempSync(join(tmpdir(), 'btg-package-check-ö-ž-日-'));
 console.log(`the copy's folder: ${work}`);
 const copy = join(work, 'Standalone'), exe = join(copy, 'Backingtrack Generator.exe');
+const songs = mkdtempSync(join(tmpdir(), 'btg-package-check-song-'));
 let app = null, browser = null;
 try {
   cpSync(program, copy, { recursive: true });
@@ -47,6 +53,9 @@ try {
   writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', `<head><meta name="btg-mark" content="${mark}">`));
   appendFileSync(join(copy, 'samples', LICENCE), `\n${mark}\n`);
   appendFileSync(join(copy, 'ui', SOFTWARE_LICENCE), `\n${mark}\n`);
+  const model = join(copy, 'models/beat_this.onnx'), repositoryModel = join(repo, 'native/models/beat_this.onnx');
+  claim('the copy holds the beat model (models/beat_this.onnx), byte for byte the repository\'s', existsSync(model) && existsSync(repositoryModel) && readFileSync(model).equals(readFileSync(repositoryModel)),
+    !existsSync(repositoryModel) ? 'the repository has none (node native/tools/get-models.mjs)' : existsSync(model) ? 'it differs' : 'it is missing');
 
   // Task 34d: what the copy imports is in the copy or in Windows itself (the copy is what is judged)
   const { problems: needs } = checkImports(copy);
@@ -93,6 +102,20 @@ try {
   claim('another pack (the drums\') loads', shown.voices?.drums === 'ready', `drums: ${JSON.stringify(shown.voices?.drums)}`);
   claim(`the licence text ${LICENCE} is served from the copy (it carries the mark)`, shown.licence.includes(mark), shown.licence.slice(-120));
   claim(`the licence text ${SOFTWARE_LICENCE} of the software of others is served from the copy's pages (it carries the mark)`, shown.software.includes(mark), shown.software.slice(-120));
+
+  const song = renderSong(songs, 4); // not in the copy's folder: btg_render takes its file arguments in the system's code page, which has no 日
+  const analysed = () => page.evaluate((path) => new Promise((resolve, reject) => {
+    window.__JUCE__.backend.addEventListener('analysis', () => resolve());
+    window.__JUCE__.backend.emitEvent('btg', { type: 'loadFile', path });
+    setTimeout(() => reject(new Error('no analysis within 60 s')), 60_000);
+  }), song);
+  const kept = () => (existsSync(join(storage, 'analysis')) ? readdirSync(join(storage, 'analysis')) : []);
+  await analysed();
+  const withModel = kept();
+  rmSync(model);
+  await analysed();
+  claim('with the model removed from the copy, the copy\'s analysis is made without it (kept under a key of its own), the repository\'s not read',
+    withModel.length === 1 && kept().length === 2, `kept with the model ${JSON.stringify(withModel)}, after its removal ${JSON.stringify(kept())}`);
 } catch (error) {
   claim('the check ran to its end', false, error.message.split('\n')[0]);
 } finally {
@@ -104,7 +127,9 @@ try {
   }
   for (let i = 0; i < 40 && (await portOpen()); i++) await sleep(250);
   // the storage holds the app's WebView2 profile, which its browser may hold a moment after the app ended
-  try { rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (error) { console.error(`package-check: could not remove ${work}: ${error.message}`); failed++; }
+  for (const folder of [work, songs]) {
+    try { rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (error) { console.error(`package-check: could not remove ${folder}: ${error.message}`); failed++; }
+  }
 }
 console.log(failed ? `package-check: ${failed} failed` : 'package-check: every claim holds');
 process.exitCode = failed ? 1 : 0;

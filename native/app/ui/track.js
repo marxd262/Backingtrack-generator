@@ -335,7 +335,8 @@ on('analysis', (m) => {
   if (m.video) {
     const version = m.version;
     fetch(`/media/video?v=${version}`).then((r) => (r.ok ? r.blob() : Promise.reject(new Error(r.status)))).then((blob) => {
-      if (version !== track.version) return; // another track was loaded meanwhile
+      // another track was loaded meanwhile; or the shell has no picture to give (it answers a path it cannot serve with nothing)
+      if (version !== track.version || !blob.size) return;
       $('video').src = URL.createObjectURL(blob);
       $('video-toggle').hidden = false;
       showVideo(videoWanted());

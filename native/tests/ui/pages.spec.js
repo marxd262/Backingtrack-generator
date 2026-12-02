@@ -5,6 +5,7 @@
 // to a WebView2 on a desktop of its own (over CDP they reach the page but not the browser's own handling, and posted window messages do nothing); the
 // mouse's back and forward buttons, sent over CDP, take the browser's own way through its history.
 import { test, expect, fromSession, settled } from './fixture.js';
+import { renderSong } from '../../tools/render-song.mjs';
 
 test.use({ locale: 'de-DE' });
 
@@ -133,6 +134,33 @@ test('Drei Seiten: von jeder zu jeder anderen über die Leiste, Zurück und Vor 
   await track(page);
   expect(await plays(page), 'forward from the audition that played').toBe(false);
   expect(app.strip()).toEqual(ON_TRACK);
+});
+
+test('Ein Track der eigenen Seite gespielt, dann über die Leiste zur Hörprobe: „Ton anspielen“ klingt, und die Leiste zählt wieder Takte statt Sekunden', async ({ app, page }) => {
+  test.setTimeout(90_000); // a song rendered and analysed (the fixture: BTG_NO_CACHE)
+  const path = renderSong(app.folder, 4);
+  app.strip('Eigener Track');
+  await track(page);
+  await page.evaluate((p) => window.__JUCE__.backend.emitEvent('btg', { type: 'loadFile', path: p }), path);
+  await expect(page.locator('#play')).toBeEnabled({ timeout: 60_000 });
+  await page.locator('#play').click();
+  await expect.poll(() => plays(page), 'the file plays').toBe(true);
+  await expect.poll(() => app.stripText(), 'the strip while the file plays').toMatch(/^Sekunde /);
+  app.strip('Hörprobe');
+  await audition(page);
+  // the loudest report of each layer in the 2 s after the note, once the engine reports silence (as audition.spec.js hears a note)
+  await settled(page);
+  await expect.poll(async () => Math.max(...Object.values((await fromSession(page, 'engine')).peaks)), { timeout: 10_000 }).toBe(0);
+  await page.evaluate(async () => {
+    const { on } = await import('./session.js');
+    window.__most = {};
+    on('engine', (m) => { for (const [k, v] of Object.entries(m.peaks)) window.__most[k] = Math.max(window.__most[k] ?? 0, v); });
+  });
+  await page.locator('#note-bass').click();
+  await page.waitForTimeout(2000);
+  const peaks = await page.evaluate(() => window.__most);
+  expect.soft(peaks.bass, 'the note of the bass after a played file').toBeGreaterThan(0.005);
+  await expect.soft.poll(() => app.stripText(), 'the strip on the audition page').toMatch(/^Takt /);
 });
 
 test('Ein `sync` ohne oder mit unbekanntem Namen ist der des Generators: die Leiste führt dann zu den anderen beiden, der Song der Hörprobe hält an', async ({ app, page }) => {

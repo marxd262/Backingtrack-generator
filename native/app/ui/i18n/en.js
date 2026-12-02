@@ -293,12 +293,14 @@ export default {
   'ui.storage.profiles.newer': 'The saved profiles come from a newer version of the app (format version {version}); what this version knows of them is shown. The next save keeps them as profiles.newer.json before it overwrites them.',
   'ui.storage.profiles.newerKept': 'The profiles of the newer version are kept in profiles.newer.json.',
   // the corrections of the page for own tracks (Corrections::view().storage, native/PROTOKOLL.md section 4d)
-  'ui.storage.tracks.unreadable': 'The saved corrections of your tracks could not be read. Until they can, the app saves no corrections; yours apply while this track stays loaded.',
+  'ui.storage.tracks.unreadable': 'The saved corrections of your tracks could not be read. The app tries again each time a track is loaded and saves no corrections until then; yours apply until you load a track.',
   'ui.storage.tracks.damaged': 'The saved corrections of your tracks are damaged. The next save keeps them as tracks.damaged.json.',
   'ui.storage.tracks.damagedKept': 'The damaged corrections of your tracks are kept in tracks.damaged.json.',
   'ui.storage.tracks.newer': 'The saved corrections of your tracks come from a newer version of the app (format version {version}); what this version knows of them applies. The next save keeps them as tracks.newer.json before it overwrites them.',
   'ui.storage.tracks.newerKept': 'The corrections of the newer version are kept in tracks.newer.json.',
-  'ui.storage.tracks.notStored': 'The corrections could not be saved. They apply while this track stays loaded; when you load another one or close the app, the earlier ones apply.',
+  'ui.storage.tracks.notStored': 'The corrections could not be saved. They apply until you load a track or close the app; then the earlier ones apply.',
+  // the audition's fine values (derived().tunables, native/PROTOKOLL.md section 4): they apply to the song on every page
+  'ui.tunablesInForce': 'Fine values from the audition apply ({n} changed). They take precedence over the controls here; you reset them on the “Audition” page.',
   'ui.profileReload': 'Read again',
   'ui.variant': 'Variant',
   'ui.language': 'Language',

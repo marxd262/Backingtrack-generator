@@ -376,11 +376,13 @@ LoadedTree loadProfiles(const Stored& stored) {
     if (!stored.text) return { detail::newTree(), Json(), "", Json() };
     const Json raw = detail::parsedText(*stored.text);
     std::optional<Json> tree = detail::treeOf(raw, freeIds(raw));
-    if (!tree) return { detail::newTree(), "damaged", *stored.text, Json() };
     // The user's decision of 2026-11-24 ("sichern, melden und dann überschreiben klingt gut"), against the web, which writes over it in silence: a tree whose version is
-    // a number above the one saveTree writes is read as far as this version knows it, named with its version and kept before the first write over it
+    // a number above the one saveTree writes is read as far as this version knows it, named with its version and kept before the first write over it; also one in a shape
+    // this version cannot read (an empty tree; "Die App soll melden, wenn das Profil aus einer neueren Version stammt"). profiles.json carries no format name.
     const Json* version = detail::member(raw, "version");
-    if (version != nullptr && version->is_number() && version->get<double>() > detail::STORED_VERSION) return { std::move(*tree), "newer", *stored.text, *version };
+    const bool newer = version != nullptr && version->is_number() && version->get<double>() > detail::STORED_VERSION;
+    if (newer) return { tree ? std::move(*tree) : detail::newTree(), "newer", *stored.text, *version };
+    if (!tree) return { detail::newTree(), "damaged", *stored.text, Json() };
     return { std::move(*tree), Json(), "", Json() };
 }
 // where a damaged profiles.json and one of a newer version are kept (PROTOKOLL.md section 3a). shortcut: a later session keeps a second damaged or newer text over the
@@ -1931,7 +1933,7 @@ size_t tieOf(const Json& tracks, const std::string& name, double seconds) { // t
     while (i < tracks.size() && !(tracks[i].at("name") == name && tracks[i].at("seconds").get<double>() == seconds)) ++i;
     return i;
 }
-std::string tracksText(const Json& tracks) { return detail::stringify(Json::object({ { "format", TRACKS_FORMAT }, { "version", 1 }, { "tracks", tracks } })); }
+std::string tracksText(const Json& tracks) { return detail::stringify(Json::object({ { "format", TRACKS_FORMAT }, { "version", num(TRACKS_VERSION) }, { "tracks", tracks } })); }
 
 // tracks.json as read: its usable entries (an entry that is not usable is left out, as profiles.json's reader leaves out a node), and what the view names; a damaged or newer
 // text is kept for tracks.damaged.json or tracks.newer.json (PROTOKOLL.md section 4d, as profiles.json in section 3a)
@@ -1941,15 +1943,18 @@ LoadedTracks loadTracks(const Stored& stored) {
     if (!stored.text) return {};
     const Json raw = detail::parsedText(*stored.text);
     const Json& list = field(raw, "tracks");
-    if (field(raw, "format") != TRACKS_FORMAT || !list.is_array()) return { Json::array(), "damaged", *stored.text, Json() };
+    // the format's name and a version above this one's: newer, also in a shape this version cannot read (none of its entries then)
+    const Json* version = detail::member(raw, "version");
+    const bool named = field(raw, "format") == TRACKS_FORMAT;
+    const bool newer = named && version != nullptr && version->is_number() && version->get<double>() > TRACKS_VERSION;
+    if (!named || !list.is_array()) return { Json::array(), newer ? "newer" : "damaged", *stored.text, newer ? *version : Json() };
     LoadedTracks out;
     for (const Json& e : list) {
         const Json& seconds = field(e, "seconds");
         const std::optional<Json> fix = fixOf(field(e, "fix"));
         if (field(e, "name").is_string() && isWhole(seconds) && seconds.get<double>() >= 0 && fix) out.tracks.push_back(entryOf(e.at("name").get<std::string>(), seconds.get<double>(), *fix));
     }
-    const Json* version = detail::member(raw, "version");
-    if (version != nullptr && version->is_number() && version->get<double>() > TRACKS_VERSION) { out.problem = "newer"; out.keep = *stored.text; out.version = *version; }
+    if (newer) { out.problem = "newer"; out.keep = *stored.text; out.version = *version; }
     return out;
 }
 
@@ -1958,7 +1963,7 @@ LoadedTracks loadTracks(const Stored& stored) {
 struct Corrections::Memory {
     bool loaded = false;  // a song was given
     std::string name;     // its file's name
-    double seconds = 0;   // its length (the end of its last bar)
+    double seconds = 0;   // its length in seconds, as the shell gives it (the decoded file's)
     double whole = 0;     // Math.round(seconds): with the name the tie of its corrections (track.js 34)
     Json analysis;        // as the shell gave it, read (null: not JSON)
     Json fix = noFix();   // its corrections
@@ -2021,7 +2026,8 @@ struct Corrections::Memory {
         if (!found.empty()) {
             LoadedTracks base;
             try { base = loadTracks(readStored(storage, TRACKS_NAME)); } catch (...) { base.problem = "unreadable"; }
-            const bool doubtful = !base.problem.is_null() || (loaded && !problem.is_null());
+            // a damaged or newer text kept aside (damagedKept, newerKept) leaves tracks.json this version's: not doubtful
+            const bool doubtful = !base.problem.is_null() || (loaded && (problem == "unreadable" || problem == "damaged" || problem == "newer"));
             Json next = std::move(base.tracks);
             std::optional<Json> mine; // the song shown, taken
             for (const Found& f : found) {

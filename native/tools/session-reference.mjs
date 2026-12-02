@@ -1104,12 +1104,13 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // `keep`: the text to keep before the first write over it (commit); `version`: that of a newer tree, else null.
 // Against the web, on the user's decision of 2026-11-24 ("sichern, melden und dann überschreiben klingt gut"): a tree whose version is a number above the one saveTree writes
 // (STORED_VERSION, profile-store.js 10, not exported) is read as far as this version knows it, as the web reads it, named with its version ('newer') and kept as
-// profiles.newer.json before the first write over it, where the web writes over it in silence (src/ stays as it is)
+// profiles.newer.json before the first write over it, where the web writes over it in silence (src/ stays as it is); the fix wave of Phase 8 (the user's word "Die App soll
+// melden, wenn das Profil aus einer neueren Version stammt"): also one in a shape this version cannot read, with an empty tree
 function loadProfiles({ text, problem }) {
   if (problem) return { tree: newTree(), problem, version: null, keep: null };
   const raw = text === null ? null : parsedOrNone(text);
-  if (text !== null && !(raw && (Array.isArray(raw.value) || (isObject(raw.value) && Array.isArray(raw.value.items))))) return { tree: newTree(), problem: 'damaged', version: null, keep: text };
-  const version = typeof raw?.value.version === 'number' && raw.value.version > 2 ? raw.value.version : null;
+  const version = isObject(raw?.value) && typeof raw.value.version === 'number' && raw.value.version > 2 ? raw.value.version : null;
+  if (text !== null && !(raw && (Array.isArray(raw.value) || (isObject(raw.value) && Array.isArray(raw.value.items))))) return { tree: newTree(), problem: version === null ? 'damaged' : 'newer', version, keep: text };
   return { tree: loadTreeWithIds(text), problem: version === null ? null : 'newer', version, keep: version === null ? null : text };
 }
 /** A fresh page on the store (the session's constructor): the state literal with seed 1 and the stored mixer, the tree, the last session as the offer of "Weitermachen". */

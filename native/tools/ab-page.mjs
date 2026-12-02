@@ -6,8 +6,8 @@
 // Both files of a pair play through Web Audio from one clock (two sources started at the same context time and offset, each
 // through its own gain); A/B is a 50 ms cross-fade of the two gains, which always add up to 1. Two <audio> elements had two clocks.
 // Pairs whose name is in none of the case files (native/tools/sound-cases/*.json) are listed last, as older runs. A folder of ab-quirks.mjs
-// (<name>-mit.wav and <name>-ohne.wav: the core with and without the browser's oddities) gets those labels, one of ab-fuzz.mjs
-// (<name>-vorher.wav and <name>-nachher.wav) its own, and a LIESMICH.txt is shown.
+// (<name>-mit.wav and <name>-ohne.wav: the core with and without the browser's oddities) gets those labels, a set of the sound before and after a
+// change (<name>-vorher.wav and <name>-nachher.wav, as Task FX's listening set had) its own, and a LIESMICH.txt is shown.
 // sound-compare.mjs calls writeAbPage(folder) at the end of every run of cases.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFile, readFileSync, writeFileSync } from 'node:fs';
@@ -22,8 +22,8 @@ const repo = resolve(dirname(here), '../..');
 export function writeAbPage(folder) {
   const files = new Set(readdirSync(folder));
   // the set of ab-quirks.mjs holds <name>-mit.wav and <name>-ohne.wav (the core with and without the browser's oddities): its own labels
-  // the set of ab-fuzz.mjs holds <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change of the sound); both sets list
-  // their pairs by layer and bring a LIESMICH.txt
+  // a set of <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change of the sound, as Task FX's set had) its own; both
+  // kinds list their pairs by layer and bring a LIESMICH.txt
   const before = [...files].some((f) => f.endsWith('-vorher.wav'));
   const quirks = before || [...files].some((f) => f.endsWith('-mit.wav'));
   const [fileA, fileB] = before ? ['vorher', 'nachher'] : quirks ? ['mit', 'ohne'] : ['web', 'nativ'];

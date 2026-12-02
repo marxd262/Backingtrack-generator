@@ -333,3 +333,18 @@ test('Die Meldung zum Speicher der Korrekturen: in beiden Sprachen, als Status a
   }
   expect(existsSync(join(app.folder, 'tracks.json')), 'nothing written over the newer text').toBe(true);
 });
+
+// The shell answers every path under its root, one it cannot serve with nothing (Phase 8's fix wave): a video it cannot give (over 1 GB, gone,
+// unreadable) is then an answer without a picture, not a failed request
+test('Ein Video, das die Hülle nicht liefern kann, gibt kein Bild: kein Videofeld, kein Schalter', async ({ app, page }) => {
+  const a = song(app, 'a', 16);
+  await trackPage(page);
+  await load(page, a);
+  // the track's analysis again, saying it has a picture: the shell has none for a wav
+  const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/media/video');
+  await page.evaluate(() => window.__JUCE__.backend.emitByBackend('analysis', JSON.stringify({ ...window.got.analysis.at(-1), video: true })));
+  expect((await answer).status()).toBe(200);
+  await page.evaluate(() => new Promise((r) => setTimeout(r, 300))); // the page's own handling of the answer
+  await expect(page.locator('#video-toggle')).toBeHidden();
+  await expect(page.locator('#mod-video')).toBeHidden();
+});

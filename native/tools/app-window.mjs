@@ -15,6 +15,11 @@ const desktopRun = join(import.meta.dirname, '../build/platform/Release/btg_desk
 // The repository's pages, not the copy the build put beside the program: a changed page is tested without a build.
 const repositoryPages = join(import.meta.dirname, '../app/ui');
 export const shown = process.env.BTG_SHOW === '1';
+// The WebView2 of every app startApp starts: no host name resolves but 127.0.0.1, no proxy (a system proxy set by address would carry a request past
+// the resolver rules), and no SmartScreen (it looks up the navigations with Microsoft; on a new profile it also holds the port and the folder about
+// 6.5 s after the app's start, fixture.js). shortcut: a caller's own --disable-features would stand beside this one (Chromium takes one of the two),
+// upgrade: merge the lists when a caller needs one
+const NO_NETWORK = '--host-resolver-rules="EXCLUDE 127.0.0.1, MAP * ~NOTFOUND" --no-proxy-server --disable-features=msSmartScreenProtection';
 
 // Apps spawned through the runner within about 100 ms of each other now and then stand with their WebView2 running and no page at all (Task 33g:
 // a probe that starts four apps a round through startApp, each on a desktop of its own; spawned at once 20 and 23 of 100 starts without a page,
@@ -62,10 +67,11 @@ export async function passGate(spawnApp) {
  *  It never starts the system's browser (BTG_NO_BROWSER, always: a browser of a test would show on the user's screen): an external link gives the
  *  page the event `external` instead (native/PROTOKOLL.md section 7). It never opens the save dialog (a dialog on a desktop nobody sees would wait
  *  for ever): BTG_SAVE_DIR, if the environment names none, is the app's storage folder (BTG_STORAGE_DIR), so a saved file lies with the caller's
- *  own files; a start without either is refused. */
+ *  own files; a start without either is refused. Its WebView2 reaches no host but 127.0.0.1 (NO_NETWORK, after the caller's own arguments). */
 export async function startApp(exe, desktop, options) {
   for (const file of shown ? [exe] : [exe, desktopRun]) if (!existsSync(file)) throw new Error(`no app at ${file}: build it first (native/build.ps1)`);
   const env = { BTG_UI_DIR: repositoryPages, ...(options.env ?? process.env), BTG_NO_BROWSER: '1' };
+  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = `${env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? ''} ${NO_NETWORK}`.trim();
   env.BTG_SAVE_DIR ||= env.BTG_STORAGE_DIR;
   if (!env.BTG_SAVE_DIR) throw new Error('startApp: no BTG_STORAGE_DIR, so no folder of its own for BTG_SAVE_DIR');
   options = { ...options, env };
@@ -83,7 +89,9 @@ const powershell = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0
 function onAppDesktop(app, script) {
   // shortcut: the app is the runner's child of the app's file name (the runner, started without a console window, has its console host as a child
   // too), upgrade: when the runner starts more than one such program, or the app starts itself anew. shortcut: an app that has ended reads as "the
-  // app has no window" (exit 2), upgrade: when a check must tell the two apart
+  // app has no window" (exit 2), upgrade: when a check must tell the two apart. shortcut: the window is the first visible JUCE window of the
+  // process, so an open JUCE popup (a menu of the language box) could be found as "the" window (stripButton then fails loudly, showWindow would
+  // minimise the popup), upgrade: when a check opens one, find the window by its class and title
   const id = shown ? app.pid : `(Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${app.pid}' | Where-Object Name -eq '${basename(app.spawnargs[2])}').ProcessId`;
   const find = `Add-Type -Namespace Btg -Name User32 -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int how);
@@ -137,12 +145,17 @@ export function stripButton(app, press = null) {
   if (typeof press === 'string') { // by its text: read first (the script's text stays free of the page names' umlauts)
     const index = stripButton(app).indexOf(press);
     if (index < 0) throw new Error(`the strip has no button ${JSON.stringify(press)}`);
-    return pressStrip(app, index);
+    return pressStrip(app, index).buttons;
   }
-  return pressStrip(app, null);
+  return pressStrip(app, null).buttons;
 }
 
-// reads the two buttons' texts; with `index` (0 or 1) presses that one after the read
+/** The strip's text after the language box ("Takt …" or "Sekunde …", the device, the response, the load; or an error), as stripButton reads. */
+export const stripText = (app) => pressStrip(app, null).text;
+
+// reads the two buttons' texts and the text after the language box ({ buttons, text }); with `index` (0 or 1) presses that button after the read.
+// shortcut: the strip's parts are found by their place beside the language box (its two previous siblings, its next one), upgrade: when the strip
+// gets more parts, give each an accessible name of its own and find it by that
 function pressStrip(app, index) {
   // the runner passes no output on: the texts come through a file
   const file = join(tmpdir(), `btg-strip-${process.pid}-${++reads}.txt`);
@@ -155,10 +168,12 @@ if ($box) { $second = $walker.GetPreviousSibling($box) }
 if ($second) { $first = $walker.GetPreviousSibling($second) }
 $buttons = @($first, $second)
 foreach ($b in $buttons) { if (-not $b -or $b.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { exit 4 } }
-[System.IO.File]::WriteAllText('${file.replace(/'/g, "''")}', ($buttons | ForEach-Object { $_.Current.Name }) -join '|')
+$text = $walker.GetNextSibling($box)
+[System.IO.File]::WriteAllText('${file.replace(/'/g, "''")}', (($buttons | ForEach-Object { $_.Current.Name }) -join '|') + [char]10 + $(if ($text) { $text.Current.Name } else { '' }))
 ${index === null ? '' : `$buttons[${index}].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()`}`);
     if (ran.status !== 0) throw new Error(`the strip's buttons could not be read: ${{ ...FAILED, 4: 'no two buttons before the language box' }[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
-    return readFileSync(file, 'utf8').split('|');
+    const [buttons, text] = readFileSync(file, 'utf8').split('\n');
+    return { buttons: buttons.split('|'), text };
   } finally {
     rmSync(file, { force: true });
   }
