@@ -1,8 +1,9 @@
 // The app under test (Task 33): one app per test, on a storage folder of its own that is new and empty (the web tests' new browser context),
 // started as the checks in native/tools start it: muted (BTG_MUTE), on that folder (BTG_STORAGE_DIR; the WebView2 profile with the pages'
-// localStorage lies in it too), with the WebView2 debug port (9340 + the worker's index), attached with Playwright over CDP; ended with kill()
+// localStorage lies in it too), with the WebView2 debug port (9440 + the worker's index, see debugPort), attached with Playwright over CDP; ended with kill()
 // after the browser is closed, the folder removed. Tests import test and expect from here; `page` is the app's generator page, ready.
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, chromium } from '@playwright/test';
@@ -30,6 +31,16 @@ const START_S = 15;
 const NO_PAGE_MS = 5000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const portOpen = (port) => fetch(`http://127.0.0.1:${port}/json/version`).then(() => true, () => false);
+// A test's debug port: 9440 + the worker's index, or the same in a later hundred while another program holds it. Until 2026-12-02 it was a fixed
+// 9340 + index: a browser of another project of the user answered on 9341 then, that worker's tests failed at "port … is taken" and two attached to
+// that browser before they failed. Asked for each test, so a port taken in the middle of a run costs no test.
+const bindable = (port) => new Promise((resolve) => {
+  const s = createServer().once('error', () => resolve(false)).listen({ port, host: '127.0.0.1', exclusive: true }, () => s.close(() => resolve(true)));
+});
+export async function debugPort(index) {
+  for (let port = 9440 + index; port < 10040; port += 100) if ((await bindable(port)) && !(await portOpen(port))) return port;
+  throw new Error(`no free debug port for worker ${index}: 94${40 + index} to 99${40 + index} in steps of 100 are all taken`);
+}
 // polled by time, not by frame: a page whose window is hidden draws no frames
 const drawn = (page) => page.waitForFunction(() => /\S/.test(document.getElementById('go')?.textContent ?? ''), null, { polling: 50 });
 
@@ -229,7 +240,7 @@ export const test = base.extend({
   refusedNavigations: [false, { option: true }],
   app: [async ({ locale, viewport, reducedMotion, refusedNavigations }, use, testInfo) => {
     const folder = mkdtempSync(join(tmpdir(), 'btg-ui-test-'));
-    const port = 9340 + testInfo.parallelIndex;
+    const port = await debugPort(testInfo.parallelIndex);
     const problems = [];
     const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, refusedNavigations, problems };
     let run = null;
@@ -238,6 +249,7 @@ export const test = base.extend({
       await use({
         page: run.page,
         folder,
+        port,
         saved: join(folder, 'saved'),
         async restart(files = {}, env = {}) {
           await quit(run, port);

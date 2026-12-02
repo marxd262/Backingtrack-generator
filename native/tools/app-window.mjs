@@ -30,7 +30,8 @@ export const START_GAP_MS = 500;
 // The gate is a listening socket on this port of 127.0.0.1 (exclusive: not shared through a cluster's primary): one process at a time can hold it,
 // and the system frees it when that process ends, also when it is killed, so no lock is left over to be taken over. Its holder spawns and keeps
 // it START_GAP_MS longer; a connection to it is closed at once. The port lies far from the debug ports of the checks in native/tools (9333 to
-// 9337), of the page tests (9340 + the worker's index) and of the start probe (9350 to 9353), and below Windows' dynamic ports (49152 on).
+// 9337), of the page tests (9440 + the worker's index, or a later hundred up to 9943) and of the start probe (9350 to 9353), and below Windows'
+// dynamic ports (49152 on).
 // shortcut: a fixed port: another program that listens on it holds up every start for GATE_WAIT_MS and then fails it (the error names the port),
 // upgrade: when that happens, the port from a variable. shortcut: the gate is not first come, first served (every waiter tries again each 20 ms,
 // and a newcomer may win); a start of the page tests waited at most 1.7 s (four workers; 158 of 377 starts waited), upgrade: when more processes
