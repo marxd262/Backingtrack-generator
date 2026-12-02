@@ -1,4 +1,8 @@
 @echo off
-rem Double-click: builds what changed and runs all tests of native/ (several minutes). It does not start the app: start.cmd does that.
+rem Double-click: builds what changed and runs all tests of native/ (several minutes), then the sound check against the frozen figures. It does not start the app: start.cmd does that.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1"
+if errorlevel 1 goto done
+node "%~dp0tools\sound-compare.mjs"
+if errorlevel 1 echo. & echo *** SOUND CHECK FAILED: see the cases marked FAIL above ***
+:done
 pause

@@ -3,10 +3,12 @@
 // The track is JSON as normalizeTrack() of the web app writes it (see native/tools). Plays the song once, then `tail` seconds (default 0.2) in
 // which the tones and the sends ring out; the file holds exactly the song's frames plus the tail's.
 // --sound: the timbre as the web app's resolveTrackTimbre(track) gives it (without the option: DEFAULT_TIMBRE), set before the track is built.
+// --sound-of-track: the same, resolved by the core itself from the track's tags, variety, seed and timbre (what native/tools/sound-compare.mjs uses).
 // --tuning: fine values as the web app's setTuning takes them ({"bass/sample/finger":{"level":2}}), set before the track is built (before the timbre).
 // --dry: no limiter (no glue compressor either). The file is always a 32-bit float WAV, so that nothing clips; for native/tools/sound-compare.mjs.
 #include "btg/engine.h"
 #include "btg/pack.h"
+#include "../src/timbre.h"
 
 #include <algorithm>
 #include <cmath>
@@ -21,12 +23,13 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-    bool dry = false;
+    bool dry = false, soundOfTrack = false;
     double tail = 0.2;
     std::string tuningFile, soundFile;
     std::vector<char*> args;
     for (int i = 0; i < argc; ++i) {
         if (std::string(argv[i]) == "--dry") dry = true;
+        else if (std::string(argv[i]) == "--sound-of-track") soundOfTrack = true;
         else if (std::string(argv[i]) == "--tuning" && i + 1 < argc) tuningFile = argv[++i];
         else if (std::string(argv[i]) == "--sound" && i + 1 < argc) soundFile = argv[++i];
         else if (std::string(argv[i]) == "--tail" && i + 1 < argc) tail = std::atof(argv[++i]);
@@ -35,7 +38,7 @@ int main(int argc, char** argv) {
     }
     argc = static_cast<int>(args.size());
     argv = args.data();
-    if (argc < 4) { std::printf("usage: btg_render <track.json> <packs folder> <out.wav> [sample rate] [--dry] [--sound <timbre.json>] [--tuning <file.json>] [--tail <seconds>]\n"); return 2; }
+    if (argc < 4) { std::printf("usage: btg_render <track.json> <packs folder> <out.wav> [sample rate] [--dry] [--sound <timbre.json> | --sound-of-track] [--tuning <file.json>] [--tail <seconds>]\n"); return 2; }
     const double rate = argc > 4 ? std::atof(argv[4]) : 48000.0;
     try {
         std::ifstream file(argv[1], std::ios::binary);
@@ -52,7 +55,8 @@ int main(int argc, char** argv) {
             if (!tuning) throw std::runtime_error("cannot open " + tuningFile);
             engine.setTuning(std::string((std::istreambuf_iterator<char>(tuning)), std::istreambuf_iterator<char>()));
         }
-        if (!soundFile.empty()) {
+        if (soundOfTrack) engine.setSound(btg::detail::resolveTrackTimbre(btg::detail::Json::parse(track)).dump());
+        else if (!soundFile.empty()) {
             std::ifstream sound(soundFile, std::ios::binary);
             if (!sound) throw std::runtime_error("cannot open " + soundFile);
             engine.setSound(std::string((std::istreambuf_iterator<char>(sound)), std::istreambuf_iterator<char>()));

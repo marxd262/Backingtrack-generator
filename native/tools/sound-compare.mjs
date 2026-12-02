@@ -1,51 +1,54 @@
-// Sound comparison: renders the same tracks with the web app and with the native core and checks level, octave bands and envelope.
-//   node native/tools/sound-compare.mjs <cases.json> [output folder]   (default folder: .superpowers/audio-ab/compare)
-//   node native/tools/sound-compare.mjs --self-check                  (the measuring itself: must pass, and must catch -2 dB and a treble tilt)
-// cases.json: array of { name, track, sound?, tuning?, dry?, limiter?, tail?, kind?, peakBelow?, diffBelow? }
+// Sound check: renders tracks with the native core (btg_render) and compares the render's figures with the figures frozen in the repository.
+//   node native/tools/sound-compare.mjs [cases.json ...]            every case of the files (default: all of native/tools/sound-cases/) against its frozen figures
+//   node native/tools/sound-compare.mjs --freeze [cases.json ...]   writes the frozen figures from the core's render: the only way they are written
+//   node native/tools/sound-compare.mjs --self-check                (the measuring itself: must pass, and must catch -2 dB, a treble tilt, a delay ...)
+// The frozen figures of native/tools/sound-cases/<file>.json are native/core/tests/golden/sound/<file>.json, one line per case. They were measured on
+// the core's render once the web app had been compared with it (the last comparison passed; the two browser quirks were taken out of the core after it,
+// on purpose), and they are what holds the sound from then on. A wanted change of the sound is accepted like this: run --freeze, review the diff of the
+// frozen files (which cases moved, by how much), commit them together with the change. Never edit a frozen file by hand.
+// cases.json: array of { name, track, sound?, tuning?, dry?, limiter?, tail?, peakBelow? } (written by sound-cases/make-cases.mjs, which is kept as the
+//   source of the files and is not needed here)
 //   track  path to a track JSON (relative to cases.json) or the track object
-//   sound  timbre overrides like track.timbre ({ master: { brightness: 0.3 } }), laid over the track's own; both renders read the result
-//          (the web render resolves it in the browser, the native one gets resolveTrackTimbre(track) as btg_render --sound, as play.js sends it)
-//   tuning fine values as setTuning takes them ({ 'mix/room': { wet: 0 } }), given to both renders (btg_render --tuning)
-//   dry    no limiter, master.reverb 0, master.echo 0, mix/room wet 0, on both sides
-//   limiter  default true; dry turns it off (false: both renders without the limiter, the native one as btg_render --dry)
-//   tail   seconds the renders ring past the song, both sides, default 0.2
-//   kind   "sample" (default) or "synth": chooses the limits
-//   peakBelow  a bound in dBFS for the native render's own largest sample (not relative to the web render; judged whatever the limiter): the
-//          case FAILs, with the figure, when that peak is not below it (the plan's "below full scale": 0)
-//   diffBelow  a bound in dB for the case's diff (below): the case FAILs, with the figure, when its diff is not below it
-// Exit code 1 if a case fails (also one that cannot render, or whose renders differ in length by more than 50 ms).
-// balance = (right minus left level of the native render) minus (the same of the web render); limit as the level limit.
-// stereo = L/R correlation of each render: printed on every line, never judged; it shows a chorus (a mono layer: 1.000, chorus 1: about 0.83).
-// diff = power of (native - web) over the power of web, dB: printed below every case, judged only for a case that carries diffBelow. It is the
-// sample-by-sample disagreement of the two renders and is dominated by the dry voices' own: with every effect off it already lies at about
-// -31 dB (the bass) to about -3 dB (the lead guitar) for the sample voices, which are matched by level, bands and envelope, not by waveform
-// (the synth voices of epiano, classic and string.json follow the page sample by sample: diffBelow -60, make-cases.mjs). It
-// can show an effect that is missing where that floor is low (a bass without its vibrato: +3.4 dB against -31 dB with it), never where it is
-// high, and never say that an effect that is there is right; the chains are judged sample by sample in fx-compare.mjs.
-// peak = the native render's largest sample minus the web render's, in dB; printed on every line, judged (+-1 dB, the plan's limit for the
-// full mix) only for cases rendered with the limiter.
-// The listening files (<name>-web.wav, <name>-nativ.wav, 16 bit) of a pair above full scale are turned down by one common gain;
-// the measurement uses the unscaled floats. A run of cases ends with the A/B page index.html in the output folder (ab-page.mjs).
+//   sound  timbre overrides like track.timbre ({ master: { brightness: 0.3 } }), laid over the track's own; the core resolves the track's sound itself
+//          (btg_render --sound-of-track: resolveTrackTimbre of the core, as the app hands it to the engine)
+//   tuning fine values as setTuning takes them ({ 'mix/room': { wet: 0 } }) (btg_render --tuning)
+//   dry    no limiter, master.reverb 0, master.echo 0, mix/room wet 0
+//   limiter  default true; dry turns it off (false: btg_render --dry)
+//   tail   seconds the render rings past the song, default 0.2
+//   peakBelow  a bound in dBFS for the render's own largest sample: the case FAILs, with the figure, when that peak is not below it (the plan's
+//          "below full scale": 0). Judged whatever the limiter; it does not need a frozen figure.
+// Frozen per case (dB are of power, as 10 log10; every figure is rounded to 4 decimals, the correlation to 6, so that a rerun on the same binaries is exact):
+//   frames    length of the render in frames (exact)
+//   level     mean square of both channels, dBFS
+//   balance   right minus left level, dB (null when a channel is silent)
+//   peak      the largest sample, dBFS
+//   stereo    L/R correlation (null when a channel is silent): a mono layer 1.000, a chorus about 0.83
+//   bands     power in the eight octave bands (edges at centre / sqrt 2 and centre * sqrt 2) over the full band's, dB
+//   envelope  mean square of each 50 ms window, dBFS
+// A case passes when each figure lies within its tolerance of the frozen one (TOLERANCE: only the last bits of another machine are meant to fit in, not a
+// change of the sound). A band is not judged when it lies under UNJUDGED_DB in both the frozen figure and the render, nor an envelope window under
+// UNJUDGED_WINDOW_DB. Exit code 1 when a case fails (also one that cannot render), has no frozen figures, or when frozen figures exist for a case that is
+// not in its file any more (or a frozen file for a case file that is gone).
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fft, renderWeb, wavBytes } from './web-render.mjs';
-import { writeAbPage } from './ab-page.mjs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const { resolveTrackTimbre } = await import(pathToFileURL(join(repo, 'src/core/timbre.js')).href);
+const CASES = join(repo, 'native/tools/sound-cases');
+const GOLDEN = join(repo, 'native/core/tests/golden/sound');
 const RATE = 48000;
 const BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
-const LIMITS = { sample: { level: 0.5, band: 1.5, env: 0.98, peak: 1 }, synth: { level: 1, band: 3, env: 0.95, peak: 1 } };
-const UNJUDGED_DB = -70; // a band below this (relative to the web render's full band) in both renders is not judged
+const TOLERANCE = { level: 0.01, balance: 0.01, bands: 0.01, envelope: 0.01, peak: 0.01, stereo: 0.001, frames: 0 };
+const UNJUDGED_DB = -70; // a band below this (relative to the render's full band) in both the frozen figure and the render is not judged
+const UNJUDGED_WINDOW_DB = -100; // an envelope window below this (dBFS) in both is not judged
 const WINDOW = 0.05; // envelope window in seconds
-const MAX_LENGTH_GAP = 0.05; // seconds the two renders may differ in length
 const SILENT = 1e-12; // mean square of a channel below which it counts as silent
 
 const db = (x) => 10 * Math.log10(Math.max(x, 1e-30)); // of a power
 const signed = (x) => (x < 0 ? '' : '+') + x.toFixed(2);
+const round = (x, digits = 4) => Number(x.toFixed(digits)); // a NaN stays NaN
 
 function readWav(file) {
   const wav = readFileSync(file);
@@ -56,14 +59,72 @@ function readWav(file) {
     if (id === 'data') {
       const data = wav.subarray(at + 8, at + 8 + size);
       if (format === 3 && bits === 32) return new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + size));
-      if (format === 1 && bits === 16) return Float32Array.from({ length: size / 2 }, (_, i) => data.readInt16LE(2 * i) / 32768);
       throw new Error(`${file}: unsupported WAV format ${format}/${bits}`);
     }
   }
   throw new Error(`${file}: no data chunk`);
 }
 
-// Power in the eight octave bands (edges at centre / sqrt 2 and centre * sqrt 2, both channels summed) and in the full band.
+// --- rendering ---
+const lay = (base, over) => ({ ...base, ...Object.fromEntries(Object.entries(over ?? {}).map(([group, fields]) => [group, { ...base?.[group], ...fields }])) });
+
+function prepareCase(c, baseDir) {
+  if (!/^[\w.-]+$/.test(c.name ?? '')) throw new Error(`bad case name: ${JSON.stringify(c.name)}`);
+  const track = typeof c.track === 'string' ? JSON.parse(readFileSync(resolve(baseDir, c.track), 'utf8')) : structuredClone(c.track);
+  let timbre = lay(track.timbre, c.sound);
+  if (c.dry) timbre = lay(timbre, { master: { reverb: 0, echo: 0 } });
+  if (c.sound || c.dry) track.timbre = timbre;
+  const tuning = c.dry ? lay(c.tuning, { 'mix/room': { wet: 0 } }) : c.tuning;
+  const limiter = c.dry ? false : c.limiter !== false;
+  if (c.peakBelow !== undefined && !Number.isFinite(c.peakBelow)) throw new Error(`bad peakBelow: ${JSON.stringify(c.peakBelow)}`);
+  return { name: c.name, limiter, peakBelow: c.peakBelow ?? null, track, options: { tuning, tail: c.tail ?? 0.2 } };
+}
+
+// Throws with the reason; returns the render's samples (interleaved stereo floats).
+function renderCase(c) {
+  const render = ['native/build/core/Release/btg_render.exe', 'native/build/core/btg_render'].map((p) => join(repo, p)).find(existsSync);
+  if (!render) throw new Error('btg_render not built (native/build.ps1)');
+  const temp = mkdtempSync(join(tmpdir(), 'btg-compare-'));
+  try {
+    const trackFile = join(temp, `${c.name}.json`), wavFile = join(temp, `${c.name}.wav`), tuningFile = join(temp, `${c.name}-tuning.json`);
+    writeFileSync(trackFile, JSON.stringify(c.track));
+    if (c.options.tuning) writeFileSync(tuningFile, JSON.stringify(c.options.tuning));
+    try {
+      execFileSync(render, [trackFile, join(repo, 'src/assets/samples'), wavFile, String(RATE), '--tail', String(c.options.tail), ...(!c.limiter ? ['--dry'] : []), '--sound-of-track', ...(c.options.tuning ? ['--tuning', tuningFile] : [])], { encoding: 'utf8', stdio: 'pipe' });
+    } catch (error) { // btg_render says why on stdout (also on its legitimate exit 1 for a silent render)
+      throw new Error(`btg_render: ${[error.stdout, error.stderr].filter(Boolean).join(' ').trim() || error.message}`);
+    }
+    return readWav(wavFile);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+// --- figures ---
+// in place, radix 2
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const wr = Math.cos(-2 * Math.PI / len), wi = Math.sin(-2 * Math.PI / len), half = len / 2;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < half; k++) {
+        const a = i + k, b = a + half;
+        const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+        [cr, ci] = [cr * wr - ci * wi, cr * wi + ci * wr];
+      }
+    }
+  }
+}
+
+// Power in the eight octave bands (both channels summed) and in the full band.
 // One FFT of the whole signal: left in the real part, right in the imaginary part; |XL|^2 + |XR|^2 = (|Z[k]|^2 + |Z[N-k]|^2) / 2.
 function bandPower(x) {
   const frames = x.length / 2;
@@ -84,151 +145,117 @@ function bandPower(x) {
 }
 
 const meanSquare = (x) => x.reduce((s, v) => s + v * v, 0) / x.length;
-
-function envelope(x) {
-  const size = Math.round(WINDOW * RATE) * 2, out = [];
-  for (let i = 0; i + size <= x.length; i += size) out.push(Math.sqrt(meanSquare(x.subarray(i, i + size))));
-  return out;
-}
-
-function pearson(a, b) {
-  const mean = (s) => s.reduce((p, v) => p + v, 0) / s.length, ma = mean(a), mb = mean(b);
-  let ab = 0, aa = 0, bb = 0;
-  a.forEach((v, i) => { ab += (v - ma) * (b[i] - mb); aa += (v - ma) ** 2; bb += (b[i] - mb) ** 2; });
-  return aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0;
-}
-
 const power = (x, channel) => { let s = 0; for (let i = channel; i < x.length; i += 2) s += x[i] * x[i]; return s / (x.length / 2); };
-// every limit check is written `!(x <= limit)` so that a NaN fails it on its own
-const over = (x, limit) => !(Math.abs(x) <= limit);
-
 const peakOf = (x) => { let m = 0; for (let i = 0; i < x.length; i++) m = Math.max(m, Math.abs(x[i])); return m; }; // a NaN stays NaN
 const peakDb = (x) => 20 * Math.log10(Math.max(peakOf(x), 1e-15)); // Math.max keeps the NaN
 
-// both over the length of the shorter one (a length difference above MAX_LENGTH_GAP fails); differences are native minus web
-function measure(web, native, kind = 'sample', judgePeak = false, peakBelow = null, diffBelow = null) {
-  const limit = LIMITS[kind];
-  if (!limit) throw new Error(`unknown kind: ${kind}`);
-  const seconds = [web.length / 2 / RATE, native.length / 2 / RATE];
-  const n = Math.min(web.length, native.length) & ~1;
-  const w = web.subarray(0, n), v = native.subarray(0, n);
-  const level = db(meanSquare(v)) - db(meanSquare(w));
-  // balance: right minus left of the native render, less the same of the web render; not judged when a channel is silent in both
-  const [wl, wr, nl, nr] = [power(w, 0), power(w, 1), power(v, 0), power(v, 1)];
-  const balance = (wl < SILENT && nl < SILENT) || (wr < SILENT && nr < SILENT) ? null : (db(nr) - db(nl)) - (db(wr) - db(wl));
-  const bw = bandPower(w), bn = bandPower(v);
-  const bands = BANDS.map((_, i) => {
-    const a = db(bw.bands[i] / bw.total), b = db(bn.bands[i] / bw.total);
-    return a < UNJUDGED_DB && b < UNJUDGED_DB ? null : b - a;
-  });
-  let worst = -1;
-  const size = (d) => (Number.isNaN(d) ? Infinity : Math.abs(d)); // a NaN band is the worst one
-  bands.forEach((d, i) => { if (d !== null && (worst < 0 || size(d) > size(bands[worst]))) worst = i; });
-  const env = pearson(envelope(w), envelope(v));
-  const peaks = [peakDb(w), peakDb(v)], peak = peaks[1] - peaks[0];
-  // printed (phase-4-design.md 6.2): diff = power of (native - web) over that of web, judged against diffBelow; stereo = L/R correlation of each render
-  let dd = 0, ww = 0;
-  const s = [0, 0, 0, 0, 0, 0]; // web LL, RR, LR, native LL, RR, LR
-  for (let i = 0; i < n; i += 2) {
-    const a = w[i], b = w[i + 1], c = v[i], d = v[i + 1];
-    dd += (c - a) ** 2 + (d - b) ** 2; ww += a * a + b * b;
-    s[0] += a * a; s[1] += b * b; s[2] += a * b; s[3] += c * c; s[4] += d * d; s[5] += c * d;
-  }
-  const diff = dd === 0 ? -Infinity : db(dd / ww), stereo = [s[2] / Math.sqrt(s[0] * s[1]), s[5] / Math.sqrt(s[3] * s[4])];
-  const failed = {
-    level: over(level, limit.level), balance: balance !== null && over(balance, limit.level), bands: bands.some((d) => d !== null && over(d, limit.band)),
-    envelope: !(env >= limit.env), length: !(Math.abs(seconds[0] - seconds[1]) <= MAX_LENGTH_GAP), peak: judgePeak && over(peak, limit.peak),
-    peakBelow: peakBelow !== null && !(peaks[1] < peakBelow), // a NaN fails
-    diffBelow: diffBelow !== null && !(diff < diffBelow),
-  };
-  return { level, balance, peak, peaks, peakBelow, diffBelow, diff, stereo, bands, bandMax: worst >= 0 ? bands[worst] : null, bandHz: worst >= 0 ? BANDS[worst] : null, env, seconds, failed, pass: !Object.values(failed).some(Boolean) };
+function envelope(x) {
+  const size = Math.round(WINDOW * RATE) * 2, out = [];
+  for (let i = 0; i + size <= x.length; i += size) out.push(round(db(meanSquare(x.subarray(i, i + size)))));
+  return out;
 }
 
+// What is frozen (see the head).
+function figures(x) {
+  const [l, r] = [power(x, 0), power(x, 1)];
+  let ll = 0, rr = 0, lr = 0;
+  for (let i = 0; i < x.length; i += 2) { ll += x[i] * x[i]; rr += x[i + 1] * x[i + 1]; lr += x[i] * x[i + 1]; }
+  const silent = l < SILENT || r < SILENT, { bands, total } = bandPower(x);
+  return {
+    frames: x.length / 2, level: round(db(meanSquare(x))), balance: silent ? null : round(db(r) - db(l)), peak: round(peakDb(x)),
+    stereo: silent ? null : round(lr / Math.sqrt(ll * rr), 6), bands: bands.map((p) => round(db(p / total))), envelope: envelope(x),
+  };
+}
+
+// Every figure outside its tolerance (frozen, found, difference) and the largest difference seen per kind of figure.
+// peakBelow is the case's own bound: not a comparison, judged as it is.
+function compare(frozen, found, peakBelow = null) {
+  const bad = [], max = {};
+  const test = (group, label, a, b) => {
+    const d = (a === null) !== (b === null) ? NaN : a === null ? 0 : b - a; // a figure that is null on one side only is a difference
+    if (Number.isFinite(d)) max[group] = Math.max(max[group] ?? 0, Math.abs(d));
+    if (!(Math.abs(d) <= TOLERANCE[group])) bad.push({ group, label, frozen: a, found: b, diff: d }); // a NaN fails on its own
+  };
+  for (const group of ['frames', 'level', 'balance', 'peak', 'stereo']) test(group, group, frozen[group], found[group]);
+  // a frozen figure of another length than the render's (cut short, or too long) must not pass on what is left
+  if (frozen.bands.length !== BANDS.length) bad.push({ group: 'bands', label: 'number of bands', frozen: frozen.bands.length, found: BANDS.length, diff: BANDS.length - frozen.bands.length });
+  if (frozen.envelope.length !== found.envelope.length) bad.push({ group: 'envelope', label: 'number of envelope windows', frozen: frozen.envelope.length, found: found.envelope.length, diff: found.envelope.length - frozen.envelope.length });
+  frozen.bands.slice(0, BANDS.length).forEach((a, i) => { if (!(a < UNJUDGED_DB && found.bands[i] < UNJUDGED_DB)) test('bands', `band ${BANDS[i]} Hz`, a, found.bands[i]); });
+  const windows = Math.min(frozen.envelope.length, found.envelope.length);
+  for (let i = 0; i < windows; i++) {
+    const [a, b] = [frozen.envelope[i], found.envelope[i]];
+    if (!(a < UNJUDGED_WINDOW_DB && b < UNJUDGED_WINDOW_DB)) test('envelope', `envelope window ${i} (${(i * WINDOW).toFixed(2)} s)`, a, b);
+  }
+  const above = peakBelow !== null && !(found.peak < peakBelow); // a NaN fails
+  const failed = Object.fromEntries([...Object.keys(TOLERANCE), 'peakBelow'].map((g) => [g, bad.some((x) => x.group === g) || (g === 'peakBelow' && above)]));
+  return { bad, max, failed, peakBelow, found, pass: !Object.values(failed).some(Boolean) };
+}
+
+const SHOWN = 3; // lines of one kind of figure a failing case prints
 function line(name, m) {
-  const max = m.bandMax === null ? '-' : signed(m.bandMax), at = m.bandHz ?? '-', balance = m.balance === null ? '-' : signed(m.balance);
-  const length = m.failed.length ? `  LENGTH web ${m.seconds[0].toFixed(2)} s, native ${m.seconds[1].toFixed(2)} s` : '';
-  const peak = `peak ${signed(m.peak)} dB (web ${signed(m.peaks[0])}, native ${signed(m.peaks[1])} dBFS)${m.peakBelow === null ? '' : m.failed.peakBelow ? `  NATIVE PEAK ${signed(m.peaks[1])} dBFS NOT BELOW ${m.peakBelow}` : ` (native below ${m.peakBelow})`}`;
-  let text = `${name}  level ${signed(m.level)} dB  balance ${balance} dB  ${peak}  bands max ${max} dB at ${at}  envelope ${m.env.toFixed(3)}  stereo web ${m.stereo[0].toFixed(3)} native ${m.stereo[1].toFixed(3)}${length}  ${m.pass ? 'PASS' : 'FAIL'}`;
-  const judged = m.diffBelow === null ? '(not judged)' : m.failed.diffBelow ? `DIFF NOT BELOW ${m.diffBelow} dB` : `(below ${m.diffBelow} dB)`;
-  text += `\n    diff ${Number.isFinite(m.diff) ? m.diff.toFixed(1) : m.diff} dB ${judged}`; // below the verdict line, part of it only with diffBelow
-  if (!m.pass) text += `\n    failed: ${Object.keys(m.failed).filter((k) => m.failed[k]).join(', ')}\n    bands ${BANDS.map((hz, i) => `${hz}: ${m.bands[i] === null ? '-' : signed(m.bands[i])}`).join('  ')}`;
+  const largest = Object.entries(m.max).map(([g, d]) => `${g} ${g === 'frames' ? d : d.toFixed(4)}`).join(', ');
+  let text = `${name}  ${m.found.frames} frames  ${m.pass ? 'PASS' : 'FAIL'}  largest difference: ${largest}`;
+  if (m.peakBelow !== null) text += m.failed.peakBelow ? `\n    PEAK ${signed(m.found.peak)} dBFS NOT BELOW ${m.peakBelow}` : `  (peak below ${m.peakBelow})`;
+  const shown = {};
+  for (const x of m.bad) {
+    shown[x.group] = (shown[x.group] ?? 0) + 1;
+    if (shown[x.group] <= SHOWN) text += `\n    ${x.label}: frozen ${x.frozen}, found ${x.found}, difference ${Number.isFinite(x.diff) ? signed(x.diff) : x.diff}`;
+  }
+  for (const [g, n] of Object.entries(shown)) if (n > SHOWN) text += `\n    ... and ${n - SHOWN} more ${g} figures outside their tolerance`;
   return text;
 }
 
-// --- rendering ---
-const lay = (base, over) => ({ ...base, ...Object.fromEntries(Object.entries(over ?? {}).map(([group, fields]) => [group, { ...base?.[group], ...fields }])) });
+// --- cases ---
+const frozenText = (frozen) => `{\n${Object.entries(frozen).map(([name, f]) => ` ${JSON.stringify(name)}: ${JSON.stringify(f)}`).join(',\n')}\n}\n`;
+const worse = (all, max) => { for (const [g, d] of Object.entries(max)) all[g] = Math.max(all[g] ?? 0, d); };
 
-function prepareCase(c, baseDir) {
-  if (!/^[\w.-]+$/.test(c.name ?? '')) throw new Error(`bad case name: ${JSON.stringify(c.name)}`);
-  const track = typeof c.track === 'string' ? JSON.parse(readFileSync(resolve(baseDir, c.track), 'utf8')) : structuredClone(c.track);
-  let timbre = lay(track.timbre, c.sound);
-  if (c.dry) timbre = lay(timbre, { master: { reverb: 0, echo: 0 } });
-  if (c.sound || c.dry) track.timbre = timbre;
-  const tuning = c.dry ? lay(c.tuning, { 'mix/room': { wet: 0 } }) : c.tuning;
-  const limiter = c.dry ? false : c.limiter !== false;
-  if (c.peakBelow !== undefined && !Number.isFinite(c.peakBelow)) throw new Error(`bad peakBelow: ${JSON.stringify(c.peakBelow)}`);
-  if (c.diffBelow !== undefined && !Number.isFinite(c.diffBelow)) throw new Error(`bad diffBelow: ${JSON.stringify(c.diffBelow)}`);
-  return { name: c.name, kind: c.kind ?? 'sample', dry: !!c.dry, limiter, peakBelow: c.peakBelow ?? null, diffBelow: c.diffBelow ?? null, track, options: { tuning, limiter: limiter ? undefined : false, tail: c.tail ?? 0.2 } };
-}
-
-// One case after the other, each in its own browser, so that a case that cannot render costs only itself. Throws with the reason.
-async function renderCase(c) {
-  const render = ['native/build/core/Release/btg_render.exe', 'native/build/core/btg_render'].map((p) => join(repo, p)).find(existsSync);
-  if (!render) throw new Error('btg_render not built (native/build.ps1)');
-  const [web] = await renderWeb(repo, [c.track], RATE, [], [c.options]);
-  const temp = mkdtempSync(join(tmpdir(), 'btg-compare-'));
-  try {
-    const trackFile = join(temp, `${c.name}.json`), wavFile = join(temp, `${c.name}.wav`);
-    writeFileSync(trackFile, JSON.stringify(c.track));
-    const tuningFile = join(temp, `${c.name}-tuning.json`), soundFile = join(temp, `${c.name}-sound.json`);
-    if (c.options.tuning) writeFileSync(tuningFile, JSON.stringify(c.options.tuning));
-    writeFileSync(soundFile, JSON.stringify(resolveTrackTimbre(c.track))); // what play.js sends; web-render.mjs resolves the same in the browser
-    try {
-      execFileSync(render, [trackFile, join(repo, 'src/assets/samples'), wavFile, String(RATE), '--tail', String(c.options.tail), ...(!c.limiter ? ['--dry'] : []), '--sound', soundFile, ...(c.options.tuning ? ['--tuning', tuningFile] : [])], { encoding: 'utf8', stdio: 'pipe' });
-    } catch (error) { // btg_render says why on stdout (also on its legitimate exit 1 for a silent render)
-      throw new Error(`btg_render: ${[error.stdout, error.stderr].filter(Boolean).join(' ').trim() || error.message}`);
-    }
-    return { web, native: readWav(wavFile) };
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
-}
-
-// The listening files of a pair. When a render goes above full scale, both get one common gain that puts the larger peak at 0.98,
-// so that neither clips and the two stay comparable; a pair inside full scale is written unchanged. Returns the gain.
-function writePair(out, name, web, native) {
-  let peak = 0;
-  for (const x of [web, native]) for (const v of x) peak = Math.max(peak, Math.abs(v));
-  const gain = peak > 1 ? 0.98 / peak : 1;
-  writeFileSync(join(out, `${name}-web.wav`), wavBytes(web, RATE, gain));
-  writeFileSync(join(out, `${name}-nativ.wav`), wavBytes(native, RATE, gain));
-  return gain;
-}
-const turnedDown = (gain, dry) => `    listening files turned down by ${(-20 * Math.log10(gain)).toFixed(1)} dB (${dry ? 'dry sum' : 'render'} above full scale)`;
-
-// Renders, writes the WAVs, measures and prints one line per case; a case that fails to render prints RENDER FAILED and counts as failed.
-async function runCases(raw, baseDir, out) {
-  const results = [];
+// Renders and (frozen given) compares one case after the other; a case that cannot render, or has no frozen figures, prints FAILED and counts as failed.
+// frozen null: only the figures are made (--freeze). Returns { results: [{ name, figures, m?, error? }], orphans }.
+function runCases(raw, baseDir, frozen) {
+  const results = [], seen = new Set();
   for (const [i, entry] of raw.entries()) {
     const name = entry?.name ?? `case-${i}`;
     try {
-      const c = prepareCase(entry, baseDir);
-      const { web, native } = await renderCase(c);
-      const gain = writePair(out, c.name, web, native);
-      const m = measure(web, native, c.kind, c.limiter, c.peakBelow, c.diffBelow);
-      console.log(line(c.name, m));
-      if (gain < 1) console.log(turnedDown(gain, c.dry));
-      results.push({ name, m });
+      if (seen.has(name)) throw new Error('two cases of this name');
+      seen.add(name);
+      const c = prepareCase(entry, baseDir), found = figures(renderCase(c));
+      if (!frozen) { results.push({ name, figures: found }); continue; }
+      if (!frozen[name]) throw new Error('no frozen figures (--freeze)');
+      const m = compare(frozen[name], found, c.peakBelow);
+      console.log(line(name, m));
+      results.push({ name, figures: found, m });
     } catch (error) {
       const reason = String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 400);
-      console.log(`${name}  RENDER FAILED: ${reason}  FAIL`);
+      console.log(`${name}  FAILED: ${reason}  FAIL`);
       results.push({ name, error: reason });
     }
   }
-  return results;
+  const orphans = Object.keys(frozen ?? {}).filter((name) => !seen.has(name));
+  for (const name of orphans) console.log(`${name}  FAILED: frozen figures for a case that is not in the file  FAIL`);
+  return { results, orphans };
 }
 
-// --- self check: the measuring has to see a quieter bass and a dull or bright top end ---
+// One case file: compares it with its frozen file (or writes that, with freeze). Returns { ok, max }.
+function runFile(file, freeze) {
+  const started = Date.now();
+  const raw = JSON.parse(readFileSync(resolve(file), 'utf8')), golden = join(GOLDEN, basename(file));
+  console.log(`== ${basename(file)}`);
+  if (!Array.isArray(raw) || raw.length === 0) { console.log(`${file}: no cases, nothing was checked  FAIL`); return { ok: false, max: {} }; } // a gate must not pass on nothing
+  const frozen = freeze ? null : existsSync(golden) ? JSON.parse(readFileSync(golden, 'utf8')) : {};
+  const { results, orphans } = runCases(raw, dirname(resolve(file)), frozen);
+  const max = {};
+  results.forEach((r) => r.m && worse(max, r.m.max));
+  let ok = results.every((r) => (freeze ? r.figures : r.m?.pass)) && orphans.length === 0;
+  if (freeze && ok) {
+    mkdirSync(GOLDEN, { recursive: true });
+    writeFileSync(golden, frozenText(Object.fromEntries(results.map((r) => [r.name, r.figures]))));
+    console.log(`frozen ${results.length} cases -> ${golden}`);
+  }
+  console.log(`${basename(file)}: ${results.filter((r) => (freeze ? r.figures : r.m?.pass)).length} of ${results.length} ${freeze ? 'frozen' : 'passed'}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  return { ok, max };
+}
+
+// --- self check: the measuring has to see a quieter bass, a dull or bright top end, a delay, a mono mix ... ---
 function tilt(x, hz, gainDb) { // RBJ high shelf, slope 1
   const A = 10 ** (gainDb / 40), w = 2 * Math.PI * hz / RATE, cos = Math.cos(w), alpha = Math.sin(w) / 2 * Math.SQRT2, s = 2 * Math.sqrt(A) * alpha;
   const a0 = (A + 1) - (A - 1) * cos + s;
@@ -245,96 +272,86 @@ function tilt(x, hz, gainDb) { // RBJ high shelf, slope 1
   return out;
 }
 
-async function selfCheck(out) {
-  const c = prepareCase({ name: 'selfcheck-funk', track: join(repo, 'native/core/tests/track-funk.json'), dry: true }, repo);
-  const { web, native } = await renderCase(c);
-  writePair(out, c.name, web, native);
-  let top = 0, topAt = 0; // the native render's largest sample, raised by 1.5 dB: only the peak notices (judged here as for a case with the limiter)
+function selfCheck(out) {
+  const funk = { name: 'selfcheck-funk', track: join(repo, 'native/core/tests/track-funk.json'), dry: true };
+  const c = prepareCase(funk, repo), native = renderCase(c), ref = figures(native);
+  let top = 0, topAt = 0; // the largest sample, raised by 1.5 dB: only the peak notices
   native.forEach((v, i) => { if (Math.abs(v) > top) { top = Math.abs(v); topAt = i; } });
-  const raised = native.map((v, i) => (i === topAt ? v * 10 ** (1.5 / 20) : v));
-  const diff = measure(web, native, c.kind).diff; // the pair's own, for the diffBelow lines
+  const only = (m, ...groups) => m.failed && Object.entries(m.failed).every(([g, f]) => f === groups.includes(g));
   const checks = [
-    ['as it is', native, 'must PASS', (m) => m.pass],
-    ['web against itself', web, 'must give diff -Infinity and equal stereo figures', (m) => m.diff === -Infinity && m.stereo[0] === m.stereo[1]],
-    ['native 2 dB quieter', native.map((v) => v * 10 ** (-2 / 20)), 'must FAIL on level', (m) => m.failed.level],
-    ['native +3 dB above 2 kHz', tilt(native, 2000, 3), 'must FAIL on bands', (m) => m.failed.bands],
-    ['native 1 s short', native.subarray(0, native.length - 2 * RATE), 'must FAIL on length', (m) => m.failed.length],
-    ['native left -2 dB, right +2 dB', native.map((v, i) => v * 10 ** ((i % 2 ? 2 : -2) / 20)), 'must FAIL on balance', (m) => m.failed.balance],
-    ['native with a NaN', native.map((v, i) => (i === 1000 ? NaN : v)), 'must FAIL on level, balance and bands', (m) => m.failed.level && m.failed.balance && m.failed.bands],
-    ['native peak +1.5 dB (its largest sample)', raised, 'must FAIL on peak', (m) => m.failed.peak, true],
-    ['native peak 0.1 dB above its bound (peakBelow)', native, 'must FAIL on peakBelow', (m) => m.failed.peakBelow && !m.pass && !Object.entries(m.failed).some(([k, v]) => v && k !== 'peakBelow'), false, peakDb(native) - 0.1],
-    ['native peak 0.1 dB below its bound (peakBelow)', native, 'must PASS', (m) => m.pass && m.peakBelow !== null, false, peakDb(native) + 0.1],
-    ['native diff 0.1 dB above its bound (diffBelow)', native, 'must FAIL on diffBelow', (m) => m.failed.diffBelow && !m.pass && !Object.entries(m.failed).some(([k, v]) => v && k !== 'diffBelow'), false, null, diff - 0.1],
-    ['native diff 0.1 dB below its bound (diffBelow)', native, 'must PASS', (m) => m.pass && m.diffBelow !== null, false, null, diff + 0.1],
+    ['as it is', native, 'must PASS with every difference 0', (m) => m.pass && Object.values(m.max).every((d) => d === 0)],
+    ['2 dB quieter', native.map((v) => v * 10 ** (-2 / 20)), 'must FAIL on level', (m) => m.failed.level],
+    ['+3 dB above 2 kHz', tilt(native, 2000, 3), 'must FAIL on bands', (m) => m.failed.bands],
+    ['1 s short', native.subarray(0, native.length - 2 * RATE), 'must FAIL on frames', (m) => m.failed.frames],
+    ['left -2 dB, right +2 dB', native.map((v, i) => v * 10 ** ((i % 2 ? 2 : -2) / 20)), 'must FAIL on balance', (m) => m.failed.balance],
+    ['with a NaN', native.map((v, i) => (i === 1000 ? NaN : v)), 'must FAIL on level, balance and bands', (m) => m.failed.level && m.failed.balance && m.failed.bands],
+    ['peak +1.5 dB (its largest sample)', native.map((v, i) => (i === topAt ? v * 10 ** (1.5 / 20) : v)), 'must FAIL on peak', (m) => m.failed.peak],
+    ['100 ms late (same level, same bands)', Float32Array.from({ length: native.length }, (_, i) => native[i - 2 * Math.round(0.1 * RATE)] ?? 0), 'must FAIL on envelope', (m) => m.failed.envelope],
+    ['mono (left in both channels)', native.map((v, i) => native[i & ~1]), 'must FAIL on stereo', (m) => m.failed.stereo],
+    ['peak 0.1 dB above its bound (peakBelow)', native, 'must FAIL on peakBelow only', (m) => only(m, 'peakBelow'), peakDb(native) - 0.1],
+    ['peak 0.1 dB below its bound (peakBelow)', native, 'must PASS', (m) => m.pass && m.peakBelow !== null, peakDb(native) + 0.1],
+    ['frozen envelope cut by 5 windows', native, 'must FAIL on envelope', (m) => m.failed.envelope, null, { ...ref, envelope: ref.envelope.slice(0, -5) }],
+    ['frozen figures with 7 bands', native, 'must FAIL on bands', (m) => m.failed.bands, null, { ...ref, bands: ref.bands.slice(0, 7) }],
   ];
   let ok = true;
-  for (const [what, samples, want, good, judgePeak = false, peakBelow = null, diffBelow = null] of checks) {
-    const m = measure(web, samples, c.kind, judgePeak, peakBelow, diffBelow);
+  for (const [what, samples, want, good, peakBelow = null, frozen = ref] of checks) {
+    const m = compare(frozen, figures(samples), peakBelow);
     console.log(line(`${c.name} (${what})`, m));
     console.log(`  ${good(m) ? 'ok' : 'WRONG'}: ${want}`);
     ok &&= good(m);
   }
-  // listening files of a pair above full scale (the funk pair raised to a peak of 2, native 1 dB below web): one common gain,
-  // nothing clips, the level difference of the files is that of the floats
-  const loud = mkdtempSync(join(tmpdir(), 'btg-listen-'));
-  try {
-    const top = native.reduce((p, v) => Math.max(p, Math.abs(v)), 0);
-    const [w, n] = [web, native].map((x, i) => x.map((v) => v * (2 / top) * (i ? 10 ** (-1 / 20) : 1)));
-    const gain = writePair(loud, 'loud', w, n);
-    const [fw, fn] = ['web', 'nativ'].map((side) => readWav(join(loud, `loud-${side}.wav`)));
-    const inside = [fw, fn].every((x) => x.every((v) => Math.abs(v) < 32767 / 32768));
-    const gap = (db(meanSquare(fn)) - db(meanSquare(fw))) - (db(meanSquare(n)) - db(meanSquare(w)));
-    const listen = gain < 1 && inside && Math.abs(gap) <= 0.01;
-    console.log(`listening files of a pair above full scale\n${turnedDown(gain, true)}; level difference of the files minus that of the floats ${signed(gap)} dB, ${inside ? 'nothing clips' : 'CLIPS'}`);
-    console.log(`  ${listen ? 'ok' : 'WRONG'}: must turn both down by one gain, clip nothing and keep the level difference within 0.01 dB`);
-    ok &&= listen;
-  } finally {
-    rmSync(loud, { recursive: true, force: true });
-  }
-  // a case that cannot render (a file that is no track) must not take the next one with it
-  console.log('two cases, the first cannot render:');
+  // the figures survive the frozen file's text, and a case that cannot render must not take the next one with it
+  const again = JSON.parse(frozenText({ [c.name]: ref }))[c.name];
+  const same = compare(again, figures(native)).pass;
+  console.log(`  ${same ? 'ok' : 'WRONG'}: the frozen file's text gives the figures back exactly`);
+  ok &&= same;
+  console.log('two cases, the first cannot render, and one frozen case that is not in the list:');
   const broken = join(out, 'selfcheck-broken.json');
   writeFileSync(broken, '{ "not": "a track" }');
-  const results = await runCases([{ name: 'selfcheck-broken', track: broken }, { name: c.name, track: join(repo, 'native/core/tests/track-funk.json'), dry: true }], repo, out);
-  const good = results[0].error && results[1].m?.pass && results.filter((r) => !r.m?.pass).length === 1;
-  console.log(`  ${good ? 'ok' : 'WRONG'}: must print RENDER FAILED for the first, measure the second, one failed case`);
-  // a case's tuning reaches both renders: the bass alone, its voice's level 4 -> 2 is -6.02 dB on both sides, so the case still passes
-  // and the native render is 6.02 dB (within 0.1) quieter than the same case without the tuning
+  const run = runCases([{ name: 'selfcheck-broken', track: broken }, funk, { ...funk, name: 'selfcheck-new' }], repo, { 'selfcheck-funk': ref, 'selfcheck-gone': ref });
+  const caught = run.results[0].error && run.results[1].m?.pass && /no frozen/.test(run.results[2].error ?? '') && run.orphans.join() === 'selfcheck-gone';
+  console.log(`  ${caught ? 'ok' : 'WRONG'}: must print FAILED for the first, compare the second, FAIL the third (no frozen figures) and the frozen one with no case`);
+  ok &&= !!caught;
+  // a case's tuning reaches the render: the bass alone, its voice's level 4 -> 2 is -6.02 dB, within 0.1
   const bassTrack = JSON.parse(readFileSync(join(repo, 'native/core/tests/track-funk.json'), 'utf8'));
   bassTrack.layers.drums = false;
-  const bass = (name, tuning) => prepareCase({ name, track: bassTrack, dry: true, tuning }, repo);
-  const plain = await renderCase(bass('selfcheck-bass', undefined));
-  const tuned = bass('selfcheck-bass-tuned', { 'bass/sample/finger': { level: 2 } });
-  const quieter = await renderCase(tuned);
-  const m = measure(quieter.web, quieter.native, tuned.kind);
-  const drop = db(meanSquare(quieter.native)) - db(meanSquare(plain.native));
-  const reaches = m.pass && Math.abs(drop + 6.02) <= 0.1;
-  console.log(line(tuned.name, m));
-  console.log(`  native level with the tuning minus without: ${signed(drop)} dB (expected -6.02)
-  ${reaches ? 'ok' : 'WRONG'}: tuning must reach both renders: the case passes, the native render is 6.02 dB quieter`);
+  const bass = (name, tuning) => renderCase(prepareCase({ name, track: bassTrack, dry: true, tuning }, repo));
+  const drop = db(meanSquare(bass('selfcheck-bass-tuned', { 'bass/sample/finger': { level: 2 } }))) - db(meanSquare(bass('selfcheck-bass', undefined)));
+  const reaches = Math.abs(drop + 6.02) <= 0.1;
+  console.log(`native level with the tuning minus without: ${signed(drop)} dB (expected -6.02)\n  ${reaches ? 'ok' : 'WRONG'}: tuning must reach the render: the bass is 6.02 dB quieter`);
   // an empty set of cases is no pass: the run exits 1 and says so
   const empty = join(out, 'selfcheck-empty.json');
   writeFileSync(empty, '[]');
-  const run = spawnSync(process.execPath, [fileURLToPath(import.meta.url), empty, out], { encoding: 'utf8' });
-  const none = run.status === 1 && /no cases/.test(run.stdout);
-  console.log(`an empty set of cases: exit ${run.status}, "${run.stdout.trim()}"
-  ${none ? 'ok' : 'WRONG'}: must exit 1 and say there were no cases`);
-  return ok && !!good && reaches && none;
+  const none = spawnSync(process.execPath, [fileURLToPath(import.meta.url), empty], { encoding: 'utf8' });
+  const noCases = none.status === 1 && /no cases/.test(none.stdout);
+  console.log(`an empty set of cases: exit ${none.status}, "${none.stdout.trim()}"\n  ${noCases ? 'ok' : 'WRONG'}: must exit 1 and say there were no cases`);
+  return ok && reaches && noCases;
 }
 
 // --- main ---
-const args = process.argv.slice(2).filter((a) => a !== '--self-check');
-const self = process.argv.includes('--self-check');
-const casesFile = self ? null : args[0];
-if (!self && !casesFile) { console.log('usage: sound-compare.mjs <cases.json> [output folder] | --self-check'); process.exit(2); }
-const out = resolve(args[self ? 0 : 1] ?? join(repo, '.superpowers/audio-ab/compare'));
-mkdirSync(out, { recursive: true });
+const args = process.argv.slice(2);
+const options = args.filter((a) => a.startsWith('--')), files = args.filter((a) => !a.startsWith('--'));
+const self = options.includes('--self-check'), freeze = options.includes('--freeze');
+if (options.some((o) => !['--self-check', '--freeze'].includes(o)) || (self && (freeze || files.length))) {
+  console.log('usage: sound-compare.mjs [--freeze] [cases.json ...] | --self-check');
+  process.exit(2);
+}
 
-if (self) process.exit(await selfCheck(out) ? 0 : 1);
-
-const baseDir = dirname(resolve(casesFile));
-const cases = JSON.parse(readFileSync(resolve(casesFile), 'utf8'));
-if (!Array.isArray(cases) || cases.length === 0) { console.log(`${casesFile}: no cases, nothing was checked  FAIL`); process.exit(1); } // a gate must not pass on nothing
-const results = await runCases(cases, baseDir, out);
-if (results.some((r) => r.m)) console.log(`A/B page: ${writeAbPage(out).page}`);
-process.exit(results.every((r) => r.m?.pass) ? 0 : 1);
+if (self) {
+  const out = mkdtempSync(join(tmpdir(), 'btg-selfcheck-'));
+  try { process.exitCode = selfCheck(out) ? 0 : 1; } finally { rmSync(out, { recursive: true, force: true }); }
+} else {
+  const all = files.length === 0, list = all ? readdirSync(CASES).filter((n) => n.endsWith('.json')).sort().map((n) => join(CASES, n)) : files;
+  const started = Date.now(), max = {};
+  let ok = true;
+  for (const file of list) {
+    const r = runFile(file, freeze);
+    ok &&= r.ok;
+    worse(max, r.max);
+  }
+  if (all && !freeze && existsSync(GOLDEN)) {
+    for (const n of readdirSync(GOLDEN).filter((n) => n.endsWith('.json') && !existsSync(join(CASES, n)))) { console.log(`${n}: frozen figures of a case file that is not there  FAIL`); ok = false; }
+  }
+  console.log(`${freeze ? 'freeze' : 'comparison'} of ${list.length} files: ${ok ? 'OK' : 'FAILED'}, ${((Date.now() - started) / 1000).toFixed(1)} s${freeze ? '' : `, largest differences: ${Object.entries(max).map(([g, d]) => `${g} ${g === 'frames' ? d : d.toFixed(4)}`).join(', ')}`}`);
+  process.exitCode = ok ? 0 : 1;
+}

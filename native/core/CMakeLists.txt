@@ -186,7 +186,7 @@ add_test(NAME analysis COMMAND btg_analysis_tests)
 
 # Offline render to WAV. As a test: the real packs load and the song is not silent.
 add_executable(btg_render tools/render.cpp)
-target_link_libraries(btg_render PRIVATE btg_core)
+target_link_libraries(btg_render PRIVATE btg_core nlohmann_json::nlohmann_json)
 add_test(NAME render COMMAND btg_render ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json ${btg_samples} ${PROJECT_BINARY_DIR}/render-test.wav)
 
 # The compressor alone on a raw file, for native/tools/compressor-compare.mjs (against Chromium's DynamicsCompressorNode).
