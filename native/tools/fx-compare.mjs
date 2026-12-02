@@ -37,6 +37,13 @@
 //     set with fuzz and overdrive and no distortion is a kind of its own, "driven": 1.5 times 2.3e-4 = 3.5e-4 per sample and 1.5 times
 //     0.0119 = 0.018 dB per window. The fuzz alone keeps its limit. The driven sets' "(2x exact)" twins are
 //     bit-identical (at most 6e-38), so the core computes the web's chain there too.
+//     Task 36, before the last run against the web: "all three" measured anew on that chain, the same way, over sixteen sets (bass, chords,
+//     lead and pad at 0.5 and at 1, four other knob settings, 44.1 and 96 kHz): the windows move by up to 0.0126 dB (bass 0.5 at 96 kHz;
+//     at 48 kHz 0.0079), no longer 0.0230. So the kind's windows are 1.5 times 0.0126 = 0.019 dB; its 4.2e-4 per sample stay (measured up
+//     to 3.5e-4 on this tool's sets). The largest window of web against core, 0.0142 dB (bass 0.5), is one window at -78.9 dBFS, 1 dB
+//     above the floor of the judgement, and the same at every phase (0.0084 to 0.0153 over eighteen): the 4x stages' residual against a
+//     signal that small; every window of that set above -74 dBFS is within 0.0041 dB. The series set "chords all 0.5 and both 0.5" keeps
+//     its 0.004 dB: its distortion chain's own spread is 0.0034 dB (1.5 times: 0.0051), and the chain behind it is linear.
 //   in time: the creation fade and the bias ramp on signal from frame 0 ("now"); the first loud chord 0.15 s after the build, as in the app
 //     since the transport has a lead ("lead"; the browser's source starts at 0.15 s, so the chain's input is silent, nothing feeding it, until
 //     then, the core is given the zeros); a chain built by set(..., false) while sound runs (the lazy fade); knobs changed in the middle of
@@ -135,7 +142,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
 const knobs = (fuzz = 0, overdrive = 0, distortion = 0) => ({ fuzz, overdrive, distortion });
 // a set goes through a 4x stage when one of its knobs, at the start or in a change, has fuzz or distortion above 0; its kind is fuzz,
 // driven (the fuzz behind the overdrive), distortion, or all three (both, wherever they are) and brings its limits (see the head of this file)
-const FOUR_X = { fuzz: [4.5e-4, 0.007], driven: [3.5e-4, 0.018], distortion: [1.6e-4, 0.021], all: [4.2e-4, 0.035] };
+const FOUR_X = { fuzz: [4.5e-4, 0.007], driven: [3.5e-4, 0.018], distortion: [1.6e-4, 0.021], all: [4.2e-4, 0.019] };
 const guitar = (name, layer, knob, extra = {}) => {
   const all = [knob, ...(extra.changes ?? []).map((c) => c.knob)], fuzz = all.some((k) => k.fuzz > 0), distortion = all.some((k) => k.distortion > 0);
   const driven = all.some((k) => k.fuzz > 0 && k.overdrive > 0);
