@@ -99,6 +99,8 @@ Ursachen und Belege stehen in [DIAGNOSE.md](DIAGNOSE.md). Stand nach Phase 1 (20
 
 ### 11. Einen überzähligen Schlag streichen, wo immer er zwischen zwei Schlägen liegt
 
+**Angenommen vom Nutzer am 2026-11-18 und umgesetzt** auf dem Zweig `fix/extra-beat-anywhere` (`analysisVersion` `2026-11-18a`). Neu gemessen auf dem Stand mit Vorschlag Nr. 9: Es ändern sich wieder nur `dreamy-128-90` (`bars` 93,8 → 100 %, `tempo steady` 6,9 → 0,0 %, `root` 91,8 → 93,2 %) und Back Door Blues (`tempo steady` 1,2 → 0,3 %); die übrigen 61 Tracks sind Zeile für Zeile gleich, auch an den Kopien verliert keiner. Der unten genannte Commit `4415353` ist mit den gelöschten Zweigen des Laufs nicht mehr erreichbar; die Änderung steht jetzt im Commit dieses Zweigs.
+
 - **Was:** `EXTRA` in `analysis.cpp` von 0,6 auf 0,8. Heute fällt ein Schlag nur weg, wenn er in den ersten 60 % der Strecke zwischen zwei Schlägen im üblichen Abstand liegt.
 - **Warum:** `dreamy-128-90` (12/8) hat zwei überzählige Schläge des Modells auf den Achteln, bei einem und bei zwei Dritteln. Der erste fällt weg, der zweite bleibt und verschiebt den letzten Taktanfang.
 - **Gemessen** (Versuch 1 von Phase 2 in [ERGEBNISSE.md](ERGEBNISSE.md)): `dreamy-128-90` `bars` 93,8 → 100 %, `tempo steady` 6,9 → 0,0 %, `root` 91,8 → 93,2 %; Back Door Blues `tempo steady` 1,2 → 0,3 %. Alle anderen 61 Tracks Zeile für Zeile gleich.

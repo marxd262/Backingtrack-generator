@@ -88,7 +88,7 @@ const look = (page) => page.evaluate(async () => {
   const shown = { chord: text('chord'), next: text('next') };
   if (!a) return { shown, asked: { current: asked.current, next: asked.next }, answered: false };
   const degrees = document.getElementById('labels-degrees').getAttribute('aria-pressed') === 'true';
-  const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', !n.scale && 'outside'].filter(Boolean).join(' ');
+  const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', n.third && 'third', n.seventh && 'seventh', !n.scale && 'outside'].filter(Boolean).join(' ');
   const part = (k, chord, tones) => t(k, { chord, notes: tones.join(', ') });
   const canvas = document.getElementById('wheel'), ctx = canvas.getContext('2d'), ratio = canvas.width / canvas.clientWidth;
   const near = (rgb, [r, g, b]) => Math.abs(rgb[0] - r) + Math.abs(rgb[1] - g) + Math.abs(rgb[2] - b) < 40;

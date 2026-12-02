@@ -12,6 +12,7 @@ const NOTE_R = 17; // größter Notenradius; kleiner, wo der Platz fehlt: höchs
 const RING = 4; // Grundton-Ring samt Strich über den Notenradius hinaus: so weit ragt das Brett mindestens über eine Note
 const OPEN_R = 15; // Leersaiten: links vom Sattel ist nur NUT_X Platz (mit Grundton-Ring)
 const MARKS = [3, 5, 7, 9, 12, 15, 17, 19, 21];
+const RING_LENGTH = 48; // Umfang der Ringe in den Einheiten von stroke-dasharray (app.css): gleich viele Striche bei jeder Notengröße
 
 function el(name, attrs, parent) {
   const node = document.createElementNS(NS, name);
@@ -24,6 +25,8 @@ const roles = (n) => [
   n.scale && 'scale',
   n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next',
   n.root && 'root',
+  n.third && 'third',
+  n.seventh && 'seventh',
   !n.scale && 'outside', // sichtbar und nicht in der Leiter: Akkordton außerhalb
 ].filter(Boolean).join(' ');
 
@@ -82,7 +85,7 @@ export function createFretboard(container, { strings, frets: FRETS }) {
       for (let fret = 0; fret <= FRETS; fret++) {
         const r = Math.min(NOTE_R, 0.36 * sh, fret === 0 ? OPEN_R : 0.44 * (wireX(fret) - wireX(fret - 1)));
         const g = el('g', { class: 'fret-note', 'data-string': string, 'data-fret': fret, 'data-role': '', hidden: '', style: `--r:${r.toFixed(1)}px`, transform: `translate(${noteX(fret).toFixed(1)} ${stringY(string).toFixed(1)})` }, svg);
-        el('circle', { class: 'ring' }, g);
+        el('circle', { class: 'ring', pathLength: RING_LENGTH }, g);
         el('rect', { class: 'dot' }, g);
         cells.push({ g, text: el('text', {}, g), id: `${string}:${fret}` });
       }
@@ -127,7 +130,7 @@ export function createFretboard(container, { strings, frets: FRETS }) {
 // Inhalt des Griffbrett-Moduls: Titel, Umschalter im Modulkopf, Brett (das SVG baut createFretboard; zu schmal scrollt nur dieser
 // Bereich waagerecht, nie die Seite), Legende und Textfassung. Die Zeichen der Legende sind die des Bretts (dekorativ), die Bedeutung
 // steht als Text daneben. Die Texte setzt die Seite über data-i18n.
-const LEGEND = [['scale', 'ui.legendScale'], ['current', 'ui.legendCurrent'], ['current root', 'ui.legendRoot'], ['next', 'ui.legendNext'], ['both', 'ui.legendBoth'], ['outside', 'ui.legendOutside']];
+const LEGEND = [['scale', 'ui.legendScale'], ['current', 'ui.legendCurrent'], ['current root', 'ui.legendRoot'], ['current third', 'ui.legendThird'], ['current seventh', 'ui.legendSeventh'], ['next', 'ui.legendNext'], ['both', 'ui.legendBoth'], ['outside', 'ui.legendOutside']];
 const MODULE = `
   <h3 class="module-title" id="mod-fretboard-title" data-i18n="mod.fretboard"></h3>
   <div class="module-head">
@@ -142,7 +145,7 @@ const MODULE = `
   </div>
   <div class="fretboard-scroll" id="fretboard" tabindex="0" role="region" data-i18n-label="mod.fretboard"></div>
   <ul class="legend" id="fretboard-legend">${LEGEND.map(([role, text]) => `
-    <li><svg viewBox="-16 -16 32 32" aria-hidden="true"><g class="fret-note" data-role="${role}">${role.includes('root') ? '<circle class="ring"/>' : ''}<rect class="dot"/></g></svg><span data-i18n="${text}"></span></li>`).join('')}
+    <li><svg viewBox="-16 -16 32 32" aria-hidden="true"><g class="fret-note" data-role="${role}"><circle class="ring" pathLength="${RING_LENGTH}"/><rect class="dot"/></g></svg><span data-i18n="${text}"></span></li>`).join('')}
   </ul>
   <p class="visually-hidden" id="fretboard-text"></p>`;
 

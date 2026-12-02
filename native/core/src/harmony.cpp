@@ -17,7 +17,7 @@ namespace {
 
 // ---------- the tables (music.json, written by native/tools/export-events.mjs --data) ----------
 
-struct ChordInfo { std::vector<int> intervals; std::vector<std::string> on; }; // CHORDS (chords.js)
+struct ChordInfo { std::vector<int> intervals; std::vector<std::string> on; std::string group; }; // CHORDS (chords.js)
 struct StyleColors { std::string chordColor, chordColorAlt; };                   // a style's own; empty = it has none
 struct Data {
     std::map<std::string, ChordInfo> chords;
@@ -37,7 +37,7 @@ const Data& data() {
         // a bad embedded file throws: that is a build error, not a user error
         const Json j = Json::parse(btg_music_json, btg_music_json + btg_music_json_size);
         Data d;
-        for (const auto& [id, c] : j.at("chords").items()) d.chords[id] = { c.at("intervals").get<std::vector<int>>(), c.at("on").get<std::vector<std::string>>() };
+        for (const auto& [id, c] : j.at("chords").items()) d.chords[id] = { c.at("intervals").get<std::vector<int>>(), c.at("on").get<std::vector<std::string>>(), c.at("group").get<std::string>() };
         for (const auto& [id, m] : j.at("modes").items()) d.dominant[id] = m.at("dominant").get<int>();
         for (const auto& [mode, templates] : j.at("progressions").items())
             for (const auto& t : templates) d.progressions[mode].push_back(t.at("degrees").get<std::vector<int>>());
@@ -291,8 +291,12 @@ Json fretboardNotes(const Json& options) {
     if (scale == data().scales.end()) return Json::array(); // SCALES[scale].map is not a function: the web app's catch
     std::vector<double> scaleSet;
     for (const int step : scale->second) scaleSet.push_back((noteToPcOf(key.at("root")) + step) % 12);
-    const std::vector<double> cur = chordPcs(valueOf(own(options, "current"))), nxt = chordPcs(valueOf(own(options, "next")));
+    const Json current = valueOf(own(options, "current"));
+    const std::vector<double> cur = chordPcs(current), nxt = chordPcs(valueOf(own(options, "next")));
     const double curRoot = cur.empty() ? NAN : cur[0]; // the root is the first tone (undefined without a chord: nothing equals it)
+    // the seventh: 10 or 11 semitones above the root; with 9 in seventh chords (dim7: the diminished one), where in sixth chords the 9 is the sixth
+    const ChordInfo* currentSpec = chordSpec(jsStringOf(own(current, "quality")));
+    const bool seventhAt9 = currentSpec != nullptr && currentSpec->group == "seventh";
 
     // the defaults apply to a missing value only: a tuning that is null has no forEach
     // shortcut: a tuning entry that is no number, and frets that is neither a number nor null, throw (the web's `open + fret` and `fret <= frets` coerce them),
@@ -321,10 +325,11 @@ Json fretboardNotes(const Json& options) {
             const bool inScale = includes(scaleSet, pc), isCur = includes(cur, pc), isNext = includes(nxt, pc);
             if (!inScale && !isCur && !isNext) continue;
             std::string degree = degreeLabel(key, pc); // throws for a pitch class that is no whole number, so `pc` below is one
+            const double iv = mod12(pc - curRoot);
             // built in place (as ObjectBuilder::build does), not with Json::object({ ... }), which is several times slower: the session asks for the notes 30 times a second
             Json note = Json::object();
             auto& members = static_cast<std::vector<std::pair<const std::string, Json>>&>(*note.get_ptr<Json::object_t*>());
-            members.reserve(9);
+            members.reserve(11);
             members.emplace_back("string", string);
             members.emplace_back("fret", fret);
             members.emplace_back("pc", static_cast<int>(pc)); // whole: a text of the notes writes it without a fraction
@@ -333,7 +338,9 @@ Json fretboardNotes(const Json& options) {
             members.emplace_back("scale", inScale);
             members.emplace_back("current", isCur);
             members.emplace_back("next", isNext);
-            members.emplace_back("root", isCur && pc == curRoot);
+            members.emplace_back("root", isCur && iv == 0);
+            members.emplace_back("third", isCur && (iv == 3 || iv == 4));
+            members.emplace_back("seventh", isCur && (iv == 10 || iv == 11 || (iv == 9 && seventhAt9)));
             notes.push_back(std::move(note));
         }
     }

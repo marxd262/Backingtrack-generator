@@ -23,8 +23,8 @@ const TEXT = {
 // D-Saite leer (3,0), tiefe E-Saite leer (5,0), F (5,1), G# (5,4), A (5,5); leer = Position nicht sichtbar
 const TABLE = {
   Am: { next: 'Dm', d: ['next', 'scale'], e: ['current', 'scale'], f: ['next', 'outside'], gSharp: [], a: ['both', 'root', 'scale'] },
-  Dm: { next: 'E', d: ['current', 'root', 'scale'], e: ['next', 'scale'], f: ['current', 'outside'], gSharp: ['next', 'outside'], a: ['current', 'scale'] },
-  E: { next: 'Am', d: ['scale'], e: ['both', 'root', 'scale'], f: [], gSharp: ['current', 'outside'], a: ['next', 'scale'] },
+  Dm: { next: 'E', d: ['current', 'root', 'scale'], e: ['next', 'scale'], f: ['current', 'outside', 'third'], gSharp: ['next', 'outside'], a: ['current', 'scale'] },
+  E: { next: 'Am', d: ['scale'], e: ['both', 'root', 'scale'], f: [], gSharp: ['current', 'outside', 'third'], a: ['next', 'scale'] },
 };
 
 test.beforeEach(async ({ page }) => {

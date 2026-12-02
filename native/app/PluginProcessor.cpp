@@ -15,7 +15,7 @@
 juce::AudioProcessorEditor* createBackingtrackEditor (BackingtrackProcessor&); // PluginEditor.cpp
 
 // Part of the name under which an analysis is kept: raise it whenever the analysis reads tracks differently.
-static const char* const analysisVersion = "2026-11-17h";
+static const char* const analysisVersion = "2026-11-18a";
 
 static juce::AudioProcessorValueTreeState::ParameterLayout createParameters() {
     using Float = juce::AudioParameterFloat;

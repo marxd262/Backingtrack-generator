@@ -90,11 +90,13 @@ int main() {
     }
     std::printf("pushed chords: %d of %zu changes on the eighth before the bar\n", onEighth, pushed.chords.size() - 1);
     CHECK(onEighth >= bars - 4);
-    // Beats from elsewhere with one too many, 50 ms after a beat: it goes, and the chords around it hold together.
+    // Beats from elsewhere with one too many, 50 ms after a beat, and one two thirds of the way to the next (where a
+    // model that hears the eighths of a 12/8 puts them): both go, and the chords around them hold together.
     btg::Grid given;
     for (int k = 0; k < bars * 4; ++k) {
         given.beats.push_back(k * beat);
         if (k == 40) given.beats.push_back(k * beat + 0.05);
+        if (k == 60) given.beats.push_back(k * beat + 0.66 * beat);
         if (k % 4 == 0) given.downbeats.push_back(k * beat);
     }
     const btg::Analysis gridded = btg::analyze(pushedTrack.data(), pushedTrack.size(), rate, {}, {}, given);

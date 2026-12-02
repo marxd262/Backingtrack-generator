@@ -71,7 +71,7 @@ test('im Stand: Rollen an der tiefen E-Saite für Am Am Dm E in A-Moll-Pentatoni
   await expect(page.locator('#fretboard-text')).toHaveText('Jetzt: Am (A, C, E). Als Nächstes: Dm (D, F, A)');
   await expect(page.getByRole('img', { name: /^Griffbrett/ })).toBeVisible();
   await expect(page.locator('#fretboard')).toHaveAccessibleName('Griffbrett'); // kurzer Name, die Beschreibung trägt das SVG
-  for (const text of ['Leiterton', 'Jetziger Akkord', 'Grundton des jetzigen Akkords', 'Folgender Akkord', 'In beiden Akkorden', 'Akkordton außerhalb der Leiter']) {
+  for (const text of ['Leiterton', 'Jetziger Akkord', 'Grundton des jetzigen Akkords', 'Terz des jetzigen Akkords', 'Septime des jetzigen Akkords', 'Folgender Akkord', 'In beiden Akkorden', 'Akkordton außerhalb der Leiter']) {
     await expect(page.locator('#fretboard-legend')).toContainText(text); // im Zustand Einstellen ausgeblendet, der Text steht trotzdem
   }
   // folgender Akkord im Tonart-Modul: Zweitfarbe des LCD (Türkis nie als kleine Schrift auf der hellen Platte)
@@ -202,7 +202,7 @@ test('Sprachwechsel: Legende, Schalter, Textfassung und Kopfzeile auf Englisch, 
   await expect(page.locator('#labels-degrees')).toHaveText('Degrees');
   await expect(page.getByRole('img', { name: /^Fretboard/ })).toBeVisible();
   await expect(page.locator('#fretboard')).toHaveAccessibleName('Fretboard');
-  for (const text of ['Scale note', 'Current chord', 'Root of the current chord', 'Next chord', 'In both chords', 'Chord note outside the scale']) {
+  for (const text of ['Scale note', 'Current chord', 'Root of the current chord', 'Third of the current chord', 'Seventh of the current chord', 'Next chord', 'In both chords', 'Chord note outside the scale']) {
     await expect(page.locator('#fretboard-legend')).toContainText(text); // im Zustand Einstellen ausgeblendet, der Text steht trotzdem
   }
   await expect(page.locator('#fretboard-legend')).not.toContainText('Leiterton');
@@ -263,7 +263,7 @@ const signatures = (page, selector) => page.evaluate((sel) => {
       stroke: dot.stroke,
       sig: JSON.stringify({
         rx: dot.rx, transform: dot.transform, filled: dot.fill !== paper, pale: Number(dot.fillOpacity) < 1,
-        dashed: dot.strokeDasharray !== 'none', ring: ring !== null && getComputedStyle(ring).display !== 'none',
+        dashed: dot.strokeDasharray !== 'none', ring: ring !== null && getComputedStyle(ring).display !== 'none' && getComputedStyle(ring).strokeDasharray,
       }),
     };
   });
@@ -273,7 +273,7 @@ const ACCENTS = ['rgb(227, 70, 94)', 'rgb(24, 162, 166)'];
 test('Legende: jede Rolle hat ohne Farbe ein eigenes Zeichen, "außerhalb" ist neutral und passt zu beiden Akkorden', async ({ page }) => {
   await openPlayPage(page);
   const legend = await legendSignatures(page, '#fretboard-legend .fret-note');
-  expect(legend.map((l) => l.role)).toEqual(['scale', 'current', 'current root', 'next', 'both', 'outside']);
+  expect(legend.map((l) => l.role)).toEqual(['scale', 'current', 'current root', 'current third', 'current seventh', 'next', 'both', 'outside']);
   const bySig = Object.groupBy(legend, (l) => l.sig);
   expect(Object.values(bySig).filter((group) => group.length > 1).map((group) => group.map((l) => l.role))).toEqual([]);
   // neutral: keine Rollenfarbe, gestrichelt und blass
@@ -298,14 +298,15 @@ test('Graustufen: ein Ton in beiden Akkorden sieht anders aus als ein Ton nur im
   await page.setViewportSize({ width: 1280, height: 900 });
   await openPlayPage(page);
   await setProgression(page, ['C', 'Am']);
-  // E (tiefe E-Saite leer) in C und Am, G (Bund 3) nur in C; beide ohne Grundton-Ring
-  await expect(note(page, 5, 0)).toHaveAttribute('data-role', 'scale both');
+  // E (tiefe E-Saite leer) in C und Am, G (Bund 3) nur in C; E ist die Terz von C (Ring), G die Quinte (ohne)
+  await expect(note(page, 5, 0)).toHaveAttribute('data-role', 'scale both third');
   await expect(note(page, 5, 3)).toHaveAttribute('data-role', 'scale current');
+  const dotOnly = (sig) => ({ ...JSON.parse(sig), ring: null });
   const board = await signatures(page, '#fretboard .fret-note[data-string="5"][data-fret="0"]');
-  expect(board[0].sig).toBe((await legendSignatures(page, '#fretboard-legend .fret-note[data-role="both"]'))[0].sig);
-  // Graustufen, ohne Beschriftung, ohne Saiten/Bünde und ohne die Töne der Nachbarsaite (die ragen bei größerem Griffbrett in den
-  // Ausschnitt; Buchstaben und Linien unterscheiden sich ohnehin): nur das Zeichen zählt
-  await page.addStyleTag({ content: '#fretboard { filter: grayscale(1); } #fretboard :is(.fret-note text, .string, .fret-wire, .nut, .board, .inlay, .fret-note:not([data-string="5"])) { visibility: hidden; }' });
+  expect(dotOnly(board[0].sig)).toEqual(dotOnly((await legendSignatures(page, '#fretboard-legend .fret-note[data-role="both"]'))[0].sig));
+  // Graustufen, ohne Beschriftung, ohne Ringe, ohne Saiten/Bünde und ohne die Töne der Nachbarsaite (die ragen bei größerem Griffbrett
+  // in den Ausschnitt; Buchstaben, Ringe und Linien unterscheiden sich ohnehin): nur die Form des Punkts zählt
+  await page.addStyleTag({ content: '#fretboard { filter: grayscale(1); } #fretboard :is(.fret-note text, .fret-note .ring, .string, .fret-wire, .nut, .board, .inlay, .fret-note:not([data-string="5"])) { visibility: hidden; }' });
   const shot = async (fret) => {
     await note(page, 5, fret).scrollIntoViewIfNeeded(); // die Seite ist durch die Akkordauswahl höher: beim Klicken ins Rack scrollt sie
     const b = await note(page, 5, fret).locator('.dot').boundingBox();

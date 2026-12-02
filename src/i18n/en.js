@@ -576,6 +576,8 @@ export default {
   'ui.legendScale': 'Scale note',
   'ui.legendCurrent': 'Current chord',
   'ui.legendRoot': 'Root of the current chord',
+  'ui.legendThird': 'Third of the current chord',
+  'ui.legendSeventh': 'Seventh of the current chord',
   'ui.legendNext': 'Next chord',
   'ui.legendBoth': 'In both chords',
   'ui.legendOutside': 'Chord note outside the scale',

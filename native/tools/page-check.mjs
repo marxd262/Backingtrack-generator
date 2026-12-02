@@ -269,7 +269,7 @@ try {
     result.playing.push(await page.evaluate(async () => {
       const { layoutWheel } = await import('./wheel-geometry.js');
       const p = JSON.parse(window.got.position.at(-1).json);
-      const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', !n.scale && 'outside'].filter(Boolean).join(' ');
+      const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', n.third && 'third', n.seventh && 'seventh', !n.scale && 'outside'].filter(Boolean).join(' ');
       const degrees = document.getElementById('labels-degrees').getAttribute('aria-pressed') === 'true';
       const canvas = document.getElementById('wheel');
       const css = getComputedStyle(canvas);
