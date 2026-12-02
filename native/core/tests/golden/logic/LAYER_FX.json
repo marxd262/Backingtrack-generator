@@ -1,0 +1,6 @@
+{"fn":"LAYER_FX","of":4,"every":1,"cases":[
+{"in":"bass","sum":"9e0d93c1ac088903"},
+{"in":"chords","sum":"cddc0192e3cfe4a7"},
+{"in":"pad","sum":"e749b314fbdf01ac"},
+{"in":"lead","sum":"866b42531d6cbbee"}
+]}

@@ -146,6 +146,14 @@ std::vector<int> chordTones(const Chord& chord, int octave);    // src/core/musi
 int noteToPc(const std::string& name);
 std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode); // pitch classes of diatonicChords(key)
 
+// The generator's own copies of tables that native/core/data/music.json holds too: the core's logic test compares them with it entry by entry.
+// ownMeter: beats and sub of a meter; ownChordBass: fifth and seventh the bass plays on a chord quality; ownTags: resolveTags on the given tags
+// (one category); ownLeadScale: the lead's scale of a mode on C. The first two and the last throw std::out_of_range for a key they have not.
+std::pair<int, int> ownMeter(const std::string& meter);
+std::pair<int, int> ownChordBass(const std::string& quality);
+Params ownTags(const std::vector<std::string>& tags);
+std::vector<int> ownLeadScale(const std::string& mode);
+
 // src/core/event-helpers.js
 double at(const Bar& b, int step, Rng& rng, double swing); // time of a grid step with swing and jitter; draws once
 double humanVel(double base, Rng& rng);                    // loudness spread by 6 %; draws once

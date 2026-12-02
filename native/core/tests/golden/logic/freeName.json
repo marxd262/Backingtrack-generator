@@ -1,0 +1,17 @@
+{"fn":"freeName","of":15,"every":1,"cases":[
+{"in":{"name":"Funk","names":[]},"sum":"96e135406bf837c8"},
+{"in":{"name":"Funk","names":["Funk"]},"sum":"0fa24fe8c5ff7a19"},
+{"in":{"name":"Funk","names":["Funk","Funk (2)"]},"sum":"0fa5f3e8c602c69c"},
+{"in":{"name":"Funk","names":["funk","FUNK (2)","Funk (3)"]},"sum":"0f8debe8c5ee2723"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","names":["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]},"sum":"70c4cfc00d9a4f5f"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","names":["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx (2)"]},"sum":"70c7f3c00d9cc262"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  ","names":["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  "]},"sum":"70c4cfc00d9a4f5f"},
+{"in":{"name":"A","names":["A (2)"]},"sum":"b4d8edd5d7e8e0a6"},
+{"in":{"name":"A","names":["a"]},"sum":"1ec2ca6bc598dba3"},
+{"in":{"name":"ÜNK","names":["Ünk"]},"sum":"58aabaf551175c7f"},
+{"in":{"name":"Funk","names":["Funk","Funk (2)","Funk (3)","Funk (4)","Funk (5)","Funk (6)","Funk (7)","Funk (8)","Funk (9)","Funk (10)","Funk (11)","Funk (12)"]},"sum":"95cbaeb2415eed48"},
+{"in":{"name":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b","names":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b"]},"sum":"731d03557b7b8527"},
+{"in":{"name":"x (2)","names":["x (2)"]},"sum":"54ff4153e2345b7d"},
+{"in":{"name":"i̇","names":["İ"]},"sum":"6b600befe0af652c"},
+{"in":{"name":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀","names":["😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"]},"sum":"21379b3d1e296f37"}
+]}

@@ -676,6 +676,15 @@ std::vector<Event> applyMicrotiming(std::vector<Event> out, const Track& track, 
 
 } // namespace
 
+std::pair<int, int> ownMeter(const std::string& meter) { const Meter& m = METERS.at(meter); return { m.beats, m.sub }; }
+std::pair<int, int> ownChordBass(const std::string& quality) { return CHORD_BASS.at(quality); }
+Params ownTags(const std::vector<std::string>& tags) {
+    Track track;
+    track.tags = { { "tags", tags } };
+    Rng rng(1);
+    return resolveTags(track, rng);
+}
+
 double densityAt(const Resolved& r, int barInSection) { return ramp(r.density, r.bars, barInSection); }
 double levelAt(const Resolved& r, int barInSection) { return ramp(r.level, r.bars, barInSection); }
 

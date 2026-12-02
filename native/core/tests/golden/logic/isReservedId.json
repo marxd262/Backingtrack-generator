@@ -1,0 +1,20 @@
+{"fn":"isReservedId","of":18,"every":1,"cases":[
+{"in":"session","sum":"af63e94c860202a3"},
+{"in":"mine","sum":"af63e94c860202a3"},
+{"in":"factory","sum":"af63e94c860202a3"},
+{"in":"factory:reggae","sum":"af63e94c860202a3"},
+{"in":"factory:","sum":"af63e94c860202a3"},
+{"in":"p-1","sum":"af63db4c8601ead9"},
+{"in":"sessions","sum":"af63db4c8601ead9"},
+{"in":"my","sum":"af63db4c8601ead9"},
+{"in":"factoryx","sum":"af63db4c8601ead9"},
+{"in":"Factory:a","sum":"af63db4c8601ead9"},
+{"in":"","sum":"af63db4c8601ead9"},
+{"in":"factory:x","sum":"af63e94c860202a3"},
+{"in":"mine ","sum":"af63db4c8601ead9"},
+{"in":" session","sum":"af63db4c8601ead9"},
+{"in":"factor","sum":"af63db4c8601ead9"},
+{"in":"Session","sum":"af63db4c8601ead9"},
+{"in":"factory:","sum":"af63e94c860202a3"},
+{"in":"factory:","sum":"af63e94c860202a3"}
+]}

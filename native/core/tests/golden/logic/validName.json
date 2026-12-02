@@ -1,0 +1,16 @@
+{"fn":"validName","of":14,"every":1,"cases":[
+{"in":{"name":" Neu ","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"26af21d0675308bb"},
+{"in":{"name":"funk","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"7afe86ece53f5a93"},
+{"in":{"exceptId":"id1","name":"funk","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"f8ef94b2cc0713a2"},
+{"in":{"exceptId":"nope","name":"funk","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"7afe86ece53f5a93"},
+{"in":{"name":"","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"813f3bcbe124f499"},
+{"in":{"parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"813f3bcbe124f499"},
+{"in":{"name":null,"parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"813f3bcbe124f499"},
+{"in":{"name":"x","parentId":"nope","tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"0006e0b6eb91a821"},
+{"in":{"name":"x","parentId":"id1","tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"0964d26beacc6cf3"},
+{"in":{"name":"Funk","parentId":"id2","tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"0a6714f9f734b002"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"736f47a8aa8c68dc"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx y","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"162b7fcaa16f46b3"},
+{"in":{"name":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx  y","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"162b7fcaa16f46b3"},
+{"in":{"name":"a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀a😀","parentId":null,"tree":{"items":[{"id":"id2","items":[],"name":"Ordner","type":"folder"},{"id":"id1","name":"Funk","parts":{"tempo":{"bpm":100}},"type":"profile"}]}},"sum":"fda198a56f0a69bc"}
+]}

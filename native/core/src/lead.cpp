@@ -218,6 +218,13 @@ void riff(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& para
 
 } // namespace
 
+std::vector<int> ownLeadScale(const std::string& mode) {
+    Track track;
+    track.keyRoot = "C";
+    track.keyMode = mode;
+    return leadScale(track);
+}
+
 void playLead(std::vector<Event>& events, const Bar& b, LeadState& v, Rng& rng, const Params& params, bool fill, int arpStep, const Track& track) {
     const auto found = track.jobs.find("lead");
     const std::string job = found != track.jobs.end() ? found->second : std::string();

@@ -1,0 +1,8 @@
+{"fn":"countProfiles","of":6,"every":1,"cases":[
+{"in":{"id":"id1","items":[{"id":"id2","items":[{"id":"id3","name":"c","parts":{"tempo":{"bpm":100}},"type":"profile"}],"name":"B","type":"folder"},{"id":"id4","name":"d","parts":{"tempo":{"bpm":100}},"type":"profile"}],"name":"A","type":"folder"},"sum":"05a598766582a713"},
+{"in":{"items":[{"id":"id1","items":[{"id":"id2","items":[{"id":"id3","name":"c","parts":{"tempo":{"bpm":100}},"type":"profile"}],"name":"B","type":"folder"},{"id":"id4","name":"d","parts":{"tempo":{"bpm":100}},"type":"profile"}],"name":"A","type":"folder"},{"id":"id5","name":"e","parts":{"tempo":{"bpm":100}},"type":"profile"}]},"sum":"058a6876656b8dcb"},
+{"in":{"id":"id3","name":"c","parts":{"tempo":{"bpm":100}},"type":"profile"},"sum":"0502d57664f8ad6a"},
+{"in":{"items":[]},"sum":"05a5d876658313d3"},
+{"in":{"items":[],"type":"folder"},"sum":"05a5d876658313d3"},
+{"in":{"items":[{"type":"profile"},{"items":[{"type":"profile"}],"type":"folder"}]},"sum":"05a598766582a713"}
+]}

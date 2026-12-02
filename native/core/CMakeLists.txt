@@ -27,7 +27,7 @@ file(DOWNLOAD ${dr_libs_url}/dr_flac.h ${dr_libs_dir}/dr_flac.h EXPECTED_HASH SH
 file(DOWNLOAD ${dr_libs_url}/dr_mp3.h ${dr_libs_dir}/dr_mp3.h EXPECTED_HASH SHA256=0bf9ae11a1cae49283ad80143de77358aff4f74cdf42d49effc5ae115f5f11cf)
 file(DOWNLOAD ${dr_libs_url}/dr_wav.h ${dr_libs_dir}/dr_wav.h EXPECTED_HASH SHA256=7c9660d75361ad6175e6217c63a1075c9512445c06bc951197fc479179f76b39)
 
-# The data of the web app (native/tools/export-events.mjs --data) as bytes in the library.
+# The data tables of data/*.json as bytes in the library. They are sources: edited by hand (they were once written from the web app).
 # A byte array, not a string literal: MSVC caps string literals at 16 KB.
 foreach(data grooves sound music collation)
     set(data_file ${CMAKE_CURRENT_SOURCE_DIR}/data/${data}.json)
@@ -96,7 +96,7 @@ if(MSVC)
     set_source_files_properties(src/dr_flac_impl.cpp PROPERTIES COMPILE_OPTIONS /W0)
     set_source_files_properties(src/file_player.cpp PROPERTIES COMPILE_OPTIONS "/bigobj;/W3") # the stretcher is template-heavy and not /W4 clean
 else()
-    # no fused multiply-add: the generator must round like the web app
+    # no fused multiply-add: the generator must round as the frozen references (taken from the web app's) say
     target_compile_options(btg_core PRIVATE -Wall -Wextra -ffp-contract=off)
     set_source_files_properties(src/dr_flac_impl.cpp PROPERTIES COMPILE_OPTIONS -w)
     set_source_files_properties(src/file_player.cpp PROPERTIES COMPILE_OPTIONS -w)
@@ -206,35 +206,15 @@ add_executable(btg_analyze tools/analyze.cpp)
 target_link_libraries(btg_analyze PRIVATE btg_core)
 btg_uses_beats(btg_analyze)
 
-# Generator against the web app in the working tree (src/): Node writes the reference, the test compares.
+# The generator's events against the frozen file: per track the count of the events and a checksum (see tests/test_parity.cpp for how to accept a change).
 add_executable(btg_parity_tests tests/test_parity.cpp)
 target_link_libraries(btg_parity_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME parity COMMAND btg_parity_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/parity.json)
 
-# The logic of the core (sound model, later more) function by function against the web app in the working tree.
+# The logic of the core function by function against the frozen set: per function a file of cases with the checksum of the result (see tests/test_logic.cpp).
 add_executable(btg_logic_tests tests/test_logic.cpp)
 target_link_libraries(btg_logic_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME logic COMMAND btg_logic_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/logic)
+
+# Not for the tests of this folder: the app's ui_imports needs it.
 find_program(NODE node)
-if(NODE)
-    add_test(NAME parity_export COMMAND ${NODE} ${PROJECT_SOURCE_DIR}/tools/export-events.mjs ${PROJECT_BINARY_DIR}/parity)
-    add_test(NAME parity COMMAND btg_parity_tests ${PROJECT_BINARY_DIR}/parity/cases.json)
-    set_tests_properties(parity_export PROPERTIES FIXTURES_SETUP parity_reference)
-    set_tests_properties(parity PROPERTIES FIXTURES_REQUIRED parity_reference)
-    add_test(NAME logic_export COMMAND ${NODE} ${PROJECT_SOURCE_DIR}/tools/export-logic.mjs ${PROJECT_BINARY_DIR}/logic)
-    add_test(NAME logic COMMAND btg_logic_tests ${PROJECT_BINARY_DIR}/logic/logic.json)
-    set_tests_properties(logic_export PROPERTIES FIXTURES_SETUP logic_reference)
-    set_tests_properties(logic PROPERTIES FIXTURES_REQUIRED logic_reference)
-    # sound.json must be what the web app in the working tree exports (native/tools/export-events.mjs --data rewrites it)
-    add_test(NAME sound_data_export COMMAND ${NODE} ${PROJECT_SOURCE_DIR}/tools/export-events.mjs --data-only ${PROJECT_BINARY_DIR}/data-check)
-    add_test(NAME sound_data COMMAND ${CMAKE_COMMAND} -E compare_files --ignore-eol ${PROJECT_BINARY_DIR}/data-check/sound.json ${CMAKE_CURRENT_SOURCE_DIR}/data/sound.json)
-    set_tests_properties(sound_data_export PROPERTIES FIXTURES_SETUP sound_reference)
-    set_tests_properties(sound_data PROPERTIES FIXTURES_REQUIRED sound_reference)
-    # the same for music.json (the tables of the track check)
-    add_test(NAME music_data COMMAND ${CMAKE_COMMAND} -E compare_files --ignore-eol ${PROJECT_BINARY_DIR}/data-check/music.json ${CMAKE_CURRENT_SOURCE_DIR}/data/music.json)
-    set_tests_properties(music_data PROPERTIES FIXTURES_REQUIRED sound_reference)
-    # collation.json follows the ICU of the Node that wrote it (native/tools/collation-data.mjs): another Node's ICU may change it, and then this check says what to do
-    add_test(NAME collation_data COMMAND ${CMAKE_COMMAND} -DNEW=${PROJECT_BINARY_DIR}/data-check/collation.json -DOLD=${CMAKE_CURRENT_SOURCE_DIR}/data/collation.json
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_collation.cmake)
-    set_tests_properties(collation_data PROPERTIES FIXTURES_REQUIRED sound_reference)
-else()
-    message(WARNING "node not found: the parity test against the web app is not registered")
-endif()
