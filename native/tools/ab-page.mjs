@@ -5,9 +5,8 @@
 //                                                         (--no-open leaves the browser closed); runs until stopped
 // Both files of a pair play through Web Audio from one clock (two sources started at the same context time and offset, each
 // through its own gain); A/B is a 50 ms cross-fade of the two gains, which always add up to 1. Two <audio> elements had two clocks.
-// Pairs whose name is in none of the case files (native/tools/sound-cases/*.json) are listed last, as older runs. A folder of ab-quirks.mjs
-// (<name>-mit.wav and <name>-ohne.wav: the core with and without the browser's oddities) gets those labels, a set of the sound before and after a
-// change (<name>-vorher.wav and <name>-nachher.wav, as Task FX's listening set had) its own, and a LIESMICH.txt is shown.
+// Pairs whose name is in none of the case files (native/tools/sound-cases/*.json) are listed last, as older runs. A set of the sound before and
+// after a change (<name>-vorher.wav and <name>-nachher.wav, as Task FX's listening set had) gets its own labels, and a LIESMICH.txt is shown.
 // sound-compare.mjs calls writeAbPage(folder) at the end of every run of cases.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFile, readFileSync, writeFileSync } from 'node:fs';
@@ -21,13 +20,11 @@ const repo = resolve(dirname(here), '../..');
 // Writes <folder>/index.html and <folder>/ab-open.cmd and returns the page's path and the number of pairs; throws when the folder holds no pair.
 export function writeAbPage(folder) {
   const files = new Set(readdirSync(folder));
-  // the set of ab-quirks.mjs holds <name>-mit.wav and <name>-ohne.wav (the core with and without the browser's oddities): its own labels
-  // a set of <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change of the sound, as Task FX's set had) its own; both
-  // kinds list their pairs by layer and bring a LIESMICH.txt
+  // a set of <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change of the sound, as Task FX's set had) has its own
+  // labels, lists its pairs by layer and brings a LIESMICH.txt
   const before = [...files].some((f) => f.endsWith('-vorher.wav'));
-  const quirks = before || [...files].some((f) => f.endsWith('-mit.wav'));
-  const [fileA, fileB] = before ? ['vorher', 'nachher'] : quirks ? ['mit', 'ohne'] : ['web', 'nativ'];
-  const [labelA, labelB] = before ? ['Vorher', 'Nachher'] : quirks ? ['Mit', 'Ohne'] : ['Web', 'Nativ'];
+  const [fileA, fileB] = before ? ['vorher', 'nachher'] : ['web', 'nativ'];
+  const [labelA, labelB] = before ? ['Vorher', 'Nachher'] : ['Web', 'Nativ'];
   const names = [...files].filter((f) => f.endsWith(`-${fileA}.wav`)).map((f) => f.slice(0, -`-${fileA}.wav`.length))
     .filter((n) => /^[\w.-]+$/.test(n) && files.has(`${n}-${fileB}.wav`)).sort();
   if (!names.length) throw new Error(`no pairs <name>-${fileA}.wav / <name>-${fileB}.wav in ${folder}`);
@@ -36,24 +33,23 @@ export function writeAbPage(folder) {
   const current = new Set(existsSync(casesDir)
     ? readdirSync(casesDir).filter((f) => f.endsWith('.json')).flatMap((f) => JSON.parse(readFileSync(join(casesDir, f), 'utf8')).map((c) => c.name))
     : names);
-  const TITLES = { band: 'Ganze Band', drums: 'Schlagzeug', bass: 'Bass', chords: 'Akkorde', pad: 'Pad', lead: 'Lead', percussion: 'Percussion',
-    osz: 'Oszillatoren', puffer: 'Rausch-Schläge und Saiten', beide: 'Beide Schalter, ganze Band' };
+  const TITLES = { band: 'Ganze Band', drums: 'Schlagzeug', bass: 'Bass', chords: 'Akkorde', pad: 'Pad', lead: 'Lead', percussion: 'Percussion' };
   const groups = new Map(Object.values(TITLES).map((title) => [title, []]));
   for (const name of names) {
-    const title = quirks || current.has(name) ? TITLES[name.split('-')[0]] ?? 'Sonstige' : 'Ältere Läufe (nicht mehr in den Fällen)';
+    const title = before || current.has(name) ? TITLES[name.split('-')[0]] ?? 'Sonstige' : 'Ältere Läufe (nicht mehr in den Fällen)';
     if (!groups.has(title)) groups.set(title, []);
     groups.get(title).push(name);
   }
   const list = [...groups].filter(([, items]) => items.length)
     .map(([title, items]) => `<h2>${title}</h2><p>${items.map((n) => `<button class="file" data-name="${n}">${n.replace(/^[a-z]+-/, '') || n}</button>`).join(' ')}</p>`).join('\n');
-  // a LIESMICH.txt in the folder (ab-quirks.mjs writes one) is shown below the files; without one the page is as before
+  // a LIESMICH.txt in the folder (a vorher/nachher set brings one) is shown below the files; without one the page is as before
   const readme = existsSync(join(folder, 'LIESMICH.txt'))
     ? `\n<style>pre.note{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.45 system-ui;margin:6px 0 24px}</style><h2>LIESMICH.txt</h2>`
       + `<pre class="note">${readFileSync(join(folder, 'LIESMICH.txt'), 'utf8').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>` : '';
 
   const page = join(folder, 'index.html');
   // String.raw: the page's script keeps its backslashes; it uses no backticks and no dollar-brace of its own
-  writeFileSync(page, String.raw`<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${before ? 'A/B: vorher und nachher' : quirks ? 'A/B: mit und ohne die Eigenheiten des Browsers' : 'A/B: Web gegen nativ'}</title>
+  writeFileSync(page, String.raw`<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${before ? 'A/B: vorher und nachher' : 'A/B: Web gegen nativ'}</title>
 <style>
 body{font:16px system-ui;max-width:900px;margin:24px auto;padding:0 16px}
 #now{font-size:96px;font-weight:700;margin:8px 0;line-height:1}
@@ -75,7 +71,7 @@ button.file[aria-current=true]{background:#18a2a6;color:#111;border-color:#18a2a
 <p id="msg" role="status"></p>
 <p id="folder" hidden><button id="folder-btn">Ordner mit den Hörproben wählen</button><input id="folder-input" type="file" webkitdirectory hidden>
 <span id="folder-why">Aus einer geöffneten Datei darf die Seite ihre Nachbardateien nicht selbst lesen, deshalb dieser Schritt. Ohne ihn geht es mit ab-open.cmd im selben Ordner (Doppelklick).</span></p>
-<p class="keys">${before ? 'A = der Klang vor der Änderung, B = der Klang danach.' : quirks ? 'A = mit den Eigenheiten des Browsers (der heutige Klang), B = ohne sie.' : 'A = Web-Version, B = nativer Kern.'} Beide Dateien laufen aus einer Uhr im Gleichschritt; Umschalten blendet an derselben Stelle in 50 ms über, die beiden Lautstärken ergeben zusammen immer 1. <span id="time"></span></p>
+<p class="keys">${before ? 'A = der Klang vor der Änderung, B = der Klang danach.' : 'A = Web-Version, B = nativer Kern.'} Beide Dateien laufen aus einer Uhr im Gleichschritt; Umschalten blendet an derselben Stelle in 50 ms über, die beiden Lautstärken ergeben zusammen immer 1. <span id="time"></span></p>
 ${list}${readme}
 <script>
 const $ = (id) => document.getElementById(id);

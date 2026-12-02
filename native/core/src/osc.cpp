@@ -256,11 +256,9 @@ void Oscillator::sync() {
 // group of four frames read from them (141 to 182), then 4 increments added to them and the four wrapped, in float (186 to 188); the frames
 // after the last group of four by ProcessKRateScalar from the double index moved on by k * increment (193 to 195); at the quantum's end the
 // double index moves on by n * increment (oscillator_handler.cc 518 to 522). Rebuilt here lane by lane in float, in that order: an FM
-// carrier integrates the float index's error of its modulator, -69.2 dB with an index in double (Task 20a, round 1). The blocks are
-// Chromium's render quanta on the core's grid (Tones::quantum: the quanta counted from a play's first frame; the web's play() falls on one
-// of its context's, and a jump does not move them): an oscillator that starts `offset` frames into a quantum renders the 128 - offset
-// frames left of it first (Process with a quantum frame offset hands ProcessKRate that many: their groups of four by the lanes, the n mod 4
-// after them by ProcessKRateScalar), then whole quanta; test_synth.cpp holds it bit for bit. Not rebuilt: the a-rate vector kernel
+// carrier integrates the float index's error of its modulator, -69.2 dB with an index in double (Task 20a, round 1). The quanta are blocks
+// of 128 frames counted from the oscillator's own first frame, not Chromium's grid of render quanta (patch.h); a block ends at the stop,
+// its n mod 4 last frames by ProcessKRateScalar. Not rebuilt: the a-rate vector kernel
 // (moving()), whose index is a double already and whose rest is not integrated by anything (the kick's ramp -118.2 dB). An oscillator
 // whose frequency or detune has a timeline or an input stays in moving() for its
 // whole tone, where Chromium goes back to the k-rate kernel once its events lie 1.5 quanta in the past (audio_param_handler.cc
@@ -297,8 +295,7 @@ void Oscillator::constant(float hz, float cents, float* out, int count, long lon
     };
     for (int i = 0; i < count; ++i) {
         if (at_ == block_) { // a block begins: its length (the rest of the quantum the first time, less at the stop), the lanes from the double index
-            block_ = static_cast<int>(std::min<long long>(128 - offset, left - i));
-            offset = 0;
+            block_ = static_cast<int>(std::min<long long>(128, left - i));
             at_ = 0;
             blockIncrement_ = increment;
             for (int m = 0; m < 4; ++m) lanes_[m] = wrap(static_cast<float>(index + static_cast<double>(static_cast<float>(m) * increment)));
@@ -337,12 +334,12 @@ void Oscillator::moving(const float* hz, const float* cents, bool hzMoving, bool
     const unsigned mask = static_cast<unsigned>(w.size - 1);
     const double size = w.size, inverse = 1.0 / w.size;
     double at = index;
-    if (exact && lead > 0 && count > 0) { // the part of a frame before its first frame, at that frame's increment
+    if (lead > 0 && count > 0) { // the part of a frame before its first frame, at that frame's increment
         const float v = hzMoving && centsMoving ? std::exp2(cents[0] * k) * hz[0] : hzMoving ? hz[0] : std::exp2(cents[0] * k);
         at += lead * static_cast<double>(clampToNyquist(v, nyquist) * scale);
         at -= std::floor(at * inverse) * size;
     }
-    lead = 0.0; // the a-rate path: Process's frequency is 0 there, a start between frames moves nothing
+    lead = 0.0;
     for (int i = 0; i < count; ++i) {
         const float v = hzMoving && centsMoving ? std::exp2(cents[i] * k) * hz[i] : hzMoving ? hz[i] : std::exp2(cents[i] * k);
         const float increment = clampToNyquist(v, nyquist) * scale;

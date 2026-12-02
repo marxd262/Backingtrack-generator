@@ -5,20 +5,14 @@
  *                                                       (start_frame_offset, Task 22; UpdateSchedulingInfo, Task 23a)
  *   modules/webaudio/audio_buffer_source_handler.cc    (Copyright 2022 The Chromium Authors): at rate 1 the offset rounded to a frame and the
  *                                                       frames copied (ClampGrainParameters, ProcessFastPath), the loop over the whole
- *                                                       buffer, silence after the end without a loop; a start between frames (Task 23a):
- *                                                       the read index moved by the part of a frame since the start time (RenderFromBuffer)
- *                                                       and the buffer read between its samples (ProcessInterpolatedPath)
+ *                                                       buffer, silence after the end without a loop (a start between frames is not followed:
+ *                                                       RenderFromBuffer and ProcessInterpolatedPath read the buffer between its samples)
  *   modules/webaudio/biquad_filter_handler.cc          (Copyright 2022 The Chromium Authors): the coefficients per frame while a param moves,
  *                                                       once otherwise; the frequency over the Nyquist frequency
  *   platform/audio/stereo_panner.cc                    (Copyright 2014 The Chromium Authors): the gains of a mono input, as float
- *   modules/webaudio/oscillator_handler.cc             (Copyright 2022 The Chromium Authors): the first render quantum of an a-rate
- *                                                       oscillator, the increments from the quantum's first frame (Process); the start
- *                                                       frame and read index of a start between frames (Process, Task 23a); in the
- *                                                       context's first render quantum the a-rate path, which leaves that read index at
- *                                                       0 (Process, Phase 5's fix wave)
- *   modules/webaudio/audio_param_handler.cc            (Copyright 2022 The Chromium Authors): a setValue at time 0 gives a param sample-
- *                                                       accurate values in the context's first render quantum (HasSampleAccurateValues,
- *                                                       Phase 5's fix wave)
+ *   modules/webaudio/oscillator_handler.cc             (Copyright 2022 The Chromium Authors): the start frame and read index of a start
+ *                                                       between frames (Process, Task 23a); not followed: the first render quantum of an
+ *                                                       a-rate oscillator and the k-rate blocks on the quantum grid
  * Each file's head: "Use of this source code is governed by a BSD-style license that can be found in the LICENSE file." That file's text:
  *
  * Redistribution and use in source and binary forms, with or without
@@ -96,17 +90,6 @@ long long frameOf(double frame) { return frame >= 0 ? static_cast<long long>(fra
 long long framesUp(double frames) { return frameOf(std::ceil(std::round(frames * 1024) / 1024)); }
 long long framesNearest(double frames) { return frameOf(std::round(std::round(frames * 1024) / 1024)); }
 
-// The first render quantum of an a-rate oscillator, as Chromium plays it: not the Web Audio specification, Chromium's behaviour
-// (oscillator_handler.cc 739 to 760, Process hands ProcessARate the increments of the whole quantum while the output begins at the
-// oscillator's start). An oscillator whose frequency or detune has a timeline or an input runs, from its start to the end of the quantum
-// it starts in, on the values of the quantum's first frames: `offset` frames behind its params (before the tone's time 0 their intrinsic
-// values, and no input sounds yet). An FM carrier keeps the phase it loses there for its whole tone, so the e-piano's level and colour
-// differ from tone to tone with the tone's place in the quantum (measured in Task 21: one tone's level in 50 ms windows up to 2.25 dB off,
-// two strikes of the same pitch up to 5.4 dB, a track's level 1.0 to 1.8 dB). The core follows it because the web app sounds like that.
-// false takes it out (order() then gives no oscillator the ring, process() hands on nothing); the test hook exactOscillators (patch.h) does
-// that for the oscillators built while it is set.
-constexpr bool CHROMIUM_FIRST_QUANTUM = true;
-
 } // namespace
 
 int SynthTone::add(Kind kind) {
@@ -133,16 +116,11 @@ int SynthTone::osc(const WaveTables& wave, float hz, float cents, double start, 
     node.constant[1] = cents;
     // The start frame and the part of a frame from the start time to it: -start_frame_offset of UpdateSchedulingInfo for a start before its
     // frame; a start within 1/2048 frame after a frame, which TimeToSampleFrame rounds down to it, leaves that frame unwritten (0) and plays
-    // from the next with 1 - start_frame_offset (oscillator_handler.cc 739 to 743). Both are the start rounded up. Except in the offline
-    // context's first render quantum (Tones::firstQuantum): there every oscillator takes Process's a-rate path (setting a param's .value schedules
-    // setValueAtTime at currentTime, 0 there, which gives it sample-accurate values in that quantum: audio_param_handler.cc 1059 to 1073; one
-    // with a timeline takes that path anyway), on which the frequency that moves the read index stays 0 (oscillator_handler.cc 710 to 746).
+    // from the next with 1 - start_frame_offset (oscillator_handler.cc 739 to 743). Both are the start rounded up. The part of a frame moves
+    // the phase wherever the oscillator starts, on the a-rate path and in the render's first quantum too (patch.h).
     node.start = frameOf(std::ceil(start));
     node.stop = framesUp(stop);
-    const bool exact = exactOscillators.load(std::memory_order_relaxed); // the test hook (patch.h): no grid, the lead wherever it starts
-    node.oscillator.exact = exact;
-    node.oscillator.offset = exact ? 0 : static_cast<int>((quantum + node.start) % 128);
-    node.oscillator.lead = node.start < firstQuantum && !exact ? 0.0 : std::max(0.0, static_cast<double>(node.start) - start); // (a NaN start: 0)
+    node.oscillator.lead = std::max(0.0, static_cast<double>(node.start) - start); // (a NaN start: 0)
     end = std::max(end, node.stop);
     return n;
 }
@@ -156,16 +134,15 @@ int SynthTone::buffer(const float* data, int frames, double offset, bool loop, d
     Node& node = nodes_[n];
     node.data = data;
     node.frames = frames;
-    node.read = static_cast<double>(std::min<long long>(framesNearest(offset), frames)); // the offset clamped to the buffer, then to a frame (rate 1)
+    node.read = std::min<long long>(framesNearest(offset), frames); // the offset clamped to the buffer, then to a frame (rate 1)
     if (loop && node.read >= frames) node.read = 0;
     node.loop = loop;
     node.start = framesUp(start);
     node.stop = framesUp(stop);
-    // RenderFromBuffer: a start before its frame reads from that much further on (-start_frame_offset); one rounded down to it does not.
     // Every buffer of a synth tone comes here: the noise of the drums and the percussion, the organ's key clicks, the string voices' tones.
-    // shortcut: with wholeFrameBuffers set (patch.h) a buffer tone is not sub-frame exact, it starts up to a frame late, upgrade: when the
-    // choice falls on "without" and a pitched sample is layered with an oscillator started at the same time
-    if (!wholeFrameBuffers.load(std::memory_order_relaxed)) node.read += std::max(0.0, static_cast<double>(node.start) - start);
+    // shortcut: a buffer tone is not sub-frame exact, it starts up to a frame late from its own first sample (Chromium's RenderFromBuffer reads
+    // it between two samples from the part of a frame since its start time on), upgrade: when a pitched sample is layered with an oscillator
+    // started at the same time and the two are heard apart
     end = std::max(end, node.stop);
     return n;
 }
@@ -259,7 +236,7 @@ bool SynthTone::overflow() const {
 
 // The nodes the output pulls, inputs before the nodes they feed (a param's input before the param's node), and every node's channels: a
 // panner has two, a gain or a biquad the most of its inputs. False for a graph Chromium would not play this way: a cycle, no output, a
-// stereo input into a panner or a param; and for one the core cannot: a second oscillator whose frequency or detune moves.
+// stereo input into a panner or a param.
 bool SynthTone::order() {
     if (out_ < 0) return false;
     uint8_t state[NODES] = {}; // 0 not seen, 1 on the path, 2 done
@@ -284,24 +261,7 @@ bool SynthTone::order() {
         sequence_[sequenceCount_++] = n;
         return true;
     };
-    if (!visit(visit, out_)) return false;
-    // Chromium's first quantum (CHROMIUM_FIRST_QUANTUM) keeps the values of one oscillator whose frequency or detune moves: a tone with a
-    // second one overflows, wherever they start. That one gets the ring when it starts inside a quantum.
-    early_ = -1;
-    int moving = 0;
-    for (int i = 0; i < sequenceCount_ && CHROMIUM_FIRST_QUANTUM; ++i) {
-        const Node& node = nodes_[sequence_[i]];
-        const auto moves = [&](int w) { return node.slot[w] >= 0 && params_[node.slot[w]].hasTimeline(); };
-        if (node.kind != source || node.oscillator.exact || !(moves(0) || moves(1))) continue;
-        if (++moving > 1) return false;
-        const int offset = static_cast<int>((quantum + node.start) % 128);
-        if (offset == 0) continue;
-        early_ = sequence_[i];
-        earlyOffset_ = offset;
-        for (int w = 0; w < 2; ++w) // before the tone's time 0: the timeline's value is the intrinsic one, and nothing sounds into an input
-            if (moves(w)) std::fill(earlyValues_[w], earlyValues_[w] + 128, params_[node.slot[w]].value);
-    }
-    return true;
+    return visit(visit, out_);
 }
 
 void SynthTone::process(int n, int count, Scratch& s) {
@@ -318,15 +278,6 @@ void SynthTone::process(int n, int count, Scratch& s) {
         values[w] = s.values[w];
         moving[w] = true;
     }
-    if (n == early_ && age < node.start + 128 - earlyOffset_) { // the first quantum of an a-rate oscillator (CHROMIUM_FIRST_QUANTUM)
-        const long long first = node.start - earlyOffset_; // the quantum's first frame: its values are kept, then handed on
-        for (int w = 0; w < 2; ++w) {
-            if (!moving[w]) continue;
-            float* v = s.values[w];
-            for (int i = 0; i < count; ++i) if (age + i >= first && age + i < first + 128) earlyValues_[w][age + i - first] = v[i];
-            for (int i = 0; i < count; ++i) if (age + i >= node.start && age + i < node.start + 128 - earlyOffset_) v[i] = earlyValues_[w][age + i - node.start];
-        }
-    }
     if (node.kind == source || node.kind == buffered) { // silent outside [start, stop)
         const int from = static_cast<int>(std::clamp(node.start - age, 0LL, static_cast<long long>(count)));
         const int to = static_cast<int>(std::clamp(node.stop - age, static_cast<long long>(from), static_cast<long long>(count)));
@@ -336,20 +287,11 @@ void SynthTone::process(int n, int count, Scratch& s) {
             if (!moving[0] && !moving[1]) node.oscillator.constant(*values[0], *values[1], out[0] + from, to - from, node.stop - (age + from));
             else node.oscillator.moving(moving[0] ? values[0] + from : values[0], moving[1] ? values[1] + from : values[1], moving[0], moving[1], out[0] + from, to - from);
         }
-        // rate 1: on a whole read index the buffer's frames (ProcessFastPath), between two ProcessInterpolatedPath's linear interpolation in
-        // double, the second sample across the loop's end its first frame, at the end without a loop the last one (extrapolated from the two
-        // last); the index moves on by 1.0 and keeps its part of a frame (a quantum takes the fast path exactly when that part is 0)
+        // rate 1: the buffer's frames (ProcessFastPath), the index a whole frame; at the end without a loop silence
         for (int i = from; node.kind == buffered && i < to; ++i) {
-            if (node.read >= node.frames) { out[0][i] = 0.0f; continue; } // the end without a loop
-            const auto k = static_cast<long long>(node.read);
-            const double f = node.read - static_cast<double>(k);
-            if (f == 0) out[0][i] = node.data[k];
-            else {
-                const long long k2 = k + 1 < node.frames ? k + 1 : node.loop ? static_cast<long long>(node.read + 1.0 - node.frames) : k;
-                const double s1 = node.data[k == k2 && k >= 1 ? k - 1 : k], s2 = node.data[k2];
-                out[0][i] = static_cast<float>(k == k2 && k >= 1 ? s2 + (s2 - s1) * f : (1.0 - f) * s1 + f * s2);
-            }
-            node.read += 1.0;
+            if (node.read >= node.frames) { out[0][i] = 0.0f; continue; }
+            out[0][i] = node.data[node.read];
+            ++node.read;
             if (node.read >= node.frames && node.loop) node.read -= node.frames;
         }
         return;
@@ -434,7 +376,6 @@ SynthTone& Tones::startSynth(Engine::Layer layer, double delay, uint64_t voice, 
     tone->releaseSeconds = releaseSeconds;
     tone->basic = basic;
     tone->quantum = (quantum + tone->delay) % 128;
-    tone->firstQuantum = std::max(0, firstQuantum - tone->delay);
     return *tone;
 }
 

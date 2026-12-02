@@ -162,10 +162,9 @@ int main() {
     }
     {
         // A tone whose time 0 lies a quarter frame after its frame 0 (Task 23a, SynthTone::late): a buffer started at time 0 plays from frame
-        // 1, read from 0.75 on (RenderFromBuffer: the part of a frame since its start time), between its samples (ProcessInterpolatedPath):
-        // (1 - f) x[k] + f x[k + 1]. At its last frame without a loop extrapolated from the two last, x[7] + (x[7] - x[6]) f, then silent;
-        // with the loop the second sample there is the first frame and the index wraps keeping its part. A gain's event at 2 takes effect at
-        // frame 3 (ceil(2.25)), its intrinsic 2 before. Each value is exact in float.
+        // 1 (the start rounded up), from its own first sample on, never between two (patch.h: Chromium reads it from 0.75 on). The last
+        // frame without a loop is x[7], then silence; with the loop the index wraps to x[0]. The source stops at frame 13 (ceil(12.25)). A
+        // gain's event at 2 takes effect at frame 3 (ceil(2.25)), its intrinsic 2 before. Each value is exact in float.
         const float squares[8] = { 0, 1, 4, 9, 16, 25, 36, 49 };
         for (const bool loop : { false, true }) {
             SynthTone t;
@@ -179,8 +178,8 @@ int main() {
             std::vector<float> l(16), r(16);
             t.render(l.data(), r.data(), 16, *scratch);
             std::printf("a buffer a quarter frame late%s: %g %g %g %g ... frame 8 %g, frame 9 %g\n", loop ? ", looped" : "", l[0], l[1], l[2], l[3], l[8], l[9]);
-            CHECK(!t.overflow() && l[0] == 0.0f && l[1] == 1.5f && l[2] == 6.5f && l[3] == 7.75f && l[7] == 45.75f
-                  && l[8] == (loop ? 12.25f : 58.75f) && l[9] == (loop ? 0.75f : 0.0f) && l[12] == (loop ? 14.25f : 0.0f) && l[13] == 0.0f);
+            CHECK(!t.overflow() && l[0] == 0.0f && l[1] == 0.0f && l[2] == 2.0f && l[3] == 4.0f && l[7] == 36.0f
+                  && l[8] == 49.0f && l[9] == 0.0f && l[10] == (loop ? 1.0f : 0.0f) && l[12] == (loop ? 9.0f : 0.0f) && l[13] == 0.0f);
         }
     }
     {
@@ -188,21 +187,20 @@ int main() {
         // Chromium leaves that frame unwritten and plays from the next with 1 - start_frame_offset (oscillator_handler.cc 739 to 743), as a
         // start rounded up. A cosine (a custom wave: the basic waves are sums of sines, 0 at phase 0) 1/4096 of a frame late: frame 0 is
         // exactly 0, and from frame 1 on it is, bit for bit, the oscillator of a tone that starts it at 1 + 1/4096 (its frame 2, the same
-        // part 1 - 1/4096, its quantum one frame earlier so that its render quanta fall on the same frames), one frame later.
+        // part 1 - 1/4096), one frame later.
         const float real[2] = { 0.0f, 1.0f }, imag[2] = { 0.0f, 0.0f };
         const auto cosine = customWave(real, imag, 2, sr, false);
-        const auto play = [&](double late, int quantum, double start) {
+        const auto play = [&](double late, double start) {
             SynthTone t;
             t.active = true;
             t.basic = &basicWaves(sr);
             t.late = late;
-            t.quantum = quantum;
             t.output(t.osc(*cosine, 440.0f, 0.0f, start, 1000));
             std::vector<float> l(256), r(256);
             t.render(l.data(), r.data(), 256, *scratch);
             return l;
         };
-        const std::vector<float> late = play(1.0 / 4096, 0, 0), later = play(0.0, 127, 1 + 1.0 / 4096);
+        const std::vector<float> late = play(1.0 / 4096, 0), later = play(0.0, 1 + 1.0 / 4096);
         bool shifted = true;
         for (int i = 0; i + 1 < 256; ++i) shifted = shifted && late[i] == later[i + 1];
         std::printf("a cosine 1/4096 of a frame late: frame 0 %g, frame 1 %.6f, one frame later's %s\n", late[0], late[1], shifted ? "the same" : "NOT THE SAME");
@@ -271,13 +269,12 @@ int main() {
         std::printf("chunks of %d frames: %s the render in chunks of 256\n", chunk, same ? "bit-identical to" : "DIFFERENT from");
         CHECK(same);
     }
-    // The tone's place in its render quantum (Chromium's quanta on the core's grid): at 45 every oscillator starts inside a quantum (the
-    // carrier, a-rate, at 1045: 21 frames in, its first quantum on the values of the quantum's first frames; the others at 45: their k-rate
-    // blocks of 83 frames, then 128). Cut into calls of 1, 7, 128 and 1000 frames: bit for bit the render in calls of 256, and not the
-    // render at place 0. At place 0 with the carrier at 1024 (every oscillator on a quantum's first frame) the bits are those of the code
-    // before the grid (Task 20a; the hash taken from it before the change).
+    // The tone's place in its render quantum reaches its params' quanta only (a setTarget's convergence test, which this tone's never gets
+    // to), not its oscillators (patch.h: no grid): at place 45 the render is that at place 0, and cut into calls of 1, 7, 128 and 1000
+    // frames bit for bit the render in calls of 256. With the carrier at 1024 the bits are those of the code before the grid (Task 20a;
+    // the hash taken from it before the change).
     const std::vector<float> placed = chunked(256, 1000, 45);
-    CHECK(placed != whole);
+    CHECK(placed == whole);
     for (const int chunk : { 1, 7, 128, 1000 }) {
         const bool same = chunked(chunk, 1000, 45) == placed;
         std::printf("at place 45, chunks of %d frames: %s the render in chunks of 256\n", chunk, same ? "bit-identical to" : "DIFFERENT from");
@@ -293,27 +290,8 @@ int main() {
         std::printf("on the grid: hash %08x (before the grid: 1eaff96c)\n", hash);
         CHECK(hash == 0x1eaff96cu);
     }
-    // The k-rate kernel's blocks on the grid (osc.cpp, Oscillator::constant): an oscillator 45 frames into its quantum renders the 83 frames
-    // left of it as its first block, then whole quanta. So, in one call, it is bit for bit an oscillator at offset 0 whose first call ends
-    // its block after 83 frames (`left` 83, as a stop inside the quantum does), for the sine, square and sawtooth at 440 Hz. And the offset
-    // comes from the tone's place: a tone at place 45 with the oscillator at its time 0 is, 45 frames later, a tone at place 0 whose
-    // oscillator starts at 45, and not one at place 0 with the oscillator at 0. Red with the grid taken out (constant() ignoring the
-    // offset: the identity; SynthTone::osc not setting it: the tones).
-    for (const Wave w : { Wave::sine, Wave::square, Wave::sawtooth }) {
-        const int n = 2000;
-        const long long never = 1LL << 40;
-        std::vector<float> placed45(n), cut(n);
-        Oscillator a, b;
-        a.wave = b.wave = &waves.wave[static_cast<int>(w)];
-        a.offset = 45;
-        a.constant(440.0f, 0.0f, placed45.data(), n, never);
-        b.constant(440.0f, 0.0f, cut.data(), 83, 83);
-        b.constant(440.0f, 0.0f, cut.data() + 83, n - 83, never);
-        int differ = 0;
-        for (int i = 0; i < n; ++i) differ += placed45[i] != cut[i];
-        std::printf("k-rate grid, wave %d: offset 45 against a first block of 83, %d of %d frames differ\n", static_cast<int>(w), differ, n);
-        CHECK(differ == 0);
-    }
+    // The k-rate kernel's blocks are counted from the oscillator's own first frame, on no grid of render quanta (patch.h): a tone at place 45
+    // with the oscillator at its time 0 is the tone at place 0, and, 45 frames later, a tone at place 0 whose oscillator starts at 45.
     {
         const auto tone = [&](int place, double start) {
             SynthTone t;
@@ -329,7 +307,7 @@ int main() {
         const bool shifted = std::equal(atPlace.begin(), atPlace.begin() + 2000, later.begin() + 45);
         const bool own = std::equal(atPlace.begin(), atPlace.begin() + 2000, atZero.begin());
         std::printf("k-rate grid, tones: place 45 %s the oscillator at 45 of place 0, %s the one at 0\n", shifted ? "equals" : "DIFFERS FROM", own ? "EQUALS" : "differs from");
-        CHECK(shifted && !own);
+        CHECK(shifted && own);
     }
     // A stop of infinity (the web's "no stop"): the tone plays on and does not end by itself
     {
@@ -439,8 +417,8 @@ int main() {
         CHECK(!events.overflow());
         e.setValueAtTime(1.0f, EVENTS);
         CHECK(events.overflow());
-        // Chromium's first quantum keeps the values of one oscillator per tone whose frequency or detune moves: a tone with two overflows (it
-        // is silent, never wrong) by its shape, also with both on a quantum's first frame (where nothing is kept); one alone plays.
+        // Oscillators whose frequency moves play, one or two in a tone, wherever they start (patch.h: no first quantum of an a-rate oscillator
+        // keeps their values, so no limit of one per tone).
         const auto ramps = [&](std::initializer_list<double> starts) {
             SynthTone t;
             t.active = true;
@@ -456,7 +434,7 @@ int main() {
             t.render(l.data(), r.data(), 256, *scratch);
             return std::make_pair(t.overflow(), std::any_of(l.begin(), l.end(), [](float x) { return x != 0.0f; }));
         };
-        CHECK(ramps({ 0.0, 128.0 }) == std::make_pair(true, false) && ramps({ 10.0 }) == std::make_pair(false, true));
+        CHECK(ramps({ 0.0, 128.0 }) == std::make_pair(false, true) && ramps({ 10.0 }) == std::make_pair(false, true));
     }
 
     // Timing, not asserted: ns per frame of one tone, rendered in chunks of 256 for 10 s of audio (the tone alone, its output added)

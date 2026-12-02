@@ -12,24 +12,18 @@
 #include "voices/organ_chain.h"
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <vector>
 
 namespace btg::detail {
 
-// Test hooks for one decision, not behaviour: the user hears the core with and without two ways Chromium starts a source inside its render
-// quanta (the listening set of native/tools/ab-quirks.cmd) and decides before Phase 9, when the web app stops being the reference. After
-// that they are removed, or the chosen one becomes the behaviour. Both false by default (the app, every tool but btg_render's and btg_fx's
-// --without): the web app's sound. Set on the control side before a render; read where a tone's graph is built.
-//   exactOscillators: an oscillator starts at its time to the part of a frame, its phase advanced by that part, whatever its frequency does
-//     and wherever in a render it starts: no first quantum of an a-rate oscillator (patch.cpp CHROMIUM_FIRST_QUANTUM), no k-rate blocks on
-//     the grid of render quanta, and the advance on the a-rate path and in the context's first render quantum too (SynthTone::osc).
-//   wholeFrameBuffers: a buffer source starts on its frame (its time rounded up), from its own first sample, never read between two
-//     (SynthTone::buffer).
-inline std::atomic<bool> exactOscillators { false }, wholeFrameBuffers { false };
-static_assert(std::atomic<bool>::is_always_lock_free, "the audio thread reads them");
+// Where a tone differs from Chromium's Web Audio (the user chose it on 2026-11-28 after listening to both):
+//   an oscillator starts at its time to the part of a frame, its phase advanced by that part, whatever its frequency does and wherever in a
+//   render it starts: Chromium keeps a-rate oscillators on the render quantum's values in the first quantum of an oscillator and runs k-rate
+//   ones in blocks on the 128-frame grid, the core does neither (SynthTone::osc);
+//   a buffer source starts on its frame (its time rounded up), from its own first sample: Chromium reads it between two samples from that
+//   much further on (SynthTone::buffer).
 
 constexpr int NODES = 16, PARAMS = 6; // the pad's tone has 16 nodes; the e-piano's takes 5 params (amp, carrier, depth, bell, tremolo)
 // The most frames one render() takes: the engine's chunk (engine.cpp CHUNK, which asserts that the two are equal).
@@ -52,7 +46,6 @@ struct SynthTone {
     long long age = 0, end = 0; // frames since frame 0; the last source's stop: inactive one chunk (SYNTH_FRAMES) after it
     const BasicWaves* basic = nullptr; // the basic waves at the engine's rate, for osc(Wave, ...)
     int quantum = 0;            // the place of frame 0 in its render quantum (Tones::startSynth); set before the graph is built
-    int firstQuantum = 0;       // frames of the play's first render quantum from frame 0 on (Tones::firstQuantum); set before the graph is built
     double late = 0.0;          // [0, 1): the tone's time 0 lies this part of a frame after frame 0 (Tones::startSynth); set before the graph is
                                 // built, every time the calls below take (sources' starts and stops, every param's events) is that much later
     std::shared_ptr<const void> hold; // what its buffer's data lives in (a string voice's buffers: Voice::held); the engine drops it once the
@@ -93,7 +86,7 @@ private:
         Oscillator oscillator;
         const float* data = nullptr;   // buffer
         int frames = 0;
-        double read = 0.0;             // the read index: a whole frame, or between two after a start between frames
+        long long read = 0;            // the read index, a whole frame
         bool loop = false;
         Biquad state[2];               // biquad: coefficients and the state per channel
         float hz = 0.0f, q = 0.0f;     // the values the coefficients are for (NaN: none yet)
@@ -109,11 +102,6 @@ private:
     bool overflow_ = false, ordered_ = false;
     double releaseGain_ = 1, releaseMul_ = 1;
     long long releaseLeft_ = -1;
-    // Chromium's first quantum of an a-rate oscillator (patch.cpp, CHROMIUM_FIRST_QUANTUM): the one oscillator of the tone that needs it
-    // (-1 none), its place in that quantum, and its frequency's and detune's values from the quantum's first frame on. A second one
-    // overflows the tone.
-    int early_ = -1, earlyOffset_ = 0;
-    float earlyValues_[2][128] = {};
 };
 
 // The pool of tones of all layers: the sample tones and, as many, the synth tones (phase-5-design.md 3).
@@ -125,8 +113,6 @@ struct Tones {
     double sr = 48000.0;
     const BasicWaves* basic = nullptr; // the basic waves at sr (Engine::prepare); every synth tone gets them
     int quantum = 0;                   // the place of the chunk's first frame in its render quantum: frames since the play began, mod 128
-    int firstQuantum = 0;              // frames of the play's first render quantum from the chunk's first frame on (128 at the play's first
-                                       // frame, 0 from its 128th on), the offline context's first quantum (SynthTone::osc)
     double late = 0.0;                 // the part of a frame from the frame a voice's play() gets to the event's time (the engine sets it,
                                        // a part below 1/2048 as 0: engine.cpp lateOf)
     uint8_t gen[Engine::layerCount] = {}; // per layer, the generation of its chains (0 or 1) a tone started now rings through (engine.cpp)

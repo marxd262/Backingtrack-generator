@@ -3438,8 +3438,8 @@ int main(int argc, char** argv) {
             // its own expression ((beat - from) / step). The fixture's drums alone on the synth kit, played from a closed hat (then a kick) that
             // no other drum event lies within 5 ms before or 0.1 s after: the play starts at the hit's beat as the engine computes it (t times
             // bpm / 60) less part * step (step = bpm / 60 / rate, the transport's), so the hit lies `part` after the play's first frame: 0.5
-            // (to about 1e-11), or exactly 0; 96 ms rendered in blocks of 256 (one chunk each). The hat half a frame late is quieter by at least
-            // 3 dB (the bar from Task 23's 4.40 dB, Chromium's linear interpolation of the noise): red when the engine hands no part (0 dB).
+            // (to about 1e-11), or exactly 0; 96 ms rendered in blocks of 256 (one chunk each). A buffer starts on its frame (patch.h), so the hat
+            // half a frame late is the one on a frame, a frame later: the same level, but for that one frame of the 4608 rendered (under 0.01 dB).
             {
                 const auto events = btg::buildEvents(kitOnly);
                 const auto alone = [&](const char* name) { // the first such hit (none: an event that is not a hit)
@@ -3466,7 +3466,7 @@ int main(int argc, char** argv) {
                 const btg::Event hat = alone("hat");
                 const double half = at(hat, 0.5, DRY).rms, on = at(hat, 0.0, DRY).rms, db = 20 * std::log10(half / on);
                 std::printf("synth kit, a closed hat half a frame late against one on a frame (beat %.4f): %+.2f dB (rms %.3e, %.3e)\n", hat.t * 100 / 60, db, half, on);
-                CHECK(hat.type == btg::Event::Type::hit && on > 1e-4 && db <= -3);
+                CHECK(hat.type == btg::Event::Type::hit && on > 1e-4 && std::abs(db) < 0.01);
                 // The kick with its click (kickPunch 1): half a frame late it differs from the one on a frame, and it is what the voice alone
                 // renders with the same frame and part (btg_fx voice's way: makeVoice, Tones::late 0.5, the hit at frame 0 in quantum 0, chunks
                 // of 256), up to one gain (the layer's fader, trim and the master gain; the shelf at 0 dB, limiter off): within 1e-5 of the peak,

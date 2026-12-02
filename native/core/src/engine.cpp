@@ -700,7 +700,6 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     // schedule nothing (other standing blocks, as a render's tail or a test's, are handled as before).
     if (block.playing && (!m.wasPlaying || restarted)) { // the web builds its voices (and its delay, with the time of the tempo) anew at every play()
         m.tones.quantum = 0; // the render quanta are counted from a play's first frame (the web's play() falls on one; a jump does not move them)
-        m.tones.firstQuantum = 128; // and the first is the offline context's first (a live play's lead keeps its tones out of it)
         m.restart(true);
         m.echoAtOnce = true;
         m.fxAtOnce = true;
@@ -871,7 +870,6 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             else if (c.orphan) c.live = false;
         }
         m.tones.quantum = (m.tones.quantum + count) % 128;
-        m.tones.firstQuantum = std::max(0, m.tones.firstQuantum - count);
         // The distortion chains hear the sum of the layer's tones, before mute, fader and trim (synth.js: voice -> fx.input), the modulation
         // chains what comes out of them: in one channel, the right one then taking the left until the chorus makes two of it, or in two where
         // the voice feeds two (Voice::stereo). Each generation hears the tones started under it. The current one runs while playing, as the
