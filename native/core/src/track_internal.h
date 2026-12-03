@@ -85,7 +85,7 @@ Json diatonicChordsOf(const Json& key);
 std::string chordShort(const Json& chord);
 
 // What harmony.cpp and form_roll.cpp take from the helpers of track.cpp; each answers as the JavaScript's does.
-const Json& musicTable();                            // native/core/data/music.json, parsed once (the tables of the web app, written by export-events.mjs --data)
+const Json& musicTable();                            // native/core/data/music.json, parsed once (the tables of the web app; the file is the source now, export-events.mjs wrote it at the tag web-final)
 int noteToPcOf(const Json& name);                    // music.js noteToPc (generator_internal.h has a lenient one of its own); throws std::invalid_argument for what is no note name
 bool isValidKeyValue(const Json& key);               // music.js isValidKey
 const char* const* spelledNames(const Json& key);    // music.js spelling: the twelve names of the key's spelling; throws like diatonicChords

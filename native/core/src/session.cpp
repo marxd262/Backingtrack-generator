@@ -2,7 +2,7 @@
 // section 4) plus `touched` of app.js, `selected` of form-strip.js (selectedPart), the web's `errors`, what the profile window holds (`profiles`: selection, open
 // folders, message), `resumed` and `legacy`; the tree, what "undo" keeps and the last session are held beside it (Session::Memory). The functions below are state.js's and
 // the handlers' with their names, line by line, on that object.
-// native/core/tests/test_logic.cpp (function `session`) plays the sequences of native/tools/export-logic.mjs against native/tools/session-reference.mjs.
+// native/core/tests/test_logic.cpp (function `session`) plays the frozen sequences (golden/logic/session.json), which native/tools/export-logic.mjs wrote from native/tools/session-reference.mjs at the tag web-final.
 #include "btg/session.h"
 
 #include "btg/analysis.h"
@@ -98,7 +98,7 @@ Json tuningOf(const Json& organ, const Json& tuned) {
     return out;
 }
 
-// ---------- what the controls can send (session-reference.mjs: int, oneOf, isDraw, isFrom) ----------
+// ---------- what the controls can send (session-reference.mjs at the tag web-final: int, oneOf, isDraw, isFrom) ----------
 
 const Json& field(const Json& a, const char* name) { return detail::orNull(detail::member(a, name)); } // null for a field the action does not have (the web's undefined)
 bool isNullField(const Json& a, const char* name) { const auto it = a.find(name); return it != a.end() && it->is_null(); } // `=== null`: given as null, not missing
@@ -390,7 +390,7 @@ LoadedTree loadProfiles(const Stored& stored) {
 constexpr const char* DAMAGED_NAME = "profiles.damaged.json";
 constexpr const char* NEWER_NAME = "profiles.newer.json";
 
-// ---------- the handlers (app.js and the panels; session-reference.mjs names their lines) ----------
+// ---------- the handlers (app.js and the panels; session-reference.mjs at the tag web-final names their lines) ----------
 
 // What a step writes, held until the whole action is done (Session::apply writes it then, in order): the functions of profiles.h write through a Storage
 struct Pending : Storage {
@@ -676,7 +676,7 @@ const std::map<std::string, Handler>& handlers() {
     return table;
 }
 
-// ---------- the profile window (profiles.js) and the last session (app.js); session-reference.mjs names their lines ----------
+// ---------- the profile window (profiles.js) and the last session (app.js); session-reference.mjs at the tag web-final names their lines ----------
 
 // a message is the web's translation key with its parameters (PROTOKOLL.md section 3)
 Json msg(const std::string& key, Json params = Json::object()) { return Json::object({ { "key", key }, { "params", std::move(params) } }); }
@@ -1560,7 +1560,7 @@ std::string chordDisplays(const std::string& requestJson) {
     } catch (...) { return ""; }
 }
 
-// ---------- the page of the user's own songs (PROTOKOLL.md section 4c): native/app/ui/track.js up to Task 32f, as session-reference.mjs trackView copies it ----------
+// ---------- the page of the user's own songs (PROTOKOLL.md section 4c): native/app/ui/track.js up to Task 32f, as session-reference.mjs trackView (at the tag web-final) copied it ----------
 namespace {
 
 using Key = std::optional<std::string>; // a bar's main chord; none (the page's undefined) for a bar without beats
@@ -1725,7 +1725,7 @@ Counted gridOf(const Json& a, const Json& fix) {
     return { std::move(beats), std::move(bars) };
 }
 
-// PROTOKOLL.md section 4c, as session-reference.mjs validView: the request as the page builds it from the analysis the app gives and the corrections it holds. A name that
+// PROTOKOLL.md section 4c, as session-reference.mjs validView (at the tag web-final) had it: the request as the page builds it from the analysis the app gives and the corrections it holds. A name that
 // every object of JavaScript has as a property (`toString`, `__proto__`) is none: the page counted the chords by name in an object, where such a name reads the object's own
 bool isWhole(const Json& v) { return v.is_number() && std::isfinite(v.get<double>()) && std::floor(v.get<double>()) == v.get<double>(); }
 bool isChordName(const Json& v) { return v.is_string() && !detail::isObjectPrototypeNameOf(v.get_ref<const std::string&>()); }
@@ -1819,7 +1819,7 @@ Derived derive(const Json& a, double length, const Json& fix) {
 }
 
 // PROTOKOLL.md section 4c: what native/app/ui/track.js derived (derive above) and read of it at the playhead (draw, 423-445) and in the lane, line by line on the request;
-// session-reference.mjs trackView holds the page's lines. On the request as read: trackView, and Corrections for the song it holds
+// session-reference.mjs trackView (at the tag web-final) held the page's lines. On the request as read: trackView, and Corrections for the song it holds
 std::string viewOf(const Json& r) {
     try {
         if (!validView(r)) return "";
@@ -1886,7 +1886,7 @@ std::string trackView(const std::string& requestJson) {
     try { return viewOf(detail::parsedText(requestJson)); } catch (...) { return ""; }
 }
 
-// ---------- the corrections of the page for the user's own songs (PROTOKOLL.md section 4d): native/app/ui/track.js at a689249, as session-reference.mjs corrections copies it ----------
+// ---------- the corrections of the page for the user's own songs (PROTOKOLL.md section 4d): native/app/ui/track.js at a689249, as session-reference.mjs corrections (at the tag web-final) copied it ----------
 namespace {
 
 constexpr const char* TRACKS_NAME = "tracks.json";

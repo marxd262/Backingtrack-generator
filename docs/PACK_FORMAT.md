@@ -1,10 +1,10 @@
 # Sample-Packs: Format und Wiedergabe
 
-Stand 2026-11-16 (Branch `feat/samples`, Tag `port-base`). Dieses Dokument beschreibt die Sample-Packs der App so, dass eine native Umsetzung (JUCE) sie ohne den JavaScript-Code lesen und gleich abspielen kann. Maßgeblich ist der Code: Laden `src/audio/voices/sampler.js` (`loadPack`, `buffersFor`, `playNote`), Zonenwahl `sample-zones.js`, Töne `sample.js`, Schläge `sample-hits.js`, Pack je Stimme `pack-id.js`, Feinwerte `tunables.js`. Wo dieses Dokument und der Code abweichen, gilt der Code.
+Stand 2026-11-16 (Branch `feat/samples`, Tag `port-base`). Dieses Dokument beschreibt die Sample-Packs der App so, dass eine native Umsetzung (JUCE) sie ohne den JavaScript-Code lesen und gleich abspielen kann. Maßgeblich ist der Code der nativen App: Laden `native/core/src/pack.cpp` (`loadPack`, `loadPackFiles`); Abspielen einer Note `native/core/src/sampler.cpp` und `sampler.h` (die Stelle zu `playNote`, die Struktur `Note`); Zonenwahl dort in `pickZones`; Töne (Bass, Akkorde, Pad, Lead) in `sampler.cpp` bei „sampleVoice“; Schläge bei „sampleHitVoice“; Pack je Stimme (`packs`), Tasten der Schläge (`hitKeys`), Feinwerte (`tunables`) und Lage der Schläge (`kitPan`) in `native/core/data/sound.json` (gelesen von `native/core/src/sound_data.cpp`); das Register der Stimmen in `native/core/data/music.json` (`voices`, `movedVoices`); der Grundschlag fehlender Schläge (`DRUM_FALLBACK`) in `sampler.cpp`. Wo dieses Dokument und der Code abweichen, gilt der Code. Die JavaScript-Fassung, nach der das gebaut wurde (`src/audio/voices/sampler.js`, `sample-zones.js`, `sample.js`, `sample-hits.js`, `pack-id.js`, `tunables.js`, `src/core/voices.js`), steht am Tag `web-final`.
 
 ## 1. Dateien
 
-Alle Packs liegen in `src/assets/samples/`. Ein Pack heißt nach seiner Pack-ID (`<schicht>-<name>`, z. B. `bass-finger`, `drums-naked`).
+Alle Packs liegen in `native/assets/samples/`. Ein Pack heißt nach seiner Pack-ID (`<schicht>-<name>`, z. B. `bass-finger`, `drums-naked`).
 
 | Format | Dateien | Audio |
 |---|---|---|
@@ -13,11 +13,11 @@ Alle Packs liegen in `src/assets/samples/`. Ein Pack heißt nach seiner Pack-ID 
 
 Erkennen: `meta.version === 2` ist Format 2, fehlt das Feld, ist es Format 1. Der Hash im FLAC-Namen (10 Hex-Zeichen aus SHA-256 des Inhalts) macht die Datei unveränderlich; ein neu gebautes Pack bekommt einen neuen Namen.
 
-Lizenzdateien: Format 2 `LICENSE-<id>.md` je Pack (Kopf mit Urheber, Quelle, Lizenz, Änderungen; dahinter der Lizenztext der Library). Format 1: `LICENSE-MuseScore_General.md` (alle MuseScore-Packs) und `LICENSE-Freepats-FSBS.md` (`chords-freepats`, `chords-freepatsjazz`). Übersicht: `CREDITS.md` im Repo-Stamm und die Seite `src/ui/credits.html`. CC-BY verlangt die Namensnennung auch in der nativen App.
+Lizenzdateien: Format 2 `LICENSE-<id>.md` je Pack (Kopf mit Urheber, Quelle, Lizenz, Änderungen; dahinter der Lizenztext der Library). Format 1: `LICENSE-MuseScore_General.md` (alle MuseScore-Packs) und `LICENSE-Freepats-FSBS.md` (`chords-freepats`, `chords-freepatsjazz`). Übersicht: `CREDITS.md` im Repo-Stamm und die Seite `native/app/ui/credits.html`. CC-BY verlangt die Namensnennung auch in der nativen App.
 
 ## 2. Welche Stimme spielt welches Pack
 
-Stimmen heißen `<schicht>/<stimme>/<variante>` (Register `src/core/voices.js`). Sample-Stimmen haben die Stimme `sample`; ihr Pack ist `<schicht>-<variante>`, außer in dieser Tabelle (`pack-id.js`, `SHARED`):
+Stimmen heißen `<schicht>/<stimme>/<variante>` (Register: `voices` in `native/core/data/music.json`). Sample-Stimmen haben die Stimme `sample`; ihr Pack ist `<schicht>-<variante>`, außer in dieser Tabelle (`packs` in `native/core/data/sound.json` führt jede Sample-Stimme mit ihrem Pack):
 
 | Stimme | Pack | Bemerkung |
 |---|---|---|
@@ -91,28 +91,28 @@ Fehlende Felder haben keine Wirkung (Format 1 kennt die Format-2-Felder nicht).
 - **Hüllkurve:** linear von 0 auf `peak` in `max(attack, 3 ms)`, halten `hold`, exponentiell auf `peak · 10^(−sustainDb/20)` in `decay`; am Notenende exponentiell auf 0 in `release`, begrenzt auf 0,04 bis 2 s. Kurze Artikulationen (`staccato`, `choke`, `chuck`) klingen in `stopTime` aus (Standard 0,03 s), `ring` in 2 s. Alle Zeiten der Hüllkurve mal `timeScale` (Klangregler „Länge“/„Einsatz“).
 - **Schleife:** nur Format 1 mit `loop: true` und ohne `oneShot`.
 - **Release-Sample** (Format 2, nur wenn der Feinwert `release` der Stimme > 0): zur Zeit `t + dur` eine Release-Zone derselben Taste und Stufe (Round-Robin wie oben), ganz abgespielt, Pegel `gain · release · 10^(−rtDecay · dur / 20)`.
-- **Gerechnete Artikulationen**, wenn das Pack keine `art`-Zone hat (Slides, Bend, Vibrato, Hammer-on, Dead Note, Palm Mute …): `playNote` in `sampler.js`, Kommentar dort. Hat das Pack eine `art`-Zone, spielt sie ohne die gerechnete Variante (der Vorlauf eines Slides bleibt).
+- **Gerechnete Artikulationen**, wenn das Pack keine `art`-Zone hat (Slides, Bend, Vibrato, Hammer-on, Dead Note, Palm Mute …): in `native/core/src/sampler.cpp` bei „playNote“, Kommentar dort (die JavaScript-Vorlage `sampler.js`: Tag `web-final`). Hat das Pack eine `art`-Zone, spielt sie ohne die gerechnete Variante (der Vorlauf eines Slides bleibt).
 
 ## 6. Schläge (Schlagzeug, Percussion)
 
-- Taste je Schlagname: Format 2 aus `meta.keys`; Format 1 aus der GM-Tabelle `HIT_KEYS` (`sample-hits.js`), beim Kit Rimshot ist die Snare Taste 37. Beim Format 2 übersetzt die Stimme eine abweichende GM-Taste der Variante auf den Schlagnamen, der in GM auf dieser Taste liegt (Rimshot: `snare` spielt `sideStick`).
-- Fehlt ein Name im Pack, gilt der Grundschlag (`DRUM_FALLBACK` in `src/core/event-helpers.js`: `sideStick`, `rimshot` → `snare`; `ride`, `rideBell`, `hatPedal` → `hat`; `hatHalf` → `openHat`, nach 0,1 s abgewürgt).
+- Taste je Schlagname: Format 2 aus `meta.keys`; Format 1 aus der GM-Tabelle `hitKeys` in `native/core/data/sound.json`, beim Kit Rimshot ist die Snare Taste 37. Beim Format 2 übersetzt die Stimme eine abweichende GM-Taste der Variante auf den Schlagnamen, der in GM auf dieser Taste liegt (Rimshot: `snare` spielt `sideStick`).
+- Fehlt ein Name im Pack, gilt der Grundschlag (`DRUM_FALLBACK` in `native/core/src/sampler.cpp`: `sideStick`, `rimshot` → `snare`; `ride`, `rideBell`, `hatPedal` → `hat`; `hatHalf` → `openHat`, nach 0,1 s abgewürgt).
 - Jeder Schlag spielt das ganze Sample (Dauer `frames / rate / Abspielgeschwindigkeit`).
 - Format 2: Anschlag vor Zonenwahl und Pegel hoch `velCurve` (Feinwert der Stimme); `room` spielt zusätzlich mit Pegel mal Feinwert `roomMic`; Choke: spielt ein Schlag mit `chokes`, werden alle noch klingenden Schläge, deren `offBy` darin steht, mit der Zeitkonstante `offTime / 3` ausgeblendet. Format 1: die geschlossene oder getretene Hi-Hat würgt die offene ab (Zeitkonstante 12 ms).
 - `art: "choke"` am Ereignis: der Schlag würgt sich nach `artTime` selbst ab (Crash vor einem Stopp).
-- Stereo-Kits (Format 2) haben ihr eigenes Panorama; der Feinwert `kitPan` 0 schaltet die Lage je Schlag in der Mischung ab (`synth.js`).
+- Stereo-Kits (Format 2) haben ihr eigenes Panorama; der Feinwert `kitPan` 0 schaltet die Lage je Schlag in der Mischung ab (die Lage je Schlag: `kitPan` in `native/core/data/sound.json`).
 
 ## 7. Feinwerte der Stimmen (nicht im Pack)
 
-`src/audio/voices/tunables.js`, je Stimme `{ min, max, step, value }`. Für Sample-Stimmen wichtig: `level` (gemessen: RMS gegen die vorige Stimme bzw. den Synth), Natürlichkeit der Gitarren und Bässe (`velExp`, `softHz`, `oneShot`, `humanCents`, `humanDb`), `decay` (zusätzliches Abklingen), `strum`, Entzerrer (`lowDb` …), Kits (`humanCents`, `humanDb`, `layerSpread`, `choke` bei Format 1; `roomMic`, `velCurve`, `kitPan` bei Format 2). Die native Version braucht diese Werte mit; sie sind Teil des Klangs.
+`tunables` in `native/core/data/sound.json`, je Stimme `{ min, max, step, value }`. Für Sample-Stimmen wichtig: `level` (gemessen: RMS gegen die vorige Stimme bzw. den Synth), Natürlichkeit der Gitarren und Bässe (`velExp`, `softHz`, `oneShot`, `humanCents`, `humanDb`), `decay` (zusätzliches Abklingen), `strum`, Entzerrer (`lowDb` …), Kits (`humanCents`, `humanDb`, `layerSpread`, `choke` bei Format 1; `roomMic`, `velCurve`, `kitPan` bei Format 2). Die native Version braucht diese Werte mit; sie sind Teil des Klangs.
 
 ## 8. Pegel
 
-Format 1 übernimmt die Samples unverändert (Spitzen meist −1 bis −3 dBFS). Format 2 mischt die Mikrofone nach dem Standard-Mix des Mappings und skaliert das ganze Pack mit **einem** Faktor auf −1 dBFS Spitze (keine Normalisierung je Sample; die Verhältnisse der Library bleiben). Einzelne Schläge können im Importer angehoben werden (`trimDb`, z. B. Crash). Der Pegel einer Stimme in der Mischung ergibt sich aus `level`, eingemessen per Render-Vergleich (`scripts/render-full.mjs`, `scripts/fit-kit.mjs`, `scripts/style-voices-level.mjs`).
+Format 1 übernimmt die Samples unverändert (Spitzen meist −1 bis −3 dBFS). Format 2 mischt die Mikrofone nach dem Standard-Mix des Mappings und skaliert das ganze Pack mit **einem** Faktor auf −1 dBFS Spitze (keine Normalisierung je Sample; die Verhältnisse der Library bleiben). Einzelne Schläge können im Importer angehoben werden (`trimDb`, z. B. Crash). Der Pegel einer Stimme in der Mischung ergibt sich aus `level`, eingemessen per Render-Vergleich (`render-full.mjs`, `fit-kit.mjs`, `style-voices-level.mjs`: nur am Tag `web-final`; für die native App noch ohne Ersatz).
 
 ## 9. Aus einer SFZ-Library wird ein Pack
 
-`node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]` (Voraussetzung `ffmpeg`). Was je Pack gewählt wird, steht in `SFZ_PACKS` im Skript:
+`node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]` (Voraussetzung `ffmpeg`; ohne Ausgabeordner `native/assets/samples`). Was je Pack gewählt wird, steht in `SFZ_PACKS` im Skript:
 
 | Feld | Bedeutung |
 |---|---|
@@ -128,7 +128,9 @@ Format 1 übernimmt die Samples unverändert (Spitzen meist −1 bis −3 dBFS).
 
 Ablauf im Skript: SFZ lesen (Kopfzeilen mit Vererbung, `#include` relativ zur Hauptdatei, `#define` in Reihenfolge, längster Name gewinnt) → Standardzustand auswerten (Controller auf `set_cc`/`set_hdcc`, Kurven der ARIA-Player, `locc`/`hicc`, Keyswitch auf `sw_default`, `on_locc`-Regionen weg, `phase=invert`, Pegel und Panorama samt Controller-Modulation, Anschlagkurve `amp_velcurve_N`/`amp_veltrack`, stumme Regionen nur für Choke) → Regionen mit gleicher Taste, Stufe, Round-Robin und Trigger mischen (Mikrofone; Direkt und Raum getrennt) → Stufen und Round-Robins auswählen → kürzen → ein Pegelfaktor → 16 Bit → FLAC → JSON, Lizenzdatei. Die Ausgabe nennt Zonen, Stufen, Mikrofone, Größe, Pack-Faktor und nicht ausgewertete Opcodes. Grenze: 12 MB FLAC je Pack (bricht sonst ab).
 
-Prüfliste für eine neue Library: Lizenzdatei der Library selbst lesen (nur CC0, PD, MIT, CC-BY, CC-BY-SA mit Bedacht); Rohdaten nach `C:\dev\samples-raw\<library>\`; Tonhöhe messen (`pitch-check.mjs`, nach dem Bau `pitch-pack.mjs`); Verteilung der Anschläge auf die Stufen prüfen (`bass-vel.mjs`); Pegel und Anschlagkurve einmessen (`fit-kit.mjs`, `render-full.mjs --solo`); A/B ganzer Songs gegen die bisherige Stimme (`render-full.mjs`, Arbeitsbaum des alten Stands als Seite A); Eintrag in `CREDITS.md` und `credits.html`; Tests (`tests/core/import-sfz.test.js`, `credits.test.js`, `voices-impl.test.js`, `tests/e2e/voices-sample-sound.spec.js`).
+Prüfliste für eine neue Library: Lizenzdatei der Library selbst lesen (nur CC0, PD, MIT, CC-BY, CC-BY-SA mit Bedacht); Rohdaten nach `C:\dev\samples-raw\<library>\`; Tonhöhe messen (`pitch-check.mjs`; nach dem Bau `pitch-pack.mjs`: nur am Tag `web-final`; für die native App noch ohne Ersatz); Verteilung der Anschläge auf die Stufen prüfen (`bass-vel.mjs`: nur am Tag `web-final`; für die native App noch ohne Ersatz); Pegel und Anschlagkurve einmessen (`fit-kit.mjs`, `render-full.mjs --solo`: nur am Tag `web-final`; für die native App noch ohne Ersatz); A/B ganzer Songs gegen die bisherige Stimme (`render-full.mjs`: nur am Tag `web-final`; für die native App noch ohne Ersatz); Eintrag in `CREDITS.md` und `native/app/ui/credits.html`; Tests (`tests/core/import-sfz.test.js`, `credits.test.js`, `voices-impl.test.js`, `sample-packs.test.js`, alle mit `npm test`; `tests/e2e/voices-sample-sound.spec.js`: nur am Tag `web-final`).
+
+Zum Anhören gibt es nativ: `btg_render` (`native/build/core/Release/btg_render.exe <track.json> native/assets/samples <aus.wav>`; die Spur im Format des Kerns mit gefülltem `voices`, ein Beispiel ist `native/core/tests/track-funk.json`), das `native/tools/render-song.mjs` für die Seitenprüfungen aufruft (ein festes Lied); die Seite „Hörprobe“ der App (Stimme und Variante je Instrument wählen, einen Ton anspielen, Feinwerte verstellen und exportieren); und `native/tools/ab-page.mjs` für einen Ordner mit A/B-Paaren von WAV-Dateien (`<name>-vorher.wav` und `<name>-nachher.wav`).
 
 ## 10. Packs heute
 

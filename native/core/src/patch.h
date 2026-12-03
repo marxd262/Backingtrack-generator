@@ -20,7 +20,7 @@ namespace btg::detail {
 
 // Where a tone differs from Chromium's Web Audio (the user chose it on 2026-11-28 after listening to both):
 //   an oscillator starts at its time to the part of a frame, its phase advanced by that part, whatever its frequency does and wherever in a
-//   render it starts: Chromium keeps a-rate oscillators on the render quantum's values in the first quantum of an oscillator and runs k-rate
+//   render it starts (Chromium leaves an a-rate oscillator's phase at 0 where the core advances it): Chromium keeps a-rate oscillators on the render quantum's values in the first quantum of an oscillator and runs k-rate
 //   ones in blocks on the 128-frame grid, the core does neither (SynthTone::osc);
 //   a buffer source starts on its frame (its time rounded up), from its own first sample: Chromium reads it between two samples from that
 //   much further on (SynthTone::buffer).
@@ -53,8 +53,8 @@ struct SynthTone {
 
     // Each returns the node (-1 when the graph is full). Times are frames from the tone's time 0 (a stop of infinity: no stop); hz, cents,
     // value, q, pan the params' values before any event. An oscillator's hz is the node's frequency value, not its first event's: where the
-    // JavaScript sets no `.value` (drums.js, percussion.js), the AudioParam's default 440, which Chromium's first quantum plays on before
-    // the start. One input per param and one output per tone: where the web connects several nodes to a param or to `out`, a voice sums
+    // JavaScript sets no `.value` (drums.js, percussion.js), the AudioParam's default 440, the value the param has before its first event
+    // (Param::value). One input per param and one output per tone: where the web connects several nodes to a param or to `out`, a voice sums
     // them in a gain, which costs a node (the pad's tone uses 16 of 16).
     int osc(Wave wave, float hz, float cents, double start, double stop);
     int osc(const WaveTables& wave, float hz, float cents, double start, double stop); // the caller keeps `wave` alive while the tone can play

@@ -18,7 +18,7 @@
 namespace btg::detail {
 namespace {
 
-// ---------- the tables (music.json "form", written by native/tools/export-events.mjs --data) ----------
+// ---------- the tables (music.json "form"; the file is the source now, it was written by native/tools/export-events.mjs --data at the tag web-final) ----------
 
 // A place of a template: { types, bars: [choices], p (1 = always), repeat?: [min, max] }
 struct Slot {

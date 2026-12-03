@@ -15,7 +15,7 @@ extern const unsigned int btg_music_json_size;
 namespace btg::detail {
 namespace {
 
-// ---------- the tables (music.json, written by native/tools/export-events.mjs --data) ----------
+// ---------- the tables (music.json; the file is the source now, it was written by native/tools/export-events.mjs --data at the tag web-final) ----------
 
 struct ChordInfo { std::vector<int> intervals; std::vector<std::string> on; std::string group; }; // CHORDS (chords.js)
 struct StyleColors { std::string chordColor, chordColorAlt; };                   // a style's own; empty = it has none
@@ -300,7 +300,7 @@ Json fretboardNotes(const Json& options) {
 
     // the defaults apply to a missing value only: a tuning that is null has no forEach
     // shortcut: a tuning entry that is no number, and frets that is neither a number nor null, throw (the web's `open + fret` and `fret <= frets` coerce them),
-    // upgrade: when a tuning or a fret count from a file with other types is loaded; the web UI never passes either.
+    // upgrade: when a tuning or a fret count from a file with other types is loaded; the web UI (at the tag web-final) never passed either.
     std::vector<double> tuning = data().standardTuning;
     if (const Json* given = own(options, "tuning")) {
         if (!given->is_array()) thrown("tuning.forEach is not a function");
@@ -368,7 +368,7 @@ Json progressionRoles(const Json& track, const Json& bar) {
     const Json& bars = barsOf(track);
     const Json form = formOf(track);
     // shortcut: a `bar` that is a text or other non-number, and a `length` that is neither a number nor null, throw (the web's `from + step` and Math.max coerce them),
-    // upgrade: when a track from a file with other types is shown; the web UI hands null or an integer bar and a numeric length.
+    // upgrade: when a track from a file with other types is shown; the web UI (at the tag web-final) handed null or an integer bar and a numeric length.
     if (!bar.is_null() && !bar.is_number()) thrown("bar is a number or null");
     const double from = bar.is_null() ? 0 : bar.get<double>();
     std::vector<std::string> roles(bars.size(), "later");
@@ -410,7 +410,7 @@ Json beatsUntilChange(const Json& track, double songSec) {
     const Json* lengthValue = own(track, "length");
     const Json* bpmValue = own(track, "bpm");
     // shortcut: a length that is a text, no `bpm` or one that is no number, and (in `dur`) a bar without a numeric `beats` throw (the web goes on with NaN or a coerced text),
-    // upgrade: when a track from a file with other types is played; the web UI hands a normalised track and a numeric tempo.
+    // upgrade: when a track from a file with other types is played; the web UI (at the tag web-final) handed a normalised track and a numeric tempo.
     if ((lengthValue != nullptr && !lengthValue->is_null() && !lengthValue->is_number()) || bpmValue == nullptr || !bpmValue->is_number()) thrown("length and bpm are numbers");
     // no length (undefined or null) makes no bars, and every comparison with it is false: the same as NaN
     const double length = lengthValue == nullptr || lengthValue->is_null() ? NAN : lengthValue->get<double>(), bpm = bpmValue->get<double>();

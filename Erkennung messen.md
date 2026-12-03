@@ -71,6 +71,8 @@ node native/tools/analysis-detune.mjs         # verstimmt (braucht ffmpeg und de
 node native/tools/analysis-set.mjs --tempo    # tempo
 ```
 
+Hinweis: `native/tools/analysis-set.mjs` gibt es nur am Tag `web-final` (es rendert mit dem Web-Generator); die schon erzeugten Sätze bleiben benutzbar.
+
 Das Rendern ist nicht bitgleich wiederholbar (Zufall je Anschlag): Neu erzeugte Sätze klingen leicht anders, und der Ausgangsstand unten gälte für sie nicht mehr. Er gilt für die Dateien vom 2026-11-17.
 
 Im Satz „tempo“ liegt die Tempokurve nur über den Startzeiten der Ereignisse. Notenlängen und Echozeiten bleiben auf dem Grundtempo des Tracks.

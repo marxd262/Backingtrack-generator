@@ -1,5 +1,6 @@
 // Test tracks that are not tuned to 440 Hz: copies of generated tracks played a little faster or slower (as a tape
-// would), with their labels moved along.
+// would), with their labels moved along. The generated set it reads (native/build/analysis-set) can no longer be made:
+// analysis-set.mjs, which made it, exists at the tag web-final only; a set that was already made stays usable.
 //   node native/tools/analysis-detune.mjs [from, default native/build/analysis-set] [to, default native/build/analysis-set-detuned]
 // Needs ffmpeg on the PATH.
 import { execFileSync } from 'node:child_process';

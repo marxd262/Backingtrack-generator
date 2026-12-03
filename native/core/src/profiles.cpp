@@ -1,6 +1,6 @@
 // The parts of a profile, the profile files, the factory profiles, the session as parts and the last session (profiles.h), line by line from
 // core/profile-parts.js, core/profile.js, ui/profile-factory.js, ui/profile-session.js and ui/session-store.js, on JSON values.
-// native/core/tests/test_logic.cpp compares them with the web app one by one (the cases of native/tools/export-logic.mjs, Task 30a).
+// native/core/tests/test_logic.cpp holds them to the frozen cases of the web app's functions (written by native/tools/export-logic.mjs at the tag web-final, Task 30a).
 #include "profiles.h"
 
 #include "form_internal.h"

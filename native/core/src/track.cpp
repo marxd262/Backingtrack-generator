@@ -20,7 +20,7 @@ extern const unsigned int btg_grooves_json_size;
 namespace btg::detail {
 namespace {
 
-// ---------- the tables (music.json, written by native/tools/export-events.mjs --data) ----------
+// ---------- the tables (music.json; the file is the source now, it was written by native/tools/export-events.mjs --data at the tag web-final) ----------
 
 struct Voice { std::string id; std::vector<std::string> variants; };
 struct LayerSpec { std::string id; bool defaultOn; std::vector<std::string> jobs; };

@@ -5,7 +5,7 @@
 # The names are those of knob("NAME", ...) in native/core/src/analysis.cpp. They only take effect in a build with
 # the tuning option: native\build.ps1 -NoApp -Tuning (a build without -Tuning switches it off again).
 # Sets: the real tracks ($env:BTG_REAL_TRACKS, default C:\dev\samples-raw\analysis-tests; held-out ones are left out)
-# and the generated sets under native/build that exist (analysis-set.mjs, analysis-set.mjs --rich).
+# and the generated sets under native/build that exist (made by analysis-set.mjs and analysis-set.mjs --rich, which exist at the tag web-final only).
 # The beat model's beats are kept in native/build/beats-cache per file name: empty that folder when files change.
 param([string]$Name, [Parameter(ValueFromRemainingArguments)] [string[]]$Values)
 $repo = Resolve-Path "$PSScriptRoot\..\.."

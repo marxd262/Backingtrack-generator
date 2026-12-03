@@ -1,13 +1,15 @@
-// Writes index.html (and ab-open.cmd) into a folder of A/B pairs (<name>-web.wav and <name>-nativ.wav, as sound-compare.mjs leaves
-// them): one page to switch between the files and between A (web app) and B (native core) at the same position.
+// Writes index.html (and ab-open.cmd) into a folder of A/B pairs of WAV files: one page to switch between the files and between A and B at
+// the same position. The pairs are <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change; the labels say so, and a
+// LIESMICH.txt in the folder is shown). A folder of <name>-web.wav and <name>-nativ.wav (labelled Web and Nativ: the web version against the
+// native core) is the older kind, from the runs at the tag web-final; nothing makes such pairs any more, and only ab-page-check.mjs runs this
+// tool (the listening itself is by hand).
 //   node native/tools/ab-page.mjs [folder]                write the page only; default folder: .superpowers/audio-ab/compare
 //   node native/tools/ab-page.mjs --serve [folder]        write it, serve the folder on 127.0.0.1 (GET only), open the browser
 //                                                         (--no-open leaves the browser closed); runs until stopped
 // Both files of a pair play through Web Audio from one clock (two sources started at the same context time and offset, each
 // through its own gain); A/B is a 50 ms cross-fade of the two gains, which always add up to 1. Two <audio> elements had two clocks.
-// Pairs whose name is in none of the case files (native/tools/sound-cases/*.json) are listed last, as older runs. A set of the sound before and
-// after a change (<name>-vorher.wav and <name>-nachher.wav, as Task FX's listening set had) gets its own labels, and a LIESMICH.txt is shown.
-// sound-compare.mjs calls writeAbPage(folder) at the end of every run of cases.
+// In a folder of -web/-nativ pairs, a pair whose name is in none of the case files (native/tools/sound-cases/*.json) is listed last, as an older
+// run; -vorher/-nachher pairs are all listed by layer. The tool exports writeAbPage(folder), which ab-page-check.mjs imports.
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFile, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

@@ -9,7 +9,7 @@
 // --stems: a folder with <track name>/drums.wav, bass.wav, other.wav (as a separation model writes them);
 // tracks that have stems there are scored a second time with them.
 // A track is <name>.mp3|.wav|.flac with <name>.json next to it (format: LIESMICH-labels.txt in the test folder,
-// written by native/tools/analysis-set.mjs for generated tracks). Scored is the part the labels cover.
+// written by native/tools/analysis-set.mjs, which exists at the tag web-final only, for generated tracks). Scored is the part the labels cover.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

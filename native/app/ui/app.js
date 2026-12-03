@@ -219,8 +219,8 @@ async function playSession() {
   return report.playing;
 }
 // Los auf der Startseite: im Stand starten und zur Spielseite, beim Spielen stoppen und bleiben; gescheitert: die Meldung steht auf der Startseite.
-// shortcut: ein Klick, solange die Engine einen Start noch nicht gemeldet hat, tut nichts, auch wenn sie schon spielt; in der Web-App ist der Start
-// sofort da (die Packs geladen) und der Klick hält an, so enden drei schnelle Klicks beim Spielen hier spielend, dort gestoppt, upgrade: wenn die
+// shortcut: ein Klick, solange die Engine einen Start noch nicht gemeldet hat, tut nichts, auch wenn sie schon spielt; in der Web-Version (Tag `web-final`) war der Start
+// sofort da (die Packs geladen) und der Klick hielt an, so enden drei schnelle Klicks beim Spielen hier spielend, dort gestoppt, upgrade: wenn die
 // Hülle einen Start schon in seiner ersten Meldung nennt oder ein Nutzer darauf stößt
 $('go').addEventListener('click', async () => {
   if (starting) return;

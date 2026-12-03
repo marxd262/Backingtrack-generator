@@ -1,5 +1,15 @@
 # Übergabe Samples wechseln (Phase 2 und 4) – pausiert, Stand 2026-11-16
 
+## Stand nach dem Ende der Web-Version (2026-12-02)
+
+Der Rest dieses Dokuments ist der Stand vom 2026-11-16; wo er `src/` nennt, gilt Folgendes.
+
+- **Die Packs** liegen in `native/assets/samples/` (vorher `src/assets/samples/`). Den Sampler, den das Dokument unter `src/audio/voices/` nennt, gibt es nativ in `native/core/src/sampler.cpp` und `pack.cpp`; welche Datei was hält, steht in `docs/PACK_FORMAT.md`. Die JavaScript-Fassung steht am Tag `web-final`.
+- **Pack-Werkzeuge bleiben:** `scripts/import-sfz.mjs` und `scripts/extract-samples.mjs` schreiben ohne Ausgabeordner nach `native/assets/samples`; `soundfont.mjs`, `inspect-region.mjs`, `inspect-zones.mjs`, `pitch-check.mjs` und `stereo-width.mjs` liegen weiter in `scripts/`.
+- **Nur am Tag `web-final`** (sie liefen den Web-Sampler in Chromium; für die native App noch ohne Ersatz): `render-full.mjs`, `render-check.mjs`, `style-voices-level.mjs`, `fit-kit.mjs`, `diagnose-kit.mjs`, `pitch-pack.mjs` und `bass-vel.mjs`. Die Schritte unten, die sie nennen, gelten bis dahin nur an jenem Tag. Ebenso `npx playwright test` und die Tests unter `tests/e2e/` (`npm test` läuft jetzt `tests/core` und `native/tests/unit`).
+- **Zum Anhören und Messen gibt es nativ:** `btg_render` (ein Track als WAV, `native/tools/render-song.mjs` ruft es für ein festes Lied auf), die Seite „Hörprobe“ der App, `native/tools/ab-page.mjs` für einen Ordner mit A/B-Paaren von WAV-Dateien und `node native/tools/sound-compare.mjs`, das Pegel, Oktavbänder und Hüllkurve eines Renders mit eingefrorenen Werten vergleicht (`native/core/tests/golden/sound/`).
+- **Die zwei außerhalb gebauten Packs** (`bass-growly`, `bass-fashion` in `C:\dev\samples-raw\built-packs\`) waren unter ihrem alten Pfad per lokaler Regel in `.git/info/exclude` von Git ausgeschlossen. Dieselbe Regel braucht `native/assets/samples` (`bass-growly.*`, `bass-fashion.*`, `LICENSE-bass-growly.md`, `LICENSE-bass-fashion.md`), wenn sie dorthin kopiert werden; sie steht in diesem Klon, `.git/info/exclude` gehört aber nicht zum Repository.
+
 Der Sample-Wechsel ist pausiert; als Nächstes wird die App nach JUCE portiert. Referenzstand für die Portierung: Tag `port-base` auf `develop`. Die Einzelschritte stehen auf dem Branch `feat/samples` (Tag `samples-steps`, Branch bleibt). Das Pack-Format beschreibt `docs/PACK_FORMAT.md`; die Messwerte und Urteile je Schritt stehen im Änderungslog von `SOUND_CONTEXT.md` (Einträge „Samples, Schritt …“).
 
 ## 1. Stand

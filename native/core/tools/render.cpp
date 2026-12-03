@@ -1,10 +1,10 @@
 // Offline render of a track with the engine of the core, no JUCE:
 //   btg_render <track.json> <folder with the sample packs> <out.wav> [sample rate, default 48000] [--dry] [--sound <timbre.json>] [--tuning <file.json>] [--tail <seconds>]
-// The track is JSON as normalizeTrack() of the web app writes it (see native/tools). Plays the song once, then `tail` seconds (default 0.2) in
-// which the tones and the sends ring out; the file holds exactly the song's frames plus the tail's.
-// --sound: the timbre as the web app's resolveTrackTimbre(track) gives it (without the option: DEFAULT_TIMBRE), set before the track is built.
+// The track is JSON as btg::normalizeTrack() writes it (native/core/include/btg/track.h; native/core/tests/track-funk.json is one). Plays the song once,
+// then `tail` seconds (default 0.2) in which the tones and the sends ring out; the file holds exactly the song's frames plus the tail's.
+// --sound: the timbre as resolveTrackTimbre(track) gives it (without the option: DEFAULT_TIMBRE), set before the track is built.
 // --sound-of-track: the same, resolved by the core itself from the track's tags, variety, seed and timbre (what native/tools/sound-compare.mjs uses).
-// --tuning: fine values as the web app's setTuning takes them ({"bass/sample/finger":{"level":2}}), set before the track is built (before the timbre).
+// --tuning: fine values as Engine::setTuning takes them ({"bass/sample/finger":{"level":2}}), set before the track is built (before the timbre).
 // --dry: no limiter (no glue compressor either). The file is always a 32-bit float WAV, so that nothing clips; for native/tools/sound-compare.mjs.
 #include "btg/engine.h"
 #include "btg/pack.h"
@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         std::vector<float> left(block), right(block);
         std::vector<float> samples;
         double peak = 0.0, squares = 0.0;
-        // As native/tools/web-render.mjs renders: the song once (the last block ends on its end, so nothing of the next lap starts),
+        // As the web renderer did (native/tools/web-render.mjs, at the tag web-final): the song once (the last block ends on its end, so nothing of the next lap starts),
         // then that render's tail with the clock standing at the end (playing, no advance, so no event), in which the tones ring out.
         btg::Transport::Block position;
         const long long total = songFrames + static_cast<long long>(tail * rate);

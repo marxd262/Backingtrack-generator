@@ -206,7 +206,7 @@ std::shared_ptr<const WaveTables> customWave(const float* real, const float* ima
 
 namespace {
 // shortcut: kept for the process and never freed (tones and organ chains point into them), and it grows with every partial set and every
-// range ever asked for (an organ preset: Task 20's report has the figures); free them through a keeper (Task 24) when memory matters.
+// range ever asked for (an organ preset: Task 20's report has the figures); free them through a keeper, as engine.cpp's keeper frees the string voices' buffers, when memory matters.
 struct Cached { double rate; std::vector<float> real, imag; int from, to; WaveTables tables; };
 std::mutex cacheLock;
 std::list<Cached> cache; // a list: what was built keeps its address

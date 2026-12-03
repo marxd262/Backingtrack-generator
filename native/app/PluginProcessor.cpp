@@ -167,7 +167,7 @@ void BackingtrackProcessor::mix (const juce::var& state) {
 }
 
 // the transport plays the session's song from the start of `bar` (the core's barStart), after the web's lead of 0.15 s; throws as barStart
-// shortcut: every start of the generator is delayed by the web app's 0.15 s (play.js LEAD), during which the clock stands and the sum's
+// shortcut: every start of the generator is delayed by the web version's 0.15 s (play.js LEAD at the tag web-final), during which the clock stands and the sum's
 // compressors settle on silence, upgrade: when a start must sound at once, age the chain's state by that time instead (a loaded file has none).
 void BackingtrackProcessor::playFrom (const std::string& song, int bar, double bpm, bool inPlace) {
     const double beats = btg::barStart (song, bar);

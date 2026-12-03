@@ -134,7 +134,7 @@ struct SequenceStorage : btg::Storage {
         return true;
     }
 };
-// FNV-1a, 64 bits, of the text's bytes, in hexadecimal (export-logic.mjs `fnv`)
+// FNV-1a, 64 bits, of the text's bytes, in hexadecimal (export-logic.mjs `fnv`, which wrote the references at the tag web-final)
 std::string fnv(const std::string& text) {
     btg::test::Fnv f;
     f.raw(text);
@@ -144,7 +144,7 @@ json changeOf(const btg::Session::Change& c) {
     return { { "events", c.events }, { "sound", c.sound }, { "voices", c.voices }, { "tempo", c.tempo }, { "mix", c.mix }, { "restart", c.restart }, { "inPlace", c.inPlace },
              { "profiles", c.profiles } };
 }
-// the order of an object's keys at every level, as export-logic.mjs `keyOrder` writes it: {"key":<order of its value>,...}, [<order of each entry>], nothing for a value
+// the order of an object's keys at every level, as export-logic.mjs `keyOrder` wrote it (at the tag web-final): {"key":<order of its value>,...}, [<order of each entry>], nothing for a value
 std::string keyOrder(const Json& v) {
     std::string out;
     if (v.is_array()) {
@@ -284,7 +284,7 @@ SequenceStorage largestStorage;
 std::unique_ptr<btg::Session> largest;
 size_t largestBytes = 0;
 
-// A case is { steps, at } (export-logic.mjs, Task 29 and 30b, the fix wave of Phase 6; a plain list is the steps without places): a step is an action text; { action, fail?,
+// A case is { steps, at } (written by export-logic.mjs at the tag web-final, Task 29 and 30b, the fix wave of Phase 6; a plain list is the steps without places): a step is an action text; { action, fail?,
 // failReads? }, the action with writes that fail or reads that throw; { restart, stored?, failReads? }, a new session on the same storage after `stored` replaced texts (null
 // removes one); { probe: [key, name] }, exportFile only. `at` per step the places of the playback to ask position for. `out` per step { change, state, track, sound, tuning,
 // keys, position }: `keys` the order of the keys of track() and state().track (read in the order of their texts), `position` per place the fnv of position's text;
@@ -457,7 +457,7 @@ const std::map<std::string, std::function<json(const json&)>> FUNCTIONS {
     { "ownsChorus", [](const json& in) {
         const std::string layer = in.at("layer").get<std::string>();
         return json(ownsChorus(layer, layer + "/" + in.at("id").get<std::string>() + "/" + in.at("variant").get<std::string>())); } },
-    // the summary of export-logic.mjs: length, the sum of squares (in double, as the web sums the float32 samples), the samples at `at`
+    // the summary export-logic.mjs wrote (at the tag web-final): length, the sum of squares (in double, as the web sums the float32 samples), the samples at `at`
     { "renderString", [](const json& in) {
         const json& p = in.at("params");
         const StringParams params { number(p, "pluckPos"), number(p, "brightness"), number(p, "decay"), number(p, "excite"), number(p, "stiffness"),

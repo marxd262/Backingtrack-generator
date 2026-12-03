@@ -1,7 +1,7 @@
 #pragma once
 
-// The numbers of the web app's voices: native/core/data/sound.json, written by native/tools/export-events.mjs --data from
-// src/audio (tunables.js, pack-id.js, sample-hits.js, synth.js) and embedded by CMake. Control thread only.
+// The numbers of the web app's voices: native/core/data/sound.json, embedded by CMake; the file is the source now. It was written at
+// the tag web-final by native/tools/export-events.mjs --data from src/audio (tunables.js, pack-id.js, sample-hits.js, synth.js). Control thread only.
 
 #include <map>
 #include <set>

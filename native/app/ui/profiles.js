@@ -217,7 +217,7 @@ export function initProfiles() {
   const dragger = attachDrag(treeBox, {
     canDrag: (key) => find(p().items, key) !== null, // nur eigene Einträge; feste Schlüssel sind nie Ids
     // shortcut: ein Ablegen, bevor die Antwort auf profileDrag die Ziele brachte (wenige Millisekunden nach dem Beginn des Ziehens), bricht ab, statt
-    // zu verschieben (die Web-App kennt die Ziele sofort), upgrade: wenn ein Ablegen so schnell vorkommt (ein Stift, ein Test) oder die Antwort länger braucht
+    // zu verschieben (die Web-Version kannte die Ziele sofort), upgrade: wenn ein Ablegen so schnell vorkommt (ein Stift, ein Test) oder die Antwort länger braucht
     canDrop: (key, target) => p().drag?.key === key && p().drag.targets.includes(target),
     onStart: (key) => send({ action: 'profileDrag', key }),
     onDrop: (key, target) => {

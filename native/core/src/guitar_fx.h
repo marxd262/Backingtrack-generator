@@ -85,8 +85,8 @@ private:
 class GuitarFx {
 public:
     // bass, chords, pad, lead; coefficients, ramp constants, the curves; then reset(). hardFourX and fuzzFourX are the web's oversampling of the
-    // two 4x shapers; false makes one 2x: a test hook (native/tools/fx-compare.mjs pins the same shapers of the browser's chain to 2x, so
-    // that everything but the 4x stages' second stage, which Chromium convolves by FFT, is compared at near bit level). The engine never passes them.
+    // two 4x shapers; false makes one 2x: a test hook (native/tools/fx-compare.mjs, at the tag web-final, pinned the same shapers of the browser's chain to 2x, so
+    // that everything but the 4x stages' second stage, which Chromium convolves by FFT, was compared at near bit level). The engine never passes them.
     void prepare(Engine::Layer layer, double sampleRate, bool hardFourX = true, bool fuzzFourX = true);
     void reset();                                         // not built, mono, every state empty
     void set(const FxChainParams& p, bool atStart);       // guitar-fx.js set(): atStart = createInstruments' { immediate: true }

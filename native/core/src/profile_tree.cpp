@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-extern const unsigned char btg_collation_json[]; // native/core/data/collation.json, embedded by CMake (native/tools/collation-data.mjs writes it)
+extern const unsigned char btg_collation_json[]; // native/core/data/collation.json, embedded by CMake (the file is the source now; native/tools/collation-data.mjs wrote it at the tag web-final)
 extern const unsigned int btg_collation_json_size;
 
 namespace btg::detail {
