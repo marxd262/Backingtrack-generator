@@ -1,5 +1,7 @@
 // Checks the core's logic function by function against the frozen set native/core/tests/golden/logic: one file <function>.json each.
 //   btg_logic_tests <folder> [--accept]
+//   btg_logic_tests <folder> --show <function> <place>   the input of one frozen case (place: its number in its file, from 0, as the messages give it) and the result
+//                                                        the core gives for it now; judges and writes nothing
 // The files say what they hold: the function, how many cases the run against the web had when the set was frozen (`of`), the step (`every`: every
 // k-th case is kept, so that the kept inputs are at most 250,000 bytes of JSON text; `session` keeps all, `compareNames` every 1000th), and the
 // cases: the input as given and `sum`, the FNV-1a checksum (fnv.h) of the result in a byte form in which every number is its IEEE-754 bits, the
@@ -8,8 +10,15 @@
 // (json_compare.h): numbers bit for bit ("identical") or within 1.5e-6 ("close", which fails too: a difference in the last bits, possibly another
 // platform's math library; an exception has to be ruled and named here); anything else fails, also an unknown fn.
 // A wanted change of a function is accepted by running with --accept: it rewrites `sum` (and `derived`, and the `out` of a value case that
-// fails; inputs, the set of cases, `of` and `every` never) and prints which; review the diff of the frozen files and commit them together with
-// the change.
+// fails; inputs, the set of cases, `of` and `every` never) and prints which. How to take a wanted change: --show a case the change should move
+// (several, with the function's other forms of input), into files; make the change; --show them again and compare the files (what moved is the
+// change, nothing else may); run --accept; review the diff of the frozen files (hex only) and commit them together with the change.
+// To add cases to a function: write them into its file by hand, `{"in":<input>,"sum":"0000000000000000"}` (a session also `"derived"`, one "" per
+// step; renderString `"out"` instead of `sum`), raise `of` so that ceil(of / every) is the number of cases (by 1 per case where `every` is 1), then run
+// --accept: it rewrites the sums, and a plain run must pass (tried on a copy: one case more in chordName.json). To add a function: add it to FUNCTIONS and write its file <function>.json the same way; until the file
+// exists the function is `untested` and --accept refuses. When a function's input form changes every frozen case of it throws and --accept refuses:
+// rewrite the `in` texts first (a script of your own over that one file, nothing else), then run --accept. The tool that wrote the sets
+// (export-logic.mjs) is at the tag web-final.
 // The one ruled exception (progress.md, "Task 24: Ruling", named before any run): a renderString case that is close passes, and their number
 // is printed. The string model calls sin, cos, exp, pow and sqrt per partial and per sample, the C runtime's where the web calls V8's; the
 // one case close on MSVC (task-24-report.md) differs from the web because one sin returns the other neighbour of a value that lies within
@@ -681,16 +690,36 @@ bool writeText(const std::filesystem::path& path, const std::string& text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const char* const usage = "usage: btg_logic_tests <folder> [--accept]\n";
+    const char* const usage = "usage: btg_logic_tests <folder> [--accept | --show <function> <place>]\n";
     bool accept = false;
+    const char* showFn = nullptr;
+    const char* showPlace = nullptr;
     if (argc < 2) { std::printf("%s", usage); return 2; }
     for (int i = 2; i < argc; ++i) {
-        if (std::string(argv[i]) == "--accept") accept = true;
+        if (std::string(argv[i]) == "--accept" && !showFn) accept = true;
+        else if (std::string(argv[i]) == "--show" && !accept && !showFn && i + 3 == argc) { showFn = argv[i + 1]; showPlace = argv[i + 2]; i += 2; }
         else { std::printf("%s", usage); return 2; }
     }
     if (!std::filesystem::is_directory(argv[1])) { std::printf("%s is no folder\n%s", argv[1], usage); return 2; }
     std::map<std::string, std::string> fileOwner; // the file names of the frozen set, and the function each holds
     for (const auto& entry : FUNCTIONS) fileOwner[fileNameOf(entry.first)] = entry.first;
+    if (showFn) { // the input of one frozen case and what the core gives for it now; nothing is judged or written
+        const auto fn = FUNCTIONS.find(showFn);
+        if (fn == FUNCTIONS.end()) { std::printf("%s is no function of the table\n", showFn); return 2; }
+        std::ifstream in(std::filesystem::path(argv[1]) / fileNameOf(fn->first), std::ios::binary);
+        const json file = json::parse(in, nullptr, false);
+        const std::string place = showPlace;
+        const bool digits = !place.empty() && place.size() < 10 && std::all_of(place.begin(), place.end(), [](unsigned char c) { return std::isdigit(c); });
+        if (!file.is_object() || !file.contains("cases") || !file.at("cases").is_array() || !digits || std::stoul(place) >= file.at("cases").size()) {
+            std::printf("%s holds no case %s of %s\n", argv[1], showPlace, showFn);
+            return 2;
+        }
+        const json& frozen = file.at("cases")[std::stoul(place)];
+        std::printf("in: %s\n", frozen.at("in").dump().c_str());
+        try { std::printf("result: %s\n", fn->second(frozen.at("in")).dump(1, ' ', false, json::error_handler_t::replace).c_str()); } // the core's result, indented: two outputs compare line by line
+        catch (const std::exception& error) { std::printf("result: threw: %s\n", error.what()); }
+        return 0;
+    }
     std::map<std::string, Frozen> collected; // --accept: the cases as the core gives them now
     std::map<std::string, std::vector<std::string>> acceptedAt; // --accept: the places of the cases that changed, per function
     std::map<std::string, std::string> acceptedFile;          // --accept: the folder's file of each function
@@ -1307,7 +1336,7 @@ int main(int argc, char** argv) {
     // stream held both to one source; here each is compared entry by entry: the chords' intervals (chordTones), the bass's fifth and seventh on a chord (CHORD_BASS: music.json
     // has no fifth or seventh, so against what the intervals give), the meters' beats and sub (METERS), the default groove of a meter (a groove of grooves.json of that meter),
     // the modes' steps (modePcs), the lead's scale of a mode (SCALE_OF_MODE against `scales`), the effects of the tags on the playing (resolveTags against `tagPlayEffects`,
-    // for every tag of `tags`: one with no effect there changes nothing; the sums are clamped to 0..1 as the generator's are, so a swing of -1 is only known to be at most -0.25).
+    // for every tag of `tags`: one with no effect there changes nothing; the sums are clamped to 0..1 as the generator's are, so a swing of -1 is only known to be at most 0).
     int generatorWrong = 0, generatorChecks = 0;
     try {
         const auto check = [&](bool ok, const std::string& what) { ++generatorChecks; if (!ok && ++generatorWrong <= 10) std::printf("FAIL: generator tables: %s\n", what.c_str()); };
@@ -1360,7 +1389,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 100; ++i) largest->derived();
         perCall = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 100;
     }
-    std::printf("derived: %lld of %lld steps wrong (what derived() gives after each step of each sequence); the longest, %zu bytes, takes %.3f ms per call\n", derivedWrong, derivedChecks, largestBytes, perCall);
+    if (!accept) std::printf("derived: %lld of %lld steps wrong (what derived() gives after each step of each sequence); the longest, %zu bytes, takes %.3f ms per call\n", derivedWrong, derivedChecks, largestBytes, perCall);
     if (derivedChecks == 0 && !accept) std::printf("FAIL: the reference has no sequence: derived() was not checked\n");
     // Task 32a: importLegacy (PROTOKOLL.md section 3a) on the texts the sequences stored for a new session, each by itself and those of one step together: a session on an
     // empty storage that got start and then the texts equals (state(), profiles(), every stored text) a session made on a storage that holds them and started alike; a text
@@ -1894,19 +1923,21 @@ int main(int argc, char** argv) {
     if (replaceUnmet) std::printf("FAIL: the replace check met %zu kinds of key, the core gives 6 (setTimbre, setRhythmKnob, editPart level, density, transition, setTunable)\n", kinds.size());
     int untested = 0; // a function of the table that the file brings no case for was not checked
     for (const auto& entry : FUNCTIONS) if (!seen.count(entry.first)) { std::printf("no case for %s in %s\n", entry.first.c_str(), argv[1]); ++untested; }
-    std::printf("displays: %lld of %lld cases wrong (chordDisplays: what the displays of the own songs' page show, against the old page's track.js and the web's functions);"
-                " %.3f ms per call, the longest %.3f ms\n", displaysWrong, displaysChecks, displaysChecks ? displaysMs / static_cast<double>(displaysChecks) : 0.0, displaysLongest);
-    std::printf("songs: %lld of %lld cases wrong (trackView: the bars, chord changes, parts and tempo of the own songs' page, against that page's track.js up to Task 32f);"
-                " %.3f ms per call, the longest %.3f ms (a request of %zu bytes)\n", songsWrong, songsChecks, songsChecks ? songsMs / static_cast<double>(songsChecks) : 0.0, songsLongest,
-                songsLongestBytes);
-    std::printf("corrections: %lld of %lld cases wrong (Corrections: the corrections of the own songs' page and its view after each step, against that page's track.js at a689249)\n",
-                correctionsWrong, correctionsChecks);
-    std::printf("logic: functions %zu, cases %zu, identical %lld, close %lld, different %lld\n", FUNCTIONS.size(), read, identical, close, different);
-    std::printf("renderString: %lld of %d cases close, passed by the ruled exception (a C runtime function's last bit against V8's)\n", closeString, seen["renderString"]);
+    if (!accept) { // --accept compares no case: these counters would read 0 of 0
+        std::printf("displays: %lld of %lld cases wrong (chordDisplays: what the displays of the own songs' page show, against the frozen cases);"
+                    " %.3f ms per call, the longest %.3f ms\n", displaysWrong, displaysChecks, displaysChecks ? displaysMs / static_cast<double>(displaysChecks) : 0.0, displaysLongest);
+        std::printf("songs: %lld of %lld cases wrong (trackView: the bars, chord changes, parts and tempo of the own songs' page, against the frozen cases);"
+                    " %.3f ms per call, the longest %.3f ms (a request of %zu bytes)\n", songsWrong, songsChecks, songsChecks ? songsMs / static_cast<double>(songsChecks) : 0.0, songsLongest,
+                    songsLongestBytes);
+        std::printf("corrections: %lld of %lld cases wrong (Corrections: the corrections of the own songs' page and its view after each step, against the frozen cases)\n",
+                    correctionsWrong, correctionsChecks);
+        std::printf("logic: functions %zu, cases %zu, identical %lld, close %lld, different %lld\n", FUNCTIONS.size(), read, identical, close, different);
+        std::printf("renderString: %lld of %d cases close, passed by the ruled exception (a C runtime function's last bit against V8's)\n", closeString, seen["renderString"]);
+    }
     // A close is a difference in the last bits (possibly another platform's math library): it fails too. An exception has to be ruled
     // by the owner and named here (function and field, from the line above), not passed.
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
-    std::printf("frozen: %zu cases checked of the %zu the last run against the web had, in the files of %s\n", read, frozenOf, argv[1]);
+    if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || tracksWrong || generatorWrong || structural;
@@ -1928,8 +1959,8 @@ int main(int argc, char** argv) {
             if (!writeText(acceptedFile.at(fn), text)) { std::printf("accept: cannot write %s\n", acceptedFile.at(fn).c_str()); return 1; }
             ++files;
         }
-        if (files == 0) std::printf("accept: nothing changed: the files keep their bytes\n");
-        else std::printf("accept: %zu entries changed, %zu files rewritten\n", entries, files);
+        if (files == 0) std::printf("accept: nothing changed: %zu cases of %zu files read, the files keep their bytes\n", read, collected.size());
+        else std::printf("accept: %zu of %zu cases changed, %zu of %zu files rewritten\n", entries, read, files, collected.size());
         return 0;
     }
     return failed ? 1 : 0;

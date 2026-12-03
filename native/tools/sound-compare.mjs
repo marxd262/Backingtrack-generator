@@ -1,11 +1,16 @@
 // Sound check: renders tracks with the native core (btg_render) and compares the render's figures with the figures frozen in the repository.
 //   node native/tools/sound-compare.mjs [cases.json ...]            every case of the files (default: all of native/tools/sound-cases/) against its frozen figures
-//   node native/tools/sound-compare.mjs --freeze [cases.json ...]   writes the frozen figures from the core's render: the only way they are written
+//   node native/tools/sound-compare.mjs --freeze [cases.json ...]   writes the frozen figures from the core's render: the only way they are written;
+//                                                                   where a frozen file exists it first compares with it and prints every case's line
 //   node native/tools/sound-compare.mjs --self-check                (the measuring itself: must pass, and must catch -2 dB, a treble tilt, a delay ...)
 // The frozen figures of native/tools/sound-cases/<file>.json are native/core/tests/golden/sound/<file>.json, one line per case. They were measured on
 // the core's render once the web app had been compared with it (the last comparison passed; the two browser quirks were taken out of the core after it,
-// on purpose), and they are what holds the sound from then on. A wanted change of the sound is accepted like this: run --freeze, review the diff of the
-// frozen files (which cases moved, by how much), commit them together with the change. Never edit a frozen file by hand.
+// on purpose), and they are what holds the sound from then on. A wanted change of the sound is accepted like this: make the change, run --freeze and read
+// its output: it compares with the frozen file first and prints each case's line exactly as the comparison does (the cases that moved FAIL, with the figure and
+// the difference; NEW and GONE mark cases added to or dropped from the file), then writes. Only the cases you meant may have moved. Review the diff of the
+// frozen files (one line per case, hard to read: the output is what says which moved) and commit them together with the change. Never edit a frozen file by hand.
+// --freeze refuses a case whose figures hold a NaN or another non-finite value, or whose peak is not below its peakBelow: it says which case and why,
+// writes nothing for that case file and exits 1.
 // cases.json: array of { name, track, sound?, tuning?, dry?, limiter?, tail?, peakBelow? } (the case files in native/tools/sound-cases/ are the
 //   source, edited by hand; the tool that once wrote them from the web app is gone)
 //   track  path to a track JSON (relative to cases.json) or the track object
@@ -28,7 +33,8 @@
 // A case passes when each figure lies within its tolerance of the frozen one (TOLERANCE: only the last bits of another machine are meant to fit in, not a
 // change of the sound). A band is not judged when it lies under UNJUDGED_DB in both the frozen figure and the render, nor an envelope window under
 // UNJUDGED_WINDOW_DB. Exit code 1 when a case fails (also one that cannot render), has no frozen figures, or when frozen figures exist for a case that is
-// not in its file any more (or a frozen file for a case file that is gone).
+// not in its file any more (or a frozen file for a case file that is gone), when a case file or a frozen file is not valid JSON (it is named; the other
+// files still run), and when there is no case file at all.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -210,8 +216,9 @@ const frozenText = (frozen) => `{\n${Object.entries(frozen).map(([name, f]) => `
 const worse = (all, max) => { for (const [g, d] of Object.entries(max)) all[g] = Math.max(all[g] ?? 0, d); };
 
 // Renders and (frozen given) compares one case after the other; a case that cannot render, or has no frozen figures, prints FAILED and counts as failed.
-// frozen null: only the figures are made (--freeze). Returns { results: [{ name, figures, m?, error? }], orphans }.
-function runCases(raw, baseDir, frozen) {
+// frozen null: only the figures are made. With freeze, a frozen file is compared the same way, but a case it has no figures for prints NEW and a frozen
+// case that is not in the file prints GONE: both are what a freeze is for, not failures. Returns { results: [{ name, figures, peakBelow, m?, error? }], orphans }.
+function runCases(raw, baseDir, frozen, freeze = false) {
   const results = [], seen = new Set();
   for (const [i, entry] of raw.entries()) {
     const name = entry?.name ?? `case-${i}`;
@@ -219,11 +226,12 @@ function runCases(raw, baseDir, frozen) {
       if (seen.has(name)) throw new Error('two cases of this name');
       seen.add(name);
       const c = prepareCase(entry, baseDir), found = figures(renderCase(c));
-      if (!frozen) { results.push({ name, figures: found }); continue; }
+      if (!frozen) { results.push({ name, figures: found, peakBelow: c.peakBelow }); continue; }
+      if (!frozen[name] && freeze) { console.log(`${name}  ${found.frames} frames  NEW: no frozen figures yet`); results.push({ name, figures: found, peakBelow: c.peakBelow }); continue; }
       if (!frozen[name]) throw new Error('no frozen figures (--freeze)');
       const m = compare(frozen[name], found, c.peakBelow);
       console.log(line(name, m));
-      results.push({ name, figures: found, m });
+      results.push({ name, figures: found, peakBelow: c.peakBelow, m });
     } catch (error) {
       const reason = String(error?.message ?? error).replace(/\s+/g, ' ').slice(0, 400);
       console.log(`${name}  FAILED: ${reason}  FAIL`);
@@ -231,28 +239,55 @@ function runCases(raw, baseDir, frozen) {
     }
   }
   const orphans = Object.keys(frozen ?? {}).filter((name) => !seen.has(name));
-  for (const name of orphans) console.log(`${name}  FAILED: frozen figures for a case that is not in the file  FAIL`);
+  for (const name of orphans) console.log(freeze ? `${name}  GONE: frozen figures for a case that is not in the file (dropped)` : `${name}  FAILED: frozen figures for a case that is not in the file  FAIL`);
   return { results, orphans };
 }
 
-// One case file: compares it with its frozen file (or writes that, with freeze). Returns { ok, max }.
-function runFile(file, freeze) {
+// Why --freeze must not write a case, or '': a figure that is not a finite number (balance and stereo are null for a silent channel), or a peak that is not below its bound.
+function refusal({ name, figures: f, peakBelow }) {
+  const nan = [['frames', f.frames], ['level', f.level], ['peak', f.peak], ['balance', f.balance ?? 0], ['stereo', f.stereo ?? 0]]
+    .concat(f.bands.map((v, i) => [`band ${BANDS[i]} Hz`, v]), f.envelope.map((v, i) => [`envelope window ${i}`, v])).filter(([, v]) => !Number.isFinite(v)).map(([g]) => g);
+  if (nan.length) return `${name}  REFUSED: not a finite number in ${nan.slice(0, 3).join(', ')}${nan.length > 3 ? ` and ${nan.length - 3} more` : ''}`;
+  if (peakBelow !== null && !(f.peak < peakBelow)) return `${name}  REFUSED: peak ${signed(f.peak)} dBFS is not below its peakBelow ${peakBelow}`;
+  return '';
+}
+
+// A JSON file, or a line that names it and says why not (undefined): a file that is not JSON fails its own file, not the run.
+function readJson(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch (error) { console.log(`${file}: cannot be read as JSON (${String(error.message).slice(0, 200)})  FAIL`); return undefined; }
+}
+
+// One case file: compares it with its frozen file (or writes that, with freeze: after comparing, if there is one). Returns { ok, max, results }.
+function runFile(file, freeze, goldenDir = GOLDEN) {
   const started = Date.now();
-  const raw = JSON.parse(readFileSync(resolve(file), 'utf8')), golden = join(GOLDEN, basename(file));
+  const golden = join(goldenDir, basename(file));
   console.log(`== ${basename(file)}`);
+  const raw = readJson(resolve(file));
+  if (raw === undefined) return { ok: false, max: {} };
   if (!Array.isArray(raw) || raw.length === 0) { console.log(`${file}: no cases, nothing was checked  FAIL`); return { ok: false, max: {} }; } // a gate must not pass on nothing
-  const frozen = freeze ? null : existsSync(golden) ? JSON.parse(readFileSync(golden, 'utf8')) : {};
-  const { results, orphans } = runCases(raw, dirname(resolve(file)), frozen);
+  let frozen = freeze ? null : {};
+  if (existsSync(golden)) {
+    frozen = readJson(golden);
+    if (frozen === undefined) return { ok: false, max: {} };
+    if (frozen === null || typeof frozen !== 'object' || Array.isArray(frozen)) { console.log(`${golden}: not a frozen file  FAIL`); return { ok: false, max: {} }; }
+  }
+  const { results, orphans } = runCases(raw, dirname(resolve(file)), frozen, freeze);
   const max = {};
   results.forEach((r) => r.m && worse(max, r.m.max));
-  let ok = results.every((r) => (freeze ? r.figures : r.m?.pass)) && orphans.length === 0;
+  let ok = results.every((r) => (freeze ? r.figures : r.m?.pass)) && (freeze || orphans.length === 0);
   if (freeze && ok) {
-    mkdirSync(GOLDEN, { recursive: true });
+    const refused = results.map(refusal).filter(Boolean);
+    refused.forEach((text) => console.log(text));
+    ok = refused.length === 0;
+    if (!ok) console.log(`${basename(file)}: nothing written`);
+  }
+  if (freeze && ok) {
+    mkdirSync(goldenDir, { recursive: true });
     writeFileSync(golden, frozenText(Object.fromEntries(results.map((r) => [r.name, r.figures]))));
     console.log(`frozen ${results.length} cases -> ${golden}`);
   }
-  console.log(`${basename(file)}: ${results.filter((r) => (freeze ? r.figures : r.m?.pass)).length} of ${results.length} ${freeze ? 'frozen' : 'passed'}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
-  return { ok, max };
+  console.log(`${basename(file)}: ${freeze ? (ok ? results.length : 0) : results.filter((r) => r.m?.pass).length} of ${results.length} ${freeze ? 'frozen' : 'passed'}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  return { ok, max, results };
 }
 
 // --- self check: the measuring has to see a quieter bass, a dull or bright top end, a delay, a mono mix ... ---
@@ -325,10 +360,60 @@ function selfCheck(out) {
   const none = spawnSync(process.execPath, [fileURLToPath(import.meta.url), empty], { encoding: 'utf8' });
   const noCases = none.status === 1 && /no cases/.test(none.stdout);
   console.log(`an empty set of cases: exit ${none.status}, "${none.stdout.trim()}"\n  ${noCases ? 'ok' : 'WRONG'}: must exit 1 and say there were no cases`);
-  return ok && reaches && noCases;
+  // --freeze compares before it writes, and refuses what must not be frozen; here in folders of this check's own, never the repository's frozen files
+  const said = (fn) => { const log = console.log, lines = []; console.log = (...a) => lines.push(a.join(' ')); try { return { value: fn(), text: lines.join('\n') }; } finally { console.log = log; } };
+  const cases = join(out, 'freeze-cases'), golden = join(out, 'freeze-golden'), file = join(cases, 'f.json'), frozenFile = join(golden, 'f.json');
+  mkdirSync(cases); mkdirSync(golden);
+  const writeCases = (list) => writeFileSync(file, JSON.stringify(list));
+  const freezeCase = { name: 'selfcheck-funk', track: funk.track, dry: true };
+  let freezeOk = true;
+  const verdict = (good, want) => { console.log(`  ${good ? 'ok' : 'WRONG'}: ${want}`); freezeOk &&= !!good; };
+  console.log('--freeze with no frozen file, then with a changed sound (bass 6 dB quieter), then refused:');
+  writeCases([freezeCase]);
+  verdict(runFile(file, true, golden).ok && existsSync(frozenFile), 'must write the frozen file of a case file that had none');
+  const kept = readFileSync(frozenFile, 'utf8');
+  writeCases([{ ...freezeCase, tuning: { 'bass/sample/finger': { level: 2 } } }, { ...freezeCase, name: 'selfcheck-new' }]);
+  const moved = runFile(file, true, golden);
+  verdict(moved.ok && moved.results[0].m?.failed.level === true && moved.results[0].m.failed.bands === true && moved.results[1].m === undefined && moved.results[1].figures, 'must compare first (the changed case FAILs on level and bands, the new one has no comparison), write all the same');
+  verdict(readFileSync(frozenFile, 'utf8') !== kept && Object.keys(JSON.parse(readFileSync(frozenFile, 'utf8'))).join() === 'selfcheck-funk,selfcheck-new', 'must have written the new figures and the new case');
+  const frozenNow = readFileSync(frozenFile, 'utf8');
+  writeCases([{ ...freezeCase, peakBelow: peakDb(native) - 0.1 }]);
+  const refused = said(() => runFile(file, true, golden));
+  verdict(!refused.value.ok && readFileSync(frozenFile, 'utf8') === frozenNow && /selfcheck-funk  REFUSED: peak .* is not below its peakBelow/.test(refused.text), 'must refuse a peak that is not below its peakBelow, name the case, and write nothing');
+  const notFinite = refusal({ name: 'selfcheck-nan', figures: figures(native.map((v, i) => (i === 1000 ? NaN : v))), peakBelow: null });
+  verdict(/^selfcheck-nan  REFUSED: not a finite number in .*level/.test(notFinite) && refusal({ name: 'x', figures: ref, peakBelow: null }) === '', 'must refuse figures with a NaN, and none that are finite');
+  console.log('a frozen file and a case file that are not JSON, and no case file at all:');
+  writeCases([freezeCase]);
+  writeFileSync(frozenFile, '{ "selfcheck-funk": ');
+  const badFrozen = said(() => runFile(file, false, golden));
+  verdict(!badFrozen.value.ok && badFrozen.text.includes(frozenFile) && /FAIL/.test(badFrozen.text), 'must name the frozen file with FAIL and count it as failed, not throw');
+  writeFileSync(file, '[ { "name"');
+  const badCases = said(() => runFile(file, false, golden));
+  verdict(!badCases.value.ok && badCases.text.includes(file) && /FAIL/.test(badCases.text), 'must name the case file with FAIL and count it as failed, not throw');
+  const noFiles = said(() => runAll([], false, join(out, 'no-such-folder'), golden));
+  verdict(!noFiles.value && /no case files/.test(noFiles.text), 'must fail with "no case files" when there is none');
+  return ok && reaches && noCases && freezeOk;
 }
 
 // --- main ---
+// The case files given, or all of casesDir; each against its frozen file in goldenDir. Returns whether everything passed (was written, with freeze).
+function runAll(files, freeze, casesDir = CASES, goldenDir = GOLDEN) {
+  const all = files.length === 0, list = all ? (existsSync(casesDir) ? readdirSync(casesDir) : []).filter((n) => n.endsWith('.json')).sort().map((n) => join(casesDir, n)) : files;
+  const started = Date.now(), max = {};
+  let ok = list.length > 0;
+  if (!ok) console.log(`${casesDir}: no case files, nothing was checked  FAIL`); // a gate must not pass on nothing
+  for (const file of list) {
+    const r = runFile(file, freeze, goldenDir);
+    ok &&= r.ok;
+    worse(max, r.max);
+  }
+  if (all && !freeze && existsSync(goldenDir)) {
+    for (const n of readdirSync(goldenDir).filter((n) => n.endsWith('.json') && !existsSync(join(casesDir, n)))) { console.log(`${n}: frozen figures of a case file that is not there  FAIL`); ok = false; }
+  }
+  console.log(`${freeze ? 'freeze' : 'comparison'} of ${list.length} files: ${ok ? 'OK' : 'FAILED'}, ${((Date.now() - started) / 1000).toFixed(1)} s${freeze ? '' : `, largest differences: ${Object.entries(max).map(([g, d]) => `${g} ${g === 'frames' ? d : d.toFixed(4)}`).join(', ')}`}`);
+  return ok;
+}
+
 const args = process.argv.slice(2);
 const options = args.filter((a) => a.startsWith('--')), files = args.filter((a) => !a.startsWith('--'));
 const self = options.includes('--self-check'), freeze = options.includes('--freeze');
@@ -341,17 +426,5 @@ if (self) {
   const out = mkdtempSync(join(tmpdir(), 'btg-selfcheck-'));
   try { process.exitCode = selfCheck(out) ? 0 : 1; } finally { rmSync(out, { recursive: true, force: true }); }
 } else {
-  const all = files.length === 0, list = all ? readdirSync(CASES).filter((n) => n.endsWith('.json')).sort().map((n) => join(CASES, n)) : files;
-  const started = Date.now(), max = {};
-  let ok = true;
-  for (const file of list) {
-    const r = runFile(file, freeze);
-    ok &&= r.ok;
-    worse(max, r.max);
-  }
-  if (all && !freeze && existsSync(GOLDEN)) {
-    for (const n of readdirSync(GOLDEN).filter((n) => n.endsWith('.json') && !existsSync(join(CASES, n)))) { console.log(`${n}: frozen figures of a case file that is not there  FAIL`); ok = false; }
-  }
-  console.log(`${freeze ? 'freeze' : 'comparison'} of ${list.length} files: ${ok ? 'OK' : 'FAILED'}, ${((Date.now() - started) / 1000).toFixed(1)} s${freeze ? '' : `, largest differences: ${Object.entries(max).map(([g, d]) => `${g} ${g === 'frames' ? d : d.toFixed(4)}`).join(', ')}`}`);
-  process.exitCode = ok ? 0 : 1;
+  process.exitCode = runAll(files, freeze) ? 0 : 1;
 }

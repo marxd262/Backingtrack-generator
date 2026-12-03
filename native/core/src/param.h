@@ -21,7 +21,8 @@ struct Param {
     int count = 0, input = -1; // input: the node whose output SynthTone adds at audio rate, -1 none
     bool overflow = false;     // an event beyond EVENTS was asked for and not taken
     // The place of frame 0 in its render quantum (a SynthTone's): a setTarget is tested for convergence at its own first frame and at each
-    // quantum's first frame, as ProcessSetTarget tests it (Task 20); -1: at every frame (the param kind of voice-compare.mjs measures that).
+    // quantum's first frame, as ProcessSetTarget tests it (Task 20); -1: at every frame (measured in November 2026 against Chromium with
+    // native/tools/voice-compare.mjs, which is at the tag web-final only).
     int quantum = -1;
     double late = 0.0; // the events' frames are this much later than given (a SynthTone's late: its time 0 lies between two frames)
     void setValueAtTime(float v, double frame);

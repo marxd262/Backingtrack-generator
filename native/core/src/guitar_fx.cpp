@@ -338,15 +338,15 @@ float Shaper::process(float x) {
     return down1_.push(pair[0], pair[1]);
 }
 
-void GuitarFx::prepare(Engine::Layer layer, double sampleRate, bool hardFourX, bool fuzzFourX) {
+void GuitarFx::prepare(Engine::Layer layer, double sampleRate) {
     const LayerFx& p = layerFx(layer);
     rate_ = sampleRate;
     ref_ = static_cast<float>(p.ref);
     invRef_ = static_cast<float>(1 / p.ref);
     Channel& c = channel_[0];
     c.soft.prepare(guitarCurve(Curve::soft), CURVE_POINTS, 2);
-    c.hard.prepare(guitarCurve(Curve::hard), CURVE_POINTS, hardFourX ? 4 : 2);
-    c.fuzz.prepare(guitarCurve(Curve::fuzz), CURVE_POINTS, fuzzFourX ? 4 : 2);
+    c.hard.prepare(guitarCurve(Curve::hard), CURVE_POINTS, 4);
+    c.fuzz.prepare(guitarCurve(Curve::fuzz), CURVE_POINTS, 4);
     c.muff.prepare(guitarCurve(Curve::muff), CURVE_POINTS, 2);
     // every AudioParam value is a float first
     const auto f = [](double v) { return static_cast<double>(static_cast<float>(v)); };

@@ -1,8 +1,13 @@
 // Checks the C++ generator event by event against the frozen file native/core/tests/golden/parity.json: per track its input, the count of its
 // events and a checksum (FNV-1a, fnv.h) over every field of every event.
 //   btg_parity_tests <frozen file> [--accept]
+//   btg_parity_tests <frozen file> --show <track name>   prints that track's events as the core gives them now, one JSON event per line, and judges nothing
 // A wanted change of the generator is accepted by running with --accept: it rewrites count and checksum of the tracks that changed (inputs never),
-// prints which; review the diff of the frozen file and commit it together with the change.
+// prints which. How to take a wanted change: --show a track the change should move, into a file; make the change; --show it again and compare the two
+// files (the events that moved are the change, nothing else may); run --accept; review the diff of the frozen file (hex only) and commit it with the change.
+// To add a track: write its line into the frozen file by hand ({"name","track","count":0,"sum":"0000000000000000"}, the input as the other lines have it),
+// raise "total" by one, run --accept (it rewrites that track's count and sum), then run without options: it must pass. The events of every other
+// track must not change by that (--accept names what it rewrote). The tool that once wrote the inputs (export-events.mjs) is at the tag web-final.
 #include "btg/generator.h"
 #include "fnv.h"
 
@@ -82,11 +87,13 @@ bool writeFile(const std::string& path, const std::string& text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const char* const usage = "usage: btg_parity_tests <frozen file> [--accept]\n";
+    const char* const usage = "usage: btg_parity_tests <frozen file> [--accept | --show <track name>]\n";
     bool accept = false;
+    const char* show = nullptr;
     if (argc < 2) { std::printf("%s", usage); return 2; }
     for (int i = 2; i < argc; ++i) {
-        if (std::string(argv[i]) == "--accept") accept = true;
+        if (std::string(argv[i]) == "--accept" && !show) accept = true;
+        else if (std::string(argv[i]) == "--show" && !accept && !show && i + 2 == argc) show = argv[++i];
         else { std::printf("%s", usage); return 2; }
     }
     std::ifstream file(argv[1], std::ios::binary);
@@ -108,6 +115,16 @@ int main(int argc, char** argv) {
             std::printf("%s: a track is not { name, track, count, sum }: nothing was checked\n", argv[1]);
             return 2;
         }
+
+    if (show) {
+        for (const json& item : list) {
+            if (item.at("name") != show) continue;
+            for (const json& event : json::parse(btg::eventsJson(btg::buildEvents(item.at("track").dump())))) std::printf("%s\n", event.dump().c_str());
+            return 0;
+        }
+        std::printf("%s holds no track named %s\n", argv[1], show);
+        return 2;
+    }
 
     long long total = 0, identical = 0, different = 0;
     int tracksIdentical = 0, tracksFailed = 0, shown = 0, changed = 0;

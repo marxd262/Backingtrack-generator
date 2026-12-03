@@ -146,8 +146,9 @@ float ChainParam::next(long long frame, bool quantumStart) {
     return value;
 }
 
-// Over the events scheduled so far: the core sees an event in the chunk it lies in, Chromium as soon as the page schedules it (voice-compare's
-// page before the render, the app 0.1 s ahead), and IsEventCurrent keeps the old setValue listed until the next event's time. So from the
+// Over the events scheduled so far: the core sees an event in the chunk it lies in, Chromium as soon as the page schedules it (the page of
+// native/tools/voice-compare.mjs before the render, the app 0.1 s ahead; measured in November 2026, the tool is at the tag web-final only), and
+// IsEventCurrent keeps the old setValue listed until the next event's time. So from the
 // moment a speed change is scheduled the browser's LFOs run a-rate (in voice-compare from the chain's first setValue on), the core's k-rate
 // until the change's chunk: not rebuilt, rounding only (the float lanes against the double index, at the fast horn's increment of 0.57).
 bool ChainParam::sampleAccurate(long long frame, bool remove) {

@@ -1,8 +1,8 @@
 // Writes index.html (and ab-open.cmd) into a folder of A/B pairs of WAV files: one page to switch between the files and between A and B at
 // the same position. The pairs are <name>-vorher.wav and <name>-nachher.wav (the sound before and after a change; the labels say so, and a
 // LIESMICH.txt in the folder is shown). A folder of <name>-web.wav and <name>-nativ.wav (labelled Web and Nativ: the web version against the
-// native core) is the older kind, from the runs at the tag web-final; nothing makes such pairs any more, and only ab-page-check.mjs runs this
-// tool (the listening itself is by hand).
+// native core) is the older kind, from the runs at the tag web-final; nothing makes such pairs any more, and only ab-page-check.mjs and the
+// ab-open.cmd it writes into the folder (a double-click starts --serve) run this tool (the listening itself is by hand).
 //   node native/tools/ab-page.mjs [folder]                write the page only; default folder: .superpowers/audio-ab/compare
 //   node native/tools/ab-page.mjs --serve [folder]        write it, serve the folder on 127.0.0.1 (GET only), open the browser
 //                                                         (--no-open leaves the browser closed); runs until stopped

@@ -16,7 +16,7 @@ Was bleibt, sind die **Daten**: der Track als Eingabe, der Ereignisstrom, die Ak
 | Tabellen (Akkorde, Stile, Schlagworte, Grooves, Stimmen, Feinwerte) | `native/core/data/music.json`, `grooves.json`, `sound.json`, `collation.json` (in die Bibliothek eingebettet; sie sind die Quelle) |
 | Funktionen der Abschnitte unten, die keine öffentlichen Header haben | `native/core/src`: `track_internal.h` (`allowedChords`, `chordOptions`, `chordName`, `completeVoices`, `completeJobs`), `harmony.h` (`chordTimeline`, `progressionFor`, `colorProgression`, `styleChordColor`), `form_internal.h` (`rollForm`, `editPart`, `limits` ...), `timbre.h` (`resolveTimbre`, `resolveTrackTimbre`), `profiles.h` (`captureParts`, `applyParts`, `sanitizeParts`, `parseFile`, die Baum-Operationen) |
 
-Namen der Funktionen sind die der JavaScript-Fassung geblieben. Der Ereignisstrom des Kerns ist der der Web-Version bit für bit; `native/core/tests/golden/parity.json` hält das fest (Abschnitt „Seed-Regel“).
+Namen der Funktionen sind die der JavaScript-Fassung geblieben. Der Ereignisstrom des Kerns war beim Einfrieren der der Web-Version bit für bit; seitdem legt ihn `native/core/tests/golden/parity.json` fest und er ändert sich nur, wenn eine gewollte Änderung dort mit `--accept` übernommen wird (Abschnitt „Seed-Regel“).
 
 ## Track (Eingabe)
 
@@ -59,7 +59,7 @@ Namen der Funktionen sind die der JavaScript-Fassung geblieben. Der Ereignisstro
 | `form` | nein | fehlt (keine Songform) | Songform: `{ template?, feel?, sections }`. `sections`: 1 bis 64 Teile `{ type, bars, level?, density?, transition?, crash?, locked? }` mit `type` aus `intro`, `verse`, `build`, `chorus`, `bridge`, `break`, `outro`, `bars` ganzzahlig 1 bis 64, `level` in dB relativ zum Refrain (-24 bis 0), `density` -1 bis +1, `transition` aus `none`, `fill`, `roll`, `stop`, `crash` und `locked` Wahrheitswerte; fehlende Werte gelten als Standard des Typs (`TYPE_TABLE` in `native/core/src/generator.cpp`). `feel`: `structure`, `dynamics` (bis 1,3), `pauses`, `randomness`; fehlende Werte: 0,6 / 0,6 / 0,4 / 0,5. Die Gesamtlänge ist die Summe der `bars` (höchstens 512) und ersetzt `length`; die Akkordfolge `bars` beginnt in jedem Teil neu bei ihrem ersten Akkord. Unbekannte Felder werden ignoriert, Ungültiges meldet `badForm` (`params.reason`: `form`, `sections`, `type`, `bars`, `level`, `density`, `transition`, `crash`, `locked`, `feel`, `length`). Fehlt `form` (oder ist `null`), ändert sich nichts gegenüber dem Verhalten ohne Form |
 | `seed` | nein | `1` | siehe Seed-Regel |
 
-Weitere Felder (`id`, `title`, `style` ...) stören nicht und werden ignoriert. Ein Track im alten Format von Interactive Scales (`{ id, title, key, bpm, bars }`) ist gültig.
+Weitere Felder (`id`, `title`, `style` ...) stören nicht und werden ignoriert. Ein Track im alten Format (`{ id, title, key, bpm, bars }`, so schrieb ihn die Lern-App Interactive Scales) wird weiter gelesen und ist gültig; die Schnittstelle zu dieser App endete mit der Web-Version, die Annahme bleibt für alte Dateien.
 
 - Akkordarten: die 17 der Tabelle `chords` (Abschnitt "Akkordarten"). Akkordsymbole bleiben international (`B` bleibt `B`, nie das deutsche `H`).
 - Jeder Akkord muss zur Tonart gehören: sein Grundton ist eine Stufe der Tonart (diatonisch, in Moll zusätzlich die Dur-Dominante) **und** seine Art darf laut Tabelle auf dieser Stufe stehen (Spalte "erlaubt auf"). Sonst meldet `validateTrack` `chordNotInKey`, eine Art ohne Eintrag `unknownQuality`. `allowedChords(key)` (`track_internal.h`) liefert nur die Dreiklänge der Stufen; die erlaubten Arten je Grundton liefert `chordOptions(key)`. Dorisch hat keine Zusatzakkorde (A-Dorisch: `Am Bm C D Em F#dim G`).
@@ -95,7 +95,7 @@ Die Grundart einer Stufe ist `maj`, `min` oder `dim` (Dur, Moll, vermindert). Di
 
 ## Taktarten, Raster und Grooves
 
-Die Taktarten (`meters` in `music.json`) und die Grooves (`grooves.json`) sind Tabellen des Kerns. **`bpm` zählt die Schläge (den Puls) der Taktart**: bei 4/4, 3/4 und 5/4 Viertel, bei 6/8 und 12/8 punktierte Viertel. Je Takt gilt `Schritte = Schläge * Schritte je Schlag`.
+Die Taktarten und die Grooves sind Tabellen des Kerns: in `music.json` ist `meters` die Liste der Namen, Schläge und Schritte je Schlag der Tabelle stehen in `meterGrid`; die Grooves stehen in `grooves.json`. **`bpm` zählt die Schläge (den Puls) der Taktart**: bei 4/4, 3/4 und 5/4 Viertel, bei 6/8 und 12/8 punktierte Viertel. Je Takt gilt `Schritte = Schläge * Schritte je Schlag`.
 
 | Taktart | Schläge je Takt | Schritte je Schlag | Raster |
 | --- | --- | --- | --- |
@@ -339,7 +339,7 @@ Die App speichert über `btg::Storage` (`session.h`) in Dateien ihres Speicheror
 
 - Ein Track ohne `seed` ist gültig und bedeutet Seed 1: wiederholte Aufrufe liefern identische Ausgabe.
 - Ein Track mit `seed` ist wiederholbar: gleiche Eingabe plus gleicher Seed ergibt denselben Strom (der Seed wird mit `>>> 0` zu einer 32-Bit-Zahl).
-- Die Ausgabe für feste Seeds ist festgehalten: `native/core/tests/golden/parity.json` hält je Track der Prüfung (1143 Tracks) die Zahl der Ereignisse und eine Prüfsumme (FNV-1a) über jedes Feld jedes Ereignisses; `btg_parity_tests` vergleicht den Kern damit. Ändert sich der Strom gewollt, wird das mit `btg_parity_tests <Datei> --accept` übernommen und der Unterschied der Datei geprüft; dann ändert sich der Klang bestehender Übungen, was bewusst entschieden wird.
+- Die Ausgabe für feste Seeds ist festgehalten: `native/core/tests/golden/parity.json` hält je Track der Prüfung (1143 Tracks) die Zahl der Ereignisse und eine Prüfsumme (FNV-1a) über jedes Feld jedes Ereignisses; `btg_parity_tests` vergleicht den Kern damit. Ändert sich der Strom gewollt, wird das mit `btg_parity_tests <Datei> --accept` übernommen und der Unterschied der Datei geprüft; dann ändert sich der Klang gespeicherter Tracks, was bewusst entschieden wird.
 - Will ein Aufrufer Abwechslung, würfelt er selbst einen Seed (zum Beispiel eine Zufallszahl 1 bis 9999) und gibt ihn mit. Soll eine Übung immer gleich klingen, gibt er einen festen Seed mit.
 
 ## `buildEvents(track)` und der Ereignisstrom

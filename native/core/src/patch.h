@@ -20,7 +20,7 @@ namespace btg::detail {
 
 // Where a tone differs from Chromium's Web Audio (the user chose it on 2026-11-28 after listening to both):
 //   an oscillator starts at its time to the part of a frame, its phase advanced by that part, whatever its frequency does and wherever in a
-//   render it starts (Chromium leaves an a-rate oscillator's phase at 0 where the core advances it): Chromium keeps a-rate oscillators on the render quantum's values in the first quantum of an oscillator and runs k-rate
+//   render it starts: Chromium keeps a-rate oscillators on the render quantum's values in the first quantum of an oscillator and runs k-rate
 //   ones in blocks on the 128-frame grid, the core does neither (SynthTone::osc);
 //   a buffer source starts on its frame (its time rounded up), from its own first sample: Chromium reads it between two samples from that
 //   much further on (SynthTone::buffer).

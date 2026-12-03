@@ -1,6 +1,6 @@
 // Importiert SFZ-Libraries (WAV/FLAC, auch ARIA-Mappings mit #include, #define und Mikrofon-Kanälen) in Sample-Packs im Format 2:
 // <id>.json (Zonen), <id>.<hash>.flac (alle Samples hintereinander, 16 Bit, 44,1 kHz, mono oder stereo) und LICENSE-<id>.md.
-// Nur zum Bauen der Packs (braucht ffmpeg); zur Laufzeit lädt src/audio/voices/sampler.js die Dateien.
+// Nur zum Bauen der Packs (braucht ffmpeg); zur Laufzeit lädt der Kern (native/core/src/pack.cpp, sampler.cpp) die Dateien.
 //
 // Aufruf: node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]   (Standard: native/assets/samples)
 // Die Library liegt außerhalb des Repos (z. B. C:\dev\samples-raw\muldjord); was je Pack gewählt wird, steht in SFZ_PACKS.

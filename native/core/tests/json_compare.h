@@ -1,6 +1,6 @@
 #pragma once
 
-// The comparison of the core with the web app, shared by the parity test and the logic test.
+// The comparison of two JSON values, used by the logic test (test_logic.cpp): the verdict of every frozen case, and the comparison of a case that keeps its value (renderString).
 // "identical": every field equal, numbers bit for bit. "close": numbers within 1.5e-6 (one step of the
 // rounding to six places). Anything else is a difference.
 #include <nlohmann/json.hpp>
