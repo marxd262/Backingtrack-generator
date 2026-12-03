@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Credits – Backingtrack Generator</title>
+<link rel="icon" href="data:,">
+<!-- Namensnennung der Sample-Quellen (CC-BY verlangt sie); Inhalt wie CREDITS.md im Repo, tests/core/credits.test.js prüft den Gleichstand -->
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 46rem; margin: 2rem auto; padding: 0 16px; font: 16px/1.5 system-ui, sans-serif; }
+  h2 { margin-top: 2rem; font-size: 1.15rem; }
+  ul { padding-left: 1.2rem; }
+  a { overflow-wrap: anywhere; }
+  .back { display: inline-flex; align-items: center; min-height: 44px; }
+</style>
+</head>
+<body>
+<p><a class="back" href="index.html">← Zurück zur App <span lang="en">/ back to the app</span></a></p>
+<h1>Klänge und Lizenzen <span lang="en">/ Sounds and licenses</span></h1>
+<p>Die Sample-Klänge stammen aus freien Sammlungen. Je Quelle: Urheber, Lizenz, Link und was für die App verändert wurde.
+<span lang="en">The sampled sounds come from free libraries; for each: authors, license, source and what was changed for this app.</span></p>
+
+<h2>MuseScore_General</h2>
+<ul>
+  <li>Urheber: S. Christian Collins (MuseScore_General), auf Grundlage von FluidR3 (Frank Wen) und FluidR3Mono (Michael Cowgill); weitere im Lizenztext</li>
+  <li>Lizenz: MIT</li>
+  <li>Quelle: <a href="https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/">ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General</a></li>
+  <li>Verändert: benutzte Instrumente ausgeschnitten, Ogg Vorbis zu 16-Bit-PCM dekodiert, Crash auf 2,5 s gekürzt</li>
+  <li>Lizenztext: <a href="/samples/LICENSE-MuseScore_General.md">LICENSE-MuseScore_General.md</a></li>
+</ul>
+
+<h2>Freepats FSBS Electric Guitar (Clean, Jazz)</h2>
+<ul>
+  <li>Urheber: FreePats-Projekt</li>
+  <li>Lizenz: CC0 1.0 (gemeinfrei, Nennung freiwillig)</li>
+  <li>Quelle: <a href="https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html">freepats.zenvoid.org</a></li>
+  <li>Verändert: 13 Samples je Gitarre ausgeschnitten, sonst unverändert</li>
+  <li>Lizenztext: <a href="/samples/LICENSE-Freepats-FSBS.md">LICENSE-Freepats-FSBS.md</a></li>
+</ul>
+
+<h2>Naked Drums (SFZ)</h2>
+<ul>
+  <li>Urheber: Wilkinson Audio (Aufnahme), kinwie (SFZ-Mapping)</li>
+  <li>Lizenz: <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY 4.0</a></li>
+  <li>Quelle: <a href="https://github.com/sfzinstruments/WilkinsonAudio.NakedDrums">github.com/sfzinstruments/WilkinsonAudio.NakedDrums</a></li>
+  <li>Verändert: Auswahl von 13 Schlägen, Mikrofone zu Direkt und Raum gemischt, links und rechts getauscht, gekürzt, 16 Bit / 44,1 kHz, FLAC</li>
+  <li>Lizenztext: <a href="/samples/LICENSE-drums-naked.md">LICENSE-drums-naked.md</a></li>
+</ul>
+
+<h2>MuldjordKit v1.0 (SFZ)</h2>
+<ul>
+  <li>Urheber: Lars Muldjord (Aufnahme), kinwie (SFZ-Mapping)</li>
+  <li>Lizenz: <a href="https://creativecommons.org/licenses/by/4.0/">CC-BY 4.0</a></li>
+  <li>Quelle: <a href="https://github.com/sfzinstruments/DrumGizmo.MuldjordKit">github.com/sfzinstruments/DrumGizmo.MuldjordKit</a></li>
+  <li>Verändert: Auswahl von 11 Schlägen, Mikrofone zu Direkt und Raum gemischt, links und rechts getauscht, gekürzt, Crash um 3 dB angehoben, 16 Bit / 44,1 kHz, FLAC</li>
+  <li>Lizenztext: <a href="/samples/LICENSE-drums-muldjord.md">LICENSE-drums-muldjord.md</a></li>
+</ul>
+
+<section id="software">
+<h2>Programmteile anderer <span lang="en">/ Software by others</span></h2>
+<p>Das Programm enthält Code und Daten anderer. Je Teil: was es ist, die Lizenz und ihr Text. Wo eine Lizenz einen Vermerk in der Dokumentation verlangt, steht er hier.
+<span lang="en">The program contains code and data by others; for each part: what it is, its license and the license text, and the notice where a license asks for one in the documentation.</span></p>
+
+<h3>JUCE 9.0.5</h3>
+<ul>
+  <li>Was: der Rahmen der App (Fenster, Audio, Browser), im Programm <span lang="en">/ the app's framework, linked into the program</span></li>
+  <li>Lizenz: JUCE 9 EULA oder AGPLv3 <span lang="en">/ JUCE 9 EULA or AGPLv3</span></li>
+  <li>Lizenztext: <a href="licenses/JUCE.txt">JUCE.txt</a>; die EULA selbst <span lang="en">/ the EULA itself</span>: <a href="https://juce.com/legal/juce-9-licence/">juce.com/legal/juce-9-licence</a></li>
+</ul>
+
+<h3>zlib 1.3.2</h3>
+<ul>
+  <li>Was: Packen und Entpacken, in JUCE <span lang="en">/ compression, part of JUCE</span></li>
+  <li>Lizenz: zlib License</li>
+  <li>Lizenztext: <a href="licenses/zlib.txt">zlib.txt</a></li>
+</ul>
+
+<h3>HarfBuzz 15.0.0</h3>
+<ul>
+  <li>Was: Satz von Schrift, in JUCE <span lang="en">/ text shaping, part of JUCE</span></li>
+  <li>Lizenz: MIT (alte Fassung) <span lang="en">/ "Old MIT"</span></li>
+  <li>Lizenztext: <a href="licenses/HarfBuzz.txt">HarfBuzz.txt</a></li>
+</ul>
+
+<h3>SheenBidi 2.9.0</h3>
+<ul>
+  <li>Was: Text in beide Schreibrichtungen, in JUCE <span lang="en">/ bidirectional text, part of JUCE</span></li>
+  <li>Lizenz: Apache License 2.0</li>
+  <li>Lizenztext: <a href="licenses/SheenBidi.txt">SheenBidi.txt</a></li>
+</ul>
+
+<h3>LunaSVG 3.5.0</h3>
+<ul>
+  <li>Was: SVG-Grafik, in JUCE <span lang="en">/ SVG graphics, part of JUCE</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/LunaSVG.txt">LunaSVG.txt</a></li>
+</ul>
+
+<h3>PlutoVG 1.3.2</h3>
+<ul>
+  <li>Was: Vektorgrafik, in LunaSVG <span lang="en">/ vector graphics, part of LunaSVG</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/PlutoVG.txt">PlutoVG.txt</a></li>
+</ul>
+
+<h3>FreeType</h3>
+<ul>
+  <li>Was: Teile des Rasterers und der Konturen, in PlutoVG <span lang="en">/ parts of the rasterizer and stroker, part of PlutoVG</span></li>
+  <li>Lizenz: FreeType License (FTL)</li>
+  <li>Lizenztext: <a href="licenses/FreeType-FTL.txt">FreeType-FTL.txt</a></li>
+  <li>Vermerk: Portions of this software are copyright © 1996-2020 The FreeType Project (www.freetype.org). All rights reserved.</li>
+</ul>
+
+<h3>stb_image, stb_image_write, stb_truetype</h3>
+<ul>
+  <li>Was: Bilder und Schriften lesen, in PlutoVG <span lang="en">/ reading images and fonts, part of PlutoVG</span></li>
+  <li>Lizenz: MIT oder gemeinfrei (Unlicense), nach Wahl <span lang="en">/ MIT or public domain (Unlicense), either</span></li>
+  <li>Lizenztext: <a href="licenses/stb.txt">stb.txt</a></li>
+</ul>
+
+<h3>libpng 1.6.58</h3>
+<ul>
+  <li>Was: PNG-Bilder, in JUCE <span lang="en">/ PNG images, part of JUCE</span></li>
+  <li>Lizenz: libpng License 2</li>
+  <li>Lizenztext: <a href="licenses/libpng.txt">libpng.txt</a></li>
+</ul>
+
+<h3>IJG JPEG library</h3>
+<ul>
+  <li>Was: JPEG-Bilder, in JUCE <span lang="en">/ JPEG images, part of JUCE</span></li>
+  <li>Lizenz: IJG License (im README) <span lang="en">/ in its README</span></li>
+  <li>Lizenztext: <a href="licenses/IJG-jpeglib-README.txt">IJG-jpeglib-README.txt</a></li>
+  <li>Vermerk: this software is based in part on the work of the Independent JPEG Group</li>
+</ul>
+
+<h3>libwebp 1.6.0</h3>
+<ul>
+  <li>Was: WebP-Bilder, in JUCE <span lang="en">/ WebP images, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause, dazu eine Patentzusage <span lang="en">/ with a patent grant</span></li>
+  <li>Lizenztext: <a href="licenses/libwebp.txt">libwebp.txt</a>, <a href="licenses/libwebp-PATENTS.txt">libwebp-PATENTS.txt</a></li>
+</ul>
+
+<h3>FLAC 1.5.0</h3>
+<ul>
+  <li>Was: FLAC-Dateien, in JUCE <span lang="en">/ FLAC files, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/FLAC.txt">FLAC.txt</a></li>
+</ul>
+
+<h3>libogg 1.3.6</h3>
+<ul>
+  <li>Was: Ogg-Dateien, in JUCE <span lang="en">/ Ogg files, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/libogg.txt">libogg.txt</a></li>
+</ul>
+
+<h3>libvorbis 1.3.7</h3>
+<ul>
+  <li>Was: Ogg-Vorbis-Ton, in JUCE <span lang="en">/ Ogg Vorbis audio, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/libvorbis.txt">libvorbis.txt</a></li>
+</ul>
+
+<h3>Opus 1.6.1</h3>
+<ul>
+  <li>Was: Opus-Ton, in JUCE <span lang="en">/ Opus audio, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/Opus.txt">Opus.txt</a></li>
+</ul>
+
+<h3>opusfile 0.12</h3>
+<ul>
+  <li>Was: Opus-Dateien lesen, in JUCE <span lang="en">/ reading Opus files, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/opusfile.txt">opusfile.txt</a></li>
+</ul>
+
+<h3>libopusenc 0.3</h3>
+<ul>
+  <li>Was: Opus-Dateien schreiben, in JUCE <span lang="en">/ writing Opus files, part of JUCE</span></li>
+  <li>Lizenz: BSD-3-Clause</li>
+  <li>Lizenztext: <a href="licenses/libopusenc.txt">libopusenc.txt</a></li>
+</ul>
+
+<h3>WebView2 SDK 1.0.3485.44</h3>
+<ul>
+  <li>Was: der Lader des Browsers von Microsoft, im Programm <span lang="en">/ Microsoft's browser loader, linked into the program</span></li>
+  <li>Lizenz: BSD-3-Clause (Microsoft)</li>
+  <li>Lizenztext: <a href="licenses/WebView2-SDK.txt">WebView2-SDK.txt</a>, Hinweise <span lang="en">/ notices</span>: <a href="licenses/WebView2-SDK-NOTICE.txt">WebView2-SDK-NOTICE.txt</a></li>
+</ul>
+
+<h3>nlohmann/json 3.12.0</h3>
+<ul>
+  <li>Was: JSON lesen und schreiben, im Programm <span lang="en">/ reading and writing JSON, linked into the program</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/nlohmann-json.txt">nlohmann-json.txt</a></li>
+  <li>Enthält Teile unter MIT von <span lang="en">/ contains MIT parts by</span>: Björn Hoehrmann (2008 - 2009), Florian Loitsch (2009), Evan Nemerson (2016 - 2021), The Abseil Authors (2018)</li>
+</ul>
+
+<h3>signalsmith-stretch</h3>
+<ul>
+  <li>Was: Tempo ohne Änderung der Tonhöhe (Commit 88061fd), im Programm <span lang="en">/ time stretching, linked into the program</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/signalsmith-stretch.txt">signalsmith-stretch.txt</a></li>
+</ul>
+
+<h3>signalsmith-linear 0.6.6</h3>
+<ul>
+  <li>Was: FFT und Rechnen auf Reihen, für signalsmith-stretch <span lang="en">/ FFT and array maths, used by signalsmith-stretch</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/signalsmith-linear.txt">signalsmith-linear.txt</a></li>
+</ul>
+
+<h3>dr_flac 0.13.5</h3>
+<ul>
+  <li>Was: FLAC der Klänge und eigener Tracks lesen, im Programm <span lang="en">/ reading the FLAC of the sounds and of your own tracks, linked into the program</span></li>
+  <li>Lizenz: gemeinfrei (Unlicense) oder MIT-0, nach Wahl <span lang="en">/ public domain (Unlicense) or MIT-0, either</span></li>
+  <li>Lizenztext: <a href="licenses/dr_flac-dr_wav.txt">dr_flac-dr_wav.txt</a></li>
+</ul>
+
+<h3>dr_mp3 0.7.5</h3>
+<ul>
+  <li>Was: MP3 eigener Tracks lesen, im Programm; enthält minimp3 (CC0) <span lang="en">/ reading MP3 of own tracks, linked into the program; contains minimp3 (CC0)</span></li>
+  <li>Lizenz: gemeinfrei (Unlicense) oder MIT-0, nach Wahl <span lang="en">/ public domain (Unlicense) or MIT-0, either</span></li>
+  <li>Lizenztext: <a href="licenses/dr_mp3.txt">dr_mp3.txt</a></li>
+</ul>
+
+<h3>dr_wav 0.14.7</h3>
+<ul>
+  <li>Was: WAV eigener Tracks lesen, im Programm <span lang="en">/ reading WAV of own tracks, linked into the program</span></li>
+  <li>Lizenz: gemeinfrei (Unlicense) oder MIT-0, nach Wahl <span lang="en">/ public domain (Unlicense) or MIT-0, either</span></li>
+  <li>Lizenztext: <a href="licenses/dr_flac-dr_wav.txt">dr_flac-dr_wav.txt</a></li>
+</ul>
+
+<h3>ONNX Runtime 1.32.0</h3>
+<ul>
+  <li>Was: führt das Modell der Schläge aus, die Datei onnxruntime.dll <span lang="en">/ runs the beat model, the file onnxruntime.dll</span></li>
+  <li>Lizenz: MIT</li>
+  <li>Lizenztext: <a href="licenses/ONNX-Runtime.txt">ONNX-Runtime.txt</a>, Hinweise <span lang="en">/ notices</span>: <a href="licenses/ONNX-Runtime-ThirdPartyNotices.txt">ONNX-Runtime-ThirdPartyNotices.txt</a></li>
+</ul>
+
+<h3>Microsoft Visual C++ Runtime 14.52.37029</h3>
+<ul>
+  <li>Was: die Laufzeit von C++, die das Programm und onnxruntime.dll brauchen, die Dateien msvcp140.dll, msvcp140_1.dll, vcruntime140.dll und vcruntime140_1.dll <span lang="en">/ the C++ runtime that the program and onnxruntime.dll need, the files msvcp140.dll, msvcp140_1.dll, vcruntime140.dll and vcruntime140_1.dll</span></li>
+  <li>Lizenz: Dateien von Microsoft, aus dem Ordner für die Weitergabe von Visual Studio entnommen. Microsofts Bedingungen für die Weitergabe stehen unter der Adresse unten; sie wurden hier nicht gelesen. <span lang="en">/ Files by Microsoft, taken from Visual Studio's own redistributable folder. Microsoft's terms for passing them on are at the address below; they were not read here.</span></li>
+  <li>Lizenztext: nicht im Ordner, siehe <span lang="en">/ not in the folder, see</span> <a href="https://aka.ms/vs/18/redistribution">aka.ms/vs/18/redistribution</a></li>
+</ul>
+
+<h3>Beat This!</h3>
+<ul>
+  <li>Was: das Modell der Schläge und Taktanfänge (Foscarin, Schlüter, Widmer), die Datei models/beat_this.onnx <span lang="en">/ the beat and downbeat model, the file models/beat_this.onnx</span></li>
+  <li>Lizenz: MIT (Code und Gewichte) <span lang="en">/ code and weights</span></li>
+  <li>Lizenztext: nicht im Ordner, siehe <span lang="en">/ not in the folder, see</span> <a href="https://github.com/CPJKU/beat_this">github.com/CPJKU/beat_this</a> und <a href="https://github.com/mosynthkey/beat_this_cpp">github.com/mosynthkey/beat_this_cpp</a> (die ONNX-Datei <span lang="en">/ the ONNX file</span>)</li>
+</ul>
+
+<h3>Barlow</h3>
+<ul>
+  <li>Was: Schrift der Seiten <span lang="en">/ the pages' typeface</span></li>
+  <li>Lizenz: SIL Open Font License 1.1</li>
+  <li>Lizenztext: <a href="assets/fonts/OFL.txt">OFL.txt</a></li>
+</ul>
+
+<h3>Share Tech Mono</h3>
+<ul>
+  <li>Was: Schrift der Anzeigen <span lang="en">/ the displays' typeface</span></li>
+  <li>Lizenz: SIL Open Font License 1.1</li>
+  <li>Lizenztext: <a href="assets/fonts/OFL.txt">OFL.txt</a></li>
+</ul>
+
+<h3>Chromium Web Audio</h3>
+<ul>
+  <li>Was: Teile der Effekte und Stimmen, im Kern nachgebaut nach Chromium (Blink); die Dateien gelesen am Stand 158.0.8127.18, audio_utilities.cc am Stand main <span lang="en">/ parts of the effects and voices, rebuilt in the core after Chromium (Blink); the files read at 158.0.8127.18, audio_utilities.cc at main</span></li>
+  <li>Lizenz: BSD-artig, drei Fassungen <span lang="en">/ BSD-style, three wordings</span></li>
+  <li>Lizenztext: <a href="licenses/Chromium-dynamics_compressor.txt">Chromium-dynamics_compressor.txt</a>, <a href="licenses/Chromium-reverb-biquad.txt">Chromium-reverb-biquad.txt</a>, <a href="licenses/Chromium-audio_utilities-delay.txt">Chromium-audio_utilities-delay.txt</a>, <a href="licenses/Chromium-up_sampler-down_sampler.txt">Chromium-up_sampler-down_sampler.txt</a>, <a href="licenses/Chromium-Authors.txt">Chromium-Authors.txt</a></li>
+  <li>Vermerk:
+    <ul>
+      <li>dynamics_compressor.cc: Copyright (C) 2011 Google Inc. All rights reserved.</li>
+      <li>reverb.cc, biquad.cc: Copyright (C) 2010 Google Inc. All rights reserved.</li>
+      <li>audio_utilities.cc, delay.cc: Copyright (C) 2010, Google Inc. All rights reserved.</li>
+      <li>up_sampler.cc, down_sampler.cc: Copyright (C) 2013 Google Inc. All rights reserved.</li>
+      <li>stereo_panner.cc: Copyright 2014 The Chromium Authors</li>
+      <li>delay_sse2.cc: Copyright 2016 The Chromium Authors</li>
+      <li>oscillator_kernel_sse2.cc: Copyright 2020 The Chromium Authors</li>
+      <li>wave_shaper_handler.cc, audio_param_handler.cc, oscillator_handler.cc, oscillator_handler.h, delay_handler.cc, audio_scheduled_source_handler.cc, audio_buffer_source_handler.cc, biquad_filter_handler.cc: Copyright 2022 The Chromium Authors</li>
+      <li>periodic_wave_handler.cc: Copyright 2026 The Chromium Authors</li>
+    </ul>
+  </li>
+</ul>
+</section>
+</body>
+</html>

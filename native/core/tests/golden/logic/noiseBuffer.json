@@ -1,0 +1,17 @@
+{"fn":"noiseBuffer","of":15,"every":1,"cases":[
+{"in":{"channels":2,"decay":3,"label":"reverb","sampleRate":44100,"seconds":2},"sum":"3df72b7ca537f086"},
+{"in":{"channels":2,"decay":46.00000000000001,"label":"room","sampleRate":44100,"seconds":0.15},"sum":"442c4015a93d5fdb"},
+{"in":{"channels":2,"decay":17.25,"label":"room","sampleRate":44100,"seconds":0.4},"sum":"d80591b5b8e79a05"},
+{"in":{"channels":2,"decay":6.9,"label":"room","sampleRate":44100,"seconds":1},"sum":"ed168e5f28071b89"},
+{"in":{"channels":2,"decay":3,"label":"reverb","sampleRate":48000,"seconds":2},"sum":"41067e60f8ad94cb"},
+{"in":{"channels":2,"decay":46.00000000000001,"label":"room","sampleRate":48000,"seconds":0.15},"sum":"bf68c4385159cad8"},
+{"in":{"channels":2,"decay":17.25,"label":"room","sampleRate":48000,"seconds":0.4},"sum":"bb134cde58950df3"},
+{"in":{"channels":2,"decay":6.9,"label":"room","sampleRate":48000,"seconds":1},"sum":"364318da025ed67a"},
+{"in":{"channels":2,"decay":3,"label":"reverb","sampleRate":96000,"seconds":2},"sum":"fc5266ffb10d9d6c"},
+{"in":{"channels":2,"decay":46.00000000000001,"label":"room","sampleRate":96000,"seconds":0.15},"sum":"bb7719a6ed806f51"},
+{"in":{"channels":2,"decay":17.25,"label":"room","sampleRate":96000,"seconds":0.4},"sum":"7a1fca45856ee1a6"},
+{"in":{"channels":2,"decay":6.9,"label":"room","sampleRate":96000,"seconds":1},"sum":"e974a5e2c6f240a3"},
+{"in":{"channels":1,"decay":0,"label":"noise","sampleRate":44100,"seconds":1},"sum":"1f23ab7f3ae7189f"},
+{"in":{"channels":1,"decay":0,"label":"noise","sampleRate":48000,"seconds":1},"sum":"4fb77a1407989dc6"},
+{"in":{"channels":1,"decay":0,"label":"noise","sampleRate":96000,"seconds":1},"sum":"c9973e856b5a34e5"}
+]}

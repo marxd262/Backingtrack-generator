@@ -1,0 +1,8 @@
+{"fn":"completeTimbre","of":6,"every":1,"cases":[
+{"in":{},"sum":"43e2441447005c27"},
+{"in":null,"sum":"43e2441447005c27"},
+{"in":[],"sum":"43e2441447005c27"},
+{"in":"text","sum":"43e2441447005c27"},
+{"in":{"chords":[0.1],"master":{"brightness":0.2,"echo":-1,"extra":1,"reverb":"0.3","roomSize":null,"width":1.5},"nope":{"a":1},"pad":null},"sum":"71ed02d483ec96c4"},
+{"in":{"bass":{"cutoff":0},"drums":{"room":0.75},"lead":{"fuzz":1}},"sum":"1b3cb335c9e37d36"}
+]}

@@ -1,4 +1,4 @@
-// Sample-Packs (src/assets/samples): Dateien, Zonen, Sample-Verweise, Schleifen, Tastenabdeckung, Größe und Lizenzvermerk.
+// Sample-Packs (native/assets/samples): Dateien, Zonen, Sample-Verweise, Schleifen, Tastenabdeckung, Größe und Lizenzvermerk.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { PACKS as SCRIPT_PACKS, SOURCES, buildPack } from '../../scripts/extract-samples.mjs';
 import { readSoundFont } from '../../scripts/soundfont.mjs';
 
-const DIR = new URL('../../src/assets/samples/', import.meta.url);
+const DIR = new URL('../../native/assets/samples/', import.meta.url);
 // Pack-ID -> [Instrument, GM-Programm, niedrigste und höchste Taste, die abgedeckt sein muss, Bank (Standard 0)]
 const PACKS = {
   'bass-finger': ['bass', 33, 28, 52],
