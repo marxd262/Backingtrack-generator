@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { readFileSync, statSync, existsSync } from 'node:fs';
 import { expandSfz, parseSfz, defaultRegions, velAmp, binRanges, selectZones, chokeGroups, keyNumber, SFZ_PACKS } from '../../scripts/import-sfz.mjs';
-import { VOICES } from '../../src/core/voices.js';
-import { packIdFor } from '../../src/audio/voices/pack-id.js';
+
+const sound = JSON.parse(readFileSync(new URL('../../native/core/data/sound.json', import.meta.url), 'utf8'));
 
 const files = (map) => (path) => {
   const hit = Object.entries(map).find(([name]) => resolve('/lib', name) === path);
@@ -78,10 +78,10 @@ test('chokeGroups: Mikrofone mit eigenen Gruppennummern, ein Schlag würgt mehre
   assert.deepEqual([out.hat.offBy, out.openHat.offBy, out.hatPedal.chokes], [1, 2, [1, 2]]);
 });
 
-test('Packs im Format 2, die eine Stimme spielt: in src/assets/samples, unter 12 MB, Samples lückenlos, Zonen zeigen auf Samples, Lizenz liegt bei', () => {
-  const dir = new URL('../../src/assets/samples/', import.meta.url);
+test('Packs im Format 2, die eine Stimme spielt: in native/assets/samples, unter 12 MB, Samples lückenlos, Zonen zeigen auf Samples, Lizenz liegt bei', () => {
+  const dir = new URL('../../native/assets/samples/', import.meta.url);
   // angefangene Einträge ohne Stimme (Bässe, 2026-11-16 pausiert) liegen nicht im Repo
-  const used = new Set(Object.entries(VOICES).flatMap(([layer, voices]) => (voices.sample?.variants ?? []).map((v) => packIdFor(layer, v))));
+  const used = new Set(Object.values(sound.packs));
   assert.ok(used.has('drums-naked') && used.has('drums-muldjord'));
   for (const [id, spec] of Object.entries(SFZ_PACKS).filter(([id]) => used.has(id))) {
     const meta = JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8'));

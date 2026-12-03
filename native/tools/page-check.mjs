@@ -27,8 +27,7 @@
 // is the one the page got; the times of the way page -> shell -> page are measured (no bar). Then the app starts once more on a folder where
 // mix.json and session.json are folders (unreadable, and mix.json cannot be written): the lines at the mixer and at the box of the last session say
 // so; and on a folder whose profiles.json is a tree of version 99: the profile window names the version and shows what this version knows of it,
-// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 2. Then the web's page (src/ui, served as the repository's interface tests serve it) in Playwright's Chromium at the WebView's size: its wheel
-// and fretboard have the boxes of this page's. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
+// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 2. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
 // importLegacy, a second load sends nothing, and with the app's own texts stored other entries take nothing over; a storage whose profiles.json
 // cannot be read (or is damaged) at the first start leaves no mark, and a later start on a working storage takes the profiles.
 // Writes .superpowers/native-screens/page-check.json and prints it.
@@ -39,13 +38,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import de from '../app/ui/i18n/de.js';
-import { start as serveWeb } from '../../scripts/serve.js';
 import { showWindow, startApp } from './app-window.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const exe = process.argv[3] ?? join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 // the packs' folder the app reads (appFolder, PluginProcessor.cpp): the variable's, else beside the program, else the repository's
-const packs = process.env.BTG_PACKS_DIR ? resolve(process.env.BTG_PACKS_DIR) : [join(dirname(exe), 'samples'), join(repo, 'src/assets/samples')].find((d) => existsSync(d));
+const packs = process.env.BTG_PACKS_DIR ? resolve(process.env.BTG_PACKS_DIR) : [join(dirname(exe), 'samples'), join(repo, 'native/assets/samples')].find((d) => existsSync(d));
 // the pages' folder the app reads: as startApp gives it (the variable's; empty: beside the program; else the repository's)
 const pages = process.env.BTG_UI_DIR ? resolve(process.env.BTG_UI_DIR) : process.env.BTG_UI_DIR === '' ? join(dirname(exe), 'ui') : join(repo, 'native/app/ui');
 const program = join(repo, 'native/build/core/Release/btg_session.exe');
@@ -64,10 +62,6 @@ const SIX = ['drums', 'bass', 'chords', 'pad', 'lead', 'percussion'];
 const tr = (key, params = {}) => (de[key] ?? `(no text ${key})`).replace(/\{(\w+)\}/g, (m, n) => (n in params ? String(params[n]) : m));
 const label = (l) => (typeof l === 'object' ? tr(l.key, Object.fromEntries(Object.entries(l.params).map(([k, v]) => [k, label(v)]))) : l);
 const barsText = (n) => tr(n === 1 ? 'form.bars.one' : 'ui.barsCount', { n });
-// the boxes of the visualisation's wheel and fretboard (CSS px, one decimal), and the width the page has (without a scrollbar that takes room)
-const boxes = (p) => p.evaluate(() => ({ page: [document.documentElement.clientWidth], ...Object.fromEntries([['wheel', '#wheel'], ['wheel module', '#mod-wheel'], ['fretboard', '#fretboard'], ['board', '#fretboard svg'], ['fretboard module', '#mod-fretboard']]
-  .map(([name, s]) => { const r = document.querySelector(s)?.getBoundingClientRect(); return [name, r ? [r.x, r.y, r.width, r.height].map((v) => +v.toFixed(1)) : null]; })) }));
-
 const work = mkdtempSync(join(tmpdir(), 'btg-page-check-'));
 const storage = join(work, 'storage');
 mkdirSync(storage);
@@ -296,8 +290,6 @@ try {
   }
   if (!result.playing.some((s) => s.wheel.at.current !== null && s.wheel.at.next !== null)) problems.push('(b) while it plays: no sample had a sounding and a next node on the wheel');
   for (const s of result.playing) { delete s.board; delete s.boardWanted; }
-  result.sizes = { page: { focus: await boxes(page) } }; // against the web's page at the end
-  result.sizes.viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, ratio: devicePixelRatio }));
 
   // the fonts the play page shows (its text, its LCDs, the wheel's middle) are the page's own: Barlow and Share Tech Mono loaded from its folder, no
   // face of them failed (a fallback), and the text and the LCDs are set in them
@@ -423,7 +415,6 @@ try {
   // ---------- (a) each rebuilt control sends its action and shows the answer ----------
   await page.locator('#mode-switch').click(); // the rack
   await sleep(300);
-  result.sizes.page.setup = await boxes(page);
   const tables = JSON.parse(await page.evaluate(() => window.got.tables.at(-1).json));
   const tag = tables.TAG_CATEGORIES[0];
   const steps = [
@@ -994,42 +985,6 @@ try {
     problems.push(`storage: a stored tree of version 99 in the profile window: ${JSON.stringify(named)}`);
   if (keptNewer.storage.profiles !== 'newerKept' || keptNewer.line !== tr('ui.storage.profiles.newerKept') || !keptNewer.rows.includes('Nach dem Speichern') || !keptNewer.rows.includes('Aus neuerer Version ä')
     || !result.storage.newer.keptSame || written?.version !== 2) problems.push(`storage: after a save over a tree of version 99: ${JSON.stringify(result.storage.newer)}`);
-
-  // ---------- the web's page (src/ui, served as the repository's interface tests serve it) in Playwright's Chromium, at the WebView's size and pixel
-  // ratio, in German, the same variant: the wheel and the fretboard have the boxes of the app's page ----------
-  await quit();
-  const server = await serveWeb(0);
-  const chrome = await chromium.launch();
-  try {
-    const { width, height, ratio } = result.sizes.viewport;
-    const context = await chrome.newContext({ viewport: { width, height }, deviceScaleFactor: ratio });
-    await context.addInitScript(() => localStorage.setItem('backingtrack.lang', 'de'));
-    const web = await context.newPage();
-    web.on('pageerror', (e) => problems.push(`the web's page: ${e.message}`));
-    await web.goto(`http://localhost:${server.address().port}/ui/index.html`);
-    // the same room for the page as in the WebView in each view: Chromium's scrollbar takes room, WebView2's may not
-    const fit = async (mode) => {
-      const scrollbar = await web.evaluate(() => innerWidth - document.documentElement.clientWidth);
-      await web.setViewportSize({ width: result.sizes.page[mode].page[0] + scrollbar, height });
-      await sleep(500);
-    };
-    await web.evaluate((v) => { const f = document.getElementById('variant'); f.value = String(v); f.dispatchEvent(new Event('change', { bubbles: true })); }, VARIANT);
-    await web.locator('#tune-btn').click();
-    await fit('setup');
-    result.sizes.web = { setup: await boxes(web) };
-    await web.locator('#mode-switch').click();
-    await fit('focus');
-    result.sizes.web.focus = await boxes(web);
-  } finally {
-    await chrome.close();
-    server.close();
-  }
-  for (const mode of ['focus', 'setup']) {
-    for (const [name, box] of Object.entries(result.sizes.web[mode])) {
-      const mine = result.sizes.page[mode][name];
-      if (!box || !mine || box.some((v, k) => Math.abs(v - mine[k]) > 1)) problems.push(`the ${name} (${mode}) is ${JSON.stringify(mine)} on the app's page, ${JSON.stringify(box)} on the web's`);
-    }
-  }
 
   // ---------- the one-time take-over (importLegacy): the old page's three entries in the WebView's storage before the page loads, on new folders.
   // The texts are what the web keeps under them: those the session stored on the replay above (byte for byte the web's). The mark is set only

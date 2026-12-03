@@ -159,8 +159,8 @@ function(btg_uses_beats target)
     endif()
 endfunction()
 
-# Sample packs of the web app; the engine tests and the offline render read them from the repository.
-get_filename_component(btg_samples "${PROJECT_SOURCE_DIR}/../src/assets/samples" ABSOLUTE)
+# The sample packs; the engine tests and the offline render read them from the repository.
+get_filename_component(btg_samples "${PROJECT_SOURCE_DIR}/assets/samples" ABSOLUTE)
 
 add_executable(btg_engine_tests tests/test_engine.cpp)
 target_link_libraries(btg_engine_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
@@ -192,10 +192,6 @@ add_test(NAME render COMMAND btg_render ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-
 # The compressor alone on a raw file, for native/tools/compressor-compare.mjs (against Chromium's DynamicsCompressorNode).
 add_executable(btg_compressor tools/compressor.cpp)
 target_link_libraries(btg_compressor PRIVATE btg_core)
-
-# The layer effects alone on a raw file, for native/tools/fx-compare.mjs (against the web app's chains in Chromium).
-add_executable(btg_fx tools/fx.cpp)
-target_link_libraries(btg_fx PRIVATE btg_core)
 
 # A list of actions played on a session, what the shell gives the page after each: the reference of native/tools/shell-check.mjs.
 add_executable(btg_session tools/session.cpp)

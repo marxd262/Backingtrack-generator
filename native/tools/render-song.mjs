@@ -15,7 +15,7 @@ export function renderSong(folder, bars = 16) {
     bars: [['A', 'min7'], ['D', 'min7'], ['G', 'dom7'], ['C', 'maj7'], ['F', 'maj7'], ['B', 'm7b5'], ['E', 'dom7'], ['A', 'min']].map(([root, quality]) => ({ chord: { root, quality }, beats: 4 })) };
   writeFileSync(join(folder, 'song.json'), JSON.stringify(song));
   const wav = join(folder, 'song.wav');
-  const rendered = spawnSync(join(repo, 'native/build/core/Release/btg_render.exe'), [join(folder, 'song.json'), join(repo, 'src/assets/samples'), wav], { encoding: 'utf8' });
+  const rendered = spawnSync(join(repo, 'native/build/core/Release/btg_render.exe'), [join(folder, 'song.json'), join(repo, 'native/assets/samples'), wav], { encoding: 'utf8' });
   if (rendered.status !== 0) throw new Error(`btg_render failed: ${rendered.stdout}${rendered.stderr}${rendered.error ?? ''}`);
   return wav;
 }

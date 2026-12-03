@@ -1,20 +1,15 @@
-// Checks the core's logic function by function, in one of two ways (told apart by the argument: a file or a folder):
-//   btg_logic_tests <logic.json> [--freeze <folder>]   against the web app in the working tree (written by native/tools/export-logic.mjs)
-//   btg_logic_tests <folder> [--accept]                against the frozen set native/core/tests/golden/logic: one file <function>.json each
-// --freeze writes the frozen set, and only when the whole run passes, into a folder that does not exist yet. The files say what they hold: the
-// function, how many cases the last run against the web had (`of`), the step (`every`: every k-th case is kept, so that the kept inputs are
-// at most 250,000 bytes of JSON text; `session` keeps all, `compareNames` every 1000th), and the cases: the input as given and `sum`, the
-// FNV-1a checksum (fnv.h) of the result in a byte form in which every number is its IEEE-754 bits, the order of an array and the names of
-// an object's members count (`session` also a `derived` checksum per step). A function whose comparison has an exception that a checksum cannot
-// express (renderString, below) keeps the expected value `out` and is compared as before.
-// A wanted change of a function is accepted from now on by running with --accept: it rewrites `sum` (and `derived`, and the `out` of a value
-// case that fails; inputs, the set of cases, `of` and `every` never) and prints which; review the diff of the frozen files and commit them
-// together with the change.
-// logic.json is a manifest { total, chunks: [{ file, count }] }; the cases are in the chunk files next to it (a list each), read one at a
-// time. A manifest or chunk that is missing, cut off or no JSON, and a chunk or a total that does not hold the number the manifest says, fail.
-// Every case is { fn, in, out }: the core's function of that name gets `in` and must give `out`, compared as the parity test compares
-// events (json_compare.h): numbers bit for bit ("identical") or within 1.5e-6 ("close", which fails too: a difference in the last bits,
-// possibly another platform's math library; an exception has to be ruled and named here); anything else fails, also an unknown fn.
+// Checks the core's logic function by function against the frozen set native/core/tests/golden/logic: one file <function>.json each.
+//   btg_logic_tests <folder> [--accept]
+// The files say what they hold: the function, how many cases the run against the web had when the set was frozen (`of`), the step (`every`: every
+// k-th case is kept, so that the kept inputs are at most 250,000 bytes of JSON text; `session` keeps all, `compareNames` every 1000th), and the
+// cases: the input as given and `sum`, the FNV-1a checksum (fnv.h) of the result in a byte form in which every number is its IEEE-754 bits, the
+// order of an array and the names of an object's members count (`session` also a `derived` checksum per step). A function whose comparison has an
+// exception that a checksum cannot express (renderString, below) keeps the expected value `out`, compared as the parity test compared events
+// (json_compare.h): numbers bit for bit ("identical") or within 1.5e-6 ("close", which fails too: a difference in the last bits, possibly another
+// platform's math library; an exception has to be ruled and named here); anything else fails, also an unknown fn.
+// A wanted change of a function is accepted by running with --accept: it rewrites `sum` (and `derived`, and the `out` of a value case that
+// fails; inputs, the set of cases, `of` and `every` never) and prints which; review the diff of the frozen files and commit them together with
+// the change.
 // The one ruled exception (progress.md, "Task 24: Ruling", named before any run): a renderString case that is close passes, and their number
 // is printed. The string model calls sin, cos, exp, pow and sqrt per partial and per sample, the C runtime's where the web calls V8's; the
 // one case close on MSVC (task-24-report.md) differs from the web because one sin returns the other neighbour of a value that lies within
@@ -281,13 +276,6 @@ std::vector<std::pair<std::string, std::string>> membersOf(const std::string& te
     }
     return out;
 }
-// where two texts first differ, with the text around it on both sides
-std::string firstDifference(const std::string& want, const std::string& got) {
-    size_t at = 0;
-    while (at < want.size() && at < got.size() && want[at] == got[at]) ++at;
-    const size_t from = at < 60 ? 0 : at - 60;
-    return "at byte " + std::to_string(at) + ": want ..." + want.substr(from, 140) + "..., got ..." + (from < got.size() ? got.substr(from, 140) : std::string()) + "...";
-}
 
 // Task 32a: the stored texts of the sequences' new sessions (`stored` of a restart step, by name), for the check of importLegacy; and the state whose derived() is the
 // longest text, kept (with a storage of its own) to time derived() on it
@@ -373,48 +361,11 @@ json playSession(const json& in) {
     }
     return out;
 }
-// Task 32a: derived() after each step of a sequence, compared by itself (a summary line of its own) and then taken out of both records. Fix round 1: by text, field by
-// field (the list of the fields that changed, in the text's order: at the first step all of them, so the order of the fields counts too), byte for byte
+// Task 32a: derived() after each step of a sequence, compared by its checksum (a summary line of its own)
 long long derivedChecks = 0, derivedWrong = 0;
 double displaysMs = 0, displaysLongest = 0; // Task 32c: the time chordDisplays took over the cases, and its longest call
 double songsMs = 0, songsLongest = 0;       // Task 32f: the same for trackView, and the size of the request of its longest call
 size_t songsLongestBytes = 0;
-json withoutDerived(const json& c, json& got) {
-    json want = c.at("out");
-    const json& steps = c.at("in").is_array() ? c.at("in") : c.at("in").at("steps");
-    for (size_t k = 0; k < want.size() && k < got.size(); ++k) {
-        if (want[k].contains("probe")) continue;
-        ++derivedChecks;
-        const json wanted = want[k].value("derived", json::array()), given = got[k].value("derived", json::array());
-        std::string difference; // the first field whose name or text differs, and where
-        for (size_t f = 0; f < std::max(wanted.size(), given.size()) && difference.empty(); ++f) {
-            if (f >= wanted.size() || f >= given.size()) difference = "field " + (f < wanted.size() ? wanted[f] : given[f]).at(0).get<std::string>() + " only on one side";
-            else if (wanted[f].at(0) != given[f].at(0)) difference = "field " + wanted[f].at(0).get<std::string>() + " where it has " + given[f].at(0).get<std::string>();
-            else if (wanted[f].at(1) != given[f].at(1))
-                difference = "field " + wanted[f].at(0).get<std::string>() + " " + firstDifference(wanted[f].at(1).get<std::string>(), given[f].at(1).get<std::string>());
-        }
-        if (!difference.empty() && ++derivedWrong <= 10) {
-            const std::string text = steps[k].is_string() ? steps[k].get<std::string>() : steps[k].dump();
-            std::printf("derived: different at step %zu (%.200s), %s\n", k, text.c_str(), difference.c_str());
-        }
-        want[k].erase("derived");
-        got[k].erase("derived");
-    }
-    return want;
-}
-
-// where a sequence first differs: the step, its action and the field (`want`: the case's records without derived)
-void printSessionStep(const json& c, const json& want, const json& got) {
-    for (size_t k = 0; k < want.size() && k < got.size(); ++k) {
-        btg::test::Compare step;
-        step.value("record", want[k], got[k]);
-        if (step.result == btg::test::Match::identical) continue;
-        const json& in = (c.at("in").is_array() ? c.at("in") : c.at("in").at("steps"))[k];
-        const std::string text = in.is_string() ? in.get<std::string>() : in.dump();
-        std::printf("session: first difference at step %zu (%.300s), field %s\n", k, text.c_str(), step.field.c_str());
-        return;
-    }
-}
 
 // Task 30a: the profiles (profiles.h). A case carries the stored texts (name -> text) and whether a write fails; the output holds the texts afterwards. A text that
 // the function writes must be byte for byte the web's JSON.stringify, so the arguments of such a function come as a text (`args`): a json value here has sorted keys.
@@ -686,24 +637,12 @@ struct Entry {
     std::string in, sum, out;
     std::vector<std::string> derived;
 };
-// What a frozen file holds: how many cases the last run against the web had, the step, the kept cases.
+// What a frozen file holds: how many cases the run against the web had when it was frozen, the step, the kept cases.
 struct Frozen {
     size_t of = 0, every = 1;
     std::vector<Entry> entries;
 };
-constexpr size_t FROZEN_INPUT_BYTES = 250000;
 bool keepsValue(const std::string& fn) { return fn == "renderString"; } // the ruled close case: a checksum cannot say "close"
-// every k-th case is kept, k the smallest for which the kept inputs fit into FROZEN_INPUT_BYTES; session and compareNames are ruled
-size_t stepOf(const std::string& fn, const std::vector<Entry>& all) {
-    if (fn == "session") return 1;
-    if (fn == "compareNames") return 1000;
-    for (size_t k = 1; k < all.size(); ++k) {
-        size_t bytes = 0;
-        for (size_t i = 0; i < all.size(); i += k) bytes += all[i].in.size();
-        if (bytes <= FROZEN_INPUT_BYTES) return k;
-    }
-    return std::max<size_t>(all.size(), 1);
-}
 // The file of a function is <function>.json; where two functions differ only in case (limits, LIMITS) and the file system does not tell them apart, the one with capitals
 // gets a "_" in front.
 std::string fileNameOf(const std::string& fn) {
@@ -713,7 +652,7 @@ std::string fileNameOf(const std::string& fn) {
     return fn + ".json";
 }
 std::string quoted(const std::string& text) { return json(text).dump(); }
-// the text of a frozen file, one case per line; the same for --freeze and --accept
+// the text of a frozen file, one case per line
 std::string fileText(const std::string& fn, const Frozen& f) {
     std::string out = "{\"fn\":" + quoted(fn) + ",\"of\":" + std::to_string(f.of) + ",\"every\":" + std::to_string(f.every) + ",\"cases\":[\n";
     for (size_t n = 0; n < f.entries.size(); ++n) {
@@ -742,91 +681,74 @@ bool writeText(const std::filesystem::path& path, const std::string& text) {
 } // namespace
 
 int main(int argc, char** argv) {
-    const char* const usage = "usage: btg_logic_tests <logic.json> [--freeze <folder>]\n       btg_logic_tests <folder> [--accept]\n";
-    std::string freezeTo;
+    const char* const usage = "usage: btg_logic_tests <folder> [--accept]\n";
     bool accept = false;
     if (argc < 2) { std::printf("%s", usage); return 2; }
     for (int i = 2; i < argc; ++i) {
-        if (std::string(argv[i]) == "--freeze" && i + 1 < argc && freezeTo.empty()) freezeTo = argv[++i];
-        else if (std::string(argv[i]) == "--accept") accept = true;
+        if (std::string(argv[i]) == "--accept") accept = true;
         else { std::printf("%s", usage); return 2; }
     }
-    const bool frozen = std::filesystem::is_directory(argv[1]);
-    if ((accept && !frozen) || (!freezeTo.empty() && (frozen || accept))) { std::printf("%s", usage); return 2; }
-    if (!freezeTo.empty() && std::filesystem::exists(freezeTo)) { std::printf("%s exists: --freeze does not overwrite (remove it first)\n", freezeTo.c_str()); return 2; }
-    const bool recording = !freezeTo.empty() || accept;
+    if (!std::filesystem::is_directory(argv[1])) { std::printf("%s is no folder\n%s", argv[1], usage); return 2; }
     std::map<std::string, std::string> fileOwner; // the file names of the frozen set, and the function each holds
     for (const auto& entry : FUNCTIONS) fileOwner[fileNameOf(entry.first)] = entry.first;
-    std::map<std::string, Frozen> collected; // --freeze: every case of a function in the order of the reference; --accept: the cases as the core gives them now
+    std::map<std::string, Frozen> collected; // --accept: the cases as the core gives them now
     std::map<std::string, std::vector<std::string>> acceptedAt; // --accept: the places of the cases that changed, per function
     std::map<std::string, std::string> acceptedFile;          // --accept: the folder's file of each function
     int structural = 0;                                       // a frozen file or case that is not what it must be
     long long identical = 0, close = 0, different = 0, closeString = 0, displaysChecks = 0, displaysWrong = 0, songsChecks = 0, songsWrong = 0, correctionsChecks = 0, correctionsWrong = 0;
     std::map<std::string, int> seen; // cases per function in the file
     size_t read = 0;                 // cases read so far: the number of the next case
-    // one case: { fn, in, out } of the web's reference, or { fn, in, sum (and derived for a session) } or { fn, in, out } of a frozen file; `i` is its place
+    // one case of a frozen file: { fn, in, sum (and derived for a session) }, or { fn, in, out } of a function that keeps its value; `i` is its place
     const auto checkCase = [&](const json& c, size_t i) {
         try {
             const std::string name = c.at("fn").get<std::string>();
             ++seen[name];
             const auto fn = FUNCTIONS.find(name);
-            const bool bySum = c.contains("sum"); // a frozen case: the result is compared by its checksum
+            const bool bySum = c.contains("sum"); // the result is compared by its checksum, except where the file keeps the value
             btg::test::Compare compare;
-            json got, want;
+            json got;
             std::string sum;
             std::vector<std::string> derived;
             if (fn == FUNCTIONS.end()) compare.fail("fn");
             else {
                 got = fn->second(c.at("in"));
                 if (name == "session") {
-                    if (bySum || recording) { // the checksums are taken before derived() is taken out of the record
-                        json plain = got;
-                        derived = derivedSums(plain);
-                        sum = sumOf(plain);
-                        if (bySum) got = std::move(plain);
-                    }
-                    if (!bySum) { want = withoutDerived(c, got); compare.value("out", want, got); }
-                    else {
-                        if (sum != c.at("sum").get<std::string>()) compare.fail("sum");
-                        const json& wanted = c.at("derived");
-                        if (!accept && wanted.size() != derived.size() && ++derivedWrong <= 10) std::printf("derived: case #%zu has %zu steps, the frozen case %zu\n", i, derived.size(), wanted.size());
-                        for (size_t k = 0; !accept && k < derived.size() && k < wanted.size(); ++k) {
-                            if (derived[k].empty() && wanted[k] == "") continue; // a probe has no derived()
-                            ++derivedChecks;
-                            if (wanted[k] != derived[k] && ++derivedWrong <= 10)
-                                std::printf("derived: different at step %zu of case #%zu, want checksum %s, got %s\n", k, i, wanted[k].get<std::string>().c_str(), derived[k].c_str());
-                        }
+                    // the checksums are taken before derived() is taken out of the record
+                    json plain = got;
+                    derived = derivedSums(plain);
+                    sum = sumOf(plain);
+                    got = std::move(plain);
+                    if (sum != c.at("sum").get<std::string>()) compare.fail("sum");
+                    const json& wanted = c.at("derived");
+                    if (!accept && wanted.size() != derived.size() && ++derivedWrong <= 10) std::printf("derived: case #%zu has %zu steps, the frozen case %zu\n", i, derived.size(), wanted.size());
+                    for (size_t k = 0; !accept && k < derived.size() && k < wanted.size(); ++k) {
+                        if (derived[k].empty() && wanted[k] == "") continue; // a probe has no derived()
+                        ++derivedChecks;
+                        if (wanted[k] != derived[k] && ++derivedWrong <= 10)
+                            std::printf("derived: different at step %zu of case #%zu, want checksum %s, got %s\n", k, i, wanted[k].get<std::string>().c_str(), derived[k].c_str());
                     }
                 } else {
-                    if (bySum || (recording && !keepsValue(name))) sum = sumOf(got);
+                    if (bySum || (accept && !keepsValue(name))) sum = sumOf(got);
                     if (bySum) { if (sum != c.at("sum").get<std::string>()) compare.fail("sum"); }
                     else compare.value("out", c.at("out"), got);
                 }
             }
             const bool passed = compare.result == btg::test::Match::identical || (compare.result == btg::test::Match::close && name == "renderString");
-            if (recording) {
+            if (accept) {
                 Entry entry { c.at("in").dump(), sum, "", derived };
-                if (keepsValue(name)) entry.out = (accept && !passed ? got : c.at("out")).dump(); // a value case that passes keeps the value it has
-                if (accept) { // what changed, by place
-                    const bool sumChanged = bySum && sum != c.at("sum").get<std::string>();
-                    if (sumChanged || (bySum && name == "session" && c.at("derived").get<std::vector<std::string>>() != derived) || (!bySum && !passed))
-                        acceptedAt[name].push_back("#" + std::to_string(i) + (sumChanged ? " " + c.at("sum").get<std::string>() + " -> " + sum : bySum ? " derived" : " out"));
-                }
+                if (keepsValue(name)) entry.out = (!passed ? got : c.at("out")).dump(); // a value case that passes keeps the value it has
+                // what changed, by place
+                const bool sumChanged = bySum && sum != c.at("sum").get<std::string>();
+                if (sumChanged || (bySum && name == "session" && c.at("derived").get<std::vector<std::string>>() != derived) || (!bySum && !passed))
+                    acceptedAt[name].push_back("#" + std::to_string(i) + (sumChanged ? " " + c.at("sum").get<std::string>() + " -> " + sum : bySum ? " derived" : " out"));
                 collected[name].entries.push_back(std::move(entry));
-                if (accept) return;
+                return;
             }
             if (name == "chordDisplays") { ++displaysChecks; if (compare.result != btg::test::Match::identical) ++displaysWrong; }
             if (name == "trackView") { ++songsChecks; if (compare.result != btg::test::Match::identical) ++songsWrong; }
             if (name == "corrections") {
                 ++correctionsChecks;
-                if (compare.result != btg::test::Match::identical && ++correctionsWrong <= 10 && !bySum) // the first step that differs, and where its view's text does
-                    for (size_t k = 0; k < c.at("out").size() && k < got.size(); ++k) {
-                        if (c.at("out")[k] == got[k]) continue;
-                        std::printf("corrections: case #%zu differs at step %zu (%.200s): changed %s, got %s; view %s\n", i, k, c.at("in")[k].dump().c_str(),
-                                    c.at("out")[k].value("changed", json()).dump().c_str(), got[k].value("changed", json()).dump().c_str(),
-                                    firstDifference(c.at("out")[k].at("view").get<std::string>(), got[k].at("view").get<std::string>()).c_str());
-                        break;
-                    }
+                if (compare.result != btg::test::Match::identical) ++correctionsWrong;
             }
             if (compare.result == btg::test::Match::identical) { ++identical; return; }
             if (compare.result == btg::test::Match::close && name == "renderString") { // the ruled exception (above): passes, counted
@@ -840,56 +762,12 @@ int main(int argc, char** argv) {
                                                    c.at("in").dump(-1, ' ', false, json::error_handler_t::replace).c_str(), c.at("sum").get<std::string>().c_str(), sum.c_str());
                 return;
             }
-            if (different < 20 && name == "session") printSessionStep(c, want, got);
-            if (different < 20 && (name == "tables" || name == "chordDisplays" || name == "trackView") && c.at("out").is_string() && got.is_string())
-                std::printf("%s: the text differs %s\n", name.c_str(), firstDifference(c.at("out").get<std::string>(), got.get<std::string>()).c_str());
             if (++different <= 20) std::printf("different: %s #%zu %s: in %s, want %s, got %s\n", name.c_str(), i, compare.field.c_str(),
                                                c.at("in").dump().c_str(), c.at("out").dump().c_str(), got.dump().c_str());
-        } catch (const std::exception& error) { // a case that is no case, or a function that throws what the web's does not
+        } catch (const std::exception& error) { // a case that is no case, or a function that throws what the frozen case does not
             if (++different <= 20) std::printf("different: %s #%zu threw: %s (in %.300s)\n", c.is_object() ? c.value("fn", "?").c_str() : "?", i, error.what(),
                                                c.is_object() && c.contains("in") ? c.at("in").dump(-1, ' ', false, json::error_handler_t::replace).c_str() : "?");
         }
-    };
-    // The web's reference: logic.json is the manifest { total, chunks: [{ file, count }] }; the cases are in the chunk files next to it, read one at a time
-    const auto readChunks = [&]() {
-        std::ifstream file(argv[1], std::ios::binary);
-        if (!file) { std::printf("cannot open %s: the manifest is missing, nothing was checked\n", argv[1]); return false; }
-        const json manifest = json::parse(file, nullptr, false);
-        if (manifest.is_discarded()) { std::printf("%s is not valid JSON (cut off?): nothing was checked\n", argv[1]); return false; }
-        const auto count = [](const json& v) { return v.is_number_unsigned() ? v.get<size_t>() : static_cast<size_t>(-1); };
-        bool wellFormed = manifest.is_object() && manifest.contains("total") && count(manifest.at("total")) != static_cast<size_t>(-1)
-                          && manifest.contains("chunks") && manifest.at("chunks").is_array() && !manifest.at("chunks").empty();
-        size_t listed = 0;
-        if (wellFormed)
-            for (const json& chunk : manifest.at("chunks")) {
-                wellFormed = wellFormed && chunk.is_object() && chunk.contains("file") && chunk.at("file").is_string() && chunk.contains("count") && count(chunk.at("count")) != static_cast<size_t>(-1);
-                if (wellFormed) listed += count(chunk.at("count"));
-            }
-        if (!wellFormed) { std::printf("%s is no manifest { total, chunks: [{ file, count }] }: nothing was checked\n", argv[1]); return false; }
-        std::set<std::string> named; // a chunk is a plain file name in the manifest's folder, and each is named once (a name twice would hide a chunk that is missing)
-        for (const json& chunk : manifest.at("chunks")) {
-            const std::string name = chunk.at("file").get<std::string>();
-            const std::filesystem::path path(name);
-            if (name.empty() || name == "." || name == ".." || path.filename() != path) { std::printf("%s names the chunk \"%s\": not a plain file name in its folder\n", argv[1], name.c_str()); return false; }
-            if (!named.insert(name).second) { std::printf("%s names the chunk %s twice\n", argv[1], name.c_str()); return false; }
-        }
-        if (listed != count(manifest.at("total"))) { std::printf("%s lists %zu cases in its chunks, its total is %zu\n", argv[1], listed, count(manifest.at("total"))); return false; }
-        if (listed == 0) { std::printf("%s has no case: nothing was checked\n", argv[1]); return false; } // a gate must not pass on nothing
-        const std::filesystem::path directory = std::filesystem::path(argv[1]).parent_path();
-        for (const json& chunk : manifest.at("chunks")) {
-            const std::string name = chunk.at("file").get<std::string>();
-            std::ifstream chunkFile(directory / name, std::ios::binary);
-            if (!chunkFile) { std::printf("chunk %s of %s is missing: the check is incomplete\n", name.c_str(), argv[1]); return false; }
-            json cases = json::parse(chunkFile, nullptr, false);
-            if (cases.is_discarded()) { std::printf("chunk %s is not valid JSON (cut off?): the check is incomplete\n", name.c_str()); return false; }
-            if (!cases.is_array() || cases.size() != count(chunk.at("count"))) {
-                std::printf("chunk %s holds %zu cases, the manifest says %zu: the check is incomplete\n", name.c_str(), cases.is_array() ? cases.size() : size_t { 0 }, count(chunk.at("count")));
-                return false;
-            }
-            for (size_t n = 0; n < cases.size(); ++n) checkCase(cases[n], read + n);
-            read += cases.size();
-        }
-        return true;
     };
     // The frozen set: one file <function>.json per function of the table, each with at least one case; a file or a case that is not what it must be is counted
     // in `structural` and fails the run (and stops --accept), the others are still checked
@@ -935,7 +813,7 @@ int main(int argc, char** argv) {
         }
         return true;
     };
-    if (!(frozen ? readFrozen() : readChunks())) return 1;
+    if (!readFrozen()) return 1;
     // The reader of track.cpp takes 64 levels of nesting (MAX_DEPTH) and counts deeper text as `null`; the web's validateTrack answers on such text,
     // so no case of the file can hold it (the file has one at exactly 64): here the answer must be the one for `null`, and the program fails if not.
     int deepWrong = 0;
@@ -2028,7 +1906,7 @@ int main(int argc, char** argv) {
     // A close is a difference in the last bits (possibly another platform's math library): it fails too. An exception has to be ruled
     // by the owner and named here (function and field, from the line above), not passed.
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
-    if (frozen) std::printf("frozen: %zu cases checked of the %zu the last run against the web had, in the files of %s\n", read, frozenOf, argv[1]);
+    std::printf("frozen: %zu cases checked of the %zu the last run against the web had, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || tracksWrong || generatorWrong || structural;
@@ -2053,26 +1931,6 @@ int main(int argc, char** argv) {
         if (files == 0) std::printf("accept: nothing changed: the files keep their bytes\n");
         else std::printf("accept: %zu entries changed, %zu files rewritten\n", entries, files);
         return 0;
-    }
-    if (!freezeTo.empty()) {
-        if (failed) { std::printf("not frozen: the run did not pass\n"); return 1; }
-        size_t kept = 0;
-        std::map<std::string, std::string> texts;
-        for (auto& [fn, set] : collected) {
-            std::vector<Entry> all = std::move(set.entries);
-            set.of = all.size();
-            set.every = stepOf(fn, all);
-            for (size_t i = 0; i < all.size(); i += set.every) set.entries.push_back(std::move(all[i]));
-            kept += set.entries.size();
-            if (set.every > 1) std::printf("frozen: %s: of %zu, every %zu, kept %zu\n", fn.c_str(), set.of, set.every, set.entries.size());
-            texts[fn] = fileText(fn, set);
-        }
-        std::error_code error;
-        std::filesystem::create_directories(freezeTo, error);
-        bool written = !error;
-        for (const auto& [fn, text] : texts) written = written && writeText(std::filesystem::path(freezeTo) / fileNameOf(fn), text);
-        if (!written) { std::filesystem::remove_all(freezeTo, error); std::printf("cannot write %s: removed\n", freezeTo.c_str()); return 1; }
-        std::printf("frozen: %zu functions, %zu of %zu cases into %s\n", texts.size(), kept, read, freezeTo.c_str());
     }
     return failed ? 1 : 0;
 }

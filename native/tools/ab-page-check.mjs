@@ -11,10 +11,18 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from '@playwright/test';
 import { writeAbPage } from './ab-page.mjs';
-import { wavBytes } from './web-render.mjs';
 
 const tools = dirname(fileURLToPath(import.meta.url));
 const RATE = 48000;
+// 16-bit stereo WAV of interleaved samples
+function wavBytes(samples, rate) {
+  const data = Buffer.alloc(44 + samples.length * 2);
+  data.write('RIFF', 0); data.writeUInt32LE(36 + samples.length * 2, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16);
+  data.writeUInt16LE(1, 20); data.writeUInt16LE(2, 22); data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 4, 28);
+  data.writeUInt16LE(4, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(samples.length * 2, 40);
+  samples.forEach((v, i) => data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v)) * 32767), 44 + 2 * i));
+  return data;
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = 0;
 const ok = (condition, message) => { if (!condition) throw new Error(message); };

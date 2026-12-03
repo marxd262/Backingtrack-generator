@@ -8,10 +8,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "node scripts/serve.js",
-    "test": "node --test tests/core",
-    "test:ui": "playwright test --project=realtime --no-deps",
-    "test:e2e": "playwright test",
+    "test": "node --test tests/core native/tests/unit",
     "test:app": "playwright test -c native/tests/ui"
   },
   "devDependencies": {

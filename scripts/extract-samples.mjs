@@ -6,8 +6,8 @@
 // Packs: siehe PACKS unten (Bass, Akkorde, Pads, Leads, fünf Schlagzeug-Kits, Percussion; Schlagzeug und Percussion nur mit den benutzten Tasten).
 // Packs, deren Quelle nicht angegeben ist, werden übersprungen.
 // Quellen: msg = https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3 (MIT, Lizenztext:
-// src/assets/samples/LICENSE-MuseScore_General.md); fsbs-clean und fsbs-jazz = Freepats FSBS Electric Guitar, kleine SF2 (CC0, Adressen in
-// src/assets/samples/LICENSE-Freepats-FSBS.md).
+// native/assets/samples/LICENSE-MuseScore_General.md); fsbs-clean und fsbs-jazz = Freepats FSBS Electric Guitar, kleine SF2 (CC0, Adressen in
+// native/assets/samples/LICENSE-Freepats-FSBS.md).
 // Voraussetzung: ffmpeg im Pfad (dekodiert die Ogg-Vorbis-Samples der .sf3).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -133,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2);
   }
   const files = { ...args.values, msg: sfPath };
-  const dir = outArg ?? fileURLToPath(new URL('../src/assets/samples/', import.meta.url));
+  const dir = outArg ?? fileURLToPath(new URL('../native/assets/samples/', import.meta.url));
   mkdirSync(dir, { recursive: true });
   const fonts = {}; // Quelle -> gelesene SoundFont (je Datei einmal)
   for (const [id, spec] of Object.entries(PACKS)) {

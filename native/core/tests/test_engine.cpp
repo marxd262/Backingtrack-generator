@@ -1757,9 +1757,9 @@ int main(int argc, char** argv) {
     }
 
     // Task 34: the packs' folder comes as UTF-8, also with characters outside the system's code page (the app's packs beside a program in a
-    // user's folder whose name has them): a copy of a pack of the repository (beside native/, as the sound cases below find theirs) in such a folder loads.
+    // user's folder whose name has them): a copy of a pack of the repository (native/assets/samples) in such a folder loads.
     {
-        const auto samples = std::filesystem::path(argv[1]).parent_path().parent_path().parent_path().parent_path() / "src" / "assets" / "samples";
+        const auto samples = std::filesystem::path(argv[1]).parent_path().parent_path().parent_path() / "assets" / "samples";
         const auto folder = std::filesystem::temp_directory_path() / std::filesystem::path(u8"btg-packs-\u00f6-\u017e-\u65e5");
         std::filesystem::remove_all(folder);
         std::filesystem::create_directories(folder);
@@ -3468,7 +3468,7 @@ int main(int argc, char** argv) {
                 std::printf("synth kit, a closed hat half a frame late against one on a frame (beat %.4f): %+.2f dB (rms %.3e, %.3e)\n", hat.t * 100 / 60, db, half, on);
                 CHECK(hat.type == btg::Event::Type::hit && on > 1e-4 && std::abs(db) < 0.01);
                 // The kick with its click (kickPunch 1): half a frame late it differs from the one on a frame, and it is what the voice alone
-                // renders with the same frame and part (btg_fx voice's way: makeVoice, Tones::late 0.5, the hit at frame 0 in quantum 0, chunks
+                // renders with the same frame and part (makeVoice, Tones::late 0.5, the hit at frame 0 in quantum 0, chunks
                 // of 256), up to one gain (the layer's fader, trim and the master gain; the shelf at 0 dB, limiter off): within 1e-5 of the peak,
                 // and not so with part 0 (the control).
                 const char* PUNCH = R"({"master":{"reverb":0,"echo":0,"roomWet":0},"drums":{"kickPunch":1}})";

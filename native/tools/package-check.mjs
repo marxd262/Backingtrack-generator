@@ -98,7 +98,7 @@ try {
   }, [LICENCE, SOFTWARE_LICENCE]);
   claim('the page that runs is the copy\'s (it carries the mark)', shown.url.includes('/app/index.html') && shown.mark === mark, `${shown.url}, mark ${JSON.stringify(shown.mark)}`);
   claim(`the removed pack ${PACK} is reported as not loading, while it lies in the repository`,
-    shown.voices?.bass?.startsWith('error') && shown.voices.bass.includes(PACK) && existsSync(join(repo, 'src/assets/samples', `${PACK}.json`)), `bass: ${JSON.stringify(shown.voices?.bass)}`);
+    shown.voices?.bass?.startsWith('error') && shown.voices.bass.includes(PACK) && existsSync(join(repo, 'native/assets/samples', `${PACK}.json`)), `bass: ${JSON.stringify(shown.voices?.bass)}`);
   claim('another pack (the drums\') loads', shown.voices?.drums === 'ready', `drums: ${JSON.stringify(shown.voices?.drums)}`);
   claim(`the licence text ${LICENCE} is served from the copy (it carries the mark)`, shown.licence.includes(mark), shown.licence.slice(-120));
   claim(`the licence text ${SOFTWARE_LICENCE} of the software of others is served from the copy's pages (it carries the mark)`, shown.software.includes(mark), shown.software.slice(-120));

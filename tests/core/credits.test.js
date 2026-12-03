@@ -5,13 +5,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
-test('jede LICENSE-*.md der Packs steht in CREDITS.md und in src/ui/credits.html; index.html verlinkt credits.html', () => {
-  const files = readdirSync(new URL('../../src/assets/samples/', import.meta.url)).filter((f) => /^LICENSE-.+\.md$/.test(f));
+test('jede LICENSE-*.md der Packs steht in CREDITS.md und in native/app/ui/credits.html; index.html verlinkt credits.html', () => {
+  const files = readdirSync(new URL('../../native/assets/samples/', import.meta.url)).filter((f) => /^LICENSE-.+\.md$/.test(f));
   assert.ok(files.length >= 3);
-  const credits = read('CREDITS.md'), page = read('src/ui/credits.html');
+  const credits = read('CREDITS.md'), page = read('native/app/ui/credits.html');
   for (const f of files) {
     assert.ok(credits.includes(f), `CREDITS.md: ${f}`);
-    assert.ok(page.includes(`../assets/samples/${f}`), `credits.html: ${f}`);
+    assert.ok(page.includes(`/samples/${f}`), `credits.html: ${f}`);
   }
-  assert.match(read('src/ui/index.html'), /href="credits\.html"/);
+  assert.match(read('native/app/ui/index.html'), /href="credits\.html"/);
 });

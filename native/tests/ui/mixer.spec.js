@@ -344,7 +344,7 @@ test('Alle Samples: Standard sind Samples; schaltet jede Schicht auf Synth und z
 // Ein Ordner der Packs im Ordner des Tests: die Packs dieser Sample-Stimmen (je JSON und PCM, zusammen etwa 5,6 MB, nicht die 66 MB aller Packs),
 // nur das des Fingerbasses ist eine kaputte JSON-Datei. Die App startet neu auf ihm, der Test wählt die Stimmen (die Startwahl hängt vom
 // gewürfelten Stil ab); was die App über die Stimmen meldet, ist das der Engine und der Hülle.
-const REPO_PACKS = join(import.meta.dirname, '../../../src/assets/samples');
+const REPO_PACKS = join(import.meta.dirname, '../../assets/samples');
 // je Schicht die Sample-Stimme und ihr Pack (native/core/data/sound.json, packs)
 const IN_FOLDER = { drums: ['legacy', 'drums-standard'], bass: ['finger', 'bass-finger'], chords: ['guitar', 'chords-guitar'], pad: ['strings', 'pad-strings'],
   lead: ['flute', 'lead-flute'], percussion: ['studio', 'percussion-studio'] };

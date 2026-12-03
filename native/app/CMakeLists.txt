@@ -25,10 +25,10 @@ target_compile_definitions(BackingtrackApp
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1 # StandaloneApp.cpp: its settings file in the storage's folder
     PRIVATE
-        # the repository's packs (under src/assets/samples) and pages: where appFolder (PluginProcessor.cpp) looks last, while developing.
+        # the repository's packs (native/assets/samples) and pages: where appFolder (PluginProcessor.cpp) looks last, while developing.
         # shortcut: the build machine's paths built into the program, read where it has no folder of its own beside it, upgrade: when the program
         # is never run without its folder
-        BTG_WEB_ROOT="${BTG_REPO_ROOT}/src"
+        BTG_REPO_PACKS_DIR="${BTG_REPO_ROOT}/native/assets/samples"
         BTG_APP_UI="${CMAKE_CURRENT_SOURCE_DIR}/ui")
 
 # What the app reads at run time, beside the program at every build (a custom target is never up to date): the pages anew, so that a file removed
@@ -60,7 +60,7 @@ endif()
 add_custom_target(btg_app_files ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf ${btg_app_dir}/ui
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/ui ${btg_app_dir}/ui
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${BTG_REPO_ROOT}/src/assets/samples ${btg_app_dir}/samples
+    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different ${BTG_REPO_ROOT}/native/assets/samples ${btg_app_dir}/samples
     ${btg_copy_model}
     ${btg_copy_runtime}
     VERBATIM)

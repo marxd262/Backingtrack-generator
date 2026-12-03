@@ -2,7 +2,7 @@
 // <id>.json (Zonen), <id>.<hash>.flac (alle Samples hintereinander, 16 Bit, 44,1 kHz, mono oder stereo) und LICENSE-<id>.md.
 // Nur zum Bauen der Packs (braucht ffmpeg); zur Laufzeit lädt src/audio/voices/sampler.js die Dateien.
 //
-// Aufruf: node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]   (Standard: src/assets/samples)
+// Aufruf: node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]   (Standard: native/assets/samples)
 // Die Library liegt außerhalb des Repos (z. B. C:\dev\samples-raw\muldjord); was je Pack gewählt wird, steht in SFZ_PACKS.
 //
 // Gelesen wird der Standard-Mix, wie ihn ein SFZ-Player ohne MIDI-Steuerung spielt: Controller auf set_cc/set_hdcc (sonst 0, Lautstärke 100,
@@ -399,7 +399,7 @@ export function buildSfzPack(libDir, id, outDir, spec = SFZ_PACKS[id]) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [libDir, id, outDir = fileURLToPath(new URL('../src/assets/samples', import.meta.url))] = process.argv.slice(2);
+  const [libDir, id, outDir = fileURLToPath(new URL('../native/assets/samples', import.meta.url))] = process.argv.slice(2);
   if (!libDir || !id) { console.error('Aufruf: node scripts/import-sfz.mjs <ordner-der-library> <pack-id> [ausgabeordner]'); process.exit(2); }
   buildSfzPack(resolve(libDir), id, resolve(outDir));
 }

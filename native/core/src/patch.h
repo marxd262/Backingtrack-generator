@@ -132,7 +132,7 @@ struct Tones {
 };
 
 // Control thread (allocates): the synth voices' noise at `sampleRate`, synth.js 60: noiseBuffer(ctx, createRng(1).fork('noise'), 1), one
-// second, mono. Engine::prepare, btg_fx (voice-compare.mjs) and the tests make Tones::noise with it.
+// second, mono. Engine::prepare and the tests make Tones::noise with it.
 std::vector<float> synthNoise(double sampleRate);
 
 } // namespace btg::detail

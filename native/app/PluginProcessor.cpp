@@ -266,7 +266,7 @@ juce::File appFolder (const char* variable, const char* name, const char* reposi
 }
 
 juce::File BackingtrackProcessor::packsFolder() {
-    static const juce::File folder = appFolder ("BTG_PACKS_DIR", "samples", BTG_WEB_ROOT "/assets/samples");
+    static const juce::File folder = appFolder ("BTG_PACKS_DIR", "samples", BTG_REPO_PACKS_DIR);
     return folder;
 }
 

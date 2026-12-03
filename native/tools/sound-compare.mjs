@@ -6,8 +6,8 @@
 // the core's render once the web app had been compared with it (the last comparison passed; the two browser quirks were taken out of the core after it,
 // on purpose), and they are what holds the sound from then on. A wanted change of the sound is accepted like this: run --freeze, review the diff of the
 // frozen files (which cases moved, by how much), commit them together with the change. Never edit a frozen file by hand.
-// cases.json: array of { name, track, sound?, tuning?, dry?, limiter?, tail?, peakBelow? } (written by sound-cases/make-cases.mjs, which is kept as the
-//   source of the files and is not needed here)
+// cases.json: array of { name, track, sound?, tuning?, dry?, limiter?, tail?, peakBelow? } (the case files in native/tools/sound-cases/ are the
+//   source, edited by hand; the tool that once wrote them from the web app is gone)
 //   track  path to a track JSON (relative to cases.json) or the track object
 //   sound  timbre overrides like track.timbre ({ master: { brightness: 0.3 } }), laid over the track's own; the core resolves the track's sound itself
 //          (btg_render --sound-of-track: resolveTrackTimbre of the core, as the app hands it to the engine)
@@ -90,7 +90,7 @@ function renderCase(c) {
     writeFileSync(trackFile, JSON.stringify(c.track));
     if (c.options.tuning) writeFileSync(tuningFile, JSON.stringify(c.options.tuning));
     try {
-      execFileSync(render, [trackFile, join(repo, 'src/assets/samples'), wavFile, String(RATE), '--tail', String(c.options.tail), ...(!c.limiter ? ['--dry'] : []), '--sound-of-track', ...(c.options.tuning ? ['--tuning', tuningFile] : [])], { encoding: 'utf8', stdio: 'pipe' });
+      execFileSync(render, [trackFile, join(repo, 'native/assets/samples'), wavFile, String(RATE), '--tail', String(c.options.tail), ...(!c.limiter ? ['--dry'] : []), '--sound-of-track', ...(c.options.tuning ? ['--tuning', tuningFile] : [])], { encoding: 'utf8', stdio: 'pipe' });
     } catch (error) { // btg_render says why on stdout (also on its legitimate exit 1 for a silent render)
       throw new Error(`btg_render: ${[error.stdout, error.stderr].filter(Boolean).join(' ').trim() || error.message}`);
     }

@@ -2,11 +2,11 @@ name: native
 
 on:
   push:
-    branches: [develop, feat/port-samples] # the port's branch too: Linux and macOS are built nowhere else
-    paths: ['native/**', 'src/core/**', 'src/audio/**', '.github/workflows/native.yml']
+    branches: [develop, feat/retire-web] # the retirement's branch too: Linux and macOS are built nowhere else
+    paths: ['native/**', '.github/workflows/native.yml']
   pull_request:
     branches: [develop]
-    paths: ['native/**', 'src/core/**', 'src/audio/**', '.github/workflows/native.yml']
+    paths: ['native/**', '.github/workflows/native.yml']
 
 jobs:
   build:
@@ -23,9 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # the parity test reads the web app from src/ of the checkout (native/tools/export-events.mjs).
-      # Node 26: native/core/data/collation.json comes from this Node's ICU (the head of that file names it); another ICU can
-      # sort a covered character otherwise, then the collation_data test says to regenerate the file.
+      # Node: the ui_imports test and the model download need it.
       - uses: actions/setup-node@v4
         with:
           node-version: 26

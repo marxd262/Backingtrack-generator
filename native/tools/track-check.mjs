@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { SCALES } from '../../src/core/music.js';
 import { renderSong } from './render-song.mjs';
 import { startApp } from './app-window.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const { scales: SCALES } = JSON.parse(readFileSync(join(repo, 'native/core/data/music.json'), 'utf8'));
 const storage = mkdtempSync(join(tmpdir(), 'btg-track-check-'));
 const source = process.argv[2] ? resolve(process.argv[2]) : renderSong(storage, 96);
 const exe = process.argv[3] ?? join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
@@ -270,7 +270,7 @@ try {
       if (select.value !== id || shown !== steps.length || !sound) wrong.push(`${id}: ${shown} notes for ${steps.length} steps`);
     }
     return { count: Object.keys(SCALES).length, wrong };
-  }, SCALES); // the web's scales (src/core/music.js): the steps the select's entries must show
+  }, SCALES); // the core's scales (music.json): the steps the select's entries must show
   if (result.scales.wrong.length) problems.push(`scales on the fretboard: ${result.scales.wrong.join('; ')}`);
   const parts = () => page.locator('#sections button').allInnerTexts();
   result.shift = { before: (await parts()).slice(0, 3) };

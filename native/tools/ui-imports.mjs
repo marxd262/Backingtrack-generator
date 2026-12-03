@@ -7,7 +7,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ui = resolve(dirname(fileURLToPath(import.meta.url)), '../app/ui');
-const packs = resolve(ui, '../../../src/assets/samples'); // the packs' folder (BTG_WEB_ROOT, native/app/CMakeLists.txt)
+const packs = resolve(ui, '../../assets/samples'); // the packs' folder (BTG_REPO_PACKS_DIR, native/app/CMakeLists.txt)
 
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
 const name = (file) => relative(ui, file).split(sep).join('/');

@@ -9,8 +9,8 @@
 // name the answer allows for that node into the bar; the scale select has the entries of tables(); the window minimised for a moment and restored
 // leaves the page with its song as it was. Task 32f: at the same places the chord, the next one, the count to it, bar and beat, the tempo, the
 // part's pattern with its place, the legend and the lane's parts are what the core's view of the corrections (Task TC-2; the answer to trackView
-// before) says (the count, the tempo, the turn and the place as the page computed them before), and that view is the reference's trackView for the
-// analysis and the corrections it names; so after the corrections, which lie in the app's tracks.json; and in the free part of a song of two places.
+// before) says (the count, the tempo, the turn and the place as the page computed them before); so after the corrections, which lie in the app's tracks.json;
+// and in the free part of a song of two places.
 // Two quick inputs count as two: the play key and Space, ArrowRight twice, a pattern's key twice, ArrowRight and a chord in the bar select (it goes
 // into the bar sought). The events forced into the other order: a view before the lists (tables) keeps its scale and throws nothing; a click on the
 // wheel before any answer throws nothing, an answer that was lost is asked for again on pageshow, and a view that was lost comes with the answer
@@ -28,7 +28,6 @@ import en from '../app/ui/i18n/en.js';
 import TEXT from '../app/ui/track-text.js';
 import { renderSong } from './render-song.mjs';
 import { showWindow, startApp, stripButton } from './app-window.mjs';
-import { trackView } from './session-reference.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const exe = process.argv[2] ?? join(repo, 'native/build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
@@ -154,15 +153,6 @@ const differs = (d) => (!d.answered ? ['no view of the song\'s corrections'] : O
   .map((k) => `it shows ${k} ${JSON.stringify(d.shown[k])}, the core's view ${JSON.stringify(d.wanted[k])}`));
 // the core's last view of the song's corrections, as the page got it
 const lastView = (page) => page.evaluate(() => { const m = window.got.corrections.findLast((c) => c.json); return m ? JSON.parse(m.json) : null; });
-// that view against the reference (session-reference.mjs: the page's lines before Task 32f) for the request the page sent before Task TC-2: the song's analysis, its length
-// and the corrections the view names (the core splices trackView's text into the view as it is: the text again of its parsed value is that text)
-const answeredRight = async (page) => {
-  const { song, json } = await page.evaluate(() => ({ song: window.got.analysis.at(-1), json: window.got.corrections.findLast((c) => c.json)?.json }));
-  if (!song || !json) return false;
-  const { fix, view } = JSON.parse(json);
-  const answer = trackView(JSON.stringify({ analysis: JSON.parse(song.json), seconds: song.seconds, shift: fix.shift, tempo: fix.tempo, edits: fix.edits }));
-  return answer !== '' && JSON.stringify(view) === answer;
-};
 // the page has the answers to every input of the corrections it sent (`fix`)
 const corrected = (page) => page.waitForFunction(() => window.sent.filter((s) => s.type === 'fix').every((s) => window.got.corrections.some((c) => c.seq === s.seq)), null, { timeout: 10000 });
 
@@ -255,7 +245,6 @@ try {
     places.push({ t: +t.toFixed(2), ...(await look(page)), view: await shows(page, analysis.seconds) });
   }
   for (const p of places) for (const w of [...wrong(p), ...differs(p.view)]) problems.push(`at ${p.t} s ${w}`);
-  if (!(await answeredRight(page))) problems.push('the core\'s view of the song is not the reference\'s (trackView)');
   result.places = { count: places.length, withDots: places.filter((p) => p.board).length, withNext: places.filter((p) => p.asked.next).length, withMarks: places.filter((p) => p.marks).length };
   if (!result.places.withDots || !result.places.withNext || !result.places.withMarks) problems.push(`the page shows no board, no next chord or no marked node: ${JSON.stringify(result.places)}`);
 
@@ -287,10 +276,10 @@ try {
   await page.locator('#reset').click();
   await corrected(page);
   await sleep(300);
-  result.reset = { sent: await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length) - edited, right: await answeredRight(page), fix: (await lastView(page))?.fix };
+  result.reset = { sent: await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length) - edited, fix: (await lastView(page))?.fix };
   for (const w of differs(await shows(page, analysis.seconds))) problems.push(`after the corrections ${w}`);
-  if (result.reset.sent !== 1 || !result.reset.right || JSON.stringify(result.reset.fix) !== '{"shift":0,"edits":{}}')
-    problems.push(`the input after the corrections: ${JSON.stringify(result.reset)} (sent once, the reference's view, no corrections)`);
+  if (result.reset.sent !== 1 || JSON.stringify(result.reset.fix) !== '{"shift":0,"edits":{}}')
+    problems.push(`the input after the corrections: ${JSON.stringify(result.reset)} (sent once, no corrections)`);
   await page.screenshot({ path: join(out, 'track-page.png') });
 
   // two quick inputs are two (Task 32f), both in one task of the page, before the engine reports the first: the play key and then Space start and stop (not start
@@ -363,18 +352,22 @@ try {
     || String(minimised.at) === String(beforeHidden.at))
     problems.push(`the window minimised and restored: the page did not stay as it was: ${JSON.stringify(result.hidden)}`);
 
-  // An analysis as the app gives it, with the core's view of it as the shell sends it after an analysis (the reference's trackView: no corrections): two bars, Am F
+  // An analysis as the app gives it, with the core's view of it as the shell sends it after an analysis (no corrections): two bars, Am F
   // C G twice, Dm held four bars, Am F C G twice, in which the page finds free parts and a pattern at two places (the reloads below bring the song's own analysis
-  // back). The page shows the free part at its start as the core's view says (Task 32f) ...
+  // back). The view of that fixture is track-page-view.json, which the web's trackView of the tag web-final gave for it (the frozen logic cases hold the core to it); the view of the
+  // song's own analysis is the one the core gave the page above. The page shows the free part at its start as the core's view says (Task 32f) ...
   const P4 = ['Am', 'F', 'C', 'G'], two = ['Bb', 'Eb', ...P4, ...P4, 'Dm', 'Dm', 'Dm', 'Dm', ...P4, ...P4];
   const twice = { ...analysed, beatsPerBar: 4, meter: '4/4', beat1: 0, bars: two.map((_, m) => 4 * m), beats: Array.from({ length: 4 * two.length }, (_, k) => +(0.3 + 0.4 * k).toFixed(3)),
     chords: two.map((chord, m) => ({ t: +(0.3 + 1.6 * m).toFixed(3), end: +(1.9 + 1.6 * m).toFixed(3), chord })) };
-  const given = (a) => page.evaluate(([m, view]) => {
+  const twiceView = JSON.parse(readFileSync(join(repo, 'native/tools/track-page-view.json'), 'utf8'));
+  twiceView.bars.at(-1).end = twiceView.sections.at(-1).end = analysis.seconds; // the file holds 0 for the song's length
+  const ownView = (await lastView(page)).view; // after the reset above: no corrections
+  const given = (a, view) => page.evaluate(([m, text]) => {
     window.__JUCE__.backend.emitByBackend('analysis', JSON.stringify(m));
-    window.__JUCE__.backend.emitByBackend('corrections', JSON.stringify({ version: m.version, json: view }));
+    window.__JUCE__.backend.emitByBackend('corrections', JSON.stringify({ version: m.version, json: text }));
   }, [{ ...analysis, json: JSON.stringify(a) }, `{"fix":{"shift":0,"edits":{}},"scale":${JSON.stringify(a.scale)},"storage":{"tracks":null,"version":null,"notStored":false},"legacy":null,`
-    + `"view":${trackView(JSON.stringify({ analysis: a, seconds: analysis.seconds, shift: 0, edits: {} }))}}`]);
-  await given(twice);
+    + `"view":${JSON.stringify(view)}}`]);
+  await given(twice, twiceView);
   await page.waitForFunction(() => document.querySelectorAll('#sections button').length === 2, null, { timeout: 5000 }).catch(() => {});
   await page.locator('#zoom-all').click();
   await seek(0);
@@ -396,7 +389,7 @@ try {
   await page.waitForLoadState('load');
   await sleep(500);
   // with another scale than the list's first entry (the song's own, minor pentatonic, is the first: a select that lost it would show it all the same)
-  await given({ ...analysed, scale: 'dorian' });
+  await given({ ...analysed, scale: 'dorian' }, ownView);
   await sleep(500);
   // the select as the lists build it, read in the same turn (the analysis the page then asks for again with `hello` cannot have come yet)
   result.analysisFirst = await page.evaluate(() => {
