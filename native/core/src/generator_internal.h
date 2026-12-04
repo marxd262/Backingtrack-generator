@@ -101,7 +101,16 @@ struct Bar { // src/core/timeline.js, barTimeline
     Chord chord, next;
     int beats = 0, sub = 0, steps = 0;
     double stepSec = 0.0, start = 0.0, end = 0.0, jitterScale = 1.0;
+    double shuffle = 0.0; // Params::shuffle, for at()
 };
+// How far a grid step lies behind its place without groove (seconds): a shuffle puts the & of a 4/4 beat on 2/3 of it and the e and a on 1/3 and
+// 5/6 (the real blues tracks: the & at 0.63 to 0.66); otherwise `swing` moves the sixteenths between the eighths. at() and the rules' slotTime.
+inline double stepShift(const Bar& b, int step, double swing) {
+    static const double TRIPLET[4] = { 0.0, 1.0 / 3, 2.0 / 3, 1.0 / 3 };
+    if (b.sub != 4) return 0;
+    if (b.shuffle > 0) return b.shuffle * TRIPLET[step % 4] * b.stepSec;
+    return step % 2 ? (swing * b.stepSec) / 3 : 0;
+}
 
 struct Resolved { // src/core/form-types.js, resolveSection
     int bars = 0;
@@ -124,6 +133,7 @@ struct Section {
 
 struct Params { // src/core/tags.js, resolveTags
     double drive = 0.5, swing = 0.0, syncopation = 0.5, bassLow = 0.5, bassMovement = 0.5, padWidth = 0.5;
+    double shuffle = 0.0; // the eighths of a 4/4 bar towards triplets (1: 2:1, the & at 2/3 of the beat); `swing` moves the sixteenths
     bool arp = false, variety = false;
     std::string buildUp = "normal";
 };
@@ -142,7 +152,21 @@ double densityAt(const Resolved& r, int barInSection);
 double levelAt(const Resolved& r, int barInSection);
 std::string grooveIdFor(const Track& track);
 std::vector<std::pair<int, int>> phrasesOf(const Section& sec); // start, bars
-std::vector<int> chordTones(const Chord& chord, int octave);    // src/core/music.js: MIDI = 12 * (octave + 1) + pitch class + interval
+std::vector<int> chordTones(const Chord& chord, int octave);
+// A guitar's chord as a barre shape, its strings from low to high: the E shape with the root on the low E string up to the 4th fret, else
+// the A shape; a kind without a shape: the root as bass, the chord's tones an octave above it.
+std::vector<int> guitarChord(const Chord& chord);
+// The tones the chords' layer strikes: a guitar (a sampled one, as the articulation's rules know them) a barre shape, with the tag funky only
+// its four high strings; keys and synths the close voicing of chordTones from octave 3.
+bool guitarChords(const Track& track);
+// The sampled guitars (music.json voices.chords.sample but the epiano): the chords' voices that strike barre shapes, have the guitar's articulation
+// and whose strokes of many strings the sampler makes softer.
+inline bool guitarVariant(const std::string& variant) {
+    static const char* const GUITARS[] = { "guitar", "muted", "jazz", "funk", "steel", "nylon", "twelve", "freepats", "freepatsjazz" };
+    for (const char* g : GUITARS) if (variant == g) return true;
+    return false;
+}
+std::vector<int> chordVoicing(const Track& track, const Chord& chord);    // src/core/music.js: MIDI = 12 * (octave + 1) + pitch class + interval
 int noteToPc(const std::string& name);
 std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode); // pitch classes of diatonicChords(key)
 

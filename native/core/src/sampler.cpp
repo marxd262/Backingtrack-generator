@@ -1,5 +1,6 @@
 #include "sampler.h"
 
+#include "generator_internal.h"
 #include "patch.h"
 
 #include <algorithm>
@@ -294,6 +295,7 @@ class SampleNotes final : public Voice {
 public:
     Eq eq {}; // the guitar's equaliser (tuned midDb finite)
     double filterHz = 20000.0, timeScale = 1.0; // the timbre's lowpass and time scale for this layer (makeVoice)
+    bool guitar = false; // a sampled guitar of the chords (detail::guitarVariant): its strokes of many strings are softer
 
     void play(const PlayEvent& e, int delay, double secondsPerBeat, VoiceState& state, Tones& tones) const override {
         if (e.hit) return;
@@ -317,6 +319,8 @@ public:
             }
             later = static_cast<int>(jsRound(pos * step * tones.sr));
         }
+        // a barre shape strikes five or six strings where the close voicing had three: each softer, so the stroke stays as loud (strummed or not)
+        if (guitar && e.strumCount > 3) strumGain *= 3.0 / e.strumCount;
         double gain = tuned.level * strumGain, cents = 0.0, filter = filterHz;
         bool oneShot = false;
         if (std::isfinite(tuned.velExp)) { // 79: always both draws, so the sequence stays the same
@@ -449,6 +453,7 @@ std::shared_ptr<const Voice> makeVoice(Engine::Layer layer, const std::string& k
         voice = std::make_shared<SampleHits>(layer, key, *pack, kit);
     } else {
         auto notes = std::make_shared<SampleNotes>();
+        notes->guitar = layer == Engine::chords && key.rfind("chords/sample/", 0) == 0 && guitarVariant(key.substr(14));
         notes->eq = { tuned.lowDb, tuned.midDb, tuned.midHz, tuned.highDb, tuned.highHz };
         // sample.js 46 to 75: the lowpass of the brightness knobs and the time scale of the length knobs; the lead has neither
         if (layer == Engine::bass) notes->filterHz = brightnessHz(timbre.bass.cutoff);

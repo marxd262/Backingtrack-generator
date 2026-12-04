@@ -22,7 +22,8 @@ struct StyleColors { std::string chordColor, chordColorAlt; };                  
 struct Data {
     std::map<std::string, ChordInfo> chords;
     std::map<std::string, int> dominant;                                         // MODES[mode].dominant (music.js)
-    std::map<std::string, std::vector<std::vector<int>>> progressions;           // PROGRESSION_TEMPLATES: mode -> the degrees of each template
+    struct Template { std::vector<int> degrees; std::map<std::string, double> styles; };
+    std::map<std::string, std::vector<Template>> progressions;                   // PROGRESSION_TEMPLATES: mode -> the degrees of each template, its weights per style
     std::map<std::string, std::map<std::string, std::string>> colors;            // TABLE (harmony.js): colour -> base -> quality
     std::map<std::string, std::string> dominantColors;                           // DOMINANT: colour -> quality of the dominant
     std::map<std::string, StyleColors> styles;                                   // STYLE_PRESETS' chordColor and chordColorAlt
@@ -40,7 +41,8 @@ const Data& data() {
         for (const auto& [id, c] : j.at("chords").items()) d.chords[id] = { c.at("intervals").get<std::vector<int>>(), c.at("on").get<std::vector<std::string>>(), c.at("group").get<std::string>() };
         for (const auto& [id, m] : j.at("modes").items()) d.dominant[id] = m.at("dominant").get<int>();
         for (const auto& [mode, templates] : j.at("progressions").items())
-            for (const auto& t : templates) d.progressions[mode].push_back(t.at("degrees").get<std::vector<int>>());
+            for (const auto& t : templates)
+                d.progressions[mode].push_back({ t.at("degrees").get<std::vector<int>>(), t.value("styles", std::map<std::string, double>()) });
         for (const auto& [color, row] : j.at("chordColors").at("table").items()) d.colors[color] = row.get<std::map<std::string, std::string>>();
         d.dominantColors = j.at("chordColors").at("dominant").get<std::map<std::string, std::string>>();
         for (const auto& [id, s] : j.at("styleColors").items())
@@ -164,12 +166,30 @@ Json formOf(const Json& track) { return valueOf(own(track, "form")); }
 
 // ---------- progressions.js ----------
 
-Json progressionFor(const Json& key, const Json& seed) {
+Json progressionFor(const Json& key, const Json& seed, const Json& style) {
     const Json chords = allowedChords(key);
     Rng rng(seedBase(seed));
     const auto templates = data().progressions.find(jsStringOf(own(key, "mode")));
     if (templates == data().progressions.end()) thrown("no progression for the mode");
-    const std::vector<int>& degrees = rng.pick(templates->second);
+    const std::string id = style.is_string() ? style.get<std::string>() : "";
+    const auto weightOf = [&](const Data::Template& t) {
+        const auto own = t.styles.find(id), every = t.styles.find("*");
+        return !id.empty() && own != t.styles.end() ? own->second : every != t.styles.end() ? every->second : 1.0;
+    };
+    std::vector<const Data::Template*> pool;
+    double total = 0;
+    bool even = true;
+    for (const Data::Template& t : templates->second)
+        if (const double w = weightOf(t); w > 0) { even = even && (pool.empty() || w == weightOf(*pool.front())); pool.push_back(&t); total += w; }
+    if (pool.empty()) // no template for this style in this mode: the plain choice
+        for (const Data::Template& t : templates->second) { const auto every = t.styles.find("*"); if (every == t.styles.end() || every->second > 0) pool.push_back(&t); }
+    if (pool.empty()) thrown("no progression for the mode");
+    for (const Data::Template* t : pool) even = even && weightOf(*t) == weightOf(*pool.front());
+    // equal weights draw as before the styles had their own (rng.pick), so a style without own weights keeps its progressions
+    const Data::Template* chosen = pool.front();
+    if (even) chosen = rng.pick(pool);
+    else for (double r = rng.next() * total; const Data::Template* t : pool) { chosen = t; if ((r -= weightOf(*t)) < 0) break; }
+    const std::vector<int>& degrees = chosen->degrees;
     Json out = Json::array();
     for (const int i : degrees) out.push_back(static_cast<size_t>(i) < chords.size() ? chords[static_cast<size_t>(i)] : Json::object()); // {...undefined} is {}
     return out;

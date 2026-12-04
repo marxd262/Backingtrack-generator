@@ -62,10 +62,8 @@ GuitarProfile guitarProfile(const std::string& p) {
 // Rhythm guitar, sample guitars only (keys have their own rules). Per bar: the direction of the strum by profile
 // and way of playing, chucks, then at most one articulation per stab, first of chuck, choke, letRing, palmMute.
 void chordRules(Env& env) {
-    static const std::set<std::string> GUITARS { "guitar", "muted", "jazz", "funk", "steel", "nylon", "twelve", "freepats", "freepatsjazz" };
     const Track& track = env.track;
-    const Track::Voice& voice = track.voice("chords");
-    if (voice.id != "sample" || !GUITARS.count(voice.variant)) return;
+    if (!guitarChords(track)) return;
     const GuitarProfile P = guitarProfile(env.profile);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
     const bool psych = track.tag("mood", "psychedelic");
@@ -108,7 +106,7 @@ void chordRules(Env& env) {
         const auto isUp = [&](int s) { return mode == 2 || b.sub != 4 ? mode > 0 && s % b.sub != 0 : mode == 1 && s % 2 == 1; };
         const double base = bySteps.at(written[0])[0]->vel;
         const auto chuck = [&](int s) {
-            const std::vector<int> all = chordTones(b.chord, 3);
+            const std::vector<int> all = chordVoicing(track, b.chord);
             std::vector<Event*> list;
             for (size_t i = 0; i < all.size(); ++i) {
                 Event e;
@@ -141,6 +139,19 @@ void chordRules(Env& env) {
         const std::vector<int> order = bySteps.sorted();
         for (size_t k = 0; k < order.size(); ++k) {
             const int s = order[k];
+            // an upstroke strikes the high strings only (a real one: three or four of six); the strum's places count from the lowest left
+            if (isUp(s) && bySteps.at(s).size() > 4 && bySteps.at(s)[0]->art != "chuck") {
+                const int drop = static_cast<int>(bySteps.at(s).size()) - 4;
+                std::vector<Event*> kept;
+                for (Event* e : bySteps.at(s)) {
+                    if (e->strum && e->strum->first < drop) env.out.erase(std::find(env.out.begin(), env.out.end(), e));
+                    else {
+                        if (e->strum) e->strum = std::pair<int, int> { e->strum->first - drop, 4 };
+                        kept.push_back(e);
+                    }
+                }
+                bySteps.set(s, std::move(kept));
+            }
             const std::vector<Event*>& stab = bySteps.at(s);
             const bool last = k + 1 == order.size(), onBeat = s % b.sub == 0;
             const double until = last ? b.end : bySteps.at(order[k + 1])[0]->t;

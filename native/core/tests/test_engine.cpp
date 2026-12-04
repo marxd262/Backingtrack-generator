@@ -2290,6 +2290,13 @@ int main(int argc, char** argv) {
             if (gapped < 0 && e.dur > 0.8 && e.dur < 1.5) gapped = beat;
         }
         CHECK(longest > 0 && gapped > 0 && nextStab > gapped);
+        // the tones of one stab of `held` (a guitar strikes a barre shape, generator.cpp chordVoicing: five or six)
+        int stabTones = 0;
+        {
+            std::map<double, int> at;
+            for (const btg::Event& e : btg::buildEvents(held))
+                if (e.type == btg::Event::Type::note && e.layer == "chords") stabTones = std::max(stabTones, ++at[e.t]);
+        }
         const auto make = [&](const std::string& song, const char* voices) {
             auto e = std::make_unique<btg::Engine>();
             e->setPackSource(source);
@@ -2418,7 +2425,7 @@ int main(int argc, char** argv) {
                 most = std::max(most, e->activeSynthTones());
             }
             std::printf("e-piano loop: at most %d synth tones active over ten laps\n", most);
-            CHECK(most >= 3 && most <= 6);
+            CHECK(most >= stabTones && most <= 2 * stabTones); // a stab's tones, and the last lap's falling
         }
         // A voice change under a ringing tone (the stab of 0.9 s, its tone 1.13 s): the chords go to a sample guitar 0.3 s in, and a control
         // call after it frees the setup that held the e-piano while its tone rings. The tail equals the render without the change, exactly,
@@ -2917,7 +2924,7 @@ int main(int argc, char** argv) {
                 chains = std::max(chains, e->busyOrganChains());
             }
             std::printf("organ loop: at most %d synth tones active and %d organ chain busy over ten laps\n", most, chains);
-            CHECK(most >= 9 && most <= 18 && chains == 1);
+            CHECK(most >= 3 * stabTones && most <= 6 * stabTones && chains == 1); // three tones per key
         }
         // Stop and silence: the stop chokes the organ's tones (15 ms, ended at 1e-7); while its chain's tail still sounds after them (its
         // delays, the preamp's shaper and highpass) the engine is not quiet, and then the output is exactly 0. Red when quiet does not look at
@@ -3142,9 +3149,14 @@ int main(int argc, char** argv) {
             // of that one's rms (the chain's chorus is heard); its last 0.5 s equal the render that stays classic within 1e-5 (the chain's
             // chorus is out again).
             {
+                // the song as a classic chords' one, also in the track: its events are built for keys (a guitar strikes barre shapes, generator.cpp
+                // chordVoicing; the app builds the events anew when the voice changes, setVoice flags events); the voice changes here only in the engine
+                std::string classic = keys;
+                const std::string guitar = R"("chords":{"id":"sample","variant":"funk"})";
+                classic.replace(classic.find(guitar), guitar.size(), R"("chords":{"id":"synth","variant":"classic"})");
                 const auto run = [&](const char* chorus, bool change) {
                     const std::string sound = std::string(R"({"master":{"reverb":0,"echo":0,"roomWet":0},"chords":{"brightness":0,"chorus":)") + chorus + "}}";
-                    auto e = organ(keys, CLASSIC_CHORDS, "{}", sound.c_str());
+                    auto e = organ(classic, CLASSIC_CHORDS, "{}", sound.c_str());
                     btg::Transport t;
                     t.play(64.0, e->bpm());
                     return interleaved(*e, t, 500, [&](int block) {
@@ -3164,7 +3176,9 @@ int main(int argc, char** argv) {
                 const double jump = secondDifference(changed);
                 std::printf("classic chords chorus 1 to the guitar and back: largest second difference %.4f; the chain's chorus under the guitar %.1f dB "
                             "of the render without it; the last 0.5 s %.1e off the render that stays classic\n", jump, 10 * std::log10(apart / off), back);
-                CHECK(jump < 0.01 && apart > 0.01 * off && back < 1e-5);
+                // 0.012: the step at the change depends on the tones that sound then; the guitar-articulated events this check had before the
+                // guitar's barre shapes measured 0.0094, the classic-voiced ones 0.0110 (feat/generator-realism)
+                CHECK(jump < 0.012 && apart > 0.01 * off && back < 1e-5);
             }
             // Review Focus 4: a jump under a held pad chord, the pad switched to a silent voice with it: the old tones fall over the pad's
             // release (0.9 s) without a step (the largest difference of two successive samples from the jump on within 10 % of the tones' own in

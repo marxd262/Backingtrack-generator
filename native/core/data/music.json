@@ -750,7 +750,8 @@
       "padWidth": 0.2
     },
     "swing": {
-      "swing": 0.5
+      "swing": 0.5,
+      "shuffle": 0.9
     },
     "funky": {
       "swing": 0.25,
@@ -761,7 +762,8 @@
     },
     "straight": {
       "swing": -1,
-      "syncopation": -0.3
+      "syncopation": -0.3,
+      "shuffle": -1
     },
     "buildsSlowly": {
       "buildUp": "slow"
@@ -1256,7 +1258,10 @@
           5,
           2,
           6
-        ]
+        ],
+        "styles": {
+          "dreamy": 3
+        }
       },
       {
         "name": "i-VII-VI-VII",
@@ -1275,6 +1280,151 @@
           0,
           7
         ]
+      },
+      {
+        "name": "i-bVII-bVI-V",
+        "degrees": [
+          0,
+          6,
+          5,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 3,
+          "dreamy": 1,
+          "rock": 1,
+          "psych": 1
+        }
+      },
+      {
+        "name": "i-iv-V-i",
+        "degrees": [
+          0,
+          3,
+          7,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 2,
+          "blues": 1
+        }
+      },
+      {
+        "name": "i-bVI-bVII-i",
+        "degrees": [
+          0,
+          5,
+          6,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 2,
+          "rock": 2,
+          "hardrock": 1,
+          "psych": 1,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "i-bVII-iv-bVI",
+        "degrees": [
+          0,
+          6,
+          3,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2,
+          "rock": 1
+        }
+      },
+      {
+        "name": "i-bIII-bVII-iv",
+        "degrees": [
+          0,
+          2,
+          6,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2,
+          "rock": 1
+        }
+      },
+      {
+        "name": "i-bIII-iv-i",
+        "degrees": [
+          0,
+          2,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 3,
+          "rock": 2
+        }
+      },
+      {
+        "name": "i-bVI-iv-bVII",
+        "degrees": [
+          0,
+          5,
+          3,
+          6
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1,
+          "rock": 1
+        }
+      },
+      {
+        "name": "minor blues",
+        "degrees": [
+          0,
+          0,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          0,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 6
+        }
+      },
+      {
+        "name": "minor blues, quick change",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          0,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 4
+        }
       }
     ],
     "major": [
@@ -1313,6 +1463,77 @@
           3,
           4
         ]
+      },
+      {
+        "name": "I-IV-V-I",
+        "degrees": [
+          0,
+          3,
+          4,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 2,
+          "poppunk": 1,
+          "rock": 1
+        }
+      },
+      {
+        "name": "I-V-IV-I",
+        "degrees": [
+          0,
+          4,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1,
+          "country": 1
+        }
+      },
+      {
+        "name": "blues",
+        "degrees": [
+          0,
+          0,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 6
+        }
+      },
+      {
+        "name": "blues, quick change",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 4
+        }
       }
     ],
     "dorian": [
@@ -1351,6 +1572,19 @@
           3,
           0
         ]
+      },
+      {
+        "name": "i-IV vamp",
+        "degrees": [
+          0,
+          3,
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 3
+        }
       }
     ],
     "phrygian": [
@@ -1489,22 +1723,39 @@
         "maj": "power",
         "min": "power",
         "dim": "power"
+      },
+      "blues": {
+        "maj": "dom7",
+        "min": "min7",
+        "dim": "m7b5"
+      },
+      "groove": {
+        "maj": "maj",
+        "min": "min7",
+        "dim": "m7b5"
       }
     },
     "dominant": {
       "sevenths": "dom7",
-      "extended": "dom9"
+      "extended": "dom9",
+      "blues": "dom7",
+      "groove": "dom7"
     }
   },
   "styleColors": {
-    "funk": {},
+    "funk": {
+      "chordColor": "groove",
+      "chordColorAlt": "extended"
+    },
     "psych": {},
     "dreamy": {},
     "blues": {
-      "chordColor": "sevenths",
-      "chordColorAlt": "extended"
+      "chordColor": "blues"
     },
-    "rock": {},
+    "rock": {
+      "chordColor": "triads",
+      "chordColorAlt": "power"
+    },
     "hardrock": {
       "chordColor": "power",
       "chordColorAlt": "triads"

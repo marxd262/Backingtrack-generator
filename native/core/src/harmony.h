@@ -42,7 +42,9 @@ uint32_t seedBase(const Json& seed);
 
 // progressions.js. Domain: a valid key, an integer seed (a number of any value works as `seed >>> 0` does: a fraction, a negative one, beyond 2^32; null or
 // missing is 0). Throws for a key that allowedChords throws for. A seed that is a text, a boolean, a list or an object throws (the web takes 5, 1, 5, ... of them).
-Json progressionFor(const Json& key, const Json& seed);
+// `style`: a style's id; a template's weight for it is its `styles` entry for that id, else its "*" entry, else 1 (music.json progressions).
+// Without a style (null) only the templates whose weight is not 0 for "*" come, all equally likely, as before the styles had their own.
+Json progressionFor(const Json& key, const Json& seed, const Json& style = Json());
 // music.js stepBase: the base quality (maj, min, dim) of the step the chord belongs to in the key; none for an unknown quality or a root that is no step. Domain: a valid key
 // and a chord whose root is a note name; throws where the web does (a null chord, a root that is no note name).
 std::optional<std::string> stepBase(const Json& chord, const Json& key);

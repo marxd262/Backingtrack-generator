@@ -870,9 +870,153 @@ int main(int argc, char** argv) {
         const auto throws = [](const std::function<void()>& call) { try { call(); } catch (const std::invalid_argument&) { return true; } return false; };
         const Json key = Json::object({ { "root", "A" }, { "mode", "minor" } });
         if (!throws([&] { progressionFor(key, seed); })) { std::printf("FAIL: progressionFor takes %s as a seed\n", seed.dump().c_str()); ++seedWrong; }
-        if (!throws([&] { styleChordColor("blues", seed, true); })) { std::printf("FAIL: styleChordColor takes %s as a seed\n", seed.dump().c_str()); ++seedWrong; }
+        if (!throws([&] { styleChordColor("hardrock", seed, true); })) { std::printf("FAIL: styleChordColor takes %s as a seed\n", seed.dump().c_str()); ++seedWrong; }
     }
     std::printf("seed: %d of 10 checks wrong\n", seedWrong);
+    // Progressions per style (feat/generator-realism): without a style only the templates for every style come (four chords each, as before);
+    // a blues mostly gets a twelve-bar scheme; funk can get i-bVII-bVI-V, the most common loop of the real groove tracks.
+    int styleWrong = 0;
+    {
+        const Json minor = Json::object({ { "root", "A" }, { "mode", "minor" } });
+        int twelve = 0, andalusian = 0, plainLong = 0;
+        for (int seed = 1; seed <= 200; ++seed) {
+            if (progressionFor(minor, Json(seed)).size() != 4) ++plainLong;
+            if (progressionFor(minor, Json(seed), Json("blues")).size() == 12) ++twelve;
+            const Json funk = progressionFor(minor, Json(seed), Json("funk"));
+            if (funk.size() == 4 && funk[1].at("root") == "G" && funk[2].at("root") == "F" && funk[3].at("root") == "E" && funk[3].at("quality") == "maj") ++andalusian;
+        }
+        if (plainLong) { std::printf("FAIL: %d progressions without a style are not four chords\n", plainLong); ++styleWrong; }
+        if (twelve < 100) { std::printf("FAIL: only %d of 200 blues progressions are twelve bars\n", twelve); ++styleWrong; }
+        if (andalusian < 20) { std::printf("FAIL: only %d of 200 funk progressions are i-bVII-bVI-V\n", andalusian); ++styleWrong; }
+        // a blues plays dominant sevenths on its major steps: I7, IV7, V7
+        const Json major = Json::object({ { "root", "A" }, { "mode", "major" } });
+        if (styleChordColor("blues", Json(1), false) != "blues") { std::printf("FAIL: the blues' colour is not \"blues\"\n"); ++styleWrong; }
+        if (colorChord(Json::object({ { "root", "D" }, { "quality", "maj" } }), Json("blues"), major).at("quality") != "dom7") { std::printf("FAIL: IV in a blues is no dom7\n"); ++styleWrong; }
+        // funk mixes as the real groove tracks: major chords as triads, minor ones as m7, the dominant as 7
+        const auto groove = [&](const char* root, const char* quality) { return colorChord(Json::object({ { "root", root }, { "quality", quality } }), Json("groove"), minor).at("quality").get<std::string>(); };
+        if (styleChordColor("funk", Json(1), false) != "groove" || groove("F", "maj") != "maj" || groove("A", "min") != "min7" || groove("E", "maj") != "dom7") {
+            std::printf("FAIL: funk's colour is %s, F %s, Am %s, E %s (want groove: maj, min7, dom7)\n", styleChordColor("funk", Json(1), false).c_str(), groove("F", "maj").c_str(), groove("A", "min").c_str(), groove("E", "maj").c_str());
+            ++styleWrong;
+        }
+    }
+    // A shuffle (the tag swing in 4/4): the eighths between the beats come late, as in the real blues tracks (the & at 0.63 to 0.66 of the beat);
+    // without it they lie in the middle.
+    {
+        // the funk test track (tests/track-funk.json, two folders above the frozen files), at 120 bpm with one rhythm tag
+        const std::filesystem::path funkPath = std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json";
+        Json funk;
+        const auto offbeat = [&](const char* rhythm) { // median place of the drums' and bass's eighths between the beats, in beats from the beat before
+            Json track = funk;
+            track["bpm"] = 120;
+            track["tags"]["rhythm"] = Json::array({ rhythm });
+            const std::string text = track.dump();
+            std::vector<double> places, starts;
+            for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(text))) {
+                if (e.type == btg::Event::Type::chord) starts.push_back(e.t);
+                else if ((e.layer == "drums" || e.layer == "bass") && e.beat && *e.beat - std::floor(*e.beat) == 0.5 && static_cast<size_t>(e.bar) < starts.size())
+                    places.push_back((e.t - starts[static_cast<size_t>(e.bar)]) / 0.5 - std::floor(*e.beat));
+            }
+            std::sort(places.begin(), places.end());
+            return places.empty() ? -1.0 : places[places.size() / 2];
+        };
+        double swung = -1, straight = -1;
+        try {
+            std::ifstream funkFile(funkPath);
+            if (!funkFile) throw std::runtime_error("no " + funkPath.string());
+            funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            swung = offbeat("swing"); straight = offbeat("straight"); } catch (const std::exception& e) { std::printf("FAIL: the shuffle check threw: %s\n", e.what()); ++styleWrong; }
+        if (!(swung > 0.6 && swung < 0.7)) { std::printf("FAIL: a shuffle's eighths lie at %.3f of the beat, not near 0.65\n", swung); ++styleWrong; }
+        if (!(straight > 0.47 && straight < 0.53)) { std::printf("FAIL: straight eighths lie at %.3f of the beat, not near 0.5\n", straight); ++styleWrong; }
+    }
+    // A guitar strikes a chord as a barre shape: five or six strings, the root on a low string (the funk track's Em, D, C: below D3);
+    // keys keep the close voicing (three tones from C3).
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            track["layers"]["chords"] = true;
+            track["tags"]["rhythm"] = Json::array({ "straight" });
+            const auto stabs = [&](const char* variant) { // fewest tones and highest lowest tone over the struck chords
+                track["voices"]["chords"] = Json::object({ { "id", "sample" }, { "variant", variant } });
+                std::map<double, std::vector<int>> byTime;
+                for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump())))
+                    if (e.type == btg::Event::Type::note && e.layer == "chords" && e.strum && e.art != "chuck" && *e.beat == std::floor(*e.beat)) byTime[e.t].push_back(e.midi); // on the beat: downstrokes
+                size_t fewest = 99;
+                int highestLow = 0;
+                for (const auto& [t, midis] : byTime) { fewest = std::min(fewest, midis.size()); highestLow = std::max(highestLow, *std::min_element(midis.begin(), midis.end())); }
+                return std::pair<size_t, int>(byTime.empty() ? 0 : fewest, highestLow);
+            };
+            const auto [guitarTones, guitarLow] = stabs("guitar");
+            const auto [keysTones, keysLow] = stabs("epiano");
+            if (guitarTones < 5 || guitarLow > 50) { std::printf("FAIL: a guitar strikes %zu tones, the lowest up to MIDI %d\n", guitarTones, guitarLow); ++styleWrong; }
+            if (keysTones != 3 || keysLow < 48) { std::printf("FAIL: keys strike %zu tones from MIDI %d\n", keysTones, keysLow); ++styleWrong; }
+            // an upstroke strikes the high strings only, at most four (the way the stroke runs: strumUp 2 = off the beat, 1 = the sixteenths e and a)
+            track["voices"]["chords"] = Json::object({ { "id", "sample" }, { "variant", "guitar" } });
+            std::map<double, int> upTones;
+            for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump()))) {
+                if (e.type != btg::Event::Type::note || e.layer != "chords" || !e.strum || !e.strumUp || e.art == "chuck") continue;
+                const double frac = *e.beat - std::floor(*e.beat);
+                const bool up = *e.strumUp >= 2 ? frac > 1e-6 : *e.strumUp >= 1 && static_cast<int>(std::lround(frac * 4)) % 2 == 1;
+                if (up) ++upTones[e.t];
+            }
+            int most = 0;
+            for (const auto& [t, n] : upTones) most = std::max(most, n);
+            if (upTones.empty() || most > 4) { std::printf("FAIL: %zu upstrokes, the fullest with %d tones (want some, at most 4)\n", upTones.size(), most); ++styleWrong; }
+        } catch (const std::exception& e) { std::printf("FAIL: the voicing check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    // The bass approaches the next chord's root (a semitone off it, the last tone before a change) as often as the real tracks of the style do:
+    // rock about 30 % of the changes, blues and shuffle about 55 % (the patterns' "ap" played it before every change).
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            const auto rate = [&](const char* rhythm) { // approaches per change of root, over ten seeds
+                track["tags"]["rhythm"] = Json::array({ rhythm });
+                int changes = 0, approaches = 0;
+                for (int seed = 1; seed <= 10; ++seed) {
+                    track["seed"] = seed;
+                    std::map<int, std::string> rootOf;
+                    std::map<int, int> last; // bar -> midi of its last bass note
+                    std::map<int, double> lastT;
+                    for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump()))) {
+                        if (e.type == btg::Event::Type::chord) rootOf[e.bar] = e.chordRoot;
+                        else if (e.type == btg::Event::Type::note && e.layer == "bass" && (!lastT.count(e.bar) || e.t >= lastT[e.bar])) { last[e.bar] = e.midi; lastT[e.bar] = e.t; }
+                    }
+                    for (const auto& [bar, midi] : last) {
+                        if (!rootOf.count(bar + 1) || rootOf[bar + 1] == rootOf[bar]) continue;
+                        ++changes;
+                        const int to = btg::detail::noteToPc(rootOf[bar + 1]), d = ((midi % 12) - to + 12) % 12;
+                        if (d == 1 || d == 11) ++approaches;
+                    }
+                }
+                return changes ? static_cast<double>(approaches) / changes : -1.0;
+            };
+            const double rock = rate("straight"), shuffle = rate("swing");
+            if (!(rock >= 0.1 && rock <= 0.45)) { std::printf("FAIL: the rock bass approaches %.0f %% of the changes, not about 30 %%\n", 100 * rock); ++styleWrong; }
+            std::printf("bass approaches: rock %.0f %%, shuffle %.0f %% of the changes (real tracks: 30 %%, 55 %%)\n", 100 * rock, 100 * shuffle);
+            if (!(shuffle > 0.45 && shuffle < 0.75)) { std::printf("FAIL: the shuffle bass approaches %.0f %% of the changes, not about 55 %%\n", 100 * shuffle); ++styleWrong; }
+        } catch (const std::exception& e) { std::printf("FAIL: the approach check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    // In a session: choosing a style brings its progression (a blues in A minor: twelve bars) and a later style its own again; a change of all
+    // voices builds the events anew (they depend on the chords' voice).
+    {
+        try {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            const auto bars = [&] { return Json::parse(session.track()).at("bars").size(); };
+            session.apply(R"({"action":"start","variant":3})");
+            session.apply(R"({"action":"setRoot","root":"A","from":"start"})");
+            session.apply(R"({"action":"setScale","scale":"minor","from":"start"})");
+            session.apply(R"({"action":"setStyle","style":"blues","from":"start"})");
+            const size_t blues = bars();
+            session.apply(R"({"action":"setStyle","style":"rock","from":"start"})");
+            const size_t rock = bars();
+            if (blues != 12 || rock != 4) { std::printf("FAIL: a style change keeps the old progression (blues %zu bars, then rock %zu)\n", blues, rock); ++styleWrong; }
+            const btg::Session::Change all = session.apply(R"({"action":"toggleAllVoices"})");
+            if (!all.events) { std::printf("FAIL: toggleAllVoices does not flag events\n"); ++styleWrong; }
+        } catch (const std::exception& e) { std::printf("FAIL: the session style check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    std::printf("style: %d of 13 checks wrong\n", styleWrong);
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
     // (form_internal.h names each of them; the web: "1" is the second part, "8" + 8 is "88", Math.round("4") is 4, "abc"[0] is "a".)
     int formWrong = 0;
@@ -1368,16 +1512,16 @@ int main(int argc, char** argv) {
                 if (music.at("tagPlayEffects").contains(name))
                     for (const auto& [field, delta] : music.at("tagPlayEffects").at(name).items()) {
                         double* number = field == "drive" ? &want.drive : field == "swing" ? &want.swing : field == "syncopation" ? &want.syncopation : field == "bassLow" ? &want.bassLow
-                                       : field == "bassMovement" ? &want.bassMovement : field == "padWidth" ? &want.padWidth : nullptr;
+                                       : field == "bassMovement" ? &want.bassMovement : field == "padWidth" ? &want.padWidth : field == "shuffle" ? &want.shuffle : nullptr;
                         if (number) *number += delta.get<double>();
                         else if (field == "arp") want.arp = delta.get<bool>();
                         else if (field == "buildUp") want.buildUp = delta.get<std::string>();
                         else known = false;
                     }
-                for (double* number : { &want.drive, &want.swing, &want.syncopation, &want.bassLow, &want.bassMovement, &want.padWidth }) *number = btg::detail::clamp(*number, 0.0, 1.0);
+                for (double* number : { &want.drive, &want.swing, &want.syncopation, &want.bassLow, &want.bassMovement, &want.padWidth, &want.shuffle }) *number = btg::detail::clamp(*number, 0.0, 1.0);
                 const btg::detail::Params got = ownTags({ name });
                 check(known && got.drive == want.drive && got.swing == want.swing && got.syncopation == want.syncopation && got.bassLow == want.bassLow && got.bassMovement == want.bassMovement
-                          && got.padWidth == want.padWidth && got.arp == want.arp && got.buildUp == want.buildUp, "the effect of the tag " + name + " on the playing");
+                          && got.padWidth == want.padWidth && got.shuffle == want.shuffle && got.arp == want.arp && got.buildUp == want.buildUp, "the effect of the tag " + name + " on the playing");
             }
     } catch (const std::exception& error) { std::printf("FAIL: the check of the generator's tables threw: %s\n", error.what()); ++generatorWrong; }
     std::printf("generator tables: %d of %d checks wrong (the generator's own chord intervals, bass tones, meters, default grooves, modes, lead scales and tag effects against music.json)\n",
@@ -1939,7 +2083,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || tracksWrong || generatorWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }

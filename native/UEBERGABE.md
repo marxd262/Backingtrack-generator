@@ -598,3 +598,46 @@ Abgeschlossen (Tasks 36 und 37 des Plans, `12ad442` bis `be07352`; danach die Sc
   6. **Von Hand:** `native\start.cmd` einmal doppelklicken (kein Test führt es aus, weil es die App auf deinen Bildschirm bringt) und das E-Piano anhören (1,0 bis 1,8 dB lauter als vor Phase 9). Die Handproben aus Phase 8 (dort Punkte 3 bis 5) gelten weiter.
   7. **Für dein Wort, ohne es bleibt es so:** Der Klangvergleich läuft nicht in der CI. Die Schlussdurchsicht würde ihn dort als Schritt laufen lassen, der scheitern darf (auf allen drei Systemen, je rund sechs Minuten pro Push), um die Toleranz zu messen. Dazu die offenen Fragen aus Phase 8 (dort Punkt 7).
   8. **Der Arbeitsordner** `.superpowers/sdd/2026-11-18-generator-port` (nicht in Git) ist nicht gelöscht: `rulings-all.txt` und `deferred-all.txt` darin halten jede Entscheidung des Leiters und jede zurückgestellte Kleinigkeit des ganzen Plans.
+
+## Generator: echter klingen (2026-12-04, Branch `feat/generator-realism`)
+
+**Anlass:** Der Generator soll echter klingen; der Nutzer fragte, ob dafür Strukturen umgebaut werden sollen. **Grundlage:** eine Studie an 35 beschrifteten echten Backingtracks (Akkorde aus den Labels, Rhythmus und Anschlag aus Demucs-Spuren mit Basic Pitch; Skripte, Ergebnisse und eine Zusammenfassung der Webrecherche unter `C:\dev\samples-raw\study-generator`, `LIESMICH.md` dort) und eine Durchsicht des Generators. Rund 30 der 35 Tracks sind von Elevated Jam Tracks und die meisten in Moll: die Daten zeigen vor allem dessen Stil.
+
+**Struktur (was spätere Verbesserungen möglich macht):**
+- Akkordfolgen tragen Gewichte je Stil (`music.json` `progressions`, `"styles": {"<stil>": Gewicht, "*": Vorgabe}`); `progressionFor` nimmt den Stil, die Sitzung reicht ihn durch. Ohne Gewichte zieht ein Stil wie vorher. Neue Folgen und neue Gewichte sind reine Datenänderungen.
+- Der Generator hat einen eigenen Parameter für den Achtel-Swing (`shuffle`, Tag-Wirkung in `tagPlayEffects`), getrennt vom Sechzehntel-Swing.
+- Das Voicing der Akkordspur hängt an der Stimme (`chordVoicing`, `guitarChord`, `guitarChords` in `generator.cpp`): Gitarren-Griffe und Tastenlagen können getrennt wachsen. Deshalb meldet `setVoice` jetzt auch `events` (PROTOKOLL.md).
+- Wie oft der Bass einen Wechsel anläuft, steht je Artikulationsprofil an einer Stelle (`bassApproach`).
+
+**Inhalt (je Commit):**
+1. Folgen je Stil, aus den häufigsten Schleifen der echten Tracks (Funk i–bVII–bVI–V und i–iv–V–i, Ballade/dreamy i–bVI–bIII–bVII und i–bVI–bVII–i, (Hard-)Rock i–bIII–iv–i, i–bVII–iv–bVI, i–bIII–bVII–iv, Dur I–IV–V–I und I–V–IV–I, dorischer i–IV-Vamp für Funk) und 12-Takt-Blues (Dur und Moll, mit und ohne Quick Change), passend zu den 12-Takt-Teilen der Blues-Form. Neue Akkordfarbe „Blues“ (Dur-Stufen als Dominantseptakkorde: I7 IV7 V7); Funk spielt Septakkorde, Rock Dreiklänge mit Powerchords als Alternative.
+2. Shuffle: Mit dem Tag `swing` liegt das „und“ bei 0,65 des Schlags (echte Blues-Tracks: 0,63 bis 0,66), vorher geradeaus.
+3. Gitarren-Griffe: Eine gesampelte Gitarre schlägt Barré-Griffe (E- oder A-Form, 5 bis 6 Saiten ab E2), mit `funky` nur die vier hohen Saiten; Arpeggien zupfen Basssaite und die drei hohen. 6 ms je Saite statt 12, und jeder Ton eines Anschlags mit n > 3 Tönen klingt mit 3/n, damit die Spur so laut bleibt (Akkordfälle: 0,2 bis 0,4 dB).
+4. Bass: Der Annäherungston vor einem Wechsel kommt je Profil so oft wie in den echten Tracks (Funk 40 %, Rock und Reggae 30 %, Ballade 20 %; Shuffle 0,3 und Country 0,25, weil ihre Artikulation eigene Annäherungen dazulegt: gemessen Shuffle 53 %, Rock 23 %, echt 55 % und 30 %); sonst spielt das Muster dort die Quinte. Vorher kam er im Rock vor 78 % der Wechsel.
+
+**Durchsicht (frischer Reviewer, danach behoben, je mit Prüfung):** Ein Stilwechsel brachte die Folge des neuen Stils nicht (die Sitzung verglich die Takte schon mit dem neuen Stil und hielt sie für bearbeitet; `applyStyle` fragt jetzt vorher). Die Regeln der Artikulation (`slotTime`) kannten den Shuffle nicht (gemeinsame `stepShift`). Die gedämpfte Gitarre (`muted`, ohne `strum`) bekam keinen Lautheitsausgleich und schlug sechs Saiten voll an (der Ausgleich hängt jetzt an `guitarVariant`, einer Liste für Voicing, Artikulation und Sampler). `toggleAllVoices` und jeder andere Stimmwechsel meldet `events` (an einer Stelle). `MAX_CHORDS` 12 statt 8 (12-Takt-Blues). Ein Stil ohne passende Vorlage im Modus fällt auf die normale Wahl zurück. Übersetzung `param.shuffle`; die Farbe heißt nur „Blues“ (in Moll gibt sie m7). Nicht behoben (klein): Die Engine-Tests der E-Piano- und Orgelschleife spielen Gitarren-Events auf Keys (die Grenze ist jetzt aus den Events abgeleitet); der Voicing-Test deckt nur Em, D und C ab.
+
+**Geprüft:** `native\build.ps1 -NoApp` grün (7 von 7), `npm test` 51, Klangvergleich neu eingefroren. Neue Prüfungen in `test_logic.cpp` (Block „style“, 13): Folgen je Stil, Blues-Farbe, Lage der Shuffle-Achtel, Gitarren- gegen Tastenvoicing, Anteil der Annäherungstöne, Stilwechsel in der Sitzung, Stimmwechsel meldet `events`. Jede Änderung der eingefrorenen Werte ist im Commit benannt (welche Tracks, welche Funktionen).
+
+**Hörpaare:** `.superpowers/audio-ab/generator-realism` (Doppelklick auf `ab-open.cmd`): je Stil derselbe Song (Variante 17, 32 Takte) vorher und nachher; `LIESMICH.txt` dort nennt die Folgen. Neu rendern: `node native/tools/style-ab.mjs <Ordner mit den alten btg_session.exe und btg_render.exe> <Zielordner>`; die alten Programme liegen unter `C:\dev\samples-raw\study-generator\before-bin`.
+
+**Entscheidungen ohne dich (Kosten, wenn falsch):**
+- Blues hat keine Alternativfarbe mehr (sie gab Iadd9): die Prüfung, dass `styleChordColor` einen ungültigen Seed ablehnt, nimmt jetzt Hardrock. Kosten: weniger Vielfalt im Blues.
+- Der Shuffle gilt in jeder Taktart mit Sechzehntel-Raster (auch 3/4 und 5/4 mit `swing`, 15 Tracks). Kosten: ein geswingter Walzer, wo jemand gerade Achtel wollte.
+- Die Prüfung des Chorus beim Stimmwechsel im Engine-Test spielt einen Song mit Synth-Stimme und erlaubt 0,012 statt 0,01 (alte Events 0,0094, neue 0,0110). Kosten: ein bis zu 20 % größerer Knack beim Stimmwechsel bliebe unbemerkt.
+- `setVoice` meldet `events` (Abweichung von der Web-App). Kosten: ein Neuaufbau der Events bei jedem Stimmwechsel.
+
+**Offen:**
+- Ein Stimmwechsel während des Spielens springt um 0,01 bis 0,03 (zweite Differenz), mehr bei hohen und vollen Akkorden (gemessen im Engine-Test). Vorher war es weniger, weil die Akkorde tiefer und dünner lagen.
+- Aufschläge treffen noch alle Saiten; echt sind die hohen drei bis vier.
+
+**Realismus-Messung (danach):** Generierte Songs laufen durch dieselbe Analyse wie die 35 echten Tracks (Demucs-Spuren, Basic-Pitch-Noten, Raster, Akkordarten, Pegel) und werden je Stilgruppe verglichen (`C:\dev\samples-raw\study-generator\realism`, `LIESMICH.md` dort; außerhalb des Repos, weil sie die Forschungsumgebungen von Demucs und Basic Pitch braucht). Mittlerer Abstand (0 = wie die echten Tracks): develop 1,15, nach den Schritten 1 bis 4 und der Durchsicht 1,08, nach Aufschlägen und Groove-Farbe 1,07. Ein Commit danach: Aufschläge treffen die vier hohen Saiten; Funk hat die Farbe „Groove“ (Dur als Dreiklang, Moll als m7, Dominante als 7; Abstand der Akkordarten zu den echten Groove-Tracks 2,00 → 1,41). Versucht und zurückgenommen: eigene Bassmuster für Rock (Achtelpuls) und Metal (Galopp) und das Weglassen des Auftakts ohne Annäherung; die Messung bewegte sich nicht zu den echten Tracks, drei Engine-Prüfungen brachen.
+
+**Was die Messung als größte Lücken zeigt:** Die Gitarre schlägt viel öfter volle Akkorde an als echte (32 bis 48 % gegen 13 bis 16 % der Anschläge; echte spielen mehr Einzeltöne und Doppelgriffe): Strumming und Picking mischen ist der größte Hebel. Der Bass spielt kaum Terzen und Durchgangstöne (1 bis 6 % gegen 6 bis 10 % Terzen, 8 bis 31 % andere Töne). Rock-Labels zeigen 38 % Powerchords, der Rock-Stil spielt Dreiklänge.
+
+**Nächste Schritte (nach Nutzen):**
+1. Harmonischer Rhythmus: Halbtakt- und Zweitakt-Akkorde (echte Tracks: 19 bis 23 % halbe Takte bei Groove, Rock, Blues; Recherche: rund 2 s je Akkord, also tempoabhängig). Braucht eine Struktur für mehrere Akkorde in einem Takt (heute ist jeder Eintrag von `bars` ein ganzer Takt mit den Schlägen der Taktart; Oberfläche, Zeitleiste und Griffbrett lesen das).
+2. Strumming und Picking im selben Song (Strophe gezupft, Refrain angeschlagen), Riffs mit Doppelgriffen; heute ist es ein Schalter für den ganzen Song (Tag `arpeggio`).
+3. Grooves je Stil (heute teilen sich alle 4/4-Stile `straight`), Bassrhythmus der echten Groove-Tracks (1, 2+, 3, 4+), Kopplung des Basses an die Kick.
+4. Andere Folge im Refrain als in der Strophe; heute beginnt in jedem Teil dieselbe Folge.
+5. Akkordfarbe je Akkord statt je Song (echte Groove-Tracks mischen Dur, Moll, m7, maj7, 7 und m9 in einem Song).

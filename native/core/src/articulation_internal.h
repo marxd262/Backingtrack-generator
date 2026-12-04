@@ -41,7 +41,7 @@ struct Env {
         return rng.fork(again ? key + ":r" + std::to_string(c.rep) : key).next();
     }
     // time of a grid step with swing, without randomness
-    double slotTime(const Bar& b, int s) const { return r6(b.start + s * b.stepSec + (b.sub == 4 && s % 2 ? (params.swing * b.stepSec) / 3 : 0)); }
+    double slotTime(const Bar& b, int s) const { return r6(b.start + s * b.stepSec + stepShift(b, s, params.swing)); }
     int stepOf(const Event& e) const { return static_cast<int>(jsRound(*e.beat * bars[e.bar].sub)); }
     Event* add(const Event& e) { store.push_back(e); out.push_back(&store.back()); return out.back(); }
     std::vector<Event*> notes(const char* layer) const {

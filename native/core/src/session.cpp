@@ -169,7 +169,7 @@ Json derivedBars(const Json& s, const Json& color) {
     const Json& t = s.at("track");
     const Json& beats = grid(meterKey(t.at("meter"))).at("beats");
     Json bars = Json::array();
-    for (const Json& chord : detail::progressionFor(t.at("key"), t.at("seed"))) bars.push_back(Json::object({ { "chord", chord }, { "beats", beats } }));
+    for (const Json& chord : detail::progressionFor(t.at("key"), t.at("seed"), s.at("style"))) bars.push_back(Json::object({ { "chord", chord }, { "beats", beats } }));
     return detail::colorProgression(bars, color, t.at("key"));
 }
 std::string styleColor(const Json& s) { const Json& t = s.at("track"); return detail::styleChordColor(s.at("style"), t.at("seed"), truthy(t.at("variety"))); }
@@ -180,12 +180,15 @@ void deriveBars(Json& s) {
     trackOf(s)["bars"] = derivedBars(s, s.at("chordColor"));
 }
 
-void setChordColor(Json& s, const std::string& color) {
-    const bool untouched = trackOf(s).at("bars") == derivedBars(s, s.at("chordColor")); // JSON.stringify(a) === JSON.stringify(b): ordered_json compares keys in order
+// `untouched`: the bars are the derived progression (not edited by hand); a style change asks before it sets the style, whose progression differs
+void setChordColorOf(Json& s, const std::string& color, bool untouched) {
     s["chordColor"] = color;
     if (untouched) deriveBars(s);
     else trackOf(s)["bars"] = detail::colorProgression(trackOf(s).at("bars"), Json(color), trackOf(s).at("key"));
     s["notice"] = nullptr;
+}
+void setChordColor(Json& s, const std::string& color) {
+    setChordColorOf(s, color, trackOf(s).at("bars") == derivedBars(s, s.at("chordColor"))); // JSON.stringify(a) === JSON.stringify(b): ordered_json compares keys in order
 }
 
 Json formChoice(const Json& t) { return hasForm(t) ? (truthy(t.at("form").value("auto", Json())) ? Json("auto") : t.at("form").value("template", Json())) : Json("off"); }
@@ -234,9 +237,10 @@ void setFormFeel(Json& s, const std::string& name, double value) {
 
 void applyStyle(Json& s, const std::string& id) {
     const Json& p = preset(id);
+    const bool untouched = trackOf(s).at("bars") == derivedBars(s, s.at("chordColor")); // with the old style: the progressions depend on it
     s["style"] = id;
     s["chordColorFromStyle"] = true;
-    setChordColor(s, detail::styleChordColor(Json(id), trackOf(s).at("seed"), truthy(trackOf(s).at("variety"))));
+    setChordColorOf(s, detail::styleChordColor(Json(id), trackOf(s).at("seed"), truthy(trackOf(s).at("variety"))), untouched);
     Json& t = trackOf(s);
     // the style's tempo is a quarter tempo: in 6/8 and 12/8 the same speed of eighths holds
     t["bpm"] = num(convertTempo(numberOf(p.at("bpm")), "4/4", meterKey(t.at("meter"))));
@@ -278,7 +282,7 @@ void chooseScale(Json& s, const std::string& scale) {
 }
 
 // progression-editor.js
-constexpr size_t MAX_CHORDS = 8; // state.js 22
+constexpr size_t MAX_CHORDS = 12; // state.js 22 had 8; the styles' twelve-bar blues has 12
 bool addChord(Json& s, const Json& root, const Json& quality) {
     Json& t = trackOf(s);
     if (t.at("bars").size() >= MAX_CHORDS) {
@@ -1297,7 +1301,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         if (handler != handlers().end()) handler->second.run(step);
         else if (!profile->second.valid(step) || !profile->second.run(step)) return {};
         // what render() does: hands the player the voices when one changed (voices-panel.js 89-93) and a changed tuning (organ-panel.js 62-64), clamps the selections
-        if (voiceKeys(s.at("track").at("voices")) != watched) c.voices = true;
+        if (voiceKeys(s.at("track").at("voices")) != watched) c.voices = c.events = true; // the events depend on the voices (a guitar strikes barre shapes)
         step.renderOrgan();
         clampSelection(s);
         settleSelection(s, step.newTree ? *step.newTree : m.tree);
