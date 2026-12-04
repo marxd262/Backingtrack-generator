@@ -1,10 +1,17 @@
 // Hilfsbaustein für die zweistufige Akkordauswahl der Spielseite: erst ein Grundton-Chip, dann ein Chip der Akkordart.
 // Portiert aus tests/e2e/chord-helpers.js: Register und Namen aus der Sitzung (tables().CHORDS: die Gruppe je Art; derived().chordOptions: der
 // Name jeder Art auf jedem Grundton der Tonart) statt aus src/core/chords.js.
+import { readFileSync } from 'node:fs';
 import { answered, fromSession } from './fixture.js';
 import { layoutWheel } from '../../app/ui/wheel-geometry.js';
 
-const SYMBOLS = { maj: '', min: 'm', dim: 'dim' };
+// die Namen aller Akkordarten (music.json chords[id].symbol): seit die Stile färben, zeigt die Folge auch m7, 7, 9, 5 ...
+const MUSIC = JSON.parse(readFileSync(new URL('../../core/data/music.json', import.meta.url), 'utf8'));
+export const SYMBOLS = Object.fromEntries(Object.entries(MUSIC.chords).map(([id, c]) => [id, c.symbol]));
+// der Dreiklang eines gefärbten Akkordnamens ('Am7' -> 'Am', 'E9' -> 'E', 'Bm7b5' -> 'Bdim'; ein Powerchord als Dur), für die Frage
+// „passt der Akkord zur Tonart“ (allowedChords nennt Dreiklänge)
+const BASE = Object.fromEntries(Object.entries(MUSIC.chords).map(([, c]) => [c.symbol, c.on.includes('min') && !c.on.includes('maj') ? 'm' : c.on[0] === 'dim' ? 'dim' : '']));
+export const triadOf = (name) => { const m = /^([A-G][#b]?)(.*)$/.exec(name ?? ''); return m ? m[1] + (BASE[m[2]] ?? '') : name; };
 
 /** Knotenmitte im Canvas des Akkordrads (CSS-Pixel relativ zur linken oberen Ecke): der Platz aus der Geometrie der Seite, der Knoten aus
  *  derived().wheel (der erlaubte Akkord an ihm, sonst seine Beschriftung). Erst die Antworten, dann die Größe des Canvas: eine Antwort kann das

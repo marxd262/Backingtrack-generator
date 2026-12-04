@@ -7,9 +7,9 @@
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { core } from './core.js';
+import { SYMBOLS, triadOf } from './chord-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
-const SYMBOLS = { maj: '', min: 'm', dim: 'dim' };
 // allowedChords({ root, mode }) der Web-App (src/core/music.js 101) als Namen
 const ALLOWED = {
   'A minor': ['Am', 'Bdim', 'C', 'Dm', 'Em', 'F', 'G', 'E'],
@@ -171,11 +171,11 @@ test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wieder
   await pop.getByRole('button', { name: 'D', exact: true }).click();
   await expect(sentence(page)).toContainText('D-Moll-Pentatonik');
   await expect(pop.getByRole('button', { name: 'D', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  for (const c of await shownChords(page)) expect(namesIn('D', 'minor')).toContain(c);
+  for (const c of await shownChords(page)) expect(namesIn('D', 'minor')).toContain(triadOf(c)); // die Stile färben: der Dreiklang gehört zur Tonart
 
   await pop.getByRole('button', { name: 'Dur-Pentatonik' }).click();
   await expect(sentence(page)).toContainText('D-Dur-Pentatonik');
-  for (const c of await shownChords(page)) expect(namesIn('D', 'major')).toContain(c);
+  for (const c of await shownChords(page)) expect(namesIn('D', 'major')).toContain(triadOf(c));
 
   await page.keyboard.press('Escape');
   await goAndBack(page);
@@ -187,7 +187,7 @@ test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wieder
   await settled(page); // die Hülle hat getan, was die Tonart auslöst (ein Neustart käme nach der Antwort): "Stopp" stünde auch vorher da
   await expect(go(page)).toHaveText('Stopp');
   const ebMinor = namesIn('Eb', 'minor');
-  await expect.poll(async () => ebMinor.includes(await page.locator('#now-chord').textContent()), { timeout: BAR_TIMEOUT }).toBe(true);
+  await expect.poll(async () => ebMinor.includes(triadOf(await page.locator('#now-chord').textContent())), { timeout: BAR_TIMEOUT }).toBe(true);
   await page.keyboard.press('Escape');
   await go(page).click();
   expect(await contexts(page)).toBe(1);
@@ -200,11 +200,11 @@ test('Dorisch: Satz, Akkorde der dorischen Tonart (mit Dur-IV), Feintuning und E
   await expect(sentence(page)).toContainText('A-Dorisch');
   const chords = await shownChords(page);
   expect(chords).toHaveLength(4);
-  for (const c of chords) expect(namesIn('A', 'dorian')).toContain(c);
-  expect(chords).toContain('D'); // jede dorische Vorlage hat die Dur-IV, die es in A-Moll nicht gibt
+  for (const c of chords) expect(namesIn('A', 'dorian')).toContain(triadOf(c));
+  expect(chords.map(triadOf)).toContain('D'); // jede dorische Vorlage hat die Dur-IV, die es in A-Moll nicht gibt
   await pop.getByRole('button', { name: 'G', exact: true }).click();
   await expect(sentence(page)).toContainText('G-Dorisch');
-  for (const c of await shownChords(page)) expect(namesIn('G', 'dorian')).toContain(c);
+  for (const c of await shownChords(page)) expect(namesIn('G', 'dorian')).toContain(triadOf(c));
   await page.keyboard.press('Escape');
   await page.locator('#tune-btn').click();
   expect(await page.locator('#add-roots button').allTextContents()).toEqual(G_DORIAN_ROOTS);
@@ -228,7 +228,7 @@ test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async
   expect(n).toBeLessThanOrEqual(9999);
   const chords = await shownChords(page);
   expect(chords).toHaveLength(4);
-  for (const c of chords) expect(namesIn('A', 'minor')).toContain(c);
+  for (const c of chords) expect(namesIn('A', 'minor')).toContain(triadOf(c));
 });
 
 // die Folge, die die Variante in der Tonart erzeugt: eine frische Sitzung auf der Variante in der Tonart (progressionFor der Web-App)

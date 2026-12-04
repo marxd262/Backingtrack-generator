@@ -27,6 +27,8 @@ const progression = (page) => page.locator('#progression button');
 const shown = async (page) => { await answered(page); return progression(page).allTextContents(); };
 const count = async (page) => { await answered(page); return progression(page).count(); };
 const seedOf = async (page) => { await answered(page); return Number(await page.locator('#variant').inputValue()); };
+// die Farbe, die der Stil der Startseite (Funk) für den Seed bringt: seit die Stile färben, nicht mehr immer Dreiklänge
+const startColor = (seed) => core([{ action: 'start', variant: seed }]).at(-1).chordColor;
 // erwartete Folge: die vom Seed erzeugten Dreiklänge in der Farbe (eine frische Sitzung auf dem Seed in der Tonart; die Namen der Tonart aus derived())
 const expected = async (page, key, seed, c) => {
   const steps = [{ action: 'start', variant: seed }, ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'play' }]), { action: 'setChordColor', color: c }];
@@ -34,15 +36,15 @@ const expected = async (page, key, seed, c) => {
   return core(steps).at(-1).track.bars.map(({ chord }) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]);
 };
 
-test('vier Farben als Chips, Dreiklänge gedrückt am Anfang', async ({ page }) => {
-  expect(await page.locator('#chord-color button').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords']);
-  await expect(color(page, 'triads')).toHaveAttribute('aria-pressed', 'true');
+test('sechs Farben als Chips, die Farbe des Stils gedrückt am Anfang', async ({ page }) => {
+  expect(await page.locator('#chord-color button').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords', 'Blues', 'Groove']);
+  await expect(color(page, startColor(await seedOf(page)))).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#chord-color [aria-pressed="true"]')).toHaveCount(1);
 });
 
 test('Septakkorde färben die Folge um, Dreiklänge stellen sie zurück', async ({ page }) => {
   const seed = await seedOf(page);
-  expect(await shown(page)).toEqual(await expected(page, AM, seed, 'triads'));
+  expect(await shown(page)).toEqual(await expected(page, AM, seed, startColor(seed)));
   await color(page, 'sevenths').click();
   await answered(page);
   await expect(color(page, 'sevenths')).toHaveAttribute('aria-pressed', 'true');
@@ -135,7 +137,7 @@ test('Tastatur und beide Sprachen ohne rohe Schlüssel', async ({ page }) => {
   await answered(page);
   await expect(color(page, 'power')).toHaveAttribute('aria-pressed', 'true');
   await chooseLanguage(page, 'en');
-  expect(await page.locator('#chord-color button').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords']);
+  expect(await page.locator('#chord-color button').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove']);
   await expect(page.getByRole('heading', { name: 'Chord colour' })).toBeVisible();
   for (const text of await page.locator('#chord-color button, #add-chords button, #add-chords .sub-label').allTextContents()) {
     expect(RAW_KEY.test(text.trim()), text).toBe(false);

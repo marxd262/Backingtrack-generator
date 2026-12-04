@@ -12,10 +12,10 @@ import { test, expect, answered, chooseLanguage, fromSession, settled } from './
 import { openSetup } from './style-helpers.js';
 import { contexts, countContexts, lastSent, record } from './count-helpers.js';
 import { core } from './core.js';
+import { SYMBOLS } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
-const SYMBOLS = { maj: '', min: 'm', dim: 'dim' };
 const LAYERS = ['drums', 'bass', 'chords', 'pad'];
 
 test.use({ locale: 'de-DE' });

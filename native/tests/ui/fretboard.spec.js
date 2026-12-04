@@ -41,7 +41,7 @@ async function setProgression(page, names) {
 }
 
 async function playFast(page) {
-  await chooseStyle(page, 'funk');
+  await chooseStyle(page, 'country'); // ein Stil, der bei Dreiklängen bleibt (Funk färbt die eigene Folge zu m7 und 7 um)
   await page.locator('#tuning-tempo').fill('200');
   await playGo(page).click();
   await expect(position(page)).toHaveText(/^Takt 1 von \d+$/, { timeout: BAR_TIMEOUT });

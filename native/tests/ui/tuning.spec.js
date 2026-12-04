@@ -4,7 +4,7 @@
 // (native/app/ui/wheel-geometry.js) und derived().wheel; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, wheelPoint } from './chord-helpers.js';
+import { addChordByName, openAddPop, wheelPoint, triadOf } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -354,7 +354,7 @@ test('Akkordrad: Canvas mit Beschriftung, Klick auf passenden Akkord fügt an, a
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F', 'Em', 'Bdim', 'E']);
 });
 
-test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 8', async ({ page }) => {
+test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 (MAX_CHORDS)', async ({ page }) => {
   await openPlayPage(page);
   const add = page.locator('#add-qualities button'); // Akkordart-Chips; mit dem vorgewählten Grundton A ist Am der erste aktive
   const roots = page.locator('#add-roots button');
@@ -379,9 +379,9 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 8',
   // der letzte Akkord ist gesperrt: Fokus darf nicht auf ihm oder auf body landen
   expect(await focusState(page)).toEqual(usableFocus);
 
-  // per Tastatur anfügen bis 8
+  // per Tastatur anfügen bis 12
   await add.filter({ hasText: /^Am$/ }).focus();
-  for (let n = 2; n <= 8; n++) {
+  for (let n = 2; n <= 12; n++) {
     await page.keyboard.press('Enter');
     await expect(progression(page)).toHaveCount(n);
     await answered(page); // der Fokus stünde auch vor der Antwort dort
@@ -392,25 +392,25 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 8',
   await expect(message).toHaveAttribute('aria-live', 'polite');
   await expect(message).toHaveText('');
   await page.keyboard.press('Enter');
-  await expect(message).toHaveText(/8/);
-  await answered(page); // acht Akkorde und der Fokus stünden auch vor der Antwort da
-  await expect(progression(page)).toHaveCount(8);
+  await expect(message).toHaveText(/12/);
+  await answered(page); // zwölf Akkorde und der Fokus stünden auch vor der Antwort da
+  await expect(progression(page)).toHaveCount(12);
   await expect(add.filter({ hasText: /^Am$/ })).toBeFocused();
   // Rad ebenfalls gesperrt
   await page.locator('#wheel').click({ position: await wheelPoint(page, 'C', 'maj') });
   await answered(page);
-  await expect(progression(page)).toHaveCount(8);
+  await expect(progression(page)).toHaveCount(12);
   // Entfernen in der Mitte räumt die Meldung, Fokus bleibt an derselben Stelle (nächster Akkord)
   await progression(page).nth(3).focus();
   await page.keyboard.press('Enter');
-  await expect(progression(page)).toHaveCount(7);
+  await expect(progression(page)).toHaveCount(11);
   await expect(message).toHaveText('');
   await answered(page); // der Fokus stünde auch vor der Antwort dort
   await expect(progression(page).nth(3)).toBeFocused();
   // Entfernen am Ende: Fokus auf den neuen letzten Akkord
   await progression(page).last().focus();
   await page.keyboard.press('Enter');
-  await expect(progression(page)).toHaveCount(6);
+  await expect(progression(page)).toHaveCount(10);
   await expect(progression(page).last()).toBeFocused();
   expect(await focusState(page)).toEqual(usableFocus);
   await expect(progression(page).first()).toHaveAccessibleName(/entfernen/);
@@ -436,12 +436,12 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   await openPlayPage(page);
   const add = page.locator('#add-qualities button:not([disabled])'); // erster aktiver Chip: Am
   await openAddPop(page);
-  while ((await count(page)) < 8) await add.first().click();
+  while ((await count(page)) < 12) await add.first().click();
   await playFast(page);
   const message = page.locator('#tuning-message');
   await openAddPop(page);
   await add.first().click();
-  await expect(message).toHaveText(/8/);
+  await expect(message).toHaveText(/12/);
   await answered(page); // die Antwort ist gezeichnet: gezählt wird nur, was die Taktwechsel schreiben
   await page.evaluate(() => {
     window.__region = 0;
@@ -465,7 +465,7 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   await openAddPop(page);
   await add.first().click();
   await expect.poll(() => page.evaluate(() => window.__region)).toBeGreaterThan(0);
-  await expect(message).toHaveText(/8/);
+  await expect(message).toHaveText(/12/);
   // Ablehnung startet die Wiedergabe nicht neu
   await settled(page); // ein Neustart käme nach der Antwort
   expect(await position(page).textContent()).toMatch(/^Takt \d+ von 96$/);
@@ -480,7 +480,8 @@ test('eigene Folge übersteht Stilwahl, Variante und Tonart leiten neu ab', asyn
   expect(edited).toHaveLength(6);
   await chooseStyle(page, 'psych');
   await expect(page.locator('#style-btn')).toHaveText('Psychedelischer Indie');
-  expect(await shownChords(page)).toEqual(edited);
+  // die eigene Folge bleibt, nur in der Farbe des neuen Stils (Funk färbt m7 und 7, Psych Dreiklänge)
+  expect((await shownChords(page)).map(triadOf)).toEqual(edited.map(triadOf));
   // Variante und Tonart im Startsatz wählen: zurück zur Startseite und wieder hin
   await page.locator('#play-back').click();
   await page.locator('#new-variant').click();

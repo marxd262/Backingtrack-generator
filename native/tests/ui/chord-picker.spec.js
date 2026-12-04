@@ -85,12 +85,12 @@ test('Tastatur: Enter wählt den Grundton und fügt eine Art an, der Fokus bleib
   await expect(quality(page, 'E7')).toBeFocused();
 });
 
-test('volle Folge (acht Akkorde): weitere Auswahl wird abgelehnt und gemeldet', async ({ page }) => {
-  while ((await count(page)) < 8) await quality(page, 'Am').click();
+test('volle Folge (zwölf Akkorde, MAX_CHORDS): weitere Auswahl wird abgelehnt und gemeldet', async ({ page }) => {
+  while ((await count(page)) < 12) await quality(page, 'Am').click();
   await quality(page, 'Am').click();
-  await answered(page); // acht stünden auch vor der Antwort da
-  await expect(page.locator('#tuning-message')).toHaveText(/8/);
-  await expect(progression(page)).toHaveCount(8);
+  await answered(page); // zwölf stünden auch vor der Antwort da
+  await expect(page.locator('#tuning-message')).toHaveText(/12/);
+  await expect(progression(page)).toHaveCount(12);
 });
 
 test('anderer Modus: die Grundtöne folgen chordOptions, die Auswahl springt auf den ersten', async ({ page }) => {

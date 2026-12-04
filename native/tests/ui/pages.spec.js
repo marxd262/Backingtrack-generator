@@ -88,6 +88,7 @@ test('Maustasten Zurück und Vor, Neuladen: die Leiste folgt, der Song hält an;
 });
 
 test('Drei Seiten: von jeder zu jeder anderen über die Leiste, Zurück und Vor über alle drei; der Song hält an, wenn die Hörprobe verlassen wird und wenn sie von einer spielenden Seite aus erreicht wird', async ({ app, page }) => {
+  test.setTimeout(60_000); // a dozen page changes; under the load of the whole suite it took 30.6 s of the default 30
   // generator (plays) -> audition: the generator's song stops on the audition's page
   await los(page);
   app.strip('Hörprobe');
