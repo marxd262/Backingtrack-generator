@@ -17,14 +17,17 @@ const setStyle = (el, prop, value) => { if (el.style.getPropertyValue(prop) !== 
 
 // current(): die Wiedergabe hat einen Takt erreicht (der Teil, der spielt, trägt dann aria-current)
 export function initFormStrip({ page, current }) {
-  const { PART_TYPES, TRANSITIONS } = session.tables;
+  const { PART_TYPES, TRANSITIONS, ATTACKS } = session.tables;
   const strip = $('form-strip');
   const insp = $('form-insp');
   const typeSel = $('part-type');
   const transitionSel = $('part-transition');
+  const attackSel = $('part-attack');
   for (const type of PART_TYPES) typeSel.append(new Option('', type));
   for (const tr of TRANSITIONS) transitionSel.append(new Option('', tr));
-  for (const sel of [typeSel, transitionSel]) createLcdSelect(sel, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext' });
+  // Anschlag im Teil: auto (wie der Stil, der Teil hat keinen eigenen) oder einer von ATTACKS
+  for (const at of ['auto', ...ATTACKS]) attackSel.append(new Option('', at));
+  for (const sel of [typeSel, transitionSel, attackSel]) createLcdSelect(sel, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext' });
   // Pegel und Dichte: Doppelklick auf den Knopf drückt die Reset-Taste (data-reset)
   createKnob($('part-level'), { origin: 'center' });
   createKnob($('part-density'), { origin: 'center' });
@@ -101,6 +104,8 @@ export function initFormStrip({ page, current }) {
 
   typeSel.addEventListener('change', () => edit('type', typeSel.value, typeSel));
   transitionSel.addEventListener('change', () => edit('transition', transitionSel.value, transitionSel));
+  // auto setzt zurück (null), so wie die Reset-Tasten von Pegel und Dichte
+  attackSel.addEventListener('change', () => edit('attack', attackSel.value === 'auto' ? null : attackSel.value, attackSel));
   // Crash schaltet vom zuletzt geschickten Wert um, solange dessen Antwort aussteht (zwei schnelle Klicks: an und wieder aus)
   const crash = $('part-crash');
   let crashed = false;
@@ -182,8 +187,10 @@ export function initFormStrip({ page, current }) {
     setAttr(chip, 'title', t('form.insp.title', { name: t(`form.part.${block.type}`), from: block.from, to: block.to }));
     for (const o of typeSel.options) setText(o, t(`form.part.${o.value}`));
     for (const o of transitionSel.options) setText(o, t(`form.transition.${o.value}`));
+    for (const o of attackSel.options) setText(o, t(`form.attack.${o.value}`));
     set(typeSel, block.type);
     set(transitionSel, part.transition);
+    set(attackSel, part.attack);
     pressed($('part-crash'), part.crash);
     setText($('part-len-out'), barsText(barsOf(block, i)));
     setDisabled($('part-shorter'), !lim.canShorter);

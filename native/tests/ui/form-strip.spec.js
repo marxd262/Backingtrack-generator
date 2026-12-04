@@ -153,6 +153,29 @@ test('Auswahl per Klick hebt den Teil hervor und zeigt dessen Einstellungen', as
   expect((await form(page)).sections.every((s) => !s.locked), 'Auswahl allein sperrt nichts').toBe(true);
 });
 
+test('Anschlag je Teil: zupfen, anschlagen oder gemischt; „wie der Stil“ nimmt den eigenen Wert zurück', async ({ page }) => {
+  await setForm(page, FORM96);
+  await pick(page, 1);
+  const attack = page.locator('#part-attack');
+  expect(await attack.locator('option').evaluateAll((os) => os.map((o) => o.value))).toEqual(['auto', 'strum', 'pick', 'mix']);
+  expect(await attack.locator('option').allTextContents()).toEqual(['wie der Stil', 'anschlagen', 'zupfen', 'gemischt (Eins anschlagen, Rest zupfen)']);
+  await expect(attack).toHaveValue('auto');
+  await attack.selectOption('pick');
+  await answered(page);
+  expect((await form(page)).sections[1].attack).toBe('pick');
+  expect((await form(page)).sections[1].locked, 'eine Einstellung sperrt den Teil').toBe(true);
+  await expect(attack).toHaveValue('pick');
+  await pick(page, 2);
+  await expect(attack).toHaveValue('auto'); // ein anderer Teil zeigt seinen eigenen
+  await pick(page, 1);
+  await attack.selectOption('auto');
+  await answered(page);
+  expect((await form(page)).sections[1].attack).toBeUndefined();
+  await chooseLanguage(page, 'en');
+  await expect(page.locator('label[for="part-attack"]')).toHaveText('Attack');
+  expect(await attack.locator('option').allTextContents()).toEqual(['as the style', 'strum', 'pick', 'mixed (strum the one, pick the rest)']);
+});
+
 test('Typ ändern sperrt den Teil und nur ihn; die Typ-Auswahl enthält nur die feste Liste', async ({ page }) => {
   await setForm(page, FORM96);
   expect(await page.locator('#part-type option').evaluateAll((os) => os.map((o) => o.value))).toEqual(['intro', 'verse', 'build', 'chorus', 'bridge', 'break', 'outro']);

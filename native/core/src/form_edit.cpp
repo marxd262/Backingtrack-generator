@@ -13,10 +13,12 @@ namespace {
 
 [[noreturn]] void thrown(const char* what) { throw std::invalid_argument(what); } // where the web app throws a TypeError, or goes on with a coerced value
 
-const std::vector<std::string>& listOf(const char* name) { // PART_TYPES, TRANSITIONS (music.json)
+const std::vector<std::string>& listOf(const char* name) { // PART_TYPES, TRANSITIONS, ATTACKS (music.json)
     static const Json& form = musicTable().at("form");
-    static const std::vector<std::string> partTypes = form.at("partTypes").get<std::vector<std::string>>(), transitions = form.at("transitions").get<std::vector<std::string>>();
-    return std::string(name) == "partTypes" ? partTypes : transitions;
+    static const std::vector<std::string> partTypes = form.at("partTypes").get<std::vector<std::string>>(), transitions = form.at("transitions").get<std::vector<std::string>>(),
+                                          attacks = form.at("attacks").get<std::vector<std::string>>();
+    const std::string n = name;
+    return n == "partTypes" ? partTypes : n == "attacks" ? attacks : transitions;
 }
 bool contains(const std::vector<std::string>& list, const std::string& s) { return std::find(list.begin(), list.end(), s) != list.end(); }
 
@@ -123,7 +125,7 @@ Json editPart(const Json& form, const Json& index, const Json& patch) {
     // shortcut: a patch that is no object (the web takes the keys of a text, a list or a number, and throws for null) throws, the strip builds an object,
     // upgrade: when a patch of another kind is ever handed over.
     if (!patch.is_object()) thrown("the patch is no object");
-    static const std::vector<std::string> EDITABLE { "type", "bars", "level", "density", "transition", "crash" };
+    static const std::vector<std::string> EDITABLE { "type", "bars", "level", "density", "transition", "crash", "attack" };
     for (auto it = patch.begin(); it != patch.end(); ++it) if (!contains(EDITABLE, it.key())) return Json();
     Json next = patch;
     const auto num = [&](const char* k, double lo, double hi) { // a field that is set must be a finite number, clamped; `undefined` (a reset) and missing pass
@@ -135,6 +137,7 @@ Json editPart(const Json& form, const Json& index, const Json& patch) {
     if (next.contains("type") && !(next["type"].is_string() && contains(listOf("partTypes"), next["type"].get<std::string>()))) return Json();
     if (next.contains("transition") && !next["transition"].is_discarded() && !(next["transition"].is_string() && contains(listOf("transitions"), next["transition"].get<std::string>()))) return Json();
     if (next.contains("crash") && !next["crash"].is_discarded() && !next["crash"].is_boolean()) return Json();
+    if (next.contains("attack") && !next["attack"].is_discarded() && !(next["attack"].is_string() && contains(listOf("attacks"), next["attack"].get<std::string>()))) return Json();
     if (!num("level", formLimit("levelMin"), formLimit("levelMax")) || !num("density", formLimit("densityMin"), formLimit("densityMax"))) return Json();
     if (next.contains("bars")) {
         const Json& given = next["bars"];

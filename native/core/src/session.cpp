@@ -580,6 +580,8 @@ const std::map<std::string, Handler>& handlers() {
                 if (f == "type") return oneOf(value, music().at("form").at("partTypes"));
                 if (f == "transition") return oneOf(value, music().at("form").at("transitions"));
                 if (f == "crash") return value.is_boolean();
+                // the way the chords strike in the part; the reset (back to the style) only while the part has one of its own
+                if (f == "attack") return reset ? part.contains("attack") && !part.at("attack").is_null() : oneOf(value, music().at("form").at("attacks"));
                 // the resets are disabled while the part has no value of its own (s.level == null)
                 if (f == "level") return reset ? part.contains("level") && !part.at("level").is_null() : isInt(value, formLimit("levelMin"), formLimit("levelMax"));
                 if (f == "density") return reset ? part.contains("density") && !part.at("density").is_null() : isInt(value, formLimit("densityMin") * 100, formLimit("densityMax") * 100);
@@ -1411,7 +1413,7 @@ std::string Session::derived() const {
             for (size_t i = 0; i < sections.size(); ++i) {
                 const Json& part = sections[i];
                 const detail::Resolved r = detail::resolvePart(part, feel); // the inspector reads its transition and crash (form-strip.js 185, 196-197)
-                parts.push_back(Json::object({ { "transition", r.transition }, { "crash", r.crash }, { "levelValue", num(detail::levelValue(part, feel)) },
+                parts.push_back(Json::object({ { "transition", r.transition }, { "crash", r.crash }, { "attack", r.attack.empty() ? "auto" : r.attack }, { "levelValue", num(detail::levelValue(part, feel)) },
                                                { "densityValue", num(detail::densityValue(part, feel)) }, { "levelLabel", detail::levelLabel(part, feel) },
                                                { "densityLabel", detail::densityLabel(part, feel) }, { "limits", detail::limits(*f, Json(i)) },
                                                { "maxBars", num(std::min(formLimit("bars"), formLimit("length") - (total - numberOf(part.at("bars"))))) } })); // form-strip.js 85-86
@@ -1488,7 +1490,7 @@ std::string Session::tables() {
                                        { "jobsFor", jobs }, { "METERS", music().at("meterGrid") }, { "groovesFor", grooves }, { "CHORD_COLORS", keysOf(music().at("chordColors").at("table")) },
                                        { "CHORD_GROUPS", music().at("chordGroups") }, { "CHORDS", chords }, { "MAX_CHORDS", MAX_CHORDS }, { "BAR_CHORDS", barChords }, { "STYLE_PRESETS", styles }, { "TAG_CATEGORIES", music().at("tags") },
                                        { "DEFAULT_TIMBRE", timbre }, { "LESLIE_MODES", music().at("organ").at("leslieModes") }, { "DEFAULT_ORGAN", music().at("organ").at("default") },
-                                       { "PART_TYPES", form.at("partTypes") }, { "TRANSITIONS", form.at("transitions") }, { "TEMPLATE_IDS", form.at("templateIds") },
+                                       { "PART_TYPES", form.at("partTypes") }, { "TRANSITIONS", form.at("transitions") }, { "ATTACKS", form.at("attacks") }, { "TEMPLATE_IDS", form.at("templateIds") },
                                        { "TARGET_SIZES", form.at("targetSizes") }, { "FEEL_DEFAULTS", form.at("feelDefaults") }, { "DYNAMICS_MAX", form.at("dynamicsMax") },
                                        { "PART_IDS", detail::PART_IDS() }, { "PART_PRESETS", detail::PART_PRESETS() }, { "LIMITS", std::move(limits) },
                                        { "FORMAT_FOLDER", detail::FORMATS().at("FORMAT_FOLDER") }, { "STANDARD_TUNING", fretboard.at("standardTuning") }, { "FRETS", fretboard.at("frets") },

@@ -806,6 +806,11 @@
       "roll",
       "stop"
     ],
+    "attacks": [
+      "strum",
+      "pick",
+      "mix"
+    ],
     "limits": {
       "parts": 64,
       "bars": 64,

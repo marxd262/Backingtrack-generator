@@ -63,6 +63,7 @@ struct Part { // one part of the song form as given
     std::optional<double> level, density;
     std::optional<std::string> transition;
     std::optional<bool> crash;
+    std::optional<std::string> attack; // how the chords strike in the part: strum, pick, mix; none: as the style has it
 };
 
 struct Track {
@@ -118,6 +119,7 @@ struct Resolved { // src/core/form-types.js, resolveSection
     double density[2] = { 0.0, 0.0 }, level[2] = { 0.0, 0.0 };
     std::string transition;
     bool crash = false;
+    std::string attack; // strum, pick, mix; empty: as the style has it (the tag arpeggio picks)
 };
 
 struct Section {

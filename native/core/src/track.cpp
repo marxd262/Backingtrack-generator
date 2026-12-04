@@ -35,7 +35,7 @@ struct Music {
     std::map<std::string, Mode> modes;                                                        // MODES
     std::set<std::string> meters, grooves;                                                    // keys of METERS and GROOVES
     std::vector<Tag> tags;                                                                    // TAG_CATEGORIES
-    std::vector<std::string> partTypes, transitions;                                          // form-types.js
+    std::vector<std::string> partTypes, transitions, attacks;                                          // form-types.js
     double parts = 0, bars = 0, length = 0, levelMin = 0, levelMax = 0, densityMin = 0, densityMax = 0, dynamicsMax = 0; // FORM_LIMITS, DYNAMICS_MAX
     std::vector<std::pair<std::string, double>> feelDefaults;                                 // FEEL_DEFAULTS in order
 };
@@ -65,6 +65,7 @@ const Music& music() {
         const Json& form = j.at("form");
         m.partTypes = form.at("partTypes").get<std::vector<std::string>>();
         m.transitions = form.at("transitions").get<std::vector<std::string>>();
+        m.attacks = form.at("attacks").get<std::vector<std::string>>();
         const Json& limits = form.at("limits");
         m.parts = limits.at("parts").get<double>(); m.bars = limits.at("bars").get<double>(); m.length = limits.at("length").get<double>();
         m.levelMin = limits.at("levelMin").get<double>(); m.levelMax = limits.at("levelMax").get<double>();
@@ -240,7 +241,7 @@ double formLength(Val form) {
     return sum;
 }
 
-const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "locked" };
+const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "attack", "locked" };
 
 // only the known own fields that are not null
 Json pick(const Json& source, const std::vector<std::string>& keys) {
@@ -699,6 +700,8 @@ void checkForm(const Json& form, const std::function<void(const char*, Json)>& a
         if (!isNullish(density) && !inRange(density, m.densityMin, m.densityMax)) bad("density");
         if (!isNullish(transition) && !(isString(transition) && has(m.transitions, transition->get<std::string>()))) bad("transition");
         if (!isNullish(crash) && !crash->is_boolean()) bad("crash");
+        Val attack = own(s, "attack");
+        if (!isNullish(attack) && !(isString(attack) && has(m.attacks, attack->get<std::string>()))) bad("attack");
         if (!isNullish(locked) && !locked->is_boolean()) bad("locked");
     }
     if (formLength(&form) > m.length) bad("length");

@@ -1037,6 +1037,47 @@ int main(int argc, char** argv) {
             if (!all.events) { std::printf("FAIL: toggleAllVoices does not flag events\n"); ++styleWrong; }
         } catch (const std::exception& e) { std::printf("FAIL: the session style check threw: %s\n", e.what()); ++styleWrong; }
     }
+    // The way the chords strike, per part of the form (attack): pick plays no strummed tone, strum no picked one (also with the tag arpeggio),
+    // mix strums the one of each bar and picks the rest.
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            track["layers"]["chords"] = true;
+            track["tags"]["synths"] = Json::array({ "arpeggio" });
+            const auto count = [&](const char* attack) { // strummed and picked chord tones; strummed ones off the one
+                for (Json& s : track["form"]["sections"]) s["attack"] = attack;
+                int strummed = 0, picked = 0, strummedOff = 0;
+                for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump()))) {
+                    if (e.type != btg::Event::Type::note || e.layer != "chords" || e.art == "chuck") continue;
+                    if (e.strum) { ++strummed; if (*e.beat > 1e-9) ++strummedOff; } else ++picked;
+                }
+                return std::tuple<int, int, int>(strummed, picked, strummedOff);
+            };
+            const auto [pickS, pickP, pickO] = count("pick");
+            const auto [strumS, strumP, strumO] = count("strum");
+            const auto [mixS, mixP, mixO] = count("mix");
+            std::printf("attack: pick %d strummed / %d picked; strum %d / %d; mix %d / %d (%d strummed off the one)\n", pickS, pickP, strumS, strumP, mixS, mixP, mixO);
+            if (pickS != 0 || pickP == 0) { std::printf("FAIL: attack pick strums %d tones\n", pickS); ++styleWrong; }
+            if (strumP != 0 || strumS == 0) { std::printf("FAIL: attack strum picks %d tones\n", strumP); ++styleWrong; }
+            if (mixS == 0 || mixP == 0 || mixO != 0) { std::printf("FAIL: attack mix strums %d tones (%d off the one) and picks %d\n", mixS, mixO, mixP); ++styleWrong; }
+            // in a session: editPart sets the selected part's attack, null takes it back; a reset without one of its own is refused
+            SequenceStorage storage;
+            btg::Session session(storage);
+            session.apply(R"({"action":"start","variant":3})");
+            session.apply(R"({"action":"selectPart","index":0})");
+            const auto attackOf = [&] { const Json p = Json::parse(session.track()).at("form").at("sections").at(0); return p.contains("attack") ? p.at("attack").get<std::string>() : std::string("auto"); };
+            const btg::Session::Change set = session.apply(R"({"action":"editPart","field":"attack","value":"mix"})");
+            const std::string afterSet = attackOf();
+            session.apply(R"({"action":"editPart","field":"attack","value":null})");
+            const std::string afterReset = attackOf();
+            const btg::Session::Change again = session.apply(R"({"action":"editPart","field":"attack","value":null})");
+            if (afterSet != "mix" || !set.events || afterReset != "auto" || again.events) {
+                std::printf("FAIL: editPart attack: set %s (events %d), reset %s, a second reset changed events %d\n", afterSet.c_str(), set.events, afterReset.c_str(), again.events);
+                ++styleWrong;
+            }
+        } catch (const std::exception& e) { std::printf("FAIL: the attack check threw: %s\n", e.what()); ++styleWrong; }
+    }
     std::printf("style: %d of 13 checks wrong\n", styleWrong);
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
     // (form_internal.h names each of them; the web: "1" is the second part, "8" + 8 is "88", Math.round("4") is 4, "abc"[0] is "a".)

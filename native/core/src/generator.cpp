@@ -152,6 +152,7 @@ Track parseTrack(const std::string& text) {
             p.density = number(s, "density");
             if (s.contains("transition") && s["transition"].is_string()) p.transition = s["transition"].get<std::string>();
             if (s.contains("crash") && s["crash"].is_boolean()) p.crash = s["crash"].get<bool>();
+            if (s.contains("attack") && s["attack"].is_string()) p.attack = s["attack"].get<std::string>();
             t.parts.push_back(std::move(p));
         }
         if (form.contains("feel") && form["feel"].is_object()) {
@@ -323,6 +324,7 @@ Resolved resolveSection(const Part& part, double dynamics) {
     }
     r.transition = part.transition.value_or(row.transition);
     r.crash = part.crash.value_or(row.crash);
+    r.attack = part.attack.value_or("");
     return r;
 }
 
@@ -492,12 +494,16 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
 struct ChordPattern { // one of the two is set
     const std::vector<int>* arp = nullptr;
     const std::vector<int>* stabs = nullptr;
+    bool mix = false; // with arp: the one of each bar strummed, the rest picked
 };
 
-ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g) {
+// `attack`: the part's way (strum, pick, mix); empty: as the style has it (the tag arpeggio picks)
+ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, const std::string& attack) {
     ChordPattern v;
-    if (params.arp) v.arp = rng.pick(pool(g.arps, g.extraArps, params));
+    const bool pick = attack.empty() ? params.arp : attack != "strum";
+    if (pick) v.arp = rng.pick(pool(g.arps, g.extraArps, params));
     else v.stabs = rng.pick(pool(g.stabs, g.extraStabs, params));
+    v.mix = attack == "mix";
     return v;
 }
 
@@ -522,7 +528,15 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         // a guitar picks the bass string and the three high ones of its shape
         if (guitarChords(track) && n >= 4) for (int i = 0; i < 4; ++i) notes[i] = tones[i == 0 ? 0 : n - 4 + i];
         else for (int i = 0; i < 4; ++i) notes[i] = tones[i % n] + 12 * (i / n) + 12;
-        for (int s = 0; s < b.steps; s += g.arpStep) {
+        if (v.mix) { // the one strummed: the whole chord, one beat long
+            const double t = at(b, 0, rng, params.swing), vel = humanVel(0.8, rng);
+            for (size_t i = 0; i < tones.size(); ++i) {
+                Event e = tone(0, t, tones[i], vel, b.sub * b.stepSec);
+                e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(tones.size()) };
+                events.push_back(e);
+            }
+        }
+        for (int s = v.mix ? g.arpStep : 0; s < b.steps; s += g.arpStep) {
             const double t = at(b, s, rng, params.swing);
             const double vel = humanVel(s % b.sub ? 0.7 : 0.85, rng);
             events.push_back(tone(s, t, notes[(*v.arp)[(s / g.arpStep) % 8]], vel, g.arpStep * b.stepSec));
@@ -729,6 +743,7 @@ Resolved resolvePart(const json& section, const json& feel) {
     p.density = number("density");
     if (section.contains("transition") && section.at("transition").is_string()) p.transition = section.at("transition").get<std::string>();
     if (section.contains("crash") && section.at("crash").is_boolean()) p.crash = section.at("crash").get<bool>();
+    if (section.contains("attack") && section.at("attack").is_string()) p.attack = section.at("attack").get<std::string>();
     const bool finite = feel.is_object() && feel.contains("dynamics") && feel.at("dynamics").is_number() && std::isfinite(feel.at("dynamics").get<double>()); // Number.isFinite(feel?.dynamics)
     return resolveSection(p, finite ? feel.at("dynamics").get<double>() : 0.6);
 }
@@ -918,7 +933,7 @@ Song buildSong(const std::string& trackJson) {
         },
         [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach, thirds); });
     run("chords",
-        [&](const Params& p, Rng& rng, const Section&) { return chordsSection(p, rng, g); },
+        [&](const Params& p, Rng& rng, const Section& sec) { return chordsSection(p, rng, g, sec.hasResolved ? sec.resolved.attack : std::string()); },
         [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track); });
     run("pad",
         [](const Params&, Rng&, const Section&) { return 0; }, // the pad has no pattern to choose
