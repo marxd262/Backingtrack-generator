@@ -995,6 +995,27 @@ int main(int argc, char** argv) {
             if (!(rock >= 0.1 && rock <= 0.45)) { std::printf("FAIL: the rock bass approaches %.0f %% of the changes, not about 30 %%\n", 100 * rock); ++styleWrong; }
             std::printf("bass approaches: rock %.0f %%, shuffle %.0f %% of the changes (real tracks: 30 %%, 55 %%)\n", 100 * rock, 100 * shuffle);
             if (!(shuffle > 0.45 && shuffle < 0.75)) { std::printf("FAIL: the shuffle bass approaches %.0f %% of the changes, not about 55 %%\n", 100 * shuffle); ++styleWrong; }
+            // the real basses play the chord's third in 6 to 10 % of their tones (the generator's patterns had none but by approach)
+            {
+                track["tags"]["rhythm"] = Json::array({ "straight" });
+                int thirds = 0, all = 0;
+                for (int seed = 1; seed <= 10; ++seed) {
+                    track["seed"] = seed;
+                    std::map<int, std::pair<std::string, std::string>> chordOf;
+                    for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump()))) {
+                        if (e.type == btg::Event::Type::chord) chordOf[e.bar] = { e.chordRoot, e.chordQuality };
+                        else if (e.type == btg::Event::Type::note && e.layer == "bass" && chordOf.count(e.bar)) {
+                            const auto& [root, quality] = chordOf[e.bar];
+                            const int d = ((e.midi % 12) - btg::detail::noteToPc(root) + 12) % 12;
+                            ++all;
+                            if ((d == 3 && quality.rfind("min", 0) == 0) || (d == 4 && quality.rfind("min", 0) != 0)) ++thirds;
+                        }
+                    }
+                }
+                const double share = all ? static_cast<double>(thirds) / all : 0.0;
+                std::printf("bass thirds: %.1f %% of the tones (real tracks: 6 to 10 %%)\n", 100 * share);
+                if (share < 0.04 || share > 0.14) { std::printf("FAIL: the bass plays the third in %.1f %% of its tones, not 6 to 10 %%\n", 100 * share); ++styleWrong; }
+            }
         } catch (const std::exception& e) { std::printf("FAIL: the approach check threw: %s\n", e.what()); ++styleWrong; }
     }
     // In a session: choosing a style brings its progression (a blues in A minor: twelve bars) and a later style its own again; a change of all

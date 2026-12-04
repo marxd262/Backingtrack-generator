@@ -3873,7 +3873,8 @@ int main(int argc, char** argv) {
             CHECK(found(b, c) == there && c.none == b.none && found(b, c) > c.exact - b.exact && r.rms > 1e-3);
         }
 
-        // A loop of two beats (17.5 to 19.5) over the bass's five notes of E2 there (four keys: their velocity steps and durs differ) and the
+        // A loop of two beats (17.5 to 19.5) over the bass's notes of E2 there (at least three; their velocity steps and durs differ; how many follows
+        // the generator's patterns) and the
         // chords' six, ten laps: every lap has a level and every note a tone (none stays where it was). The play starts elsewhere than bar 0
         // and the laps count their turns on, so a key whose turn the set lacks plays a buffer of another turn (the laps replay buffers of the
         // first pass: the shortcut).
@@ -3890,7 +3891,7 @@ int main(int argc, char** argv) {
             const int bassLap = notes(strings, "bass", 17.5, 19.5), lap = bassLap + notes(strings, "chords", 17.5, 19.5);
             std::printf("string loop of two beats over %d notes of E2 and %d of the chords, ten laps: the quietest lap's peak %.4f; %lld own buffers, %lld another turn, "
                         "%lld another dur, %lld none\n", bassLap, lap - bassLap, quietest, b.exact - a.exact, b.otherTurn - a.otherTurn, b.otherDur - a.otherDur, b.none - a.none);
-            CHECK(bassLap == 5 && quietest > 1e-2f && found(a, b) == 10 * lap && b.none == a.none && b.otherTurn + b.otherDur > a.otherTurn + a.otherDur);
+            CHECK(bassLap >= 3 && quietest > 1e-2f && found(a, b) == 10 * lap && b.none == a.none && b.otherTurn + b.otherDur > a.otherTurn + a.otherDur);
         }
 
         // A jump under the held chord, the chords switched to a silent voice with it: the chord falls over the model's own damping (0.18 s,

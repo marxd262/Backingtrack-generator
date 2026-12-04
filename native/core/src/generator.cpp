@@ -440,7 +440,14 @@ double bassApproach(const std::string& profile) {
     return found != SHARE.end() ? found->second : 0.3;
 }
 
-void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& pattern, Rng& rng, const Params& params, const Groove& g, double approach) {
+// The chord's third as the bass plays it (minor 3, major 4); none for power and sus chords.
+std::optional<int> bassThird(const std::string& quality) {
+    if (quality == "power" || quality == "sus2" || quality == "sus4") return std::nullopt;
+    return quality.rfind("min", 0) == 0 || quality == "dim" || quality == "dim7" || quality == "m7b5" ? 3 : 4;
+}
+
+// `thirds`: the share of a pattern's fifths the bass plays as the chord's third (the real basses: the third in 6 to 10 % of their tones)
+void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& pattern, Rng& rng, const Params& params, const Groove& g, double approach, double thirds) {
     const int BASS_MIN = 28, BASS_MAX = 52;
     const int lowest = BASS_MIN + static_cast<int>(jsRound((1 - params.bassLow) * 8));
     const auto inRange = [&](const std::string& name) { return lowest + (((noteToPc(name) - lowest) % 12) + 12) % 12; };
@@ -449,7 +456,9 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
     const bool hasApproach = std::any_of(pattern.begin(), pattern.end(), [](const BassStep& s) { return s.degree == "ap"; });
     const bool approaching = !hasApproach || nextRoot == root || rng.next() < approach;
     const auto& [fifth, seventh] = CHORD_BASS.at(b.chord.quality);
+    const std::optional<int> third = bassThird(b.chord.quality);
     const auto degree = [&, fifth = fifth, seventh = seventh](const std::string& d) {
+        if (d == "5" && third && thirds > 0 && rng.next() < thirds) { const int t = root + *third; return t > BASS_MAX ? t - 12 : t; }
         const int m = d == "r" ? root : d == "5" || (d == "ap" && !approaching) ? root + fifth : d == "o" ? root + 12 : d == "b7" ? root + seventh
                                       : nextRoot == root ? root + 10 : up ? nextRoot + 1 : nextRoot - 1; // ap: approach to the next root
         return m > BASS_MAX ? m - 12 : m;
@@ -900,12 +909,14 @@ Song buildSong(const std::string& trackJson) {
         [&](const Params& p, Rng& rng, const Section& sec) { return drumSection(p, rng, g, sec); },
         [&](const Bar& b, const DrumVoicing& v, Rng& rng, const Params& p, bool fill) { playDrums(events, b, v, rng, p, fill, g); });
     const double approach = bassApproach(profileOf(track));
+    // a third for a third of the fifths; metal (rock in a dark mood) seldom (the real metal basses: 2 % thirds)
+    const double thirds = profileOf(track) == "rock" && track.tag("mood", "dark") ? 0.1 : 0.35;
     run("bass",
         [&](const Params& p, Rng& rng, const Section&) {
             const int step = levelOf(p.bassMovement, g.bassThresholds);
             return rng.pick(pool(g.bassTiers[step], g.bassExtra[step], p));
         },
-        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach); });
+        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach, thirds); });
     run("chords",
         [&](const Params& p, Rng& rng, const Section&) { return chordsSection(p, rng, g); },
         [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track); });
