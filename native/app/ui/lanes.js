@@ -15,7 +15,7 @@ function summarize(events) {
   const parts = [];
   const counts = Object.fromEntries(LANES.map((l) => [l, []]));
   for (const e of events) {
-    if (e.type === 'chord') starts[e.bar] = e.t;
+    if (e.type === 'chord') starts[e.bar] ??= e.t; // the bar's first chord: a half-bar chord has its own event at its change
     else if (e.type === 'marker') (e.name === 'fill' ? fills : e.name === 'section' ? parts : []).push(e.bar);
     else if (counts[e.layer]) counts[e.layer][e.bar] = (counts[e.layer][e.bar] ?? 0) + 1;
   }

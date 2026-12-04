@@ -67,7 +67,7 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 // `action`, `playSession`, `sync`, `export`, `saveFile` and `exportTunables` are the session's (native/PROTOKOLL.md section 7): `sync`, `export`,
 // `saveFile` and `exportTunables` answer after the actions before them; `note` sounds with the voices and fine values the actions before it gave.
 // `fix` and `chordDisplays` are the own songs' page's corrections and displays: a display asked after an input shows what the input changed.
-const juce::StringArray queued { "stop", "seek", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix", "chordDisplays" };
+const juce::StringArray queued { "stop", "seek", "cursor", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix", "chordDisplays" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file,
 // the displays' answer, or the corrections' view (with `version`, the track it belongs to)
@@ -107,6 +107,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         else if (type == "note") { // the audition's note of a layer (bass, chords, pad, lead); another name: nothing
             if (const int layer = layerNames.indexOf (message["layer"].toString()); layer >= 0) p.engine.playNote (static_cast<btg::Engine::Layer> (layer));
         } else if (type == "seek") p.transport.seek ((double) message["beats"]);
+        else if (type == "cursor") p.setCursor ((double) message["beats"]); // the generator's page: where the play key starts, playing a jump
         else if (type == "loop") p.transport.setLoop ((double) message["start"], (double) message["end"]);
         else if (type == "playFile") {
             p.playsFile = true; // the page sets and clears the loop itself
@@ -393,6 +394,7 @@ private:
             if (r.lanes) emitLanes (*r.lanes);
             browser.emitEventIfBrowserIsVisible ("voices", juce::JSON::parse (r.status));
             sentPosition.clear();
+            sentWave = -1; // the waveform as it stands, at the next tick
             if (! r.text.empty()) emitCorrections (r.text, r.version, {}); // the own songs' page: its view as it stands
             return;
         }
@@ -492,6 +494,7 @@ private:
         state->setProperty ("playing", processor.transport.playing());
         state->setProperty ("standing", processor.transport.standing()); // the lead: playing, but the clock stands (the page must not run on)
         state->setProperty ("beats", processor.transport.beats());
+        state->setProperty ("cursor", processor.cursor.load());
         state->setProperty ("bpm", processor.transport.bpm());
         auto* peaks = new juce::DynamicObject();
         for (int l = 0; l < layerNames.size(); ++l) peaks->setProperty (juce::Identifier (layerNames[l]), processor.engine.takePeak (l));
@@ -527,7 +530,20 @@ private:
         state->setProperty ("file", juce::var (file));
         browser.emitEventIfBrowserIsVisible ("engine", juce::var (state));
         // what the displays show at the session song's place (PROTOKOLL.md section 7), when its text changed; never waiting for the session's lock
-        const double at = processor.sessionPlays && processor.transport.playing() ? processor.transport.beats() : 0.0;
+        const bool sessionPlays = processor.sessionPlays && processor.transport.playing();
+        const double at = sessionPlays ? processor.transport.beats() : processor.cursor.load(); // standing: the cursor's place
+        processor.wave.focus (at); // the waveform renders from the place the page shows first
+        if (const int version = processor.wave.version(); version != sentWave) {
+            sentWave = version;
+            const auto w = processor.wave.view();
+            auto* wave = new juce::DynamicObject();
+            wave->setProperty ("number", w.number);
+            wave->setProperty ("seconds", w.seconds);
+            wave->setProperty ("rate", WaveRenderer::perSecond);
+            wave->setProperty ("peaks", juce::String (w.peaks));
+            wave->setProperty ("done", w.done);
+            emit ("wave", juce::var (wave));
+        }
         if (const auto place = processor.positionNow (at); place && ! place->empty() && *place != sentPosition) {
             sentPosition = *place;
             auto* position = new juce::DynamicObject();
@@ -587,6 +603,7 @@ private:
     const juce::String positionLog = juce::SystemStats::getEnvironmentVariable ("BTG_POSITION_LOG", {});
     int sentTrack = 0;     // version of the track analysis the page has
     std::string sentPosition; // the session's position text the page has
+    int sentWave = -1;        // the waveform's version the page has
     std::string sentDerived;  // the session's derived text the page has
     // the replaceKey of the last queued message (empty: no action of a key) and the flag that drops its job
     std::string lastKey;

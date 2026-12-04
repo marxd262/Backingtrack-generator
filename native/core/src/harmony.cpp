@@ -44,7 +44,7 @@ const Data& data() {
             for (const auto& t : templates)
             {
                 Data::Template one { {}, t.value("styles", std::map<std::string, double>()) };
-                for (const Json& d : t.at("degrees")) one.degrees.push_back(d.is_array() ? d.get<std::vector<int>>() : std::vector<int> { d.get<int>() });
+                for (const Json& step : t.at("degrees")) one.degrees.push_back(step.is_array() ? step.get<std::vector<int>>() : std::vector<int> { step.get<int>() });
                 d.progressions[mode].push_back(std::move(one));
             }
         for (const auto& [color, row] : j.at("chordColors").at("table").items()) d.colors[color] = row.get<std::map<std::string, std::string>>();

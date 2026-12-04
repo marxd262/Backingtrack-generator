@@ -14,10 +14,13 @@ export const session = {
   // "layer id/variant" of every voice the engine reported ready since this load: such a pack is ready again at once (voices-panel.js voiceLoad).
   // shortcut: holds while the engine keeps every pack it read, upgrade: when the engine drops packs, the shell says which are loaded
   loaded: new Set(),
-  engine: { playing: false, standing: false, beats: 0, bpm: 120, peaks: {}, at: 0 },
+  engine: { playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, at: 0 },
+  // the waveform of the session's song as far as the shell has rendered it ({ number, seconds, rate, peaks: Uint8Array, done }; 255: not yet),
+  // and the one before it (a new song: shown faintly where the new one is not rendered yet)
+  wave: null, waveBefore: null,
 };
 
-/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'voices', 'playing' (the transport started or
+/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'wave', 'voices', 'playing' (the transport started or
  *  stopped, or its lead ended), 'language' (with the language the app's strip chose). */
 export const listen = (fn) => listeners.add(fn);
 const tell = (what, value) => { for (const fn of listeners) fn(what, value); };
@@ -126,6 +129,11 @@ on('corrections', (m) => { // before the own songs' page draws it: a control it 
 });
 on('position', (m) => { session.position = JSON.parse(m.json); tell('position'); });
 on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, events: JSON.parse(m.json) }; tell('lanes'); });
+on('wave', (m) => {
+  if (session.wave && session.wave.number !== m.number) session.waveBefore = session.wave;
+  session.wave = { number: m.number, seconds: m.seconds, rate: m.rate, done: m.done, peaks: Uint8Array.from(atob(m.peaks), (ch) => ch.charCodeAt(0)) };
+  tell('wave');
+});
 on('voices', (m) => {
   session.voices = m;
   session.reported = session.derived?.voices ?? null;

@@ -228,7 +228,7 @@ test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async
   expect(n).toBeLessThanOrEqual(9999);
   const chords = await shownChords(page);
   expect(chords).toHaveLength(4);
-  for (const c of chords) expect(namesIn('A', 'minor')).toContain(triadOf(c));
+  for (const c of chords.flatMap((name) => name.split(' '))) expect(namesIn('A', 'minor')).toContain(triadOf(c)); // ein geteilter Takt: "Dm G"
 });
 
 // die Folge, die die Variante in der Tonart erzeugt: eine frische Sitzung auf der Variante in der Tonart (progressionFor der Web-App)

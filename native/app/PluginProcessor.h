@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "Storage.h"
+#include "WaveRenderer.h"
 
 #include <btg/engine.h>
 #include <btg/file_player.h>
@@ -89,6 +90,10 @@ public:
     std::string exportNow (const std::string& key, const std::string& name) const; // any thread: Session::exportFile
     std::string tunablesNow() const; // any thread: Session::tunablesFile
     std::atomic<bool> sessionPlays { false }; // the transport's last start was the session's song
+    // The generator page's cursor (PROTOKOLL.md section 7, message `cursor`), in beats of the song: the play key starts there, standing the displays
+    // show its place; playing, a new cursor jumps there. 0 until the page sets one.
+    std::atomic<double> cursor { 0.0 };
+    void setCursor (double beats);         // the thread that runs the transport's messages
 
     // The corrections of the user's own songs (btg::Corrections, PROTOKOLL.md sections 4d and 7), under sessionLock. version: the track the view belongs to
     // (TrackState.version, given to the corrections before the page can see its analysis; 0: none yet).
@@ -111,7 +116,7 @@ private:
     int barPlaying();                      // under sessionLock: the bar the session's song plays, -1 when it plays none
     void everything (const Texts& t);      // loader thread: the engine with the whole state
     void mix (const juce::var& state);
-    void playFrom (const std::string& song, int bar, double bpm, bool inPlace); // song: the session's track()
+    void playFrom (double beats, double bpm, bool inPlace); // from `beats` of the session's song
     int lanesNumber = 0;                   // under sessionLock: the number of the newest lanes, as the state's answer carries it
     std::string lanesKey;                  // loader thread: laneKey of the track the newest lanes are built from
     std::optional<Lanes> lastLanes;        // under sessionLock
@@ -126,7 +131,12 @@ private:
     juce::CriticalSection trackLock;
     TrackState track;
     juce::File trackFile;
-    std::map<std::string, std::shared_ptr<const btg::Pack>> packs;
+    std::map<std::string, std::shared_ptr<const btg::Pack>> packs; // under packLock: the loader thread and the waveform's thread read packs
+    juce::CriticalSection packLock;
+
+public:
+    // The waveform of the session's song (WaveRenderer.h); after the packs it reads, so it stops before they go.
+    WaveRenderer wave { [this] (const std::string& id) { return pack (id); } };
 
 public:
     // Work that reads packs or builds the song, and the transport with it, in the order the page sent it (PluginEditor.cpp, `queued`).

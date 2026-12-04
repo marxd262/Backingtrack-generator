@@ -13,7 +13,7 @@ juce_add_plugin(BackingtrackApp
     NEEDS_WEBVIEW2 TRUE
     NEEDS_CURL FALSE)
 
-target_sources(BackingtrackApp PRIVATE PluginProcessor.cpp PluginEditor.cpp Storage.cpp StandaloneApp.cpp)
+target_sources(BackingtrackApp PRIVATE PluginProcessor.cpp PluginEditor.cpp Storage.cpp StandaloneApp.cpp WaveRenderer.cpp)
 
 get_filename_component(BTG_REPO_ROOT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
 

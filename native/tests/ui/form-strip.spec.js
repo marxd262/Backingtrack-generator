@@ -132,7 +132,9 @@ test('Tastatur: Pfeile, Pos1, Ende wählen den Teil, Enter und Leertaste wählen
   await page.keyboard.press(' ');
   expect(await selected()).toBe(5);
   await expect(page.locator('#part-chip')).toHaveAttribute('title', 'Break, Takte 57 bis 64');
-  // nach dem Streifen kommen die Einstellungen (die Spurnamen sind nur Anzeige, die Tasten ‹ › am Display keine Tab-Halte)
+  // nach dem Streifen die Wellenform (der Cursor), dann die Einstellungen (die Spurnamen sind nur Anzeige, die Tasten ‹ › am Display keine Tab-Halte)
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#wave')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.locator('#part-type')).toBeFocused();
   await page.keyboard.press('Tab');

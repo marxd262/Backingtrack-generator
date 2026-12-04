@@ -98,6 +98,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         answer = { t.state, c.profiles ? session.profiles() : std::string(), c, number, session.derived(), {} };
     }
     answered (answer);
+    if (c.events || c.sound || c.voices || c.tempo || c.mix || c.restart) wave.render ({ t.track, t.sound, t.tuning, t.state }); // what sounds changed: the waveform anew
 
     Followed f;
     const juce::var state = parsed (t.state), sessionTrack = parsed (t.track);
@@ -118,11 +119,11 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         if (c.restart) {
             everything (t);
             f.status = engine.voiceStatus();
-            if (resume) playFrom (t.track, static_cast<int> (state["resumed"]["bar"]), bpm, false); // in any case, at the bar it restored
+            if (resume) playFrom (btg::barStart (t.track, static_cast<int> (state["resumed"]["bar"])), bpm, false); // in any case, at the bar it restored
             else if (playing) {
                 const int loop = juce::jmax (1, static_cast<int> (state["loopBars"]));
                 const bool inPlace = c.inPlace && bar >= 0; // with no bar yet the web's state.current is null: from bar 1
-                playFrom (t.track, inPlace ? bar % loop : 0, bpm, inPlace);
+                playFrom (btg::barStart (t.track, inPlace ? bar % loop : 0), bpm, inPlace);
             }
             return f;
         }
@@ -166,11 +167,10 @@ void BackingtrackProcessor::mix (const juce::var& state) {
     }
 }
 
-// the transport plays the session's song from the start of `bar` (the core's barStart), after the web's lead of 0.15 s; throws as barStart
+// the transport plays the session's song from `beats` (a bar's start: the core's barStart, which throws for a bar it does not know), after the web's lead of 0.15 s
 // shortcut: every start of the generator is delayed by the web version's 0.15 s (play.js LEAD at the tag web-final), during which the clock stands and the sum's
 // compressors settle on silence, upgrade: when a start must sound at once, age the chain's state by that time instead (a loaded file has none).
-void BackingtrackProcessor::playFrom (const std::string& song, int bar, double bpm, bool inPlace) {
-    const double beats = btg::barStart (song, bar);
+void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace) {
     playsFile = false;
     transport.setLoop (0.0, 0.0);
     {
@@ -190,7 +190,8 @@ BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
     Followed f;
     try {
         everything (t);
-        playFrom (t.track, 0, static_cast<double> (parsed (t.track)["bpm"]), false);
+        if (cursor >= engine.lengthBeats()) cursor = 0.0; // a cursor behind the end of a shorter song: from the start
+        playFrom (cursor, static_cast<double> (parsed (t.track)["bpm"]), false);
     } catch (const std::exception& e) {
         f.failed = e.what();
     }
@@ -210,6 +211,11 @@ std::optional<BackingtrackProcessor::Answer> BackingtrackProcessor::stopTranspor
     transport.stop();
     sessionPlays = false;
     return answer;
+}
+
+void BackingtrackProcessor::setCursor (double beats) {
+    cursor = std::max (0.0, beats);
+    if (sessionPlays && transport.playing()) transport.seek (cursor);
 }
 
 BackingtrackProcessor::Answer BackingtrackProcessor::answerNow() const {
@@ -271,6 +277,7 @@ juce::File BackingtrackProcessor::packsFolder() {
 }
 
 std::shared_ptr<const btg::Pack> BackingtrackProcessor::pack (const std::string& id) {
+    const juce::ScopedLock lock (packLock);
     auto& held = packs[id];
     if (held == nullptr) held = btg::loadPackFiles (packsFolder().getFullPathName().toStdString(), id);
     return held;

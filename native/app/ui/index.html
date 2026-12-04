@@ -196,6 +196,9 @@
             <div class="lanes">
               <p class="sub-label form-hint" id="form-hint" hidden></p>
               <div class="form-strip" id="form-strip" role="listbox" aria-orientation="horizontal" data-i18n-label="form.strip" hidden></div>
+              <!-- Wellenform des Songs (wave.js; die Hülle rendert sie im Hintergrund ab dem Cursor); Klick, Ziehen, Pfeiltasten setzen den Cursor -->
+              <span class="lbl wave-label" id="wave-label" data-i18n="ui.wave"></span>
+              <canvas id="wave" role="slider" tabindex="0" aria-labelledby="wave-label" aria-valuemin="1"></canvas>
               <div class="lane-buttons" id="lane-buttons" role="group" data-i18n-label="ui.layers"></div>
               <canvas id="lanes" role="img" data-i18n-label="ui.lanesLabel"></canvas>
             </div>
