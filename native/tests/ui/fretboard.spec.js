@@ -3,7 +3,7 @@
 // Griffbrett zeichnet mit der Lage, die die Sitzung nach der Antwort gibt); Beschriftung und Bundabstand merkt der Speicher der WebView
 // (backingtrack.layout), ein Neuladen bleibt ein Neuladen; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord } from './chord-helpers.js';
 import { chooseStyle } from './style-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
@@ -33,7 +33,7 @@ async function openPlayPage(page) {
 // Folge im Modul Harmonie setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen; zurück, wenn die Seite die Antworten
 // zeigt (das Griffbrett zeichnet mit der Lage nach der letzten)
 async function setProgression(page, names) {
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
   await progression(page).first().click();
   await expect.poll(() => shownChords(page)).toEqual(names);
@@ -152,7 +152,7 @@ test('beim Abspielen folgen die Rollen dem Akkord, die Kopfzeile zeigt den folge
 
 test('Folge aus einem einzigen Akkord: kein folgender, nur "Jetzt", auch beim Abspielen', async ({ page }) => {
   await openPlayPage(page);
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   await expect(page.locator('#play-next')).toHaveText('');
   await expect(page.locator('#fretboard-text')).toHaveText(/^Jetzt: \S+ \([^)]+\)$/);
   await expect(page.locator('#fretboard .fret-note[data-role~="next"]')).toHaveCount(0);

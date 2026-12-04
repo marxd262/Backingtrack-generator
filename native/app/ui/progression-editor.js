@@ -1,4 +1,4 @@
-// Akkordfolge bearbeiten: Klick auf einen Akkord der Folge entfernt ihn (nie leer); die zweistufige Auswahl (erst ein Grundton der
+// Akkordfolge bearbeiten: Klick auf einen Akkord der Folge entfernt ihn (nie leer; bei einem geteilten Takt nur dessen zweiten); die zweistufige Auswahl (erst ein Grundton der
 // Tonart, dann eine Akkordart, Tastatur-Gegenstück zum Rad) fügt an. Die Folge mit Namen, Stufen und Rollen gibt position(), die Akkordarten
 // je Grundton derived(), den Hinweis "Folge voll" und die Zahl der Ablehnungen state(); die Regeln stehen in der Sitzung (addChord, removeChord).
 import { t } from './i18n/index.js';
@@ -20,6 +20,9 @@ export function initProgressionEditor({ current }) {
   let addKey = '';
   let picked = ''; // gewählter Grundton
   let removed = null; // { at, length }: ein entfernter Akkord, bis die Folge ohne ihn da ist (dann der Fokus)
+  let half = false; // "½ Takt" an: der nächste Akkord geht in die zweite Hälfte des letzten Takts
+  const halfButton = $('add-half');
+  halfButton.addEventListener('click', () => { half = !half; renderProgression(); });
   // Chips der Akkordarten einmal bauen (alle des Registers, je Gruppe eine Reihe; app.js hält die Gruppen offen);
   // beim Rendern wechseln nur Text und Aktivierung
   const qualityChips = [];
@@ -30,7 +33,7 @@ export function initProgressionEditor({ current }) {
     summary.dataset.i18n = `chordGroup.${group}`;
     const chips = Object.assign(document.createElement('div'), { className: 'chips' });
     for (const quality of Object.keys(CHORDS).filter((id) => CHORDS[id].group === group)) {
-      const b = button(() => send({ action: 'addChord', root: picked, quality }));
+      const b = button(() => send(half ? { action: 'addChord', root: picked, quality, half } : { action: 'addChord', root: picked, quality }));
       b.dataset.quality = quality;
       chips.append(b);
       qualityChips.push(b);
@@ -59,8 +62,10 @@ export function initProgressionEditor({ current }) {
     const { progression, index } = session.position;
     while (row.children.length < progression.length) {
       const b = button(() => {
-        removed = { at: [...row.children].indexOf(b), length: row.children.length - 1 };
-        send({ action: 'removeChord', index: removed.at });
+        const at = [...row.children].indexOf(b);
+        // ein geteilter Takt bleibt (nur sein zweiter Akkord geht), der Fokus auch
+        removed = session.state.track.bars[at]?.change ? null : { at, length: row.children.length - 1 };
+        send({ action: 'removeChord', index: at });
       });
       row.append(b);
     }
@@ -68,11 +73,13 @@ export function initProgressionEditor({ current }) {
     const now = current() ? index : -1;
     progression.forEach(({ name, degree, role }, i) => {
       const b = row.children[i];
+      const split = Boolean(track.bars[i]?.change); // "Am G": der Klick nimmt G weg
       setText(b, name);
       setAttr(b, 'class', `chip role-${role}`); // Farbe nach Rolle
       setAttr(b, 'data-degree', degree); // Stufe darunter (CSS ::after, nicht im Namen)
-      setAttr(b, 'aria-label', t('ui.removeChord', { chord: name }));
-      if (b.disabled !== (progression.length === 1)) b.disabled = progression.length === 1;
+      setAttr(b, 'aria-label', t('ui.removeChord', { chord: split ? name.split(' ').at(-1) : name }));
+      const off = progression.length === 1 && !split;
+      if (b.disabled !== off) b.disabled = off;
       if (i === now) setAttr(b, 'aria-current', 'true');
       else b.removeAttribute('aria-current');
     });
@@ -97,6 +104,12 @@ export function initProgressionEditor({ current }) {
       }));
     }
     for (const b of rootsBox.children) pressed(b, b.dataset.root === picked);
+    // "½ Takt" nur, wenn der letzte Takt eine Hälfte hat (gerade Schlagzahl ab 4) und noch nicht geteilt ist; sonst aus
+    const last = track.bars.at(-1);
+    const canHalf = Boolean(last) && !last.change && last.beats >= 4 && last.beats % 2 === 0;
+    if (!canHalf) half = false;
+    if (halfButton.disabled !== !canHalf) halfButton.disabled = !canHalf;
+    pressed(halfButton, half);
     // Akkordarten für den gewählten Grundton: Name mit dem Grundton, nur erlaubte aktiv
     const { names, qualities: allowed } = session.derived.chordOptions.find((o) => o.root === picked);
     for (const b of qualityChips) {

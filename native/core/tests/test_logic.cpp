@@ -883,7 +883,7 @@ int main(int argc, char** argv) {
             if (progressionFor(minor, Json(seed)).size() != 4) ++plainLong;
             if (progressionFor(minor, Json(seed), Json("blues")).size() == 12) ++twelve;
             const Json funk = progressionFor(minor, Json(seed), Json("funk"));
-            if (funk.size() == 4 && funk[1].at("root") == "G" && funk[2].at("root") == "F" && funk[3].at("root") == "E" && funk[3].at("quality") == "maj") ++andalusian;
+            if (funk.size() == 4 && funk[1].is_object() && funk[2].is_object() && funk[3].is_object() && funk[1].at("root") == "G" && funk[2].at("root") == "F" && funk[3].at("root") == "E" && funk[3].at("quality") == "maj") ++andalusian;
         }
         if (plainLong) { std::printf("FAIL: %d progressions without a style are not four chords\n", plainLong); ++styleWrong; }
         if (twelve < 100) { std::printf("FAIL: only %d of 200 blues progressions are twelve bars\n", twelve); ++styleWrong; }
@@ -1078,7 +1078,128 @@ int main(int argc, char** argv) {
             }
         } catch (const std::exception& e) { std::printf("FAIL: the attack check threw: %s\n", e.what()); ++styleWrong; }
     }
-    std::printf("style: %d of 13 checks wrong\n", styleWrong);
+    // A half-bar chord: a bar's second chord from a beat on (bars[i].change). It has its chord event, and every tone the chords strike belongs
+    // to the chord that sounds then; a change on the bar's first beat or past its end is no valid track.
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            track["layers"]["chords"] = true;
+            track["layers"]["pad"] = true; // the pad too, with its voice leading (ornaments)
+            track["ornaments"] = 0.5;
+            track["bars"][0]["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", "D" }, { "quality", "maj" } }) } });
+            const std::string text = track.dump();
+            struct At { double t; int root; std::string quality; }; // t: bar * 100 + beat
+            std::vector<At> chords;
+            int changes = 0, outside = 0, tones = 0, rings = 0, padTones = 0;
+            std::map<int, double> changeAt; // bar -> where its second chord starts (s)
+            const std::vector<btg::Event> events = btg::buildEvents(btg::normalizeTrack(text));
+            for (const btg::Event& e : events)
+                if (e.type == btg::Event::Type::chord) {
+                    chords.push_back({ e.bar * 100.0 + *e.beat, btg::detail::noteToPc(e.chordRoot), e.chordQuality });
+                    if (*e.beat > 0) { ++changes; changeAt[e.bar] = e.t; }
+                }
+            for (const btg::Event& e : events) {
+                if (e.type != btg::Event::Type::note || (e.layer != "chords" && e.layer != "pad")) continue;
+                if (e.layer == "pad") ++padTones;
+                // a tone of the first chord ends where the second starts (a humanized stroke may end a little late)
+                if (const auto c = changeAt.find(e.bar); c != changeAt.end() && e.t < c->second - 0.03 && e.t + e.dur > c->second + 0.03) ++rings;
+                const At* now = nullptr;
+                for (const At& c : chords) if (c.t <= e.bar * 100.0 + *e.beat + 1e-6) now = &c; // by bar and beat: a humanized stroke may come a little early
+                if (!now) continue;
+                const int d = ((e.midi % 12) - now->root + 12) % 12;
+                const bool minor = now->quality == "min";
+                ++tones;
+                if (!(d == 0 || d == 7 || d == (minor ? 3 : 4))) ++outside;
+            }
+            Json wrong = track;
+            wrong["bars"][0]["change"]["at"] = 0;
+            const bool validChange = btg::validateTrack(text) == "[]", refused = btg::validateTrack(wrong.dump()) != "[]";
+            // the styles split bars by themselves (the templates' steps of two degrees): a funk session has a chord change on beat 3; 3/4 has no half and drops it
+            int split = 0, wrongAt = 0, keptIn34 = -1;
+            bool backIn44 = true;
+            for (int variant = 1; variant <= 40; ++variant) {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}");
+                bool has = false;
+                const Json bars = Json::parse(session.track()).at("bars");
+                for (const Json& b : bars) if (b.contains("change")) { has = true; if (b.at("change").at("at") != 2) ++wrongAt; }
+                if (!has) continue;
+                ++split;
+                if (keptIn34 >= 0) continue;
+                session.apply(R"({"action":"setMeter","meter":"3/4"})");
+                keptIn34 = 0;
+                const Json after = Json::parse(session.track()).at("bars");
+                for (const Json& b : after) if (b.contains("change")) ++keptIn34;
+                session.apply(R"({"action":"setMeter","meter":"4/4"})"); // back: the style's bars again, with their split
+                if (Json::parse(session.track()).at("bars") != bars) backIn44 = false;
+            }
+            // the displays (position): in variant 2 (its fourth bar F, E7 from beat 3) a countdown of n beats keeps the chord n - 1 beats and changes it on the n-th;
+            // in a split bar's second half the chord is its second one, the progression shows both ("F E7")
+            int countWrong = 0, secondHalf = 0;
+            {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":2})");
+                std::vector<Json> at;
+                for (int beat = 0; beat < 200; ++beat) at.push_back(Json::parse(session.position(beat)));
+                for (int beat = 0; beat < 200; ++beat) {
+                    for (const Json& p : at[beat].at("progression"))
+                        if (p.at("role") == "now" && p.at("name") == "F E7" && at[beat].at("name") == "E7") ++secondHalf;
+                    if (!at[beat].at("countdown").is_number()) { ++countWrong; continue; }
+                    const int n = at[beat].at("countdown").get<int>();
+                    if (beat + n >= 200) continue;
+                    for (int k = 1; k < n; ++k) if (at[beat + k].at("name") != at[beat].at("name")) ++countWrong;
+                    if (at[beat + n].at("name") == at[beat].at("name")) ++countWrong;
+                }
+            }
+            // the editor: addChord with half fills the last bar's second half (once), removeChord on a split bar takes its second chord away; 3/4 has no half
+            std::string editWrong;
+            {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                const auto bars = [&] { return Json::parse(session.track()).at("bars"); };
+                for (int variant = 1; variant < 40 && (variant == 1 || bars().back().contains("change")); ++variant)
+                    session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}"); // a song whose last bar is whole
+                const size_t n = bars().size();
+                const std::string before = Json::parse(session.position(0)).at("progression").back().at("name").get<std::string>();
+                session.apply(R"({"action":"addChord","root":"C","quality":"maj","half":true})");
+                const Json split = bars();
+                if (split.size() != n || !split.back().contains("change") || split.back().at("change") != Json::parse(R"({"at":2,"chord":{"root":"C","quality":"maj"}})"))
+                    editWrong += " half: " + split.back().dump();
+                { // "Weitermachen" after a restart keeps the split bar (profiles.cpp cleanHarmonyCore)
+                    session.apply(R"({"action":"rememberSession","bar":0,"at":0})");
+                    btg::Session again(storage);
+                    again.apply(R"({"action":"resume","playing":null})");
+                    if (Json::parse(again.track()).at("bars") != split) editWrong += " resumed: " + Json::parse(again.track()).at("bars").back().dump();
+                }
+                const Json shown = Json::parse(session.position(0)).at("progression").back().at("name");
+                if (shown != Json(before + " C")) editWrong += " shown: " + shown.dump();
+                session.apply(R"({"action":"addChord","root":"G","quality":"maj","half":true})");
+                if (bars() != split) editWrong += " a second half changed the bars";
+                session.apply(R"({"action":"removeChord","index":)" + std::to_string(n - 1) + "}");
+                const Json joined = bars();
+                if (joined.size() != n || joined.back().contains("change")) editWrong += " join: " + joined.back().dump();
+                session.apply(R"({"action":"setMeter","meter":"3/4"})");
+                session.apply(R"({"action":"addChord","root":"C","quality":"maj","half":true})");
+                if (bars().back().contains("change") || bars().size() != n) editWrong += " 3/4 split a bar";
+            }
+            if (!editWrong.empty()) { std::printf("FAIL: half-bar chord in the editor:%s\n", editWrong.c_str()); ++styleWrong; }
+            if (countWrong > 0 || secondHalf == 0) { std::printf("FAIL: half-bar chord: %d countdowns wrong, %d beats in a split bar's second half\n", countWrong, secondHalf); ++styleWrong; }
+            std::printf("half-bar chord: %d changes inside bars, %d of %d chord tones outside the chord that sounds; %d of 40 funk sessions split a bar\n", changes, outside, tones, split);
+            if (split < 4 || wrongAt > 0 || keptIn34 != 0 || !backIn44) {
+                std::printf("FAIL: half-bar chord: %d funk sessions split, %d not on beat 3, %d kept in 3/4, back in 4/4 as before %d\n", split, wrongAt, keptIn34, backIn44);
+                ++styleWrong;
+            }
+            if (changes == 0 || outside > 0 || tones == 0 || padTones == 0 || rings > 0 || !validChange || !refused) {
+                std::printf("FAIL: half-bar chord: %d changes, %d tones outside (%d of the pad), %d of the first chord ring into the second, valid %d, a change on beat 0 refused %d\n",
+                            changes, outside, padTones, rings, validChange, refused);
+                ++styleWrong;
+            }
+        } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    std::printf("style: %d of 14 checks wrong\n", styleWrong);
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
     // (form_internal.h names each of them; the web: "1" is the second part, "8" + 8 is "88", Math.round("4") is 4, "abc"[0] is "a".)
     int formWrong = 0;

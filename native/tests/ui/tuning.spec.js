@@ -4,7 +4,7 @@
 // (native/app/ui/wheel-geometry.js) und derived().wheel; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, wheelPoint, triadOf } from './chord-helpers.js';
+import { addChordByName, openAddPop, wheelPoint, triadOf, toOneChord } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -367,12 +367,15 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 
   await expect(page.locator('#add-btn')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('heading', { name: 'Akkord hinzufügen' })).toBeVisible();
 
-  // per Tastatur entfernen bis einer übrig ist
-  while (await count(page) > 1) {
+  // per Tastatur entfernen bis einer übrig ist; ein geteilter Chip („Am G“) verliert dabei erst seinen zweiten Akkord und bleibt
+  for (;;) {
     const n = await count(page);
+    const first = await progression(page).first().textContent();
+    if (n <= 1 && !first.includes(' ')) break;
     await progression(page).first().focus();
     await page.keyboard.press('Enter');
-    await expect(progression(page)).toHaveCount(n - 1);
+    if (first.includes(' ')) await expect(progression(page).first()).toHaveText(first.split(' ')[0]);
+    else await expect(progression(page)).toHaveCount(n - 1);
   }
   await expect(progression(page).first()).toBeDisabled();
   expect(await shownChords(page)).toHaveLength(1);
@@ -418,7 +421,7 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 
 
 test('Akkordfolge: Rollen als Klassen und römische Stufe darunter, gestoppt bei Takt 1 für Am Am Dm E', async ({ page }) => {
   await openPlayPage(page);
-  while ((await count(page)) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
   await progression(page).first().click(); // der übrig gebliebene Akkord der Ausgangsfolge
   await answered(page);

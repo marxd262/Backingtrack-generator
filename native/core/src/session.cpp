@@ -164,12 +164,20 @@ Json toggleTag(const Json& tags, const std::string& category, const std::string&
 Json& trackOf(Json& s) { return s.at("track"); }
 bool hasForm(const Json& t) { return t.contains("form") && truthy(t.at("form")); }
 
+// where a split bar changes its chord: in the middle of an even meter of four beats or more; others have no half (0)
+int halfOf(const Json& beats) { const int n = beats.get<int>(); return n >= 4 && n % 2 == 0 ? n / 2 : 0; }
+
 // derivedBars: the progression of the key and the variant in a chord colour, without changing the state
 Json derivedBars(const Json& s, const Json& color) {
     const Json& t = s.at("track");
     const Json& beats = grid(meterKey(t.at("meter"))).at("beats");
     Json bars = Json::array();
-    for (const Json& chord : detail::progressionFor(t.at("key"), t.at("seed"), s.at("style"))) bars.push_back(Json::object({ { "chord", chord }, { "beats", beats } }));
+    for (const Json& chord : detail::progressionFor(t.at("key"), t.at("seed"), s.at("style"))) {
+        if (!chord.is_array()) { bars.push_back(Json::object({ { "chord", chord }, { "beats", beats } })); continue; }
+        Json bar = Json::object({ { "chord", chord[0] }, { "beats", beats } }); // a split bar; a meter without a half keeps its first chord
+        if (const int half = halfOf(beats)) bar["change"] = Json::object({ { "at", half }, { "chord", chord[1] } });
+        bars.push_back(std::move(bar));
+    }
     return detail::colorProgression(bars, color, t.at("key"));
 }
 std::string styleColor(const Json& s) { const Json& t = s.at("track"); return detail::styleChordColor(s.at("style"), t.at("seed"), truthy(t.at("variety"))); }
@@ -256,6 +264,7 @@ bool setMeter(Json& s, const std::string& key) {
     Json& t = trackOf(s);
     const std::string prev = meterKey(t.at("meter"));
     if (!isMeterKey(key) || key == prev) return false;
+    const bool derived = t.at("bars") == derivedBars(s, s.at("chordColor")); // the style's own bars follow the meter (a split comes back with an even one)
     const Json& ref = s.at("tempoRef");
     const bool untouched = ref.is_object() && ref.at("key") == prev && numberOf(ref.at("shown")) == numberOf(t.at("bpm"));
     const double quarter = untouched ? numberOf(ref.at("quarter")) : numberOf(t.at("bpm")) * (subOf(prev) == 3 ? 3.0 / 2.0 : 1);
@@ -265,7 +274,13 @@ bool setMeter(Json& s, const std::string& key) {
     t["meter"] = Json::array({ std::stoi(key.substr(0, slash)), std::stoi(key.substr(slash + 1)) }); // key.split('/').map(Number)
     t.erase("groove");
     t["bpm"] = num(bpm);
-    for (Json& bar : t["bars"]) bar["beats"] = grid(key).at("beats");
+    if (derived) { t["bars"] = derivedBars(s, s.at("chordColor")); return true; }
+    for (Json& bar : t["bars"]) {
+        bar["beats"] = grid(key).at("beats");
+        if (!bar.contains("change")) continue;
+        if (const int half = halfOf(bar.at("beats"))) bar["change"]["at"] = half; // the half-bar chord moves to the new meter's half, or goes
+        else bar.erase("change");
+    }
     return true;
 }
 
@@ -532,13 +547,29 @@ const std::map<std::string, Handler>& handlers() {
             } } },
         { "addChord", { [](const Json& s, const Json& a) {
                 if (!field(a, "root").is_string() || !field(a, "quality").is_string()) return false;
+                if (const Json& half = field(a, "half"); !half.is_null()) { // half: into the last bar's second half, if it has one and is not split yet
+                    const Json& last = s.at("track").at("bars").back();
+                    if (!half.is_boolean() || (half == true && (last.contains("change") || halfOf(last.at("beats")) == 0))) return false;
+                }
                 for (const Json& o : detail::chordOptions(s.at("track").at("key"))) if (o.at("root") == a.at("root") && oneOf(a.at("quality"), o.at("qualities"))) return true;
                 return false; },
-            [](Step& x) { if (addChord(x.s, x.a.at("root"), x.a.at("quality"))) x.restartIfPlaying(false); } } },
-        { "removeChord", { [](const Json& s, const Json& a) { const size_t n = s.at("track").at("bars").size(); return n > 1 && isInt(field(a, "index"), 0, static_cast<double>(n) - 1); },
+            [](Step& x) {
+                if (field(x.a, "half") == true) {
+                    Json& last = x.t()["bars"].back();
+                    last["change"] = Json::object({ { "at", halfOf(last.at("beats")) }, { "chord", Json::object({ { "root", x.a.at("root") }, { "quality", x.a.at("quality") } }) } });
+                    x.s["notice"] = nullptr;
+                    x.restartIfPlaying(false);
+                } else if (addChord(x.s, x.a.at("root"), x.a.at("quality"))) x.restartIfPlaying(false);
+            } } },
+        { "removeChord", { [](const Json& s, const Json& a) { // a split bar loses its second chord (also the only bar), another bar goes (not the only one)
+                               const Json& bars = s.at("track").at("bars");
+                               const size_t n = bars.size();
+                               return isInt(field(a, "index"), 0, static_cast<double>(n) - 1) && (n > 1 || bars.at(0).contains("change")); },
                            [](Step& x) {
                                Json& bars = x.t()["bars"];
-                               bars.erase(bars.begin() + static_cast<std::ptrdiff_t>(numberOf(x.a.at("index"))));
+                               Json& bar = bars.at(static_cast<size_t>(numberOf(x.a.at("index"))));
+                               if (bar.contains("change")) bar.erase("change");
+                               else bars.erase(bars.begin() + static_cast<std::ptrdiff_t>(numberOf(x.a.at("index"))));
                                x.s["notice"] = nullptr; // progression-editor.js 27
                                x.restartIfPlaying(false); } } },
         { "setChordColor", { [](const Json&, const Json& a) { return oneOf(field(a, "color"), keysOf(music().at("chordColors").at("table"))); },
@@ -1519,13 +1550,42 @@ std::string Session::position(double beats) const {
         double bar = 0, start = 0;
         while (bar < length - 1 && start + dur(bar) <= pos) start += dur(bar++);
         const double index = chordIndex(bar);
-        const Json& chord = bars.at(static_cast<size_t>(index)).at("chord"); // chordAtBar (position.js 9), what onBar brings
-        const Json next = detail::nextDistinctChord(bars, t.at("length"), num(bar), form); // tuning.js 41
+        Json chord = bars.at(static_cast<size_t>(index)).at("chord"); // chordAtBar (position.js 9), what onBar brings
+        Json next = detail::nextDistinctChord(bars, t.at("length"), num(bar), form); // tuning.js 41
+        Json countdown = detail::beatsUntilChange(t, beats * 60 / numberOf(t.at("bpm"))); // app.js 102: the song's seconds at the track's tempo
+        // a split bar (bars[i].change): the chord, the next one and the countdown walk the chords' starts, both halves; songs without one keep the web's functions above
+        if (std::any_of(bars.begin(), bars.end(), [](const Json& b) { return b.contains("change"); })) {
+            struct Start { double beat; const Json* chord; };
+            std::vector<Start> starts;
+            for (double i = 0, at = 0; i < length; at += dur(i++)) {
+                const Json& b = bars.at(static_cast<size_t>(chordIndex(i)));
+                starts.push_back({ at, &b.at("chord") });
+                if (b.contains("change")) starts.push_back({ at + numberOf(b.at("change").at("at")), &b.at("change").at("chord") });
+            }
+            size_t now = 0;
+            for (size_t k = 0; k < starts.size(); ++k) if (starts[k].beat <= pos + 1e-9) now = k;
+            chord = *starts[now].chord;
+            next = countdown = Json();
+            for (size_t step = 1; step < starts.size(); ++step) {
+                const Start& c = starts[(now + step) % starts.size()];
+                if (*c.chord == chord) continue;
+                const double ahead = c.beat > pos ? c.beat - pos : c.beat + loop - pos;
+                next = *c.chord;
+                countdown = num(std::max(1.0, std::ceil(ahead - 1e-9)));
+                break;
+            }
+        }
         const Json roles = detail::progressionRoles(t, num(bar)); // progression-editor.js 95, tuning.js 75
         Json progression = Json::array();
         for (size_t i = 0; i < bars.size(); ++i) {
             const Json& c = bars[i].at("chord");
-            progression.push_back(Json::object({ { "name", detail::chordName(c) }, { "degree", detail::romanDegree(t.at("key"), c) }, { "role", roles.at(i) } }));
+            Json name = detail::chordName(c), degree = detail::romanDegree(t.at("key"), c);
+            if (bars[i].contains("change")) { // a split bar shows both: "Am G", "i VII"
+                const Json& second = bars[i].at("change").at("chord");
+                name = name.get<std::string>() + " " + detail::chordName(second).get<std::string>();
+                if (const Json d2 = detail::romanDegree(t.at("key"), second); degree.is_string() && d2.is_string()) degree = degree.get<std::string>() + " " + d2.get<std::string>();
+            }
+            progression.push_back(Json::object({ { "name", name }, { "degree", degree }, { "role", roles.at(i) } }));
         }
         Json part; // app.js 113-119 (partLabel) and form-strip.js 243
         const double total = detail::formLengthOf(form);
@@ -1536,7 +1596,6 @@ std::string Session::position(double beats) const {
             for (size_t i = 0; i <= hit->index; ++i) if (detail::member(sections[i], "type") != nullptr && sections[i].at("type") == type) ++n;
             part = Json::object({ { "index", hit->index }, { "type", type }, { "n", num(n) } });
         }
-        const Json countdown = detail::beatsUntilChange(t, beats * 60 / numberOf(t.at("bpm"))); // app.js 102: the song's seconds at the track's tempo
         const Json out = Json::object({ { "bar", num(bar) }, { "beat", num(std::floor(beats + 1e-6)) }, { "chord", chord }, { "name", detail::chordName(chord) }, { "next", next },
                                         { "nextName", next.is_null() ? Json() : detail::chordName(next) }, { "index", num(index) }, { "progression", progression },
                                         { "fretboard", detail::fretboardNotes(Json::object({ { "key", t.at("key") }, { "scale", s.at("scale") }, { "current", chord }, { "next", next } })) },

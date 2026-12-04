@@ -3,7 +3,7 @@
 // Portiert aus tests/e2e/style-color.spec.js: die App lädt ihre Seite; was der Test aus src/core rechnete (die Farbe des Stils, die Folge des
 // Seeds in einer Farbe), rechnet der Kern der App (core.js); AudioContexts und Instrumentensätze zählt count-helpers.js.
 import { test, expect, answered, fromSession } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, barName } from './chord-helpers.js';
 import { chooseStyle } from './style-helpers.js';
 import { contexts, countContexts, sets } from './count-helpers.js';
 import { core } from './core.js';
@@ -35,7 +35,7 @@ const expected = async (page, key, seed, c, style) => {
   const steps = [{ action: 'start', variant: seed }, ...(style ? [{ action: 'setStyle', style, from: 'start' }] : []), ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'play' }]),
     { action: 'setChordColor', color: c }];
   const { chordOptions } = await fromSession(page, 'derived');
-  return core(steps).at(-1).track.bars.map(({ chord }) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]);
+  return core(steps).at(-1).track.bars.map((b) => barName(b, (chord) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]));
 };
 
 test('Stil Blues setzt seine Farbe und seine Folge, Funk bringt seine eigenen zurück', async ({ page }) => {

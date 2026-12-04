@@ -38,6 +38,20 @@ async function parseChord(page, name) {
   return { root: m[1], quality };
 }
 
+/** Klickt die Folge im Modul Harmonie bis auf einen ganzen Takt herunter: ein geteilter Chip („Am G“) verliert beim Klick erst seinen zweiten Akkord. */
+export async function toOneChord(page) {
+  const chips = page.locator('#progression button');
+  for (;;) {
+    await answered(page);
+    const names = await chips.allTextContents();
+    if (names.length <= 1 && !names[0]?.includes(' ')) return;
+    await chips.first().click();
+  }
+}
+
+/** Der Name eines Takts, wie die Folge ihn zeigt: ein geteilter Takt nennt beide Akkorde („Am G“). */
+export const barName = (bar, name) => (bar.change ? `${name(bar.chord)} ${name(bar.change.chord)}` : name(bar.chord));
+
 /** Öffnet das Popover der Akkordauswahl (+ im Modul Harmonie), falls zu. */
 export async function openAddPop(page) {
   const pop = page.locator('#add-pop');

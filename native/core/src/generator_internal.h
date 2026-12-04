@@ -70,6 +70,7 @@ struct Track {
     std::string keyRoot, keyMode;
     double bpm = 0.0;
     std::vector<std::pair<Chord, int>> bars; // chord, beats
+    std::vector<std::optional<std::pair<int, Chord>>> changes; // per entry of bars: a second chord from a beat on (a half-bar chord)
     int length = 0;
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter
@@ -103,7 +104,11 @@ struct Bar { // src/core/timeline.js, barTimeline
     int beats = 0, sub = 0, steps = 0;
     double stepSec = 0.0, start = 0.0, end = 0.0, jitterScale = 1.0;
     double shuffle = 0.0; // Params::shuffle, for at()
+    Chord second;         // the bar's second chord from changeStep on (a half-bar chord); changeStep -1: none
+    int changeStep = -1;
 };
+// the chord that sounds at a step of the bar
+inline const Chord& chordAt(const Bar& b, int step) { return b.changeStep >= 0 && step >= b.changeStep ? b.second : b.chord; }
 // How far a grid step lies behind its place without groove (seconds): a shuffle puts the & of a 4/4 beat on 2/3 of it and the e and a on 1/3 and
 // 5/6 (the real blues tracks: the & at 0.63 to 0.66); otherwise `swing` moves the sixteenths between the eighths. at() and the rules' slotTime.
 inline double stepShift(const Bar& b, int step, double swing) {

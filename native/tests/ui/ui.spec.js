@@ -7,7 +7,7 @@
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { core } from './core.js';
-import { SYMBOLS, triadOf } from './chord-helpers.js';
+import { SYMBOLS, triadOf, barName } from './chord-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
 // allowedChords({ root, mode }) der Web-App (src/core/music.js 101) als Namen
@@ -233,7 +233,7 @@ test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async
 
 // die Folge, die die Variante in der Tonart erzeugt: eine frische Sitzung auf der Variante in der Tonart (progressionFor der Web-App)
 const expectedChords = (key, seed) => core([{ action: 'start', variant: seed }, ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'start' }])])
-  .at(-1).track.bars.map(({ chord }) => chord.root + SYMBOLS[chord.quality]);
+  .at(-1).track.bars.map((b) => barName(b, (chord) => chord.root + SYMBOLS[chord.quality]));
 
 test('Variantennummer eingeben: gleiche Nummer, gleiche Folge; Feld mit Name, Grenzen und Fokusrahmen', async ({ page }) => {
   const field = page.getByRole('spinbutton', { name: 'Variante', exact: true });

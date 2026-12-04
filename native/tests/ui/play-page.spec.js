@@ -4,7 +4,7 @@
 // Geometrie der Seite (native/app/ui/wheel-geometry.js) und derived().wheel; die Sprache wählt die Leiste der App, die eigenen Sprachtasten der
 // Seite stehen dort verborgen; Fokus/Einstellen merkt der Speicher der WebView (backingtrack.layout): ein Neuladen bleibt ein Neuladen.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, wheelPoint } from './chord-helpers.js';
+import { addChordByName, wheelPoint, toOneChord } from './chord-helpers.js';
 import { openTags } from './style-helpers.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { layoutWheel } from '../../app/ui/wheel-geometry.js';
@@ -341,7 +341,7 @@ test.describe('Fokus/Einstellen', () => {
 
 test('Tonart-Modul und Kopfleiste: Tonart, Skala, Teil; bei laufender Wiedergabe folgender Akkord und Countdown, gestoppt leer', async ({ page }) => {
   await page.locator('#tune-btn').click();
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
   await progression(page).first().click();
   await expect.poll(() => shownChords(page)).toEqual(['Am', 'Am', 'Dm', 'E']);
@@ -387,7 +387,7 @@ test('Countdown auf Englisch: Einzahl und Mehrzahl', async ({ page }) => {
 
 test('Akkordkreis: jetziger Akkord pink, nächster türkis gefüllt; darunter die Folge als Spans mit Rollen-Klassen', async ({ page }) => {
   await page.locator('#tune-btn').click();
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
   await progression(page).first().click();
   await expect.poll(() => shownChords(page)).toEqual(['Am', 'Am', 'Dm', 'E']);

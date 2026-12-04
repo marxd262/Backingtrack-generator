@@ -106,7 +106,7 @@ void chordRules(Env& env) {
         const auto isUp = [&](int s) { return mode == 2 || b.sub != 4 ? mode > 0 && s % b.sub != 0 : mode == 1 && s % 2 == 1; };
         const double base = bySteps.at(written[0])[0]->vel;
         const auto chuck = [&](int s) {
-            const std::vector<int> all = chordVoicing(track, b.chord);
+            const std::vector<int> all = chordVoicing(track, chordAt(b, s)); // a half-bar chord from its change on
             std::vector<Event*> list;
             for (size_t i = 0; i < all.size(); ++i) {
                 Event e;

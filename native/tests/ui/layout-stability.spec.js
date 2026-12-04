@@ -2,7 +2,7 @@
 // Akkordnamen im Wechsel (As-Moll: Bbdim, E, Dbm, B), Lagen je Takt in einem einzigen evaluate gelesen, ohne Schlafzeiten.
 // Portiert aus tests/e2e/layout-stability.spec.js: die App lädt ihre Seite und spielt den Song der Sitzung.
 import { test, expect, answered, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const PROGRESSION = ['Bbdim', 'E', 'Dbm', 'B'];
@@ -22,7 +22,7 @@ const count = async (page) => { await answered(page); return progression(page).c
 
 // Folge im Modul Harmonie setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen
 async function setProgression(page, names) {
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
   await progression(page).first().click();
   await expect.poll(() => shownChords(page)).toEqual(names);

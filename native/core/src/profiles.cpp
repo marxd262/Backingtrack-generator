@@ -260,6 +260,15 @@ private:
             const Json* b2 = member(b, "beats");
             if (b2 == nullptr || !b2->is_number() || b2->get<double>() != beats) return std::nullopt;
             bar["beats"] = *b2;
+            if (const Json* change = member(b, "change"); change != nullptr && !change->is_null()) { // a half-bar chord: checked with the track below (badChange)
+                if (!change->is_object() || member(*change, "chord") == nullptr || !member(*change, "chord")->is_object()) return std::nullopt;
+                Json second = Json::object();
+                const Json& c2 = *member(*change, "chord");
+                if (const Json* root = member(c2, "root")) second["root"] = *root;
+                if (const Json* quality = member(c2, "quality")) second["quality"] = *quality;
+                const Json* at = member(*change, "at");
+                bar["change"] = Json::object({ { "at", at != nullptr ? *at : Json() }, { "chord", std::move(second) } });
+            }
             cleanBars.push_back(std::move(bar));
         }
         Json track = Json::object({ { "key", cleanKey }, { "bars", cleanBars }, { "meter", cleanMeter }, { "bpm", 100 } });

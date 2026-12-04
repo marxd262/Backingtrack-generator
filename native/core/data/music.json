@@ -1430,6 +1430,87 @@
           "*": 0,
           "blues": 4
         }
+      },
+      {
+        "name": "i-i-bVI bVII-i",
+        "degrees": [
+          0,
+          0,
+          [
+            5,
+            6
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 7,
+          "hardrock": 9,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "i-iv-bVII-bVI V",
+        "degrees": [
+          0,
+          3,
+          6,
+          [
+            5,
+            7
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 4,
+          "rock": 4
+        }
+      },
+      {
+        "name": "i-iv bVII vamp",
+        "degrees": [
+          0,
+          [
+            3,
+            6
+          ],
+          0,
+          [
+            3,
+            6
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 4
+        }
+      },
+      {
+        "name": "minor blues, turnaround",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 16
+        }
       }
     ],
     "major": [
@@ -1539,6 +1620,69 @@
           "*": 0,
           "blues": 4
         }
+      },
+      {
+        "name": "I-IV-V IV-I",
+        "degrees": [
+          0,
+          3,
+          [
+            4,
+            3
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 4,
+          "country": 1,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "I-vi-IV V-I",
+        "degrees": [
+          0,
+          5,
+          [
+            3,
+            4
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 3,
+          "country": 1,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "blues, turnaround",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            4
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 16
+        }
       }
     ],
     "dorian": [
@@ -1589,6 +1733,22 @@
         "styles": {
           "*": 0,
           "funk": 3
+        }
+      },
+      {
+        "name": "i-IV bVII vamp",
+        "degrees": [
+          0,
+          [
+            3,
+            6
+          ],
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1
         }
       }
     ],

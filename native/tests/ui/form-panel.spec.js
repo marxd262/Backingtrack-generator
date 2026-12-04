@@ -212,9 +212,10 @@ test('mit Form läuft die Akkordfolge in jedem Teil neu: Anzeige, aria-current u
   // keinen Teil glatt, jede Teilgrenze bricht den Kreis
   const names = ['Am', 'Dm', 'E', 'F', 'G'];
   const chords = [['A', 'min'], ['D', 'min'], ['E', 'maj'], ['F', 'maj'], ['G', 'maj']];
-  const count = (await state(page)).track.bars.length;
+  // bis auf einen ganzen Takt entfernen: ein geteilter verliert beim ersten Mal nur seinen zweiten Akkord
+  const { bars } = (await state(page)).track;
   await sendAll(page, [
-    ...Array.from({ length: count - 1 }, () => ({ action: 'removeChord', index: 0 })),
+    ...bars.flatMap((b, i) => Array((i < bars.length - 1 ? 1 : 0) + (b.change ? 1 : 0)).fill({ action: 'removeChord', index: 0 })),
     ...chords.map(([root, quality]) => ({ action: 'addChord', root, quality })),
     { action: 'removeChord', index: 0 },
     { action: 'setFormTemplate', template: 'pop' },

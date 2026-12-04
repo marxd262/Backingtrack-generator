@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -125,7 +126,12 @@ Track parseTrack(const std::string& text) {
     t.keyRoot = j.at("key").at("root");
     t.keyMode = j.at("key").at("mode");
     t.bpm = j.at("bpm");
-    for (const auto& b : j.at("bars")) t.bars.push_back({ { b.at("chord").at("root"), b.at("chord").at("quality") }, b.at("beats").get<int>() });
+    for (const auto& b : j.at("bars")) {
+        t.bars.push_back({ { b.at("chord").at("root"), b.at("chord").at("quality") }, b.at("beats").get<int>() });
+        if (b.contains("change") && b.at("change").is_object())
+            t.changes.push_back(std::pair<int, Chord>(b.at("change").at("at").get<int>(), { b.at("change").at("chord").at("root"), b.at("change").at("chord").at("quality") }));
+        else t.changes.push_back(std::nullopt);
+    }
     t.length = j.at("length");
     t.meter = std::to_string(j.at("meter")[0].get<int>()) + "/" + std::to_string(j.at("meter")[1].get<int>());
     if (j.contains("groove") && j["groove"].is_string()) t.groove = j["groove"];
@@ -184,10 +190,12 @@ std::vector<Bar> barTimeline(const Track& track) {
     std::vector<Bar> out;
     int startBeat = 0;
     for (int index = 0; index < track.length; ++index) {
-        const auto& [chord, beats] = track.bars[chordIndex(track, index)];
+        const int at = chordIndex(track, index);
+        const auto& [chord, beats] = track.bars[static_cast<size_t>(at)];
         Bar b;
         b.index = index;
         b.chord = chord;
+        if (const auto& change = track.changes[static_cast<size_t>(at)]) { b.second = change->second; b.changeStep = change->first * sub; }
         b.beats = beats;
         b.next = track.bars[chordIndex(track, index + 1)].first;
         b.sub = sub;
@@ -453,13 +461,17 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
     const int BASS_MIN = 28, BASS_MAX = 52;
     const int lowest = BASS_MIN + static_cast<int>(jsRound((1 - params.bassLow) * 8));
     const auto inRange = [&](const std::string& name) { return lowest + (((noteToPc(name) - lowest) % 12) + 12) % 12; };
-    const int root = inRange(b.chord.root), nextRoot = inRange(b.next.root);
+    // the bar's last chord leads to the next bar (with a half-bar chord its second one)
+    const Chord& last = b.changeStep >= 0 ? b.second : b.chord;
+    const int nextRoot = inRange(b.next.root);
     const bool up = rng.next() < 0.3 || nextRoot - 1 < BASS_MIN;
     const bool hasApproach = std::any_of(pattern.begin(), pattern.end(), [](const BassStep& s) { return s.degree == "ap"; });
-    const bool approaching = !hasApproach || nextRoot == root || rng.next() < approach;
-    const auto& [fifth, seventh] = CHORD_BASS.at(b.chord.quality);
-    const std::optional<int> third = bassThird(b.chord.quality);
-    const auto degree = [&, fifth = fifth, seventh = seventh](const std::string& d) {
+    const bool approaching = !hasApproach || nextRoot == inRange(last.root) || rng.next() < approach;
+    const auto degree = [&](const std::string& d, int step) {
+        const Chord& c = chordAt(b, step);
+        const int root = inRange(c.root);
+        const auto& [fifth, seventh] = CHORD_BASS.at(c.quality);
+        const std::optional<int> third = bassThird(c.quality);
         if (d == "5" && third && thirds > 0 && rng.next() < thirds) { const int t = root + *third; return t > BASS_MAX ? t - 12 : t; }
         const int m = d == "r" ? root : d == "5" || (d == "ap" && !approaching) ? root + fifth : d == "o" ? root + 12 : d == "b7" ? root + seventh
                                       : nextRoot == root ? root + 10 : up ? nextRoot + 1 : nextRoot - 1; // ap: approach to the next root
@@ -473,6 +485,12 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         else for (int at = s.step; at < apStep; at += g.cycle) steps.push_back({ at, s.degree, s.len }); // shorter bars cut off, longer ones repeat
     }
     std::stable_sort(steps.begin(), steps.end(), [](const BassStep& x, const BassStep& y) { return x.step < y.step; });
+    // a half-bar chord's root sounds where it starts, if the pattern has no tone there
+    if (b.changeStep >= 0 && b.changeStep < apStep && std::none_of(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step == b.changeStep; })) {
+        const auto after = std::find_if(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step > b.changeStep; });
+        const int until = after != steps.end() ? after->step : b.steps;
+        steps.insert(after, { b.changeStep, "r", static_cast<double>(until - b.changeStep) });
+    }
     std::vector<double> times;
     for (const BassStep& s : steps) times.push_back(at(b, s.step, rng, params.swing));
     for (size_t k = 0; k < steps.size(); ++k) {
@@ -482,7 +500,7 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         e.beat = static_cast<double>(steps[k].step) / b.sub;
         e.type = Event::Type::note;
         e.layer = "bass";
-        e.midi = degree(steps[k].degree);
+        e.midi = degree(steps[k].degree, steps[k].step);
         e.vel = humanVel(0.95, rng);
         // one voice: a note ends at the latest where the next one really starts
         const double dur = std::min(steps[k].len * b.stepSec, (k + 1 < times.size() ? times[k + 1] : b.end) - times[k]);
@@ -508,7 +526,9 @@ ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, cons
 }
 
 void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track) {
-    const std::vector<int> tones = chordVoicing(track, b.chord);
+    // the tones of the chord that sounds at a step (a half-bar chord from its change on)
+    const std::vector<int> first = chordVoicing(track, b.chord), second = b.changeStep >= 0 ? chordVoicing(track, b.second) : first;
+    const auto tonesAt = [&](int step) -> const std::vector<int>& { return b.changeStep >= 0 && step >= b.changeStep ? second : first; };
     const auto tone = [&](int step, double t, int midi, double vel, double dur) {
         Event e;
         e.t = t;
@@ -523,22 +543,30 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     };
     if (v.arp) {
         // arpPool: the chord tones in a cycle over the octaves, one octave up
-        const int n = static_cast<int>(tones.size());
-        int notes[4];
-        // a guitar picks the bass string and the three high ones of its shape
-        if (guitarChords(track) && n >= 4) for (int i = 0; i < 4; ++i) notes[i] = tones[i == 0 ? 0 : n - 4 + i];
-        else for (int i = 0; i < 4; ++i) notes[i] = tones[i % n] + 12 * (i / n) + 12;
-        if (v.mix) { // the one strummed: the whole chord, one beat long
-            const double t = at(b, 0, rng, params.swing), vel = humanVel(0.8, rng);
+        const auto notesOf = [&](const std::vector<int>& tones) {
+            const int n = static_cast<int>(tones.size());
+            std::array<int, 4> notes {};
+            // a guitar picks the bass string and the three high ones of its shape
+            if (guitarChords(track) && n >= 4) for (int i = 0; i < 4; ++i) notes[i] = tones[i == 0 ? 0 : n - 4 + i];
+            else for (int i = 0; i < 4; ++i) notes[i] = tones[i % n] + 12 * (i / n) + 12;
+            return notes;
+        };
+        const std::array<int, 4> notesFirst = notesOf(first), notesSecond = notesOf(second);
+        const auto strum = [&](int step) { // mixed: the whole chord strummed, one beat long (on the one, and where a half-bar chord starts)
+            const std::vector<int>& tones = tonesAt(step);
+            const double t = at(b, step, rng, params.swing), vel = humanVel(0.8, rng);
             for (size_t i = 0; i < tones.size(); ++i) {
-                Event e = tone(0, t, tones[i], vel, b.sub * b.stepSec);
+                Event e = tone(step, t, tones[i], vel, b.sub * b.stepSec);
                 e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(tones.size()) };
                 events.push_back(e);
             }
-        }
+        };
+        if (v.mix) strum(0);
         for (int s = v.mix ? g.arpStep : 0; s < b.steps; s += g.arpStep) {
+            if (v.mix && s == b.changeStep) { strum(s); continue; }
             const double t = at(b, s, rng, params.swing);
             const double vel = humanVel(s % b.sub ? 0.7 : 0.85, rng);
+            const std::array<int, 4>& notes = b.changeStep >= 0 && s >= b.changeStep ? notesSecond : notesFirst;
             events.push_back(tone(s, t, notes[(*v.arp)[(s / g.arpStep) % 8]], vel, g.arpStep * b.stepSec));
         }
         return;
@@ -550,9 +578,10 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         if (!has(*v.stabs, p) && !(has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation)) continue;
         const double t = at(b, s, rng, params.swing);
         const double vel = humanVel(0.8, rng);
+        const std::vector<int>& tones = tonesAt(s);
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
-            Event e = tone(s, t, tones[i], vel, len);
+            Event e = tone(s, t, tones[i], vel, s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len); // ends where a half-bar chord starts
             e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(tones.size()) };
             events.push_back(e);
         }
@@ -560,22 +589,29 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
 }
 
 void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& params) {
-    std::vector<int> midis = chordTones(b.chord, 3);
-    if (params.padWidth > 0.6) // a wide pad doubles the voicing an octave up
-        for (size_t i = 0, n = midis.size(); i < n; ++i) midis.push_back(midis[i] + 12);
-    const double t = r6(b.start);
-    for (const int m : midis) {
-        Event e;
-        e.t = t;
-        e.bar = b.index;
-        e.beat = 0.0;
-        e.type = Event::Type::note;
-        e.layer = "pad";
-        e.midi = m;
-        e.vel = humanVel(0.6, rng);
-        e.dur = r6(std::min(b.end - b.start, b.end - t));
-        events.push_back(e);
-    }
+    // the bar's chord held, a half-bar chord's two one after the other
+    const auto hold = [&](const Chord& chord, double from, double to, double beat) {
+        std::vector<int> midis = chordTones(chord, 3);
+        if (params.padWidth > 0.6) // a wide pad doubles the voicing an octave up
+            for (size_t i = 0, n = midis.size(); i < n; ++i) midis.push_back(midis[i] + 12);
+        const double t = r6(from);
+        for (const int m : midis) {
+            Event e;
+            e.t = t;
+            e.bar = b.index;
+            e.beat = beat;
+            e.type = Event::Type::note;
+            e.layer = "pad";
+            e.midi = m;
+            e.vel = humanVel(0.6, rng);
+            e.dur = r6(std::min(to - from, to - t));
+            events.push_back(e);
+        }
+    };
+    if (b.changeStep < 0) { hold(b.chord, b.start, b.end, 0.0); return; }
+    const double change = b.start + b.changeStep * b.stepSec;
+    hold(b.chord, b.start, change, 0.0);
+    hold(b.second, change, b.end, static_cast<double>(b.changeStep) / b.sub);
 }
 
 // ---------- song form on the finished stream (src/core/form-post.js) ----------
@@ -871,6 +907,14 @@ Song buildSong(const std::string& trackJson) {
         e.chordRoot = b.chord.root;
         e.chordQuality = b.chord.quality;
         events.push_back(e);
+        if (b.changeStep >= 0) { // a half-bar chord: its own chord event where it starts
+            Event c = e;
+            c.t = r6(b.start + b.changeStep * b.stepSec);
+            c.beat = static_cast<double>(b.changeStep) / b.sub;
+            c.chordRoot = b.second.root;
+            c.chordQuality = b.second.quality;
+            events.push_back(c);
+        }
     }
     for (const Section& sec : sections) {
         const int last = sec.start + sec.bars - 1;

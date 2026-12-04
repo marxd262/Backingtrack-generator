@@ -432,6 +432,21 @@ Json validateTrackValue(const Json& track) {
             }
             if (!inKey) add("chordNotInKey", Json::object({ { "bar", bar }, { "chord", name } }));
         }
+        // a second chord in the bar (a half-bar chord): { at: the beat it starts on, 1 to beats - 1; chord: known and in the key }
+        Val change = own(*b, "change");
+        if (change != nullptr && !change->is_null()) {
+            Val at = isObject(change) ? own(*change, "at") : nullptr, second = isObject(change) ? own(*change, "chord") : nullptr;
+            Val root2 = isObject(second) ? own(*second, "root") : nullptr, quality2 = isObject(second) ? own(*second, "quality") : nullptr;
+            const ChordSpec* spec2 = nullptr;
+            if (isString(quality2)) for (const ChordSpec& c : music().chords) if (c.id == quality2->get<std::string>()) spec2 = &c;
+            bool ok = isPosInt(at) && isPosInt(beats) && at->get<double>() < beats->get<double>() && isNoteName(root2) && spec2 != nullptr;
+            if (ok && keyOk) {
+                bool inKey = false;
+                for (const auto& [stepPc, base] : steps) inKey = inKey || (stepPc == noteToPc(root2) && has(spec2->on, base));
+                ok = inKey;
+            }
+            if (!ok) add("badChange", Json::object({ { "bar", bar } }));
+        }
     }
     return errors;
 }

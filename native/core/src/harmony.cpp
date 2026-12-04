@@ -22,7 +22,7 @@ struct StyleColors { std::string chordColor, chordColorAlt; };                  
 struct Data {
     std::map<std::string, ChordInfo> chords;
     std::map<std::string, int> dominant;                                         // MODES[mode].dominant (music.js)
-    struct Template { std::vector<int> degrees; std::map<std::string, double> styles; };
+    struct Template { std::vector<std::vector<int>> degrees; std::map<std::string, double> styles; }; // a step of two degrees: a bar split in the middle
     std::map<std::string, std::vector<Template>> progressions;                   // PROGRESSION_TEMPLATES: mode -> the degrees of each template, its weights per style
     std::map<std::string, std::map<std::string, std::string>> colors;            // TABLE (harmony.js): colour -> base -> quality
     std::map<std::string, std::string> dominantColors;                           // DOMINANT: colour -> quality of the dominant
@@ -42,7 +42,11 @@ const Data& data() {
         for (const auto& [id, m] : j.at("modes").items()) d.dominant[id] = m.at("dominant").get<int>();
         for (const auto& [mode, templates] : j.at("progressions").items())
             for (const auto& t : templates)
-                d.progressions[mode].push_back({ t.at("degrees").get<std::vector<int>>(), t.value("styles", std::map<std::string, double>()) });
+            {
+                Data::Template one { {}, t.value("styles", std::map<std::string, double>()) };
+                for (const Json& d : t.at("degrees")) one.degrees.push_back(d.is_array() ? d.get<std::vector<int>>() : std::vector<int> { d.get<int>() });
+                d.progressions[mode].push_back(std::move(one));
+            }
         for (const auto& [color, row] : j.at("chordColors").at("table").items()) d.colors[color] = row.get<std::map<std::string, std::string>>();
         d.dominantColors = j.at("chordColors").at("dominant").get<std::map<std::string, std::string>>();
         for (const auto& [id, s] : j.at("styleColors").items())
@@ -189,9 +193,14 @@ Json progressionFor(const Json& key, const Json& seed, const Json& style) {
     const Data::Template* chosen = pool.front();
     if (even) chosen = rng.pick(pool);
     else for (double r = rng.next() * total; const Data::Template* t : pool) { chosen = t; if ((r -= weightOf(*t)) < 0) break; }
-    const std::vector<int>& degrees = chosen->degrees;
+    const auto chordOf = [&](int i) { return static_cast<size_t>(i) < chords.size() ? chords[static_cast<size_t>(i)] : Json::object(); }; // {...undefined} is {}
     Json out = Json::array();
-    for (const int i : degrees) out.push_back(static_cast<size_t>(i) < chords.size() ? chords[static_cast<size_t>(i)] : Json::object()); // {...undefined} is {}
+    for (const std::vector<int>& step : chosen->degrees) { // a split bar: its two chords as a list
+        if (step.size() == 1) { out.push_back(chordOf(step[0])); continue; }
+        Json two = Json::array();
+        for (const int i : step) two.push_back(chordOf(i));
+        out.push_back(std::move(two));
+    }
     return out;
 }
 
@@ -235,6 +244,8 @@ Json colorProgression(const Json& bars, const Json& color, const Json& key) {
         if (bar.is_null()) thrown("Cannot read properties of null (reading 'chord')");
         Json colored = spreadValue(bar);
         colored["chord"] = colorChord(valueOf(own(bar, "chord")), color, key);
+        if (const Json* change = own(bar, "change"); change != nullptr && change->is_object() && own(*change, "chord") != nullptr) // a half-bar chord takes the colour too
+            colored["change"]["chord"] = colorChord(valueOf(own(*change, "chord")), color, key);
         out.push_back(std::move(colored));
     }
     return out;

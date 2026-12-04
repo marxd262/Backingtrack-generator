@@ -344,16 +344,18 @@ void bassRulesB(Env& env) {
 
 // Pad and strings: voice leading, and a swell at the start of a part (in a ballad at every chord change).
 void padRules(Env& env) {
-    std::map<int, std::vector<Event*>> byBar; // in the order of the stream
-    for (Event* e : env.out) if (isNote(*e, "pad")) byBar[e->bar].push_back(e);
-    std::vector<int> prev; // where the basic voices lay in the bar before
+    // per bar, a split bar per half (its second chord's notes start after beat 0), in the order of the stream
+    std::map<std::pair<int, int>, std::vector<Event*>> byBar;
+    for (Event* e : env.out) if (isNote(*e, "pad")) byBar[{ e->bar, e->beat && *e->beat > 0 ? 1 : 0 }].push_back(e);
+    std::vector<int> prev; // where the basic voices lay in the bar (or half) before
     int prevBar = -2;
-    for (auto& [index, notes] : byBar) {
+    for (auto& [key, notes] : byBar) {
+        const auto [index, half] = key;
         const Context& c = env.ctx[index];
-        const size_t n = chordTones(env.bars[index].chord, 3).size(), base = std::min(n, notes.size());
+        const size_t n = chordTones(half ? env.bars[index].second : env.bars[index].chord, 3).size(), base = std::min(n, notes.size());
         // every chord tone takes the octave nearest to a tone of the chord before (shared tones stay), within 48..72;
         // the doubling of a wide pad follows. After a gap the voicing starts anew
-        if (prevBar == index - 1) {
+        if (prevBar == (half ? index : index - 1)) {
             for (size_t k = 0; k < base; ++k) {
                 Event& e = *notes[k];
                 int best = e.midi, dist = std::numeric_limits<int>::max();
@@ -371,7 +373,7 @@ void padRules(Env& env) {
         for (size_t k = 0; k < base; ++k) prev.push_back(notes[k]->midi);
         prevBar = index;
         // swell: 0.3 to 1.5 s, at most half the note
-        if (c.first || (env.profile == "ballad" && c.change)) {
+        if (!half && (c.first || (env.profile == "ballad" && c.change))) {
             const double time = clamp((0.3 + 1.2 * env.roll(c, "pad", "swell")) * env.tempo, 0.3, 1.5);
             for (Event* e : notes) {
                 e->art = "swell";

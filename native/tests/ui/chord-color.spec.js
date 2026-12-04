@@ -3,7 +3,7 @@
 // rechnet der Kern der App (core.js); gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts zählt count-helpers.js;
 // die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord, barName } from './chord-helpers.js';
 import { contexts, countContexts } from './count-helpers.js';
 import { core } from './core.js';
 
@@ -33,7 +33,7 @@ const startColor = (seed) => core([{ action: 'start', variant: seed }]).at(-1).c
 const expected = async (page, key, seed, c) => {
   const steps = [{ action: 'start', variant: seed }, ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'play' }]), { action: 'setChordColor', color: c }];
   const { chordOptions } = await fromSession(page, 'derived');
-  return core(steps).at(-1).track.bars.map(({ chord }) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]);
+  return core(steps).at(-1).track.bars.map((b) => barName(b, (chord) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]));
 };
 
 test('sechs Farben als Chips, die Farbe des Stils gedrückt am Anfang', async ({ page }) => {
@@ -120,7 +120,7 @@ test('während der Wiedergabe: Farbwahl startet neu im selben AudioContext', asy
 });
 
 test('Griffbrett nennt gefärbte Akkorde mit ihren Tönen', async ({ page }) => {
-  while ((await count(page)) > 1) await progression(page).first().click();
+  await toOneChord(page);
   await addChordByName(page, 'Am');
   await addChordByName(page, 'E');
   await progression(page).first().click();

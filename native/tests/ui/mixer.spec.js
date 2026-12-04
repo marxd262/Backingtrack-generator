@@ -12,7 +12,7 @@ import { test, expect, answered, chooseLanguage, fromSession, settled } from './
 import { openSetup } from './style-helpers.js';
 import { contexts, countContexts, lastSent, record } from './count-helpers.js';
 import { core } from './core.js';
-import { SYMBOLS } from './chord-helpers.js';
+import { SYMBOLS, barName } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
@@ -41,7 +41,7 @@ const shownBar = async (page) => Number((await position(page).textContent()).mat
 const shownVariant = async (page) => Number((await page.locator('#play-variant').textContent()).match(/\d+/)[0]);
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 // die Folge, die die Variante in A-Moll erzeugt: eine frische Sitzung auf der Variante (progressionFor der Web-App)
-const expectedChords = (seed) => core([{ action: 'start', variant: seed }]).at(-1).track.bars.map(({ chord }) => chord.root + SYMBOLS[chord.quality]);
+const expectedChords = (seed) => core([{ action: 'start', variant: seed }]).at(-1).track.bars.map((b) => barName(b, (chord) => chord.root + SYMBOLS[chord.quality]));
 // das gespeicherte Mischpult (die Web-App: localStorage backingtrack.mix)
 const storedMix = (app) => readFileSync(join(app.folder, 'mix.json'), 'utf8');
 

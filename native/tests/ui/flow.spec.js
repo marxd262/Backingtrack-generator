@@ -5,7 +5,7 @@
 // Portiert aus tests/e2e/flow.spec.js: die App lädt ihre Seite; die Texte der Stile aus native/app/ui/i18n; gelesen wird, wenn die Seite die
 // Antworten auf ihre Aktionen zeigt; die Sprache wählt die Leiste der App (die eigenen Sprachtasten der Seite stehen dort verborgen).
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord } from './chord-helpers.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
@@ -48,7 +48,7 @@ async function openPlayPage(page) {
 
 // Folge im Modul Harmonie setzen (bis auf einen entfernen, anfügen, den übrigen ersten entfernen); Tonart und Leiter bleiben
 async function setProgression(page, names) {
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
   await progression(page).first().click();
   await expect.poll(() => shownChords(page)).toEqual(names);
@@ -322,7 +322,7 @@ test.describe('Randfälle der Folge', () => {
 
     test('nur ein Akkord, Wiedergabe an: kein Fehler, kein folgender Akkord über mehrere Takte', async ({ page }) => {
       await openPlayPage(page);
-      while (await count(page) > 1) await progression(page).first().click();
+      await toOneChord(page);
       await expect(progression(page)).toHaveCount(1);
       await setTempoFast(page);
       await playGo(page).click();

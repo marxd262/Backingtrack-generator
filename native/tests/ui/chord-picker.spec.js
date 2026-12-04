@@ -124,6 +124,24 @@ test('jeder Chip nennt die Akkordart als Hilfetext und im zugänglichen Namen, i
   }
 });
 
+test('½ Takt: der nächste Akkord füllt die zweite Hälfte des letzten Takts, Klick auf den geteilten Chip nimmt ihn wieder weg', async ({ page }) => {
+  const half = page.locator('#add-half');
+  await quality(page, 'Am').click(); // ein ganzer letzter Takt
+  const before = await shown(page);
+  await half.click();
+  await expect(half).toHaveAttribute('aria-pressed', 'true');
+  await root(page, 'C').click();
+  await quality(page, 'C').click();
+  expect(await shown(page)).toEqual([...before.slice(0, -1), 'Am C']); // kein Akkord mehr, der letzte Takt geteilt
+  await expect(half).toBeDisabled(); // er ist schon geteilt
+  await expect(half).toHaveAttribute('aria-pressed', 'false');
+  const chip = progression(page).last();
+  await expect(chip).toHaveAttribute('aria-label', 'C entfernen');
+  await chip.click();
+  expect(await shown(page)).toEqual(before);
+  await expect(half).toBeEnabled();
+});
+
 test('helper addChordByName fügt einen Akkord über beide Schritte an', async ({ page }) => {
   const before = await shown(page);
   await addChordByName(page, 'G', '#mod-harmony');
@@ -136,6 +154,6 @@ test('360 px: kein waagerechtes Scrollen, alle Chips mindestens 44 px hoch', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   expect(await page.locator('#mod-harmony').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const heights = await page.locator('#add-chords button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(heights.length).toBe(7 + (await chordCount(page)));
+  expect(heights.length).toBe(7 + (await chordCount(page)) + 1); // sieben Grundtöne, die Akkordarten, „½ Takt“
   for (const h of heights) expect(h).toBeGreaterThanOrEqual(43.5);
 });
