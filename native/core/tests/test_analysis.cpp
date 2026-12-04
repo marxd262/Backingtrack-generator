@@ -77,6 +77,15 @@ int main() {
     CHECK(std::fabs(inBar) < 0.15 * beat);
     CHECK(btg::toJson(a).find("\"chords\"") != std::string::npos);
     CHECK(btg::analyze(mono.data(), mono.size(), rate, [](double) { return false; }).beats.empty()); // cancelled
+    { // notes_change_nothing_yet: the three tones of each bar's chord as notes leave the result as it is
+        std::vector<btg::Note> notes;
+        for (int bar = 0; bar < bars; ++bar) {
+            const int root = roots[bar % 4];
+            for (const int step : { 0, minor[bar % 4] ? 3 : 4, 7 })
+                notes.push_back({ bar * 4 * beat, (bar + 1) * 4 * beat, 48 + root + step, 0.7f });
+        }
+        CHECK(btg::toJson(btg::analyze(mono.data(), mono.size(), rate, {}, {}, {}, notes)) == btg::toJson(a));
+    }
     CHECK(!a.bars.empty() && a.bars.front() == a.beat1 && a.beatsPerBar == 4);
 
     // Pushed chords: every change an eighth before the bar line is found there, not on the beat after.

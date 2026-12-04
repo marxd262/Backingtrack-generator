@@ -115,7 +115,7 @@ std::string chordName(const Analysis::Chord& chord) {
     return chordName(chord.root, chord.minor);
 }
 
-Analysis analyze(const float* mono, size_t frames, double sampleRate, const std::function<bool(double)>& progress, const Stems& stems, const Grid& grid) {
+Analysis analyze(const float* mono, size_t frames, double sampleRate, const std::function<bool(double)>& progress, const Stems& stems, const Grid& grid, [[maybe_unused]] const std::vector<Note>& notes) {
     Analysis result;
     // A beat model that loses the pulse jumps between beat distances; steady beats almost never do (measured:
     // over 11 % of the distances off where its tempo was wrong, under 8 % elsewhere). Then the own tracker counts.
