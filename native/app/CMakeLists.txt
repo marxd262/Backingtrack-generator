@@ -13,7 +13,7 @@ juce_add_plugin(BackingtrackApp
     NEEDS_WEBVIEW2 TRUE
     NEEDS_CURL FALSE)
 
-target_sources(BackingtrackApp PRIVATE PluginProcessor.cpp PluginEditor.cpp Storage.cpp StandaloneApp.cpp WaveRenderer.cpp)
+target_sources(BackingtrackApp PRIVATE PluginProcessor.cpp PluginEditor.cpp Storage.cpp StandaloneApp.cpp WaveRenderer.cpp AvExport.cpp ExportFrame.cpp MediaWriter.cpp)
 
 get_filename_component(BTG_REPO_ROOT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
 
@@ -95,6 +95,20 @@ target_link_libraries(btg_storage_tests
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 add_test(NAME storage COMMAND btg_storage_tests)
+
+# The export's own parts (AvExport.h): the MP3 and MP4 writer read back with the system's reader, the video's picture at known places (with the
+# app's fonts).
+juce_add_console_app(btg_export_tests PRODUCT_NAME "btg_export_tests")
+target_sources(btg_export_tests PRIVATE ExportTests.cpp ExportFrame.cpp MediaWriter.cpp)
+target_compile_definitions(btg_export_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+target_link_libraries(btg_export_tests
+    PRIVATE
+        juce::juce_graphics
+        juce::juce_events
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME export COMMAND btg_export_tests ${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/fonts)
 
 # The app's pages (native/app/ui) load nothing from outside their folder (native/tools/ui-imports.mjs).
 if(NODE)

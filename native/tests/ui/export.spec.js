@@ -1,0 +1,93 @@
+// Export als MP3 oder MP4 (export-dialog.js, Hülle exportAv): der Dialog neben Los, seine Einstellungen, der Fortschritt bis „Gespeichert“; die
+// Datei schreibt die Hülle ohne Dialog in den Ordner des Tests (BTG_SAVE_DIR). Was in der Datei steht (Formate, Länge, Bilder), prüft
+// btg_export_tests; hier der ganze Weg von der Seite bis zur Datei, mit einem kurzen Song (die kleinste Form bei 200 bpm, etwa eine Minute).
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, expect, answered } from './fixture.js';
+
+test.use({ locale: 'de-DE' });
+test.setTimeout(180_000);
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('#go')).toHaveText(/\S/);
+  await page.evaluate(async () => {
+    const { send } = await import('./session.js');
+    await send({ action: 'setFormTarget', bars: 24 }); // die kleinste Zielgröße
+    await send({ action: 'setTempo', bpm: 200, from: 'play' });
+  });
+  await answered(page);
+  await page.locator('#tune-btn').click();
+});
+
+const files = (app) => readdirSync(app.saved);
+
+test('Export… öffnet den Dialog: MP4 mit Auflösung bis 4K, MP3 mit Qualität; die Infozeile nennt Länge und Größe', async ({ page }) => {
+  await page.locator('#play-export').click();
+  const dialog = page.locator('#export-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#export-height option')).toHaveText(['720p (1280 × 720)', '1080p (1920 × 1080)', '1440p (2560 × 1440)', '4K (3840 × 2160)']);
+  await expect(dialog.locator('#export-fps option')).toHaveText(['30 Bilder/s', '60 Bilder/s']);
+  await expect(dialog.locator('#export-info')).toHaveText(/^Song \d+:\d\d · etwa \d+ MB$/);
+  // Kompression: nach Qualität ist voreingestellt; die feste Datenrate gibt eine größere Datei
+  await expect(dialog.locator('#export-compression option')).toHaveText(['Nach Qualität (klein)', 'Feste Datenrate (groß)']);
+  await expect(dialog.locator('#export-compression')).toHaveValue('quality');
+  const mb = async () => Number((await dialog.locator('#export-info').textContent()).match(/etwa (\d+) MB/)[1]);
+  const small = await mb();
+  await dialog.locator('#export-compression').selectOption('rate');
+  expect(await mb()).toBeGreaterThan(small * 3);
+  await dialog.locator('#export-compression').selectOption('quality');
+  await dialog.locator('#export-height').selectOption('2160');
+  await expect(dialog.locator('#export-info')).toContainText('4K braucht einige Minuten');
+  await dialog.locator('[data-format="mp3"]').click();
+  await expect(dialog.locator('#export-mp4')).toBeHidden();
+  await expect(dialog.locator('#export-kbps')).toHaveValue('192');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('MP3: der Fortschritt läuft bis „Gespeichert.“, im Ordner liegt genau die MP3 mit dem Namen des Stils und der Tonart', async ({ page, app }) => {
+  await page.locator('#play-export').click();
+  await page.locator('[data-format="mp3"]').click();
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-go')).toBeDisabled();
+  await expect(page.locator('#export-phase')).toHaveText('Gespeichert.', { timeout: 120_000 });
+  await expect(page.locator('#export-cancel')).toHaveText('Schließen');
+  const names = files(app);
+  expect(names).toHaveLength(1);
+  expect(names[0]).toMatch(/^.+ [A-G][#b]?m?\.mp3$/);
+  // eine Minute bei 192 kbit/s: etwa 1,4 MB; eine MP3 beginnt mit einem ID3-Kopf oder einem Rahmen (0xFFFx)
+  const bytes = readFileSync(join(app.saved, names[0]));
+  expect(bytes.length).toBeGreaterThan(500_000);
+  expect(bytes.subarray(0, 3).toString() === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)).toBe(true);
+});
+
+test('MP4 in 720p: gespeichert als MP4 (ftyp), mit Bild und Ton', async ({ page, app }) => {
+  await page.locator('#play-export').click();
+  await page.locator('#export-height').selectOption('720');
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-phase')).toHaveText(/^Video wird erstellt …/, { timeout: 60_000 });
+  await expect(page.locator('#export-phase')).toHaveText('Gespeichert.', { timeout: 170_000 });
+  const names = files(app);
+  expect(names).toHaveLength(1);
+  expect(names[0]).toMatch(/\.mp4$/);
+  const bytes = readFileSync(join(app.saved, names[0]));
+  expect(bytes.subarray(4, 8).toString()).toBe('ftyp');
+  expect(statSync(join(app.saved, names[0])).size).toBeGreaterThan(200_000);
+});
+
+test('Abbrechen hält einen laufenden Export an: „Abgebrochen.“, keine Datei, auch keine halbe', async ({ page, app }) => {
+  await page.locator('#play-export').click();
+  await page.locator('#export-height').selectOption('2160');
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-phase')).toHaveText(/^Video wird erstellt …/, { timeout: 60_000 });
+  await page.locator('#export-cancel').click();
+  await expect(page.locator('#export-phase')).toHaveText('Abgebrochen.', { timeout: 30_000 });
+  expect(files(app)).toEqual([]);
+  // der Dialog geht danach zu, ein neuer Export beginnt wieder bei den Einstellungen
+  await page.locator('#export-cancel').click();
+  await expect(page.locator('#export-dialog')).toBeHidden();
+  await page.locator('#play-export').click();
+  await expect(page.locator('#export-progress')).toBeHidden();
+  await expect(page.locator('#export-go')).toBeEnabled();
+});

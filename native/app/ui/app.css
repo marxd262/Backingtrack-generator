@@ -890,3 +890,28 @@ select {
   #play #lanes { height: calc(var(--lanes, 6) * 44px); } /* Spurnamen in Fingerhöhe */
   #play .wheel { flex: none; width: min(100%, 24rem); height: auto; }
 }
+
+/* Export als MP3 oder MP4 (export-dialog.js): ein kleiner Dialog wie die Popover, die Einstellungen in zwei Spalten, die Infozeile als Display */
+.export {
+  width: min(32rem, calc(100vw - 32px));
+  padding: 20px 24px;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgba(42, 38, 34, 0.3);
+}
+.export::backdrop { background: rgba(42, 38, 34, 0.45); }
+.export[open] { display: grid; gap: 14px; }
+.export-title { margin: 0; font-size: 22px; font-weight: 600; }
+.export-format { display: flex; gap: 8px; }
+.export-rows { display: grid; grid-template-columns: 9rem 1fr; align-items: center; gap: 8px 12px; }
+.export-rows[hidden], .export-progress[hidden] { display: none; }
+.export-rows label { color: var(--ink-soft); font-size: 14px; font-weight: 600; }
+.export-rows select { min-height: var(--target); padding: 0 8px; border: 1px solid var(--ink-soft); border-radius: 4px; background: var(--paper); color: var(--ink); font: inherit; }
+.export-info { margin: 0; padding: 8px 10px; font-size: 14px; white-space: normal; }
+.export-progress { display: grid; gap: 6px; }
+.export-phase { margin: 0; font-size: 14px; color: var(--ink-soft); }
+.export-progress progress { width: 100%; height: 12px; accent-color: var(--teal); }
+.export-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.export-go:not(:disabled) { background: var(--pink); color: var(--on-accent); }

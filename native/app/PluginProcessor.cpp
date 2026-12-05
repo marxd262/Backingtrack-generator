@@ -239,6 +239,12 @@ std::string BackingtrackProcessor::exportNow (const std::string& key, const std:
     return session.exportFile (key, name);
 }
 
+std::unique_ptr<btg::Session> BackingtrackProcessor::copySession (btg::Storage& on, WaveRenderer::Song& texts) const {
+    const juce::ScopedLock lock (sessionLock);
+    texts = { session.track(), session.sound(), session.tuning(), session.state() };
+    return std::make_unique<btg::Session> (session, on);
+}
+
 std::string BackingtrackProcessor::tunablesNow() const {
     const juce::ScopedLock lock (sessionLock);
     return session.tunablesFile();

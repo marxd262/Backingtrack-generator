@@ -121,6 +121,20 @@ on('saveFile', (m) => {
   saves.get(m.seq)?.(m);
   saves.delete(m.seq);
 });
+const exporting = new Map(); // number -> fn of exportAv()
+/** The session's song as MP3 or MP4 (section 7, exportAv), as it stands after the actions sent before: `fields` the format, the settings and the
+ *  page's texts for the pictures; fn({ phase, progress, error }) hears each report, until the phase is 'saved', 'cancelled' or 'failed'.
+ *  Numbered as the actions are. */
+export function exportAv(fields, fn) {
+  const n = ++sent;
+  exporting.set(n, fn);
+  post('exportAv', { ...fields, seq: n });
+}
+on('exportAv', (m) => {
+  const fn = exporting.get(m.seq);
+  if (['saved', 'cancelled', 'failed'].includes(m.phase)) exporting.delete(m.seq);
+  fn?.(m);
+});
 on('corrections', (m) => { // before the own songs' page draws it: a control it answers shows the core again
   if (typeof m.seq !== 'number' || m.seq <= first) return;
   release(m.seq);

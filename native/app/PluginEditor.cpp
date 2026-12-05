@@ -1,3 +1,4 @@
+#include "AvExport.h"
 #include "PluginProcessor.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
@@ -309,6 +310,9 @@ private:
             english = message["lang"].toString() == "en";
             language.setSelectedId (english ? 2 : 1, juce::dontSendNotification);
             shows (shown);
+        } else if (type == "exportAv") exportAv (message);
+        else if (type == "exportAvCancel") {
+            if (exporter != nullptr) exporter->cancel();
         } else if (type == "hello") {
             sentTrack = -1; // a page that just opened gets the analysis of the loaded track again
         } else if (type == "buffer") { // measurement only: another buffer size of the audio device
@@ -478,6 +482,81 @@ private:
         emit ("saveFile", juce::var (answer));
     }
 
+    // `exportAv` (PROTOKOLL.md section 7): the song as MP3 or MP4 into the file the user picks in the save dialog (BTG_SAVE_DIR: into that folder
+    // under the page's name, without a dialog). One at a time: another while one runs or its dialog is open is answered `failed` with `busy`.
+    void exportAv (const juce::var& message) {
+        const juce::String extension = message["format"].toString() == "mp4" ? ".mp4" : ".mp3";
+        if (exporter != nullptr || exportStarting || exportDialog != nullptr) {
+            exportAnswer (message["seq"], "failed", 0.0f, "busy");
+            return;
+        }
+        auto name = legalFileName (message["file"].toString());
+        if (! name.endsWithIgnoreCase (extension)) name += extension;
+        if (saveDir.isNotEmpty()) {
+            startExport (message, juce::File (saveDir).getChildFile (name));
+            return;
+        }
+        exportDialog = std::make_unique<juce::FileChooser> (text ("Song exportieren", "Export song"), saveFolder.getChildFile (name), "*" + extension);
+        exportDialog->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                   [this, message, extension] (const juce::FileChooser& c) {
+            auto file = c.getResult();
+            exportDialog.reset(); // FileChooser::finished touches nothing of the chooser after this callback
+            if (file == juce::File()) {
+                exportAnswer (message["seq"], "cancelled");
+                return;
+            }
+            saveFolder = file.getParentDirectory();
+            if (! file.hasFileExtension (extension)) file = file.withFileExtension (extension);
+            startExport (message, file);
+        });
+    }
+
+    // The session is copied on the loader thread, after the actions sent before (what the page showed when the user exported), then exported.
+    void startExport (const juce::var& message, const juce::File& file) {
+        exportStarting = true;
+        exportAnswer (message["seq"], "audio");
+        lastKey.clear(); // a job between two steps of one knob: neither is dropped
+        processor.loader.addJob ([&p = processor, message, file, editor = juce::Component::SafePointer<Editor> (this)] {
+            auto job = std::make_shared<AvExport::Job>();
+            job->session = p.copySession (AvExport::noStorage(), job->song);
+            juce::MessageManager::callAsync ([editor, job, message, file] { if (editor != nullptr) editor->runExport (std::move (*job), message, file); });
+        });
+    }
+
+    void runExport (AvExport::Job job, const juce::var& message, const juce::File& file) {
+        exportStarting = false;
+        auto& s = job.settings;
+        s.video = message["format"].toString() == "mp4";
+        s.audioKbps = juce::jlimit (128, 320, static_cast<int> (message["kbps"]));
+        s.height = juce::jlimit (720, 2160, static_cast<int> (message["height"]));
+        s.fps = static_cast<int> (message["fps"]) >= 60 ? 60 : 30;
+        s.byQuality = message["compression"].toString() != "rate";
+        auto& f = job.frame;
+        f.title = message["title"].toString();
+        f.scale = message["scale"].toString();
+        f.barWord = message["bar"].toString();
+        f.inWord = message["in"].toString();
+        f.degrees = message["labels"].toString() == "degrees";
+        f.frets = juce::jlimit (5, 22, static_cast<int> (message["frets"]));
+        if (const auto* parts = message["parts"].getArray())
+            for (const auto& part : *parts) f.parts.push_back ({ part["from"], part["to"], part["label"].toString() });
+        job.file = file;
+        job.fonts = appRoot().getChildFile ("assets/fonts");
+        exportSeq = message["seq"];
+        sentExport = -1;
+        exporter = std::make_unique<AvExport> ([&p = processor] (const std::string& id) { return p.pack (id); }, std::move (job));
+    }
+
+    // the page hears how far the export is: phase audio, video, encode, then saved, cancelled or failed (with the reason)
+    void exportAnswer (const juce::var& seq, const juce::String& phase, float progress = 0.0f, const juce::String& reason = {}) {
+        auto* answer = new juce::DynamicObject();
+        answer->setProperty ("seq", seq);
+        answer->setProperty ("phase", phase);
+        answer->setProperty ("progress", progress);
+        if (reason.isNotEmpty()) answer->setProperty ("error", reason);
+        emit ("exportAv", juce::var (answer));
+    }
+
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
     void timerCallback() override {
         // The window of JUCE's standalone shell comes without a maximise button; ask for all three. Only once the
@@ -529,6 +608,13 @@ private:
         file->setProperty ("error", track.error);
         state->setProperty ("file", juce::var (file));
         browser.emitEventIfBrowserIsVisible ("engine", juce::var (state));
+        if (exporter != nullptr) {
+            if (const auto s = exporter->status(); s.version != sentExport) {
+                sentExport = s.version;
+                exportAnswer (exportSeq, s.phase, s.progress, s.error);
+                if (s.over) exporter.reset(); // its thread has ended
+            }
+        }
         // what the displays show at the session song's place (PROTOKOLL.md section 7), when its text changed; never waiting for the session's lock
         const bool sessionPlays = processor.sessionPlays && processor.transport.playing();
         const double at = sessionPlays ? processor.transport.beats() : processor.cursor.load(); // standing: the cursor's place
@@ -616,6 +702,13 @@ private:
     const juce::String saveDir = juce::SystemStats::getEnvironmentVariable ("BTG_SAVE_DIR", {});
     std::unique_ptr<juce::FileChooser> saveDialog;
     juce::File saveFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    // exportAv: its save dialog while it is open; between the dialog and the copy of the session; the export that runs, the seq it answers, its
+    // status the page has
+    std::unique_ptr<juce::FileChooser> exportDialog;
+    bool exportStarting = false;
+    std::unique_ptr<AvExport> exporter;
+    juce::var exportSeq;
+    int sentExport = -1;
     juce::TextButton leads[2];
     juce::ComboBox language;
     juce::Label status;

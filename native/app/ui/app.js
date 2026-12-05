@@ -10,6 +10,7 @@ import { layoutStorage, readLang, saveLang } from './page-storage.js';
 import { initTuning } from './tuning.js';
 import { initMixer } from './mixer.js';
 import { initProfiles } from './profiles.js';
+import { initExportDialog } from './export-dialog.js';
 import { buildKeyScale, buildKeyScaleSelects } from './key-scale.js';
 import { createLcdSelect, syncLcdSelects } from './lcd-select.js';
 import { initTimbrePanel } from './timbre-panel.js';
@@ -312,6 +313,7 @@ function build() {
   });
   const renderMixer = initMixer();
   const renderProfiles = initProfiles();
+  const renderExport = initExportDialog();
   const renderRhythm = initRhythm();
   const renderForm = initFormPanel({ page: () => page });
   const renderStrip = initFormStrip({ page: () => page, current });
@@ -322,7 +324,7 @@ function build() {
   // Akkordart-Gruppen im Popover sind <details>: immer offen (keine Klappgruppen)
   for (const el of document.querySelectorAll('#add-qualities details[data-group]')) el.open = true;
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderVoices, renderJobs, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
 }
 
 // --- Darstellung ---

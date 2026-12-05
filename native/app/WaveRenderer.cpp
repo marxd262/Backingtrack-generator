@@ -6,11 +6,10 @@
 #include <cmath>
 
 namespace {
-
 const char* const layerIds[] = { "drums", "bass", "chords", "pad", "lead", "percussion" }; // order of btg::Engine::Layer
+} // namespace
 
-// the mixer as the player has it (BackingtrackProcessor::mix): levels, places, the layers that are off are muted, the master
-void mixInto (btg::Engine& engine, const std::string& stateJson) {
+void WaveRenderer::mixInto (btg::Engine& engine, const std::string& stateJson) {
     const juce::var state = juce::JSON::parse (juce::String::fromUTF8 (stateJson.data(), static_cast<int> (stateJson.size())));
     const auto& levels = state["mix"];
     engine.setMaster (juce::jlimit (0.0f, 1.0f, static_cast<float> (levels["master"])));
@@ -22,8 +21,6 @@ void mixInto (btg::Engine& engine, const std::string& stateJson) {
         engine.setMuted (layer, ! static_cast<bool> (state["track"]["layers"][id]));
     }
 }
-
-} // namespace
 
 WaveRenderer::WaveRenderer (btg::Engine::PackSource packs) : juce::Thread ("waveform"), source (std::move (packs)) {
     startThread (juce::Thread::Priority::low); // beside the player, never before it

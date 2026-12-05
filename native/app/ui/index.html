@@ -97,6 +97,8 @@
       <button type="button" class="go" id="play-go"></button>
       <!-- Schlag-LED: blitzt bei laufender Wiedergabe auf jedem Schlag (app.js), nur Anzeige -->
       <span class="led" id="beat-led" aria-hidden="true"></span>
+      <!-- der Song als MP3 oder MP4: öffnet den Dialog unten (export-dialog.js) -->
+      <button type="button" class="chip" id="play-export" aria-haspopup="dialog" data-i18n="ui.export"></button>
       <p class="lcd play-position" id="play-position"></p>
       <p class="play-field"><span class="play-label" id="play-part-label" data-i18n="ui.part"></span><span class="lcd" id="play-part"></span></p>
       <p class="lcd play-now" id="play-now"></p>
@@ -367,6 +369,40 @@
       </div>
     </div>
   </section>
+
+  <!-- Export als MP3 oder MP4 (export-dialog.js; die Hülle rendert und fragt nach dem Speicherort, PROTOKOLL.md Abschnitt 7) -->
+  <dialog class="export" id="export-dialog" aria-labelledby="export-title">
+    <h2 class="export-title" id="export-title" data-i18n="export.title"></h2>
+    <div class="export-format" role="group" data-i18n-label="export.format">
+      <button type="button" class="chip" data-format="mp3" aria-pressed="false" data-i18n="export.mp3"></button>
+      <button type="button" class="chip" data-format="mp4" aria-pressed="true" data-i18n="export.mp4"></button>
+    </div>
+    <div class="export-rows" id="export-mp3" hidden>
+      <label for="export-kbps" data-i18n="export.quality"></label>
+      <select id="export-kbps"><option value="128">128 kbit/s</option><option value="192" selected>192 kbit/s</option><option value="256">256 kbit/s</option><option value="320">320 kbit/s</option></select>
+    </div>
+    <div class="export-rows" id="export-mp4">
+      <label for="export-height" data-i18n="export.resolution"></label>
+      <select id="export-height"><option value="720">720p (1280 × 720)</option><option value="1080" selected>1080p (1920 × 1080)</option><option value="1440">1440p (2560 × 1440)</option><option value="2160">4K (3840 × 2160)</option></select>
+      <label for="export-fps" data-i18n="export.fps"></label>
+      <select id="export-fps"><option value="30" selected></option><option value="60"></option></select>
+      <label for="export-compression" data-i18n="export.compression"></label>
+      <select id="export-compression"><option value="quality" selected data-i18n="export.byQuality"></option><option value="rate" data-i18n="export.byRate"></option></select>
+      <label for="export-labels" data-i18n="export.labels"></label>
+      <select id="export-labels"><option value="names" selected data-i18n="export.labelsNames"></option><option value="degrees" data-i18n="export.labelsDegrees"></option></select>
+      <label for="export-frets" data-i18n="export.frets"></label>
+      <select id="export-frets"><option value="12"></option><option value="15" selected></option><option value="22"></option></select>
+    </div>
+    <p class="lcd export-info" id="export-info"></p>
+    <div class="export-progress" id="export-progress" hidden>
+      <p class="export-phase" id="export-phase" aria-live="polite"></p>
+      <progress id="export-bar" max="1" value="0"></progress>
+    </div>
+    <div class="export-actions">
+      <button type="button" class="chip" id="export-cancel"></button>
+      <button type="button" class="chip export-go" id="export-go" data-i18n="export.start"></button>
+    </div>
+  </dialog>
 </main>
 </body>
 </html>

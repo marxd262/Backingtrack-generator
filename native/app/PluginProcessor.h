@@ -89,6 +89,8 @@ public:
     std::optional<std::string> positionNow (double beats); // any thread: position(beats), nothing when the session's lock is held (the caller never waits)
     std::string exportNow (const std::string& key, const std::string& name) const; // any thread: Session::exportFile
     std::string tunablesNow() const; // any thread: Session::tunablesFile
+    // any thread: a copy of the session as it stands, on the storage `on`, and the texts the engine gets from it (the export, AvExport.h)
+    std::unique_ptr<btg::Session> copySession (btg::Storage& on, WaveRenderer::Song& texts) const;
     std::atomic<bool> sessionPlays { false }; // the transport's last start was the session's song
     // The generator page's cursor (PROTOKOLL.md section 7, message `cursor`), in beats of the song: the play key starts there, standing the displays
     // show its place; playing, a new cursor jumps there. 0 until the page sets one.

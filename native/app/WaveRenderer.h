@@ -20,6 +20,9 @@ public:
     explicit WaveRenderer (btg::Engine::PackSource source);
     ~WaveRenderer() override;
 
+    // the mixer as the player has it (BackingtrackProcessor::mix), from the session's state: levels, places, the layers that are off muted, the master
+    static void mixInto (btg::Engine& engine, const std::string& stateJson);
+
     void render (Song song);   // any thread: render this song anew
     void focus (double beats); // any thread: render from here first
 
