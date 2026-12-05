@@ -346,7 +346,7 @@ test('Alle Samples: Standard sind Samples; schaltet jede Schicht auf Synth und z
 // gewürfelten Stil ab); was die App über die Stimmen meldet, ist das der Engine und der Hülle.
 const REPO_PACKS = join(import.meta.dirname, '../../assets/samples');
 // je Schicht die Sample-Stimme und ihr Pack (native/core/data/sound.json, packs)
-const IN_FOLDER = { drums: ['legacy', 'drums-standard'], bass: ['finger', 'bass-finger'], chords: ['guitar', 'chords-guitar'], pad: ['strings', 'pad-strings'],
+const IN_FOLDER = { drums: ['legacy', 'drums-standard'], bass: ['finger', 'bass-darkblack'], chords: ['muted', 'chords-muted'], pad: ['strings', 'pad-strings'],
   lead: ['flute', 'lead-flute'], percussion: ['studio', 'percussion-studio'] };
 async function onBrokenBass(app) {
   const packs = join(app.folder, 'packs');
@@ -354,7 +354,7 @@ async function onBrokenBass(app) {
   for (const [layer, [, id]] of Object.entries(IN_FOLDER)) {
     if (layer !== 'bass') for (const file of [`${id}.json`, `${id}.pcm`]) copyFileSync(join(REPO_PACKS, file), join(packs, file));
   }
-  writeFileSync(join(packs, 'bass-finger.json'), '{ kein JSON');
+  writeFileSync(join(packs, `${IN_FOLDER.bass[1]}.json`), '{ kein JSON');
   const page = await app.restart({}, { BTG_PACKS_DIR: packs });
   await openPlayPage(page);
   await showMixer(page);

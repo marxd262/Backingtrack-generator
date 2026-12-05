@@ -47,7 +47,7 @@ test('je Instrument ein Select Stimme, nach Art gruppiert, eine Zeile je Variant
   const values = (layer) => voice(page, layer).locator('option').evaluateAll((els) => els.map((e) => e.value).sort());
   const expected = (layer) => Object.entries(VOICES[layer]).filter(([, v]) => !v.hidden).flatMap(([id, v]) => v.variants.map((variant) => `${id}/${variant}`)).sort();
   for (const layer of [...LAYERS, 'drums', 'lead', 'percussion']) expect(await values(layer), layer).toEqual(expected(layer));
-  await expect(voice(page, 'bass').locator('option[value="sample/finger"]')).toHaveText('E-Bass Finger (Sample)');
+  await expect(voice(page, 'bass').locator('option[value="sample/finger"]')).toHaveText('E-Bass Finger (Darkblack, Sample)');
   await expect(voice(page, 'chords').locator('option[value="epiano/rhodes"]')).toHaveText('Rhodes');
 });
 
@@ -226,7 +226,7 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await next.click();
   await answered(page);
   await expect(voice(page, 'bass')).toHaveValue('sample/upright');
-  for (const value of ['sample/growly', 'sample/fashion', 'sample/meat']) { // the basses added after the upright; the last one ends the list
+  for (const value of ['sample/growly', 'sample/fashion', 'sample/meat', 'sample/legacyfinger', 'sample/legacypick']) { // the basses after the upright; the last one ends the list
     await next.click();
     await answered(page);
     await expect(voice(page, 'bass')).toHaveValue(value);
@@ -234,7 +234,7 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await expect(next).toBeDisabled();
   await prev.click();
   await answered(page);
-  await expect(voice(page, 'bass')).toHaveValue('sample/fashion');
+  await expect(voice(page, 'bass')).toHaveValue('sample/legacyfinger');
 });
 
 test('Tasten ‹ › haben eine 44-px-Trefferfläche und überlappen das Display nicht; das Display ist mindestens 44 px hoch', async ({ page }) => {

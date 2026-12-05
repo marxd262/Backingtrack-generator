@@ -167,10 +167,10 @@ static std::shared_ptr<const btg::Pack> anyKey() {
 static std::shared_ptr<const btg::Pack> source(const std::string& id) {
     if (id == "drums-naked") return kit();
     if (id == "drums-brushes") return gmKit();
-    if (id == "bass-finger" || id == "bass-upright") return tonePack(45, 0.5f, 0.2);
-    if (id == "bass-pick") return tonePack(45, 0.25f, 0.2);
+    if (id == "bass-darkblack" || id == "bass-upright") return tonePack(45, 0.5f, 0.2); // the finger bass's pack (bass-finger until 2026-12-05)
+    if (id == "bass-babyblue") return tonePack(45, 0.25f, 0.2);                       // the pick bass's
     if (id == "pad-strings") return tonePack(57, 0.5f, 4.0); // the engine caps the release at 2 s
-    if (id == "chords-funk") return tonePack(57, 0.3f, 0.3);
+    if (id == "chords-green") return tonePack(57, 0.3f, 0.3); // the funk guitar's pack (chords-funk until 2026-12-05)
     if (id == "lead-flute") return tonePack(69, 0.3f, 0.2);
     if (id == "percussion-studio") return anyKey();
     throw std::runtime_error("not in the test: " + id);
@@ -1332,7 +1332,7 @@ int main(int argc, char** argv) {
             // two-channel voice run on its left channel only.
             const auto stereoChords = [&](std::shared_ptr<const btg::Pack> pack, const char* sound) {
                 btg::Engine engine;
-                engine.setPackSource([pack](const std::string& id) { return id == "chords-funk" ? pack : source(id); });
+                engine.setPackSource([pack](const std::string& id) { return id == "chords-green" ? pack : source(id); });
                 engine.setSound(sound);
                 engine.setTrack(band);
                 for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::chords);
@@ -1508,7 +1508,7 @@ int main(int argc, char** argv) {
         CHECK(most < 1e-6);
     }
 
-    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of finger's 3.2 in sound.json), a fine value acts
+    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of finger's 6.2 in sound.json), a fine value acts
     // and is clamped, a voice the core does not have is silent and says so. Drums muted, no limiter: the bass alone, linear.
     const auto bassOnly = [&](const char* voices, const char* tuning) {
         btg::Engine engine;
@@ -1534,9 +1534,9 @@ int main(int argc, char** argv) {
     const auto synth = bassOnly(R"({"bass":{"id":"none","variant":"none"}})", "{}"); // a key no voice has (Task 22: synth/classic plays)
     CHECK(plain.first > 0.005);
     // Linear only to about 0.1 %: a tone's release ends at an absolute floor of 0.0001, as in the web (sampler.js FLOOR).
-    CHECK(std::fabs(upright.first / plain.first / (3.0 / 3.2) - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
-    CHECK(std::fabs(quieter.first / plain.first / (2.0 / 3.2) - 1) < 3e-3);
-    CHECK(std::fabs(clamped.first / plain.first / (8.0 / 3.2) - 1) < 3e-3);  // level is at most 8
+    CHECK(std::fabs(upright.first / plain.first / (3.0 / 6.2) - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
+    CHECK(std::fabs(quieter.first / plain.first / (2.0 / 6.2) - 1) < 3e-3);
+    CHECK(std::fabs(clamped.first / plain.first / (8.0 / 6.2) - 1) < 3e-3);  // level is at most 8
     CHECK(broken.first == plain.first);                          // a tuning that is not JSON counts as none
     CHECK(synth.first == 0.0 && synth.second.find(R"("bass":"silent")") != std::string::npos);
     CHECK(plain.second.find(R"({"drums":"ready","bass":"ready",)") == 0);
@@ -1583,8 +1583,8 @@ int main(int argc, char** argv) {
                     lead.peak[btg::Engine::lead]);
         CHECK(onlyOn(bass, btg::Engine::bass) && onlyOn(picked, btg::Engine::bass) && onlyOn(halved, btg::Engine::bass));
         CHECK(onlyOn(pad, btg::Engine::pad) && onlyOn(lead, btg::Engine::lead));
-        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.05); // the pick's pack of half the amplitude at level 5.85 against 3.2: 9 % apart
-        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / (2.0 / 3.2) - 1) < 1e-3); // level 2 against finger's 3.2
+        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.05); // the pick's pack of half the amplitude at level 6.65 against 6.2
+        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / (2.0 / 6.2) - 1) < 1e-3); // level 2 against finger's 6.2
         CHECK(drums.out.peak == 0.0 && percussion.out.peak == 0.0);
         const Heard song = heard(finger, "{}", -1, true), withNote = heard(finger, "{}", btg::Engine::pad, true), mutedNote = heard(finger, "{}", btg::Engine::pad, true, true);
         double most = 0.0;
@@ -1693,14 +1693,14 @@ int main(int argc, char** argv) {
         engine.setPackSource([](const std::string& id) -> std::shared_ptr<const btg::Pack> {
             static const unsigned char none[8] = {};
             if (id == "pad-strings") return btg::loadPackFiles("no-such-folder", id);                                        // the file is missing
-            if (id == "chords-funk") return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,)", none, sizeof none)); // the JSON is cut off
+            if (id == "chords-green") return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,)", none, sizeof none)); // the JSON is cut off
             return source(id);
         });
         engine.setSound(DRY);
         engine.setTrack(track);
         const std::string status = engine.voiceStatus();
         CHECK(status.find(R"("pad":"error: pad-strings: pack: cannot open no-such-folder/pad-strings.json")") != std::string::npos);
-        CHECK(status.find(R"("chords":"error: chords-funk: )") != std::string::npos);
+        CHECK(status.find(R"("chords":"error: chords-green: )") != std::string::npos);
         CHECK(status.find(R"({"drums":"ready","bass":"ready",)") == 0);
         engine.prepare(rate);
         btg::Transport t;
@@ -2171,7 +2171,7 @@ int main(int argc, char** argv) {
     // tone of 2205 Hz at its root, so that cutoff 0 (a lowpass at 400 Hz) takes a lot of it away: that effect lives in the voice, not in the sum.
     // Every engine starts from DRY (neutral voices, no sends), so that only the dry bass is compared.
     {
-        const auto bright = [](const std::string& id) -> std::shared_ptr<const btg::Pack> { return id == "bass-finger" ? tonePack(45, 0.5f, 0.2, 10) : source(id); };
+        const auto bright = [](const std::string& id) -> std::shared_ptr<const btg::Pack> { return id == "bass-darkblack" ? tonePack(45, 0.5f, 0.2, 10) : source(id); };
         const char* dark = R"({"bass":{"cutoff":0},"master":{"reverb":0,"echo":0,"roomWet":0}})";
         const auto heard = [&](const char* sound, bool afterTrack) {
             btg::Engine engine;

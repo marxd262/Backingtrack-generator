@@ -36,7 +36,7 @@ test('jede Sample-Stimme hat einen gemessenen Pegel (level) und ein vorhandenes 
 });
 
 // Stufe 1 der natürlicheren Gitarren: Anschlagkurve, Helligkeit nach Anschlag, ohne Endschleife, kleine Zufallsabweichung
-const GUITARS = ['guitar', 'muted', 'jazz', 'funk', 'steel', 'nylon', 'twelve', 'freepats', 'freepatsjazz', 'emily'];
+const GUITARS = ['guitar', 'muted', 'jazz', 'funk', 'steel', 'nylon', 'twelve', 'freepats', 'freepatsjazz', 'legacyguitar', 'legacyfunk', 'legacyjazz'];
 
 test('Freepats-Gitarren (Stufe 2): im Register, mit Umsetzung, Pack aus der FSBS-Quelle, level, decay und strum', () => {
   for (const [variant, source] of [['freepats', 'fsbs-clean'], ['freepatsjazz', 'fsbs-jazz']]) {
@@ -69,15 +69,15 @@ test('Gitarren-Samples: die fünf Feinwerte der Natürlichkeit mit ihren Standar
       if (layer === 'drums') assert.ok(Object.hasOwn(SFZ_PACKS, packIdFor(layer, variant)) ? table.roomMic && table.velCurve && table.kitPan : table.layerSpread && table.choke, `${layer}/${variant}: Feinwerte des Kits`);
     }
   }
-  const others = ['bass/finger', 'bass/pick', 'bass/upright', 'bass/growly', 'bass/fashion', 'bass/meat', 'chords/epiano', 'lead/guitar']; // die Lead-Gitarre spielt die Freepats-Samples der Akkord-Schicht
+  const others = ['bass/finger', 'bass/pick', 'bass/upright', 'bass/growly', 'bass/fashion', 'bass/meat', 'bass/legacyfinger', 'bass/legacypick', 'chords/epiano', 'chords/wurli', 'chords/cp80', 'lead/guitar']; // die Lead-Gitarre spielt die Freepats-Samples der Akkord-Schicht
   assert.deepEqual(withCurve.sort(), [...GUITARS.map((v) => `chords/${v}`), ...others].sort());
   assert.deepEqual(withHuman.sort(), [...withCurve, ...VOICES.drums.sample.variants.map((v) => `drums/${v}`), ...VOICES.percussion.sample.variants.map((v) => `percussion/${v}`)].sort());
 });
 
-test('Clean Guitar: milderer Entzerrer (Standardwerte); die anderen Gitarren ohne Entzerrer', () => {
+test('Clean Guitar: milderer Entzerrer (Standardwerte); die anderen Gitarren ohne Entzerrer (die [legacy]-Clean-Gitarre behält den ihres Packs)', () => {
   const t = TUNABLES['chords/sample/guitar'];
   assert.deepEqual([t.lowDb.value, t.midDb.value, t.midHz.value, t.highDb.value, t.highHz.value], [5, -6, 2400, -4, 2600]);
-  for (const variant of GUITARS.slice(1)) assert.ok(!TUNABLES[`chords/sample/${variant}`].midDb, variant);
+  for (const variant of GUITARS.slice(1).filter((v) => v !== 'legacyguitar')) assert.ok(!TUNABLES[`chords/sample/${variant}`].midDb, variant);
 });
 
 test('Tastenbelegung der Schläge: jede Taste eine Zone in jedem Kit', () => {

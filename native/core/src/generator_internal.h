@@ -169,7 +169,7 @@ bool guitarChords(const Track& track);
 // The sampled guitars (music.json voices.chords.sample but the epiano): the chords' voices that strike barre shapes, have the guitar's articulation
 // and whose strokes of many strings the sampler makes softer.
 inline bool guitarVariant(const std::string& variant) {
-    static const char* const GUITARS[] = { "guitar", "muted", "jazz", "funk", "steel", "nylon", "twelve", "freepats", "freepatsjazz" };
+    static const char* const GUITARS[] = { "guitar", "muted", "jazz", "funk", "steel", "nylon", "twelve", "freepats", "freepatsjazz", "legacyguitar", "legacyfunk", "legacyjazz" };
     for (const char* g : GUITARS) if (variant == g) return true;
     return false;
 }

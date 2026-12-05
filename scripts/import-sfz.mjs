@@ -18,14 +18,14 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const RATE = 44100;
-const MAX_MB = 12; // Grenze je Pack (Nutzer, 2026-11-15)
+const MAX_MB = 40; // Grenze je Pack (Nutzer, 2026-11-15: 12 MB für die Web-Version; 2026-12-05 für die native App auf 40 MB gehoben)
 
 // Je Pack: sfz (Pfad in der Library), Angaben für Lizenzdatei und Credits, Auswahl.
 //   hits: Schlagname -> Taste der Library (Schlagzeug); keys: [tiefste, höchste] Taste (Töne)
 //   select: { name|default: [Anschlagstufen, Round-Robins] }, seconds: { name|default: höchstens s } (Töne: Zahl)
 //   room / skip: Muster für Sample-Pfade (Raum-Mikrofone als eigenes Sample; Kanäle, die nicht hineingehören)
 //   mirror: links und rechts tauschen (die App legt das Kit aus Sicht des Publikums, Hi-Hat rechts); trimDb: { name: dB } Pegel einzelner Schläge
-//   art: [[Muster, art]] Sample-Gruppen für Artikulationen; releases: Round-Robins der Release-Samples (0 = keine)
+//   art: [[Muster, art]] Sample-Gruppen für Artikulationen; extra: [[sfz, art]] weitere Programme als Artikulationen; releases: Round-Robins der Release-Samples (0 = keine)
 //   transpose: Halbtöne, um die die Tasten des Mappings verschoben werden (Töne; Growlybass ist eine Oktave zu hoch gemappt, gemessen)
 export const SFZ_PACKS = {
   'drums-muldjord': {
@@ -68,6 +68,44 @@ export const SFZ_PACKS = {
     sfz: 'emily_basic.sfz', title: 'Emilyguitar', author: 'Karoryfer Lecolds (D. Smolken)', license: 'CC0-1.0',
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.emilyguitar', licenseFile: 'LICENSE',
     channels: 1, keys: [40, 88], select: { default: [4, 2] }, seconds: 3, releases: 2,
+  },
+  // Black And Blue Basses: Darkblack (Washburn AB-95, Finger, Hals-Tonabnehmer) mit Ghost Notes (dead) und Staccato aus den Einzelprogrammen;
+  // Babyblue (Thunderbird-Form, Plektrum, Steg-Tonabnehmer). Beide eine Oktave zu hoch gemappt (gemessen, scripts/pitch-check.mjs)
+  'bass-darkblack': {
+    sfz: 'Programs/05-darkblack_pluck.sfz', extra: [['Programs/07-darkblack_ghost.sfz', 'dead'], ['Programs/09-darkblack_stac.sfz', 'staccato']],
+    title: 'Black And Blue Basses: Darkblack', author: 'Karoryfer Lecolds', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses', licenseFile: 'license',
+    channels: 1, transpose: -12, keys: [23, 64], select: { default: [4, 2], dead: [2, 2], staccato: [2, 2] }, seconds: { default: 2, dead: 0.4, staccato: 0.6 }, releases: 2,
+  },
+  'bass-babyblue': {
+    sfz: 'Programs/03-babyblue_all.sfz', title: 'Black And Blue Basses: Babyblue', author: 'Karoryfer Lecolds', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.black-and-blue-basses', licenseFile: 'license',
+    channels: 1, transpose: -12, keys: [23, 64], select: { default: [2, 4] }, seconds: 2, releases: 2,
+  },
+  // Black And Green Guitars: Gretsch Anniversary (green) und Hofner Club (black), Twang mit Staccato aus den Einzelprogrammen. Die WAVs nur binär auschecken:
+  // das Repo erzwingt CRLF für alle Dateien (.git/info/attributes mit '* -text')
+  'chords-green': {
+    sfz: 'Programs/04-green_twang.sfz', extra: [['Programs/05-green_staccato.sfz', 'staccato']],
+    title: 'Black And Green Guitars: Gretsch Anniversary (green)', author: 'Karoryfer Lecolds (Aufnahme Brian Wood)', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.black-and-green-guitars', licenseFile: 'LICENSE',
+    channels: 1, keys: [40, 88], select: { default: [3, 2], staccato: [3, 2] }, seconds: { default: 2, staccato: 0.6 }, releases: 2,
+  },
+  'chords-black': {
+    sfz: 'Programs/07-black_twang.sfz', extra: [['Programs/08-black_staccato.sfz', 'staccato']],
+    title: 'Black And Green Guitars: Hofner Club (black)', author: 'Karoryfer Lecolds (Aufnahme Brian Wood)', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.black-and-green-guitars', licenseFile: 'LICENSE',
+    channels: 1, keys: [40, 88], select: { default: [3, 2], staccato: [3, 2] }, seconds: { default: 2, staccato: 0.6 }, releases: 2,
+  },
+  // Greg Sullivans E-Pianos (CC-BY 3.0, Namensnennung Pflicht): Wurlitzer EP200 und Yamaha CP80, je vier Anschlagstufen, ohne Round-Robins
+  'chords-wurli': {
+    sfz: 'Wurlitzer EP200/Wurlitzer EP200.sfz', title: 'Wurlitzer EP200 (Greg Sullivan)', author: 'Greg Sullivan (Aufnahme), kinwie (SFZ-Mapping)', license: 'CC-BY-3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/', url: 'https://github.com/sfzinstruments/GregSullivan.E-Pianos', licenseFile: 'LICENSE',
+    channels: 1, keys: [33, 96], select: { default: [4, 1] }, seconds: 4, releases: 0,
+  },
+  'chords-cp80': {
+    sfz: 'CP80/CP80.sfz', title: 'Yamaha CP80 (Greg Sullivan)', author: 'Greg Sullivan (Aufnahme), kinwie (SFZ-Mapping)', license: 'CC-BY-3.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/3.0/', url: 'https://github.com/sfzinstruments/GregSullivan.E-Pianos', licenseFile: 'LICENSE',
+    channels: 1, keys: [28, 103], select: { default: [4, 1] }, seconds: 4, releases: 0,
   },
   'drums-naked': {
     sfz: 'Wilkinson Audio/Naked Drums/Stereo/Naked Drums.sfz',
@@ -329,6 +367,11 @@ export function buildSfzPack(libDir, id, outDir, spec = SFZ_PACKS[id]) {
   if (!spec) throw new Error(`Pack ${id} steht nicht in SFZ_PACKS`);
   const sfzPath = resolve(libDir, spec.sfz);
   const { regions, ignored } = defaultRegions(parseSfz(expandSfz(sfzPath)), dirname(sfzPath));
+  // extra: weitere Programme der Library, deren Regionen als Zonen einer Artikulation dazukommen ([[sfz, art]], z. B. Ghost Notes als dead)
+  for (const [file, art] of spec.extra ?? []) {
+    const path = resolve(libDir, file);
+    for (const r of defaultRegions(parseSfz(expandSfz(path)), dirname(path)).regions) if (r.trigger !== 'release') regions.push({ ...r, forcedArt: art }); // ihre Releases hat das Hauptprogramm
+  }
   const usable = regions.filter((r) => !r.silent && !spec.skip?.test(r.path));
   const pick = (name) => spec.select[name] ?? spec.select.default, seconds = (name) => (typeof spec.seconds === 'number' ? spec.seconds : spec.seconds[name] ?? spec.seconds.default);
 
@@ -345,7 +388,7 @@ export function buildSfzPack(libDir, id, outDir, spec = SFZ_PACKS[id]) {
     for (const r of usable) {
       const keyLo = r.lokey + shift, keyHi = r.hikey + shift;
       if (keyHi < lo || keyLo > hi || (r.trigger === 'release' && !spec.releases)) continue;
-      const art = spec.art?.find(([pattern]) => pattern.test(r.path))?.[1] ?? null, k = `${keyLo} ${keyHi} ${r.center} ${r.trigger} ${art}`;
+      const art = r.forcedArt ?? spec.art?.find(([pattern]) => pattern.test(r.path))?.[1] ?? null, k = `${keyLo} ${keyHi} ${r.center} ${r.trigger} ${art}`;
       if (!byKey.has(k)) byKey.set(k, { name: art ?? r.trigger, keyLo, keyHi, rootKey: r.center + shift, tuneCents: Number(r.tune ?? 0), trigger: r.trigger, art, regions: [] });
       byKey.get(k).regions.push(r);
     }

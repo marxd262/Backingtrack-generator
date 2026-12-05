@@ -190,7 +190,7 @@ namespace {
 
 bool playsElectricPiano(const Track& track) {
     const Track::Voice& voice = track.voice("chords");
-    return voice.id == "epiano" || (voice.id == "sample" && voice.variant == "epiano");
+    return voice.id == "epiano" || (voice.id == "sample" && (voice.variant == "epiano" || voice.variant == "wurli" || voice.variant == "cp80"));
 }
 
 } // namespace

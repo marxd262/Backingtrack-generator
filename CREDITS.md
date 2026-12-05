@@ -66,6 +66,54 @@ Die Sample-Klänge des Backingtrack Generators stammen aus freien Sammlungen. Je
 - Verändert: Auswahl (170 Zonen aus 323 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
 - Lizenztext: `native/assets/samples/LICENSE-chords-emily.md`
 
+## Black And Blue Basses: Darkblack (SFZ)
+
+- Urheber: Karoryfer Lecolds
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+- Verändert: Auswahl (588 Zonen aus 1176 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-bass-darkblack.md`
+
+## Black And Blue Basses: Babyblue (SFZ)
+
+- Urheber: Karoryfer Lecolds
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.black-and-blue-basses
+- Verändert: Auswahl (328 Zonen aus 768 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-bass-babyblue.md`
+
+## Black And Green Guitars: Gretsch Anniversary (SFZ)
+
+- Urheber: Karoryfer Lecolds (Aufnahme Brian Wood)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+- Verändert: Auswahl (470 Zonen aus 880 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-chords-green.md`
+
+## Black And Green Guitars: Hofner Club (SFZ)
+
+- Urheber: Karoryfer Lecolds (Aufnahme Brian Wood)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.black-and-green-guitars
+- Verändert: Auswahl (470 Zonen aus 880 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-chords-black.md`
+
+## Wurlitzer EP200 Electric Piano v1.1 (Greg Sullivan)
+
+- Urheber: Greg Sullivan (Aufnahme, http://www.sullivang.net/), kinwie (SFZ-Mapping)
+- Lizenz: CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/
+- Quelle: https://github.com/sfzinstruments/GregSullivan.E-Pianos
+- Verändert: Auswahl (48 Zonen aus 48 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-chords-wurli.md`
+
+## Yamaha CP80 Electric Grand Piano v1.3 (Greg Sullivan)
+
+- Urheber: Greg Sullivan (Aufnahme, http://www.sullivang.net/), kinwie (SFZ-Mapping)
+- Lizenz: CC-BY 3.0, https://creativecommons.org/licenses/by/3.0/
+- Quelle: https://github.com/sfzinstruments/GregSullivan.E-Pianos
+- Verändert: Auswahl (77 Zonen aus 81 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-chords-cp80.md`
+
 ## Chromium (Web Audio): Kompressor, Normierung des Halls, Verzerrerkette, Vibrato und Chorus, Bausteine der Synth-Stimmen, Kette der Orgel
 
 - Urheber: Google Inc. (Copyright 2010: `reverb.cc`, `audio_utilities.cc`, `biquad.cc`, `delay.cc`; Copyright 2011: `dynamics_compressor.cc`; Copyright 2013: `up_sampler.cc`, `down_sampler.cc`) und The Chromium Authors (Copyright 2026: `periodic_wave_handler.cc`; Copyright 2022: `wave_shaper_handler.cc`, `audio_param_handler.cc`, `oscillator_handler.cc`, `oscillator_handler.h`, `audio_scheduled_source_handler.cc`, `audio_buffer_source_handler.cc`, `biquad_filter_handler.cc`, `delay_handler.cc`; Copyright 2020: `oscillator_kernel_sse2.cc`; Copyright 2016: `delay_sse2.cc`; Copyright 2014: `stereo_panner.cc`)

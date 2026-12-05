@@ -28,7 +28,9 @@
         "upright",
         "growly",
         "fashion",
-        "meat"
+        "meat",
+        "legacyfinger",
+        "legacypick"
       ]
     },
     "chords": {
@@ -58,7 +60,11 @@
         "twelve",
         "freepats",
         "freepatsjazz",
-        "emily"
+        "wurli",
+        "cp80",
+        "legacyguitar",
+        "legacyfunk",
+        "legacyjazz"
       ]
     },
     "pad": {
@@ -95,6 +101,10 @@
       "sample/organ": {
         "id": "organ",
         "variant": "jazz"
+      },
+      "sample/emily": {
+        "id": "sample",
+        "variant": "guitar"
       }
     }
   },
