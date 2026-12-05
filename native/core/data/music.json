@@ -2284,7 +2284,7 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "epiano"
+          "variant": "cp80"
         },
         "drums": {
           "id": "sample",
@@ -2544,7 +2544,7 @@
       "voices": {
         "bass": {
           "id": "sample",
-          "variant": "upright"
+          "variant": "meat"
         },
         "chords": {
           "id": "sample",

@@ -142,7 +142,7 @@ test('Stile schlagen Stimmen vor: Start mit den Stimmen von Funk, ein Stilwechse
   await voice(page, 'chords').selectOption('epiano/rhodes');
   await voice(page, 'lead').selectOption('sample/sax');
   await chooseStyle(page, 'country');
-  await expect(voice(page, 'bass')).toHaveValue('sample/upright');
+  await expect(voice(page, 'bass')).toHaveValue('sample/meat'); // Meatbass statt des alten Kontrabasses (Urteil des Nutzers, 2026-12-05)
   await expect(voice(page, 'chords')).toHaveValue('sample/steel'); // der Stil setzt seine Stimme wie seine Schlagworte
   await expect(voice(page, 'drums')).toHaveValue('sample/brushes');
   await expect(voice(page, 'lead')).toHaveValue('sample/sax'); // kein Vorschlag für Lead: die Wahl bleibt
