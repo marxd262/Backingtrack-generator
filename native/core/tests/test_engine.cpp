@@ -3608,7 +3608,7 @@ int main(int argc, char** argv) {
         const std::string strings = s.dump(), held = h.dump();
         h["voices"]["chords"] = SAMPLE_CHORDS;
         const std::string heldSample = h.dump();
-        const double heldBpm = 20, heldFrom = 21.4, heldAt = 21.4989, heldNext = 22.5016; // beats (t * 20 / 60, from buildEvents; checked below)
+        const double heldBpm = 20, heldFrom = 21.4, heldAt = 21.4994, heldNext = 22.5004; // beats (t * 20 / 60, from buildEvents, the next note rounded down; checked below)
         const auto make = [&](const std::string& song, const char* sound = DRY) {
             auto e = std::make_unique<btg::Engine>();
             e->setPackSource(source);

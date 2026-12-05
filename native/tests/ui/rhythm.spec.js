@@ -64,7 +64,8 @@ test('Taktartwechsel: Akkorde bleiben, Tempo wird umgerechnet (Achtelgeschwindig
   await meter(page, '6/8').click();
   await answered(page);
   await expect(tempo(page)).toHaveValue('67');
-  expect(await progression(page).allTextContents()).toEqual(before);
+  // die Akkorde bleiben; ein geteilter Takt (die gewürfelte Variante kann einen haben) verliert in 3/4 seinen zweiten (keine Hälfte, PROTOKOLL.md setMeter)
+  expect(await progression(page).allTextContents()).toEqual(before.map((chords) => chords.split(' ')[0]));
   // zurück zur vorigen Taktart ohne eigene Tempoänderung: das alte Tempo, keine Rundungsabweichung
   await meter(page, '4/4').click();
   await answered(page);

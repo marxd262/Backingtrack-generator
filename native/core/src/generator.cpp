@@ -870,7 +870,12 @@ std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode)
 
 double at(const Bar& b, int step, Rng& rng, double swing) {
     const double shift = stepShift(b, step, swing);
-    const double t = b.start + step * b.stepSec + shift + (rng.next() * 2 - 1) * 0.007 * b.jitterScale;
+    // a tone's own spread, by the tempo: slow songs breathe with up to 20 ms times the looseness's tightness (6 ms by default; real players spread
+    // about 5 to 15 ms), from 110 bpm on it stays at the web's 7 ms (2 ms by default): there more sounds messy (the user's listening, 2026-12-05);
+    // between 90 and 110 bpm it slides
+    const double bpm = 60.0 / (b.stepSec * b.sub);
+    const double spread = 0.007 + (0.02 - 0.007) * std::clamp((110.0 - bpm) / 20.0, 0.0, 1.0);
+    const double t = b.start + step * b.stepSec + shift + (rng.next() * 2 - 1) * spread * b.jitterScale;
     return r6(clamp(t, b.start, b.end - 0.001));
 }
 double humanVel(double base, Rng& rng) { return roundVel(base * (0.94 + rng.next() * 0.12)); }
