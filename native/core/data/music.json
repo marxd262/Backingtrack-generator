@@ -25,7 +25,10 @@
       "sample": [
         "finger",
         "pick",
-        "upright"
+        "upright",
+        "growly",
+        "fashion",
+        "meat"
       ]
     },
     "chords": {
@@ -54,7 +57,8 @@
         "nylon",
         "twelve",
         "freepats",
-        "freepatsjazz"
+        "freepatsjazz",
+        "emily"
       ]
     },
     "pad": {
@@ -2166,6 +2170,10 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
@@ -2217,6 +2225,10 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
@@ -2268,6 +2280,10 @@
           "id": "sample",
           "variant": "brushes"
         }
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
@@ -2314,6 +2330,10 @@
           "id": "sample",
           "variant": "jazz"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
@@ -2364,6 +2384,10 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
@@ -2415,6 +2439,10 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
@@ -2464,6 +2492,10 @@
           "id": "sample",
           "variant": "rimshot"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
@@ -2512,6 +2544,10 @@
           "id": "sample",
           "variant": "brushes"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
@@ -2562,6 +2598,10 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     }
   ],

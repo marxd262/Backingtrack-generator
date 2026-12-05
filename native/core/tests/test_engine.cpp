@@ -971,6 +971,8 @@ int main(int argc, char** argv) {
                 std::string held = chorded;
                 const std::string rhythm = R"("rhythm":["funky","syncopated"])";
                 held.replace(held.find(rhythm), rhythm.size(), R"("rhythm":[])");
+                const std::string driving = R"("drums":["driving","dry"])"; // not driving: a driving rock guitar strikes every eighth (generator.cpp Comping)
+                held.replace(held.find(driving), driving.size(), R"("drums":["dry"])");
                 double longest = -1.0;
                 for (const btg::Event& e : btg::buildEvents(held))
                     if (longest < 0 && e.type == btg::Event::Type::note && e.layer == "chords" && e.dur >= 2.0) longest = e.t * (100.0 / 60.0);
@@ -1506,7 +1508,7 @@ int main(int argc, char** argv) {
         CHECK(most < 1e-6);
     }
 
-    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of 4 in tunables.js), a fine value acts
+    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of finger's 3.2 in sound.json), a fine value acts
     // and is clamped, a voice the core does not have is silent and says so. Drums muted, no limiter: the bass alone, linear.
     const auto bassOnly = [&](const char* voices, const char* tuning) {
         btg::Engine engine;
@@ -1532,9 +1534,9 @@ int main(int argc, char** argv) {
     const auto synth = bassOnly(R"({"bass":{"id":"none","variant":"none"}})", "{}"); // a key no voice has (Task 22: synth/classic plays)
     CHECK(plain.first > 0.005);
     // Linear only to about 0.1 %: a tone's release ends at an absolute floor of 0.0001, as in the web (sampler.js FLOOR).
-    CHECK(std::fabs(upright.first / plain.first / 0.75 - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
-    CHECK(std::fabs(quieter.first / plain.first / 0.5 - 1) < 3e-3);
-    CHECK(std::fabs(clamped.first / plain.first / 2.0 - 1) < 3e-3);  // level is at most 8
+    CHECK(std::fabs(upright.first / plain.first / (3.0 / 3.2) - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
+    CHECK(std::fabs(quieter.first / plain.first / (2.0 / 3.2) - 1) < 3e-3);
+    CHECK(std::fabs(clamped.first / plain.first / (8.0 / 3.2) - 1) < 3e-3);  // level is at most 8
     CHECK(broken.first == plain.first);                          // a tuning that is not JSON counts as none
     CHECK(synth.first == 0.0 && synth.second.find(R"("bass":"silent")") != std::string::npos);
     CHECK(plain.second.find(R"({"drums":"ready","bass":"ready",)") == 0);
@@ -1581,8 +1583,8 @@ int main(int argc, char** argv) {
                     lead.peak[btg::Engine::lead]);
         CHECK(onlyOn(bass, btg::Engine::bass) && onlyOn(picked, btg::Engine::bass) && onlyOn(halved, btg::Engine::bass));
         CHECK(onlyOn(pad, btg::Engine::pad) && onlyOn(lead, btg::Engine::lead));
-        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.1);
-        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / 0.5 - 1) < 1e-3);
+        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.05); // the pick's pack of half the amplitude at level 5.85 against 3.2: 9 % apart
+        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / (2.0 / 3.2) - 1) < 1e-3); // level 2 against finger's 3.2
         CHECK(drums.out.peak == 0.0 && percussion.out.peak == 0.0);
         const Heard song = heard(finger, "{}", -1, true), withNote = heard(finger, "{}", btg::Engine::pad, true), mutedNote = heard(finger, "{}", btg::Engine::pad, true, true);
         double most = 0.0;
@@ -1782,8 +1784,9 @@ int main(int argc, char** argv) {
             btg::Engine engine;
             engine.setPackSource(source);
             engine.setSound(DRY);
+            engine.setTuning(R"({"bass/sample/finger":{"level":4},"bass/sample/pick":{"level":4}})"); // the same level: the packs' amplitudes differ
             engine.setTrack(track);
-            engine.setMuted(btg::Engine::drums, true);
+            for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::bass); // the bass alone: its voice is what differs
             engine.setLimiter(false);
             engine.prepare(rate);
             btg::Transport t;
@@ -1808,7 +1811,8 @@ int main(int argc, char** argv) {
             CHECK(rms[alternate ? 0 : 1] > 0.005);
             CHECK(engine.voiceStatus().find(R"("bass":"ready")") != std::string::npos);
         }
-        CHECK(std::fabs(rms[0] / rms[1] - 1) > 0.1);
+        std::printf("bass voice in every block: rms %.4f against %.4f with the finger alone\n", rms[0], rms[1]);
+        CHECK(std::fabs(rms[0] / rms[1] - 1) > 0.05); // how much quieter depends on which tones fall into which blocks; no change of voice: 0
     }
 
     // Review Focus 4: a jump or a loop wrap while a pad chord is held. The held tones end at once, 2.5 s later the output is
@@ -2281,6 +2285,8 @@ int main(int argc, char** argv) {
         std::string held = keys;
         const std::string rhythm = R"("rhythm":["funky","syncopated"])";
         held.replace(held.find(rhythm), rhythm.size(), R"("rhythm":[])");
+        const std::string driving = R"("drums":["driving","dry"])"; // not driving either: a driving rock guitar strikes every eighth (generator.cpp Comping)
+        held.replace(held.find(driving), driving.size(), R"("drums":["dry"])");
         double longest = -1.0, gapped = -1.0, nextStab = -1.0; // beats: the held stab, the one of 0.9 s and the next stab after it
         for (const btg::Event& e : btg::buildEvents(held)) {
             if (e.type != btg::Event::Type::note || e.layer != "chords") continue;
@@ -2290,13 +2296,10 @@ int main(int argc, char** argv) {
             if (gapped < 0 && e.dur > 0.8 && e.dur < 1.5) gapped = beat;
         }
         CHECK(longest > 0 && gapped > 0 && nextStab > gapped);
-        // the tones of one stab of `held` (a guitar strikes a barre shape, generator.cpp chordVoicing: five or six)
+        // the tones of the held stab of `held` (a guitar strikes the barre shape or a part of it: generator.cpp chordVoicing, Comping)
         int stabTones = 0;
-        {
-            std::map<double, int> at;
-            for (const btg::Event& e : btg::buildEvents(held))
-                if (e.type == btg::Event::Type::note && e.layer == "chords") stabTones = std::max(stabTones, ++at[e.t]);
-        }
+        for (const btg::Event& e : btg::buildEvents(held))
+            if (e.type == btg::Event::Type::note && e.layer == "chords" && std::fabs(e.t * (100.0 / 60.0) - longest) < 0.05) ++stabTones;
         const auto make = [&](const std::string& song, const char* voices) {
             auto e = std::make_unique<btg::Engine>();
             e->setPackSource(source);

@@ -57,6 +57,18 @@ export const SFZ_PACKS = {
     licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.fashionbass', licenseFile: 'LICENSE',
     channels: 1, keys: [26, 55], select: { default: [4, 2] }, seconds: 3, releases: 2,
   },
+  // Meatbass: Kontrabass von 1958 (Otto Rubner), Pizzicato aus pizz_basic.sfz, vier Anschlagstufen
+  'bass-meat': {
+    sfz: 'Programs/pizz_basic.sfz', title: 'Meatbass (Pizzicato)', author: 'Karoryfer Lecolds (D. Smolken)', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.meatbass', licenseFile: 'LICENSE',
+    channels: 1, keys: [24, 62], select: { default: [4, 2] }, seconds: 3, releases: 0,
+  },
+  // Emilyguitar: Epiphone Emily the Strange, direkt aufgenommen (DI), Flatwounds; emily_basic.sfz mit den Abdämpf-Samples beim Loslassen als Release
+  'chords-emily': {
+    sfz: 'emily_basic.sfz', title: 'Emilyguitar', author: 'Karoryfer Lecolds (D. Smolken)', license: 'CC0-1.0',
+    licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/', url: 'https://github.com/sfzinstruments/karoryfer.emilyguitar', licenseFile: 'LICENSE',
+    channels: 1, keys: [40, 88], select: { default: [4, 2] }, seconds: 3, releases: 2,
+  },
   'drums-naked': {
     sfz: 'Wilkinson Audio/Naked Drums/Stereo/Naked Drums.sfz',
     title: 'Naked Drums (SFZ)', author: 'Wilkinson Audio (Aufnahme), kinwie (SFZ-Mapping)', license: 'CC-BY-4.0',

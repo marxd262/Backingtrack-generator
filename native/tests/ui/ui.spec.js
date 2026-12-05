@@ -171,7 +171,7 @@ test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wieder
   await pop.getByRole('button', { name: 'D', exact: true }).click();
   await expect(sentence(page)).toContainText('D-Moll-Pentatonik');
   await expect(pop.getByRole('button', { name: 'D', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  for (const c of await shownChords(page)) expect(namesIn('D', 'minor')).toContain(triadOf(c)); // die Stile färben: der Dreiklang gehört zur Tonart
+  for (const c of (await shownChords(page)).flatMap((name) => name.split(' '))) expect(namesIn('D', 'minor')).toContain(triadOf(c)); // die Stile färben: der Dreiklang gehört zur Tonart; ein geteilter Takt nennt zwei
 
   await pop.getByRole('button', { name: 'Dur-Pentatonik' }).click();
   await expect(sentence(page)).toContainText('D-Dur-Pentatonik');

@@ -226,10 +226,15 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await next.click();
   await answered(page);
   await expect(voice(page, 'bass')).toHaveValue('sample/upright');
+  for (const value of ['sample/growly', 'sample/fashion', 'sample/meat']) { // the basses added after the upright; the last one ends the list
+    await next.click();
+    await answered(page);
+    await expect(voice(page, 'bass')).toHaveValue(value);
+  }
   await expect(next).toBeDisabled();
   await prev.click();
   await answered(page);
-  await expect(voice(page, 'bass')).toHaveValue('sample/pick');
+  await expect(voice(page, 'bass')).toHaveValue('sample/fashion');
 });
 
 test('Tasten ‹ › haben eine 44-px-Trefferfläche und überlappen das Display nicht; das Display ist mindestens 44 px hoch', async ({ page }) => {

@@ -43,7 +43,7 @@ test('Ein Feinwert der Bass-Stimme ändert den Pegel ihres Tons in der Engine; d
   expect(half.bass / full.bass, 'level 2 against level 4').toBeCloseTo(0.5, 2);
   // what the page draws from and what it exports
   const level = (await fromSession(page, 'derived')).tunables.find((t) => t.key === KEY).values.find((v) => v.name === 'level');
-  expect(level).toEqual({ name: 'level', min: 0.05, max: 8, step: 0.05, value: 4, now: 2, changed: true });
+  expect(level).toEqual({ name: 'level', min: 0.05, max: 8, step: 0.05, value: 3.2, now: 2, changed: true }); // the table's value: 3.2 since the levels of the real tracks
   const file = await page.evaluate(async () => {
     const { on, post } = await import('./session.js');
     const text = new Promise((resolve) => on('exportTunables', (m) => resolve(m.json)));
@@ -258,6 +258,7 @@ test('Wiedergabe: Los und Stopp; Stimme und Feinwert während des Spiels ändern
 });
 
 test('Ton anspielen: ein Knopf je Schicht mit Ton, er klingt auf seiner Schicht und ist danach wieder bedienbar; Schlagzeug und Percussion haben keinen', async ({ page }) => {
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'toggleMute', layer: 'lead' })); // der Stil startet ohne Melodie; ihr Ton klingt nur, wenn die Schicht an ist
   await visit(page);
   await expect(page.locator('[id^="note-"]')).toHaveCount(4);
   for (const layer of ['drums', 'percussion']) await expect(note(page, layer)).toHaveCount(0);
@@ -307,7 +308,7 @@ test('Ein bewegter Regler ändert den Pegel der Schicht messbar: der Ton von Bas
   // the voice's own randomness off (humanDb, humanCents: drawn per note), so that two notes differ by the level alone
   await fill(page, KEY, 'humanDb', 0);
   await fill(page, KEY, 'humanCents', 0);
-  await fill(page, KEY, 'level', 4); // the table's value
+  await fill(page, KEY, 'level', 4); // (the table's value is 3.2)
   const full = await heard(page, () => note(page, 'bass').click());
   await fill(page, KEY, 'level', 2);
   const half = await heard(page, () => note(page, 'bass').click());
@@ -315,9 +316,9 @@ test('Ein bewegter Regler ändert den Pegel der Schicht messbar: der Ton von Bas
   expect(full.bass, 'the note at level 4').toBeGreaterThan(0.01);
   expect(half.bass / full.bass, 'level 2 against level 4').toBeCloseTo(0.5, 2);
   const level = (await tunables(page)).find((g) => g.key === KEY).values.find((v) => v.name === 'level');
-  expect(level).toMatchObject({ value: 4, now: 2, changed: true });
+  expect(level).toMatchObject({ value: 3.2, now: 2, changed: true });
   await expect(slider(page, KEY, 'level')).toHaveValue('2');
-  await expect(page.locator('#tune-bass-sample-finger-level-note')).toHaveText('geändert, Tabelle 4');
+  await expect(page.locator('#tune-bass-sample-finger-level-note')).toHaveText('geändert, Tabelle 3.2');
 });
 
 test('Export: genau die geänderten Werte in der Form von sound.json: keiner, einer, mehrere, nach „Alle zurücksetzen“ keiner; die Zwischenablage gesperrt: der Text steht markiert im Feld', async ({ page }) => {
@@ -494,8 +495,8 @@ test('Beide Sprachen und Zugänglichkeit: Namen, Gruppen, Werttexte, Meldungen a
   // the name says which table the value belongs to ("level" is in about 15 tables)
   await expect(slider(page, KEY, 'level')).toHaveAccessibleName(`${KEY} level`);
   await fill(page, KEY, 'level', 2);
-  await expect(slider(page, KEY, 'level')).toHaveAttribute('aria-valuetext', '2 (geändert, Tabelle 4)');
-  await expect(slider(page, KEY, 'level')).toHaveAccessibleDescription('geändert, Tabelle 4');
+  await expect(slider(page, KEY, 'level')).toHaveAttribute('aria-valuetext', '2 (geändert, Tabelle 3.2)');
+  await expect(slider(page, KEY, 'level')).toHaveAccessibleDescription('geändert, Tabelle 3.2');
   await expect(page.locator('#tunables .tune[data-changed="true"]')).toHaveCount(1);
   await expect(page.locator('[id="tune-bass-sample-finger-level"]').locator('xpath=ancestor::div[contains(@class,"tune")]').locator('output')).toHaveAttribute('aria-live', 'off');
   // the plain words, in English
@@ -508,7 +509,7 @@ test('Beide Sprachen und Zugänglichkeit: Namen, Gruppen, Werttexte, Meldungen a
   await expect(note(page, 'bass')).toHaveAccessibleName('Play a note: Bass');
   await expect(page.locator('label[for="voice-bass"]')).toHaveText('Voice');
   await expect(page.getByRole('group', { name: 'Fine values' })).toBeVisible();
-  await expect(page.locator('#tune-bass-sample-finger-level-note')).toHaveText('changed, table 4');
+  await expect(page.locator('#tune-bass-sample-finger-level-note')).toHaveText('changed, table 3.2');
   await page.locator('#export').click();
   await settled(page);
   await expect(page.locator('#tools-message')).toHaveText(en['ui.profileCopyFailed']);

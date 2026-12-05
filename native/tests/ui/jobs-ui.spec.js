@@ -35,10 +35,10 @@ test('Lead-Modul: Auswahl Job mit Standard "off", alle sechs Aufgaben; Percussio
   await expect(module(page, 'percussion')).toContainText('Raum des Schlagzeugs');
 });
 
-test('die Percussion-Schicht startet aus, Lead an; sechs Spurnamen', async ({ page }) => {
+test('Percussion und Lead starten aus (ein Backingtrack trägt keine Melodie: die Besetzung des Stils); sechs Spurnamen', async ({ page }) => {
   await expect(page.locator('#lane-buttons [data-layer]')).toHaveCount(6);
   await expect(page.locator('#lane-buttons [data-layer="percussion"]')).toHaveAttribute('data-muted', 'true');
-  await expect(page.locator('#lane-buttons [data-layer="lead"]')).toHaveAttribute('data-muted', 'false');
+  await expect(page.locator('#lane-buttons [data-layer="lead"]')).toHaveAttribute('data-muted', 'true');
 });
 
 test('Aufgabe während der Wiedergabe wechseln: die Wiedergabe läuft weiter, kein neuer AudioContext', async ({ page }) => {

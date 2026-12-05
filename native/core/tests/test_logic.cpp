@@ -928,8 +928,8 @@ int main(int argc, char** argv) {
         if (!(swung > 0.6 && swung < 0.7)) { std::printf("FAIL: a shuffle's eighths lie at %.3f of the beat, not near 0.65\n", swung); ++styleWrong; }
         if (!(straight > 0.47 && straight < 0.53)) { std::printf("FAIL: straight eighths lie at %.3f of the beat, not near 0.5\n", straight); ++styleWrong; }
     }
-    // A guitar strikes a chord as a barre shape: five or six strings, the root on a low string (the funk track's Em, D, C: below D3);
-    // keys keep the close voicing (three tones from C3).
+    // A guitar's whole chord is a barre shape: five or six strings, the root on a low string (the funk track's Em, D, C: below D3); it strikes it
+    // on some strokes, on others a part (Comping, checked below); keys keep the close voicing (three tones from C3) on every stroke.
     {
         try {
             std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
@@ -941,10 +941,12 @@ int main(int argc, char** argv) {
                 std::map<double, std::vector<int>> byTime;
                 for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump())))
                     if (e.type == btg::Event::Type::note && e.layer == "chords" && e.strum && e.art != "chuck" && *e.beat == std::floor(*e.beat)) byTime[e.t].push_back(e.midi); // on the beat: downstrokes
-                size_t fewest = 99;
-                int highestLow = 0;
-                for (const auto& [t, midis] : byTime) { fewest = std::min(fewest, midis.size()); highestLow = std::max(highestLow, *std::min_element(midis.begin(), midis.end())); }
-                return std::pair<size_t, int>(byTime.empty() ? 0 : fewest, highestLow);
+                size_t fewest = 99, most = 0;
+                for (const auto& [t, midis] : byTime) { fewest = std::min(fewest, midis.size()); most = std::max(most, midis.size()); }
+                int highestLow = 0; // over the strokes of the whole chord (a guitar's: its most strings; keys: every stroke)
+                for (const auto& [t, midis] : byTime)
+                    if (midis.size() == (std::string(variant) == "guitar" ? most : midis.size())) highestLow = std::max(highestLow, *std::min_element(midis.begin(), midis.end()));
+                return std::pair<size_t, int>(byTime.empty() ? 0 : std::string(variant) == "guitar" ? most : fewest, highestLow);
             };
             const auto [guitarTones, guitarLow] = stabs("guitar");
             const auto [keysTones, keysLow] = stabs("epiano");
@@ -1016,6 +1018,36 @@ int main(int argc, char** argv) {
                 std::printf("bass thirds: %.1f %% of the tones (real tracks: 6 to 10 %%)\n", 100 * share);
                 if (share < 0.04 || share > 0.14) { std::printf("FAIL: the bass plays the third in %.1f %% of its tones, not 6 to 10 %%\n", 100 * share); ++styleWrong; }
             }
+            // colours: the real basses play other tones than root, fifth and third in 14 to 31 % of their tones (rock 23 %), the generator's had 9 %;
+            // metal (rock in a dark mood) plays the root and its octave, seldom the fifth (the real metal basses: 4 % fifths)
+            {
+                const auto shares = [&](const char* mood) {
+                    track["tags"]["mood"] = mood ? Json::array({ mood }) : Json::array();
+                    int other = 0, fifth = 0, all = 0;
+                    for (int seed = 1; seed <= 10; ++seed) {
+                        track["seed"] = seed;
+                        std::vector<std::tuple<double, int, std::string>> chords; // bar * 100 + beat, root, quality
+                        for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(track.dump()))) {
+                            if (e.type == btg::Event::Type::chord) chords.push_back({ e.bar * 100.0 + *e.beat, btg::detail::noteToPc(e.chordRoot), e.chordQuality });
+                            else if (e.type == btg::Event::Type::note && e.layer == "bass" && !chords.empty()) {
+                                const auto* now = &chords.front();
+                                for (const auto& c : chords) if (std::get<0>(c) <= e.bar * 100.0 + *e.beat + 1e-6) now = &c;
+                                const int d = ((e.midi % 12) - std::get<1>(*now) + 12) % 12;
+                                ++all;
+                                if (d == 7) ++fifth;
+                                else if (d != 0 && d != 3 && d != 4) ++other;
+                            }
+                        }
+                    }
+                    return std::pair<double, double>(all ? static_cast<double>(other) / all : 0.0, all ? static_cast<double>(fifth) / all : 0.0);
+                };
+                const auto [rockOther, rockFifth] = shares(nullptr);
+                const auto [metalOther, metalFifth] = shares("dark");
+                std::printf("bass colours: rock %.0f %% other tones, %.0f %% fifths; metal %.0f %% other, %.0f %% fifths (real: rock 23 %% and 15 %%, metal 14 %% and 4 %%)\n",
+                            100 * rockOther, 100 * rockFifth, 100 * metalOther, 100 * metalFifth);
+                if (rockOther < 0.15 || rockOther > 0.35 || metalFifth > 0.1) { std::printf("FAIL: the bass's colours\n"); ++styleWrong; }
+                track["tags"]["mood"] = Json::array();
+            }
         } catch (const std::exception& e) { std::printf("FAIL: the approach check threw: %s\n", e.what()); ++styleWrong; }
     }
     // In a session: choosing a style brings its progression (a blues in A minor: twelve bars) and a later style its own again; a change of all
@@ -1077,6 +1109,44 @@ int main(int argc, char** argv) {
                 ++styleWrong;
             }
         } catch (const std::exception& e) { std::printf("FAIL: the attack check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    // The band of a style (styles[i].layers): a backing track has no melody, blues, rock and metal no pad; the ballad keeps its pad. The start is funk's.
+    {
+        SequenceStorage storage;
+        btg::Session session(storage);
+        session.apply(R"({"action":"start","variant":3})");
+        const auto layers = [&] { return Json::parse(session.state()).at("track").at("layers"); };
+        const Json atStart = layers();
+        session.apply(R"({"action":"setStyle","style":"rock","from":"start"})");
+        const Json rock = layers();
+        session.apply(R"({"action":"setStyle","style":"dreamy","from":"start"})");
+        const Json dreamy = layers();
+        std::printf("band: start %s, rock %s, dreamy %s\n", atStart.dump().c_str(), rock.dump().c_str(), dreamy.dump().c_str());
+        if (atStart.at("lead") != false || atStart.at("pad") != true || rock.at("lead") != false || rock.at("pad") != false || rock.at("chords") != true
+            || dreamy.at("pad") != true || dreamy.at("lead") != false) {
+            std::printf("FAIL: the styles' bands\n");
+            ++styleWrong;
+        }
+    }
+    // How the guitar comps (Comping): the whole shape on at most a third of its strokes (the real rhythm guitars 13 to 16 %), else a part of it;
+    // driving rock strikes every eighth (the real rock guitars about 11 strokes a bar).
+    {
+        std::string wrong;
+        for (const char* style : { "funk", "rock", "hardrock", "blues" }) {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            session.apply(R"({"action":"start","variant":7})");
+            session.apply(std::string(R"({"action":"setStyle","from":"start","style":")") + style + "\"}");
+            std::map<double, int> strokes; // time -> strings
+            std::set<int> bars;
+            for (const btg::Event& e : btg::buildEvents(session.track()))
+                if (e.type == btg::Event::Type::note && e.layer == "chords" && e.strum && e.art != "chuck") { ++strokes[e.t]; bars.insert(e.bar); }
+            const double full = static_cast<double>(std::count_if(strokes.begin(), strokes.end(), [](const auto& s) { return s.second >= 4; })) / std::max<size_t>(1, strokes.size());
+            const double perBar = static_cast<double>(strokes.size()) / std::max<size_t>(1, bars.size());
+            std::printf("comping %s: %zu strokes, %.0f %% whole shapes, %.1f a bar\n", style, strokes.size(), 100 * full, perBar);
+            if (strokes.empty() || full > 0.35 || (std::string(style) == "rock" && perBar < 7)) wrong += std::string(" ") + style;
+        }
+        if (!wrong.empty()) { std::printf("FAIL: the guitar comps with whole shapes or too few strokes:%s\n", wrong.c_str()); ++styleWrong; }
     }
     // A half-bar chord: a bar's second chord from a beat on (bars[i].change). It has its chord event, and every tone the chords strike belongs
     // to the chord that sounds then; a change on the bar's first beat or past its end is no valid track.
@@ -1199,7 +1269,7 @@ int main(int argc, char** argv) {
             }
         } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
     }
-    std::printf("style: %d of 14 checks wrong\n", styleWrong);
+    std::printf("style: %d of 17 checks wrong\n", styleWrong);
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
     // (form_internal.h names each of them; the web: "1" is the second part, "8" + 8 is "88", Math.round("4") is 4, "abc"[0] is "a".)
     int formWrong = 0;

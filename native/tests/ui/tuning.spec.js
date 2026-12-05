@@ -277,8 +277,8 @@ test('Schichten: Stummtasten im Mischpult schalten live, die Spurnamen zeigen es
   await expect(layers).toHaveCount(6);
   await expect(mutes).toHaveCount(6);
   expect(await layers.allTextContents()).toEqual(['Schlagzeug', 'Bass', 'Akkorde', 'Pad', 'Lead', 'Percussion']);
-  // Percussion startet aus, alle anderen an
-  for (const [i, b] of (await layers.all()).entries()) await expect(b).toHaveAttribute('data-muted', String(i === 5));
+  // Lead und Percussion starten aus (die Besetzung des Stils), alle anderen an
+  for (const [i, b] of (await layers.all()).entries()) await expect(b).toHaveAttribute('data-muted', String(i >= 4));
   await playFast(page);
   await expect(position(page)).toHaveText('Takt 2 von 96', { timeout: BAR_TIMEOUT });
   await mutes.nth(0).click();
@@ -291,7 +291,7 @@ test('Schichten: Stummtasten im Mischpult schalten live, die Spurnamen zeigen es
   await expect(layers.nth(0)).toHaveAttribute('data-muted', 'false');
   await playGo(page).click();
 
-  for (const b of (await mutes.all()).slice(0, 5)) await b.click();
+  for (const b of (await mutes.all()).slice(0, 4)) await b.click(); // die vier, die an sind
   for (const b of await layers.all()) await expect(b).toHaveAttribute('data-muted', 'true');
   await playGo(page).click();
   await expect(playGo(page)).toHaveText('Stopp');

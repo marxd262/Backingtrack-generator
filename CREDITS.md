@@ -34,6 +34,38 @@ Die Sample-Klänge des Backingtrack Generators stammen aus freien Sammlungen. Je
 - Verändert: Auswahl von 11 Schlägen (86 Zonen), Mikrofone nach dem Standard-Mix des Mappings zu Direkt und Raum gemischt (Triggerkanal weggelassen), links und rechts getauscht, gekürzt mit Ausblendung, Crash um 3 dB angehoben, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (`scripts/import-sfz.mjs`)
 - Lizenztext: `native/assets/samples/LICENSE-drums-muldjord.md`
 
+## Growlybass (SFZ)
+
+- Urheber: Karoryfer Lecolds (D. Smolken)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.growlybass
+- Verändert: Auswahl (123 Zonen aus 388 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-bass-growly.md`
+
+## Fashionbass (SFZ)
+
+- Urheber: Karoryfer Lecolds (D. Smolken)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.fashionbass
+- Verändert: Auswahl (110 Zonen aus 426 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-bass-fashion.md`
+
+## Meatbass (SFZ)
+
+- Urheber: Karoryfer Lecolds (D. Smolken, gespielt und gemappt; Aufnahme Ludwik Zamenhof)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.meatbass
+- Verändert: Auswahl (104 Zonen aus 264 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-bass-meat.md`
+
+## Emilyguitar (SFZ)
+
+- Urheber: Karoryfer Lecolds (D. Smolken)
+- Lizenz: CC0 1.0 (gemeinfrei), https://creativecommons.org/publicdomain/zero/1.0/ (keine Namensnennung nötig, sie steht trotzdem hier)
+- Quelle: https://github.com/sfzinstruments/karoryfer.emilyguitar
+- Verändert: Auswahl (170 Zonen aus 323 Regionen), Mikrofone nach dem Standard-Mix des Mappings gemischt, gekürzt mit Ausblendung, ein Pegelfaktor für das ganze Pack, 16 Bit / 44,1 kHz, FLAC (scripts/import-sfz.mjs)
+- Lizenztext: `native/assets/samples/LICENSE-chords-emily.md`
+
 ## Chromium (Web Audio): Kompressor, Normierung des Halls, Verzerrerkette, Vibrato und Chorus, Bausteine der Synth-Stimmen, Kette der Orgel
 
 - Urheber: Google Inc. (Copyright 2010: `reverb.cc`, `audio_utilities.cc`, `biquad.cc`, `delay.cc`; Copyright 2011: `dynamics_compressor.cc`; Copyright 2013: `up_sampler.cc`, `down_sampler.cc`) und The Chromium Authors (Copyright 2026: `periodic_wave_handler.cc`; Copyright 2022: `wave_shaper_handler.cc`, `audio_param_handler.cc`, `oscillator_handler.cc`, `oscillator_handler.h`, `audio_scheduled_source_handler.cc`, `audio_buffer_source_handler.cc`, `biquad_filter_handler.cc`, `delay_handler.cc`; Copyright 2020: `oscillator_kernel_sse2.cc`; Copyright 2016: `delay_sse2.cc`; Copyright 2014: `stereo_panner.cc`)

@@ -23,13 +23,14 @@
 #include <vector>
 
 int main(int argc, char** argv) {
-    bool dry = false, soundOfTrack = false;
+    bool dry = false, soundOfTrack = false, honorLayers = false;
     double tail = 0.2;
     std::string tuningFile, soundFile;
     std::vector<char*> args;
     for (int i = 0; i < argc; ++i) {
         if (std::string(argv[i]) == "--dry") dry = true;
         else if (std::string(argv[i]) == "--sound-of-track") soundOfTrack = true;
+        else if (std::string(argv[i]) == "--layers") honorLayers = true;
         else if (std::string(argv[i]) == "--tuning" && i + 1 < argc) tuningFile = argv[++i];
         else if (std::string(argv[i]) == "--sound" && i + 1 < argc) soundFile = argv[++i];
         else if (std::string(argv[i]) == "--tail" && i + 1 < argc) tail = std::atof(argv[++i]);
@@ -38,7 +39,7 @@ int main(int argc, char** argv) {
     }
     argc = static_cast<int>(args.size());
     argv = args.data();
-    if (argc < 4) { std::printf("usage: btg_render <track.json> <packs folder> <out.wav> [sample rate] [--dry] [--sound <timbre.json> | --sound-of-track] [--tuning <file.json>] [--tail <seconds>]\n"); return 2; }
+    if (argc < 4) { std::printf("usage: btg_render <track.json> <packs folder> <out.wav> [sample rate] [--dry] [--sound <timbre.json> | --sound-of-track] [--tuning <file.json>] [--tail <seconds>] [--layers]\n"); return 2; }
     const double rate = argc > 4 ? std::atof(argv[4]) : 48000.0;
     try {
         std::ifstream file(argv[1], std::ios::binary);
@@ -62,6 +63,12 @@ int main(int argc, char** argv) {
             engine.setSound(std::string((std::istreambuf_iterator<char>(sound)), std::istreambuf_iterator<char>()));
         }
         engine.setTrack(track);
+        if (honorLayers) { // the layers the track switches off stay silent, as the app mutes them (the session's state().track.layers)
+            const btg::detail::Json given = btg::detail::Json::parse(track);
+            const char* const ids[] = { "drums", "bass", "chords", "pad", "lead", "percussion" }; // order of btg::Engine::Layer
+            for (int l = 0; l < btg::Engine::layerCount; ++l)
+                if (given.contains("layers") && given.at("layers").value(ids[l], true) == false) engine.setMuted(static_cast<btg::Engine::Layer>(l), true);
+        }
         std::printf("voices: %s\n", engine.voiceStatus().c_str());
         engine.setLimiter(!dry);
         engine.prepare(rate);

@@ -257,6 +257,7 @@ void applyStyle(Json& s, const std::string& id) {
     for (auto it = p.at("voices").begin(); it != p.at("voices").end(); ++it) voices[it.key()] = it.value();
     t["voices"] = detail::completeVoices(voices);
     t["timbre"] = Json::object();
+    if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
 }
 
@@ -342,6 +343,7 @@ Json startState(double variant) {
     const Json& funk = preset("funk");
     Json layers = Json::object();
     for (auto it = music().at("layers").begin(); it != music().at("layers").end(); ++it) layers[it.key()] = it.value().at("defaultOn"); // layerDefaults()
+    if (funk.contains("layers")) for (auto it = funk.at("layers").begin(); it != funk.at("layers").end(); ++it) layers[it.key()] = it.value(); // funk's band
     Json track = Json::object({ { "key", Json::object({ { "root", "A" }, { "mode", "minor" } }) }, { "bpm", funk.at("bpm") }, { "bars", Json::array() }, { "tags", funk.at("tags") },
                                 { "voices", detail::completeVoices(funk.at("voices")) }, { "timbre", Json::object() }, { "layers", layers }, { "jobs", detail::completeJobs(Json()) },
                                 { "seed", num(variant) }, { "variety", true }, { "length", 96 }, { "meter", Json::array({ 4, 4 }) } });

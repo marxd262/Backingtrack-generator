@@ -456,8 +456,28 @@ std::optional<int> bassThird(const std::string& quality) {
     return quality.rfind("min", 0) == 0 || quality == "dim" || quality == "dim7" || quality == "m7b5" ? 3 : 4;
 }
 
+// The bass's colours by the articulation's profile: `other`, the share of its roots, fifths and octaves between the beats it plays as another
+// tone of the chord (the real basses: 14 to 31 % of their tones are no root, fifth or third; the generator's had 9 %); `fifths`, the share of its
+// fifths it keeps (metal, rock in a dark mood: the root or its octave instead; the real metal basses play 4 % fifths).
+struct BassColours { double other = 0.0, fifths = 1.0; };
+BassColours bassColours(const Track& track) {
+    static const std::map<std::string, double> OTHER { { "funk", 0.3 }, { "shuffle", 0.25 }, { "slowBlues", 0.25 }, { "country", 0.25 }, { "latin", 0.2 },
+                                                       { "reggae", 0.2 }, { "rock", 0.2 }, { "ballad", 0.1 } };
+    const std::string profile = profileOf(track);
+    const auto found = OTHER.find(profile);
+    if (profile == "rock" && track.tag("mood", "dark")) return { 0.12, 0.15 };
+    return { found != OTHER.end() ? found->second : 0.2, 1.0 };
+}
+// the colour tones of a chord above its root: minor b7 and 4, dominant b7 and 6, major 6 and 9, power and sus b7 and 4
+std::array<int, 2> colourTones(const std::string& quality) {
+    if (quality == "dom7" || quality == "dom9") return { 10, 9 };
+    if (quality.rfind("min", 0) == 0 || quality == "m7b5" || quality == "dim" || quality == "dim7" || quality == "power" || quality.rfind("sus", 0) == 0) return { 10, 5 };
+    return { 9, 2 };
+}
+
 // `thirds`: the share of a pattern's fifths the bass plays as the chord's third (the real basses: the third in 6 to 10 % of their tones)
-void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& pattern, Rng& rng, const Params& params, const Groove& g, double approach, double thirds) {
+void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& pattern, Rng& rng, const Params& params, const Groove& g, double approach, double thirds,
+              const BassColours& colours) {
     const int BASS_MIN = 28, BASS_MAX = 52;
     const int lowest = BASS_MIN + static_cast<int>(jsRound((1 - params.bassLow) * 8));
     const auto inRange = [&](const std::string& name) { return lowest + (((noteToPc(name) - lowest) % 12) + 12) % 12; };
@@ -467,14 +487,20 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
     const bool up = rng.next() < 0.3 || nextRoot - 1 < BASS_MIN;
     const bool hasApproach = std::any_of(pattern.begin(), pattern.end(), [](const BassStep& s) { return s.degree == "ap"; });
     const bool approaching = !hasApproach || nextRoot == inRange(last.root) || rng.next() < approach;
+    Rng own = rng.fork("bassColours:" + std::to_string(b.index)); // the colours' own draws: the song's other choices stay as they were
     const auto degree = [&](const std::string& d, int step) {
         const Chord& c = chordAt(b, step);
         const int root = inRange(c.root);
         const auto& [fifth, seventh] = CHORD_BASS.at(c.quality);
         const std::optional<int> third = bassThird(c.quality);
+        if ((d == "r" || d == "5" || d == "o") && step % b.sub != 0 && step != b.changeStep && colours.other > 0 && own.next() < colours.other) {
+            const int m = root + colourTones(c.quality)[own.next() < 0.5 ? 0 : 1];
+            return m > BASS_MAX ? m - 12 : m;
+        }
         if (d == "5" && third && thirds > 0 && rng.next() < thirds) { const int t = root + *third; return t > BASS_MAX ? t - 12 : t; }
         const int m = d == "r" ? root : d == "5" || (d == "ap" && !approaching) ? root + fifth : d == "o" ? root + 12 : d == "b7" ? root + seventh
                                       : nextRoot == root ? root + 10 : up ? nextRoot + 1 : nextRoot - 1; // ap: approach to the next root
+        if (m == root + fifth && colours.fifths < 1 && own.next() >= colours.fifths) return own.next() < 0.5 && root + 12 <= BASS_MAX ? root + 12 : root; // metal: root or octave
         return m > BASS_MAX ? m - 12 : m;
     };
     int apStep = b.steps;
@@ -514,6 +540,21 @@ struct ChordPattern { // one of the two is set
     const std::vector<int>* stabs = nullptr;
     bool mix = false; // with arp: the one of each bar strummed, the rest picked
 };
+
+// How a guitar comps (sample guitars only; keys strike their voicing). The real rhythm guitars strike the whole shape seldom (13 to 16 % of
+// their strokes in the realism study, the generator 32 to 45 %): on the one and where a half-bar chord starts mostly, else a part of it.
+// part: "high" two or three high strings (funk, country, reggae, ballad), "low" root and fifth (rock), "boogie" root and fifth on the beat,
+// root and sixth between (shuffle, slow blues), "chug" the root alone (power chords: metal). drive: straight eighths (rock with the tag driving).
+struct Comping { bool on = false; double full = 1.0; std::string part = "high"; bool drive = false; };
+Comping compingOf(const Track& track) {
+    if (!guitarChords(track)) return {};
+    const std::string profile = profileOf(track);
+    const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
+    if (profile == "funk") return { true, 0.15, "high", false };
+    if (profile == "rock") return { true, 0.2, power ? "chug" : "low", track.tag("drums", "driving") };
+    if (profile == "shuffle" || profile == "slowBlues") return { true, 0.2, "boogie", false };
+    return { true, 0.4, "high", false };
+}
 
 // `attack`: the part's way (strum, pick, mix); empty: as the style has it (the tag arpeggio picks)
 ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, const std::string& attack) {
@@ -573,12 +614,29 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     }
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
     const double len = (params.drive < 0.35 ? 4 : 1.5) * b.stepSec * (b.sub / 4.0);
+    const Comping comp = compingOf(track);
+    // the comping's own draws, so that the song's other choices stay as they were (where the chords play, the next section's pattern)
+    Rng own = rng.fork("comping:" + std::to_string(b.index));
+    // the strings a guitar's stroke takes (Comping); a stroke of a part a little softer
+    const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
+        if (!comp.on || shape.size() < 3 || own.next() < (s == 0 || s == b.changeStep ? 0.85 : comp.full)) return shape;
+        vel = roundVel(vel * 0.85);
+        const int root = shape.front();
+        if (comp.part == "chug") return { root };
+        if (comp.part == "low") return { root, root + 7 };
+        if (comp.part == "boogie") return { root, root + (s % b.sub ? 9 : 7) };
+        // high: the three highest strings, or the two below the highest (two on the highest two read as one high tone and sound thin)
+        return own.next() < 0.5 ? std::vector<int>(shape.end() - 3, shape.end()) : std::vector<int>(shape.end() - 3, shape.end() - 1);
+    };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
-        if (!has(*v.stabs, p) && !(has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation)) continue;
-        const double t = at(b, s, rng, params.swing);
-        const double vel = humanVel(0.8, rng);
-        const std::vector<int>& tones = tonesAt(s);
+        const bool stab = has(*v.stabs, p) || (has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation);
+        const bool driven = !stab && comp.drive && b.sub == 4 && s % 2 == 0; // driving rock: every eighth
+        if (!stab && !driven) continue;
+        Rng& draws = stab ? rng : own; // a driven eighth draws from the comping's own
+        const double t = at(b, s, draws, params.swing);
+        double vel = humanVel(driven ? 0.6 : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
+        const std::vector<int> tones = strike(s, tonesAt(s), vel);
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
             Event e = tone(s, t, tones[i], vel, s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len); // ends where a half-bar chord starts
@@ -970,12 +1028,13 @@ Song buildSong(const std::string& trackJson) {
     const double approach = bassApproach(profileOf(track));
     // a third for a third of the fifths; metal (rock in a dark mood) seldom (the real metal basses: 2 % thirds)
     const double thirds = profileOf(track) == "rock" && track.tag("mood", "dark") ? 0.1 : 0.35;
+    const BassColours colours = bassColours(track);
     run("bass",
         [&](const Params& p, Rng& rng, const Section&) {
             const int step = levelOf(p.bassMovement, g.bassThresholds);
             return rng.pick(pool(g.bassTiers[step], g.bassExtra[step], p));
         },
-        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach, thirds); });
+        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach, thirds, colours); });
     run("chords",
         [&](const Params& p, Rng& rng, const Section& sec) { return chordsSection(p, rng, g, sec.hasResolved ? sec.resolved.attack : std::string()); },
         [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track); });

@@ -137,7 +137,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 4
+        "value": 3.2
       },
       "decay": {
         "min": 0.2,
@@ -181,7 +181,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 4.65
+        "value": 5.85
       },
       "decay": {
         "min": 0.2,
@@ -225,7 +225,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 1.5
+        "value": 1.05
       },
       "decay": {
         "min": 0.2,
@@ -361,7 +361,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 1.95
+        "value": 1.4
       }
     },
     "pad/sample/warm": {
@@ -378,6 +378,138 @@
         "max": 8,
         "step": 0.05,
         "value": 3
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/growly": {
+      "level": {
+        "min": 0.05,
+        "max": 12,
+        "step": 0.05,
+        "value": 5.55
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/fashion": {
+      "level": {
+        "min": 0.05,
+        "max": 12,
+        "step": 0.05,
+        "value": 7
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/meat": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 5.1
       },
       "decay": {
         "min": 0.2,
@@ -838,6 +970,68 @@
         "max": 8,
         "step": 0.05,
         "value": 0.6
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "strum": {
+        "min": 0,
+        "max": 0.05,
+        "step": 0.002,
+        "value": 0.006
+      },
+      "strumUp": {
+        "min": 0,
+        "max": 2,
+        "step": 1,
+        "value": 2
+      },
+      "strumTilt": {
+        "min": 0,
+        "max": 0.6,
+        "step": 0.05,
+        "value": 0.25
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.6
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 3500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 1
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 2.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.8
+      }
+    },
+    "chords/sample/emily": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 1.5
       },
       "decay": {
         "min": 0.2,
@@ -2333,6 +2527,9 @@
     "bass/sample/finger": "bass-finger",
     "bass/sample/pick": "bass-pick",
     "bass/sample/upright": "bass-upright",
+    "bass/sample/growly": "bass-growly",
+    "bass/sample/fashion": "bass-fashion",
+    "bass/sample/meat": "bass-meat",
     "chords/sample/guitar": "chords-guitar",
     "chords/sample/epiano": "chords-epiano",
     "chords/sample/muted": "chords-muted",
@@ -2343,6 +2540,7 @@
     "chords/sample/twelve": "chords-twelve",
     "chords/sample/freepats": "chords-freepats",
     "chords/sample/freepatsjazz": "chords-freepatsjazz",
+    "chords/sample/emily": "chords-emily",
     "pad/sample/strings": "pad-strings",
     "pad/sample/warm": "pad-warm",
     "lead/sample/flute": "lead-flute",

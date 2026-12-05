@@ -71,6 +71,7 @@ export function initProgressionEditor({ current }) {
     }
     while (row.children.length > progression.length) row.lastChild.remove();
     const now = current() ? index : -1;
+    let lost = false; // der fokussierte Chip wird gesperrt (der letzte, ein geteilter wurde eben zusammengelegt): der Fokus geht zur Akkordart
     progression.forEach(({ name, degree, role }, i) => {
       const b = row.children[i];
       const split = Boolean(track.bars[i]?.change); // "Am G": der Klick nimmt G weg
@@ -79,10 +80,14 @@ export function initProgressionEditor({ current }) {
       setAttr(b, 'data-degree', degree); // Stufe darunter (CSS ::after, nicht im Namen)
       setAttr(b, 'aria-label', t('ui.removeChord', { chord: split ? name.split(' ').at(-1) : name }));
       const off = progression.length === 1 && !split;
-      if (b.disabled !== off) b.disabled = off;
+      if (b.disabled !== off) {
+        if (off && b === document.activeElement) lost = true;
+        b.disabled = off;
+      }
       if (i === now) setAttr(b, 'aria-current', 'true');
       else b.removeAttribute('aria-current');
     });
+    if (lost) qualityChips.find((c) => !c.disabled)?.focus();
     // die Folge ohne den entfernten Akkord ist da (position() kommt nach der Antwort): nur noch ein (gesperrter) Akkord, Fokus auf den ersten
     // aktiven Chip der Akkordart; sonst bleibt er an derselben Stelle (nächster Akkord), war der entfernte Knopf der letzte, auf dem neuen letzten
     if (removed && progression.length === removed.length && track.bars.length === removed.length) {
