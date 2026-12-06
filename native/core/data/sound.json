@@ -3030,5 +3030,1364 @@
       "synth": [],
       "sample": []
     }
+  },
+  "amps": {
+    "voices": {
+      "chords": [
+        "chords/string/electric",
+        "chords/epiano/rhodes",
+        "chords/sample/guitar",
+        "chords/sample/epiano",
+        "chords/sample/muted",
+        "chords/sample/jazz",
+        "chords/sample/funk",
+        "chords/sample/steel",
+        "chords/sample/nylon",
+        "chords/sample/twelve",
+        "chords/sample/freepats",
+        "chords/sample/freepatsjazz",
+        "chords/sample/wurli",
+        "chords/sample/cp80",
+        "chords/sample/legacyguitar",
+        "chords/sample/legacyfunk",
+        "chords/sample/legacyjazz"
+      ],
+      "lead": [
+        "lead/sample/guitar"
+      ],
+      "bass": [
+        "bass/string/finger",
+        "bass/sample/finger",
+        "bass/sample/pick",
+        "bass/sample/upright",
+        "bass/sample/growly",
+        "bass/sample/fashion",
+        "bass/sample/meat",
+        "bass/sample/legacyfinger",
+        "bass/sample/legacypick"
+      ]
+    },
+    "presets": [
+      {
+        "id": "clean",
+        "kind": "guitar",
+        "gain": -6.75,
+        "level": -7.24,
+        "gainLevels": [
+          [
+            -24,
+            -1.77
+          ],
+          [
+            -12,
+            -1.84
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            6.27
+          ],
+          [
+            24,
+            14.26
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 21.81,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 3394.113,
+              "gain": -25.5
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 100.889,
+              "q": 0.325
+            },
+            {
+              "type": "lp",
+              "hz": 5823.933,
+              "q": 5.265
+            },
+            {
+              "type": "peak",
+              "hz": 450.924,
+              "gain": -18.733,
+              "q": 0.45
+            },
+            {
+              "type": "peak",
+              "hz": 4257.917,
+              "gain": -8.76,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 5997.197,
+              "gain": -6.333,
+              "q": 6.556
+            },
+            {
+              "type": "peak",
+              "hz": 41.998,
+              "gain": -21.113,
+              "q": 2.755
+            },
+            {
+              "type": "peak",
+              "hz": 1276.032,
+              "gain": -5.91,
+              "q": 7.426
+            },
+            {
+              "type": "peak",
+              "hz": 16661.823,
+              "gain": -14.901,
+              "q": 1.091
+            },
+            {
+              "type": "peak",
+              "hz": 4989.048,
+              "gain": 3.164,
+              "q": 4.838
+            },
+            {
+              "type": "peak",
+              "hz": 6522.763,
+              "gain": 0.776,
+              "q": 2.815
+            }
+          ],
+          "drive": 21.75,
+          "bias": 0.206,
+          "knee": 1.2,
+          "out": 25.062,
+          "sagThreshold": -26.25,
+          "sagRatio": 1.834,
+          "sagAttack": 0.01477,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "cleanjc",
+        "kind": "guitar",
+        "gain": -9,
+        "level": -2.29,
+        "gainLevels": [
+          [
+            -24,
+            -1
+          ],
+          [
+            -12,
+            -1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            5.08
+          ],
+          [
+            24,
+            14.47
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1697.056,
+              "gain": -21.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 205.361,
+              "q": 0.3
+            },
+            {
+              "type": "lp",
+              "hz": 5614.896,
+              "q": 1.462
+            },
+            {
+              "type": "peak",
+              "hz": 515.561,
+              "gain": -18.695,
+              "q": 0.303
+            },
+            {
+              "type": "peak",
+              "hz": 6623.871,
+              "gain": -11.403,
+              "q": 6.7
+            },
+            {
+              "type": "peak",
+              "hz": 805.942,
+              "gain": -6.126,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 1195.637,
+              "gain": -4.869,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 4198.015,
+              "gain": -6.426,
+              "q": 4.649
+            },
+            {
+              "type": "peak",
+              "hz": 15912.274,
+              "gain": -18.446,
+              "q": 1.937
+            },
+            {
+              "type": "peak",
+              "hz": 3441.335,
+              "gain": 4.96,
+              "q": 0.749
+            },
+            {
+              "type": "peak",
+              "hz": 2326.202,
+              "gain": -4.645,
+              "q": 7.604
+            }
+          ],
+          "drive": 27,
+          "bias": 0.169,
+          "knee": 21.075,
+          "out": 26.224,
+          "sagThreshold": -24,
+          "sagRatio": 3.668,
+          "sagAttack": 0.04757,
+          "sagRelease": 0.2873
+        }
+      },
+      {
+        "id": "warm",
+        "kind": "guitar",
+        "gain": 0,
+        "level": -0.03,
+        "gainLevels": [
+          [
+            -24,
+            -10.32
+          ],
+          [
+            -12,
+            -8.04
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            10.65
+          ],
+          [
+            24,
+            21.89
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 3394.113,
+              "gain": -9
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 102.82,
+              "q": 2.326
+            },
+            {
+              "type": "lp",
+              "hz": 5991.883,
+              "q": 4.312
+            },
+            {
+              "type": "peak",
+              "hz": 7347.69,
+              "gain": -11.47,
+              "q": 1.937
+            },
+            {
+              "type": "peak",
+              "hz": 2552.6,
+              "gain": 7.073,
+              "q": 1.352
+            },
+            {
+              "type": "peak",
+              "hz": 12653.255,
+              "gain": 11.777,
+              "q": 2.273
+            },
+            {
+              "type": "peak",
+              "hz": 846.194,
+              "gain": 3.577,
+              "q": 3.442
+            },
+            {
+              "type": "peak",
+              "hz": 4739.764,
+              "gain": 4.218,
+              "q": 2.886
+            },
+            {
+              "type": "peak",
+              "hz": 4346.382,
+              "gain": -2.855,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 5434.249,
+              "gain": -3.183,
+              "q": 5.665
+            },
+            {
+              "type": "peak",
+              "hz": 6146.713,
+              "gain": -3.55,
+              "q": 6.552
+            }
+          ],
+          "drive": 30.75,
+          "bias": 0.188,
+          "knee": 7.451,
+          "out": 8.788,
+          "sagThreshold": -24.75,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01477,
+          "sagRelease": 0.1945
+        }
+      },
+      {
+        "id": "chime",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 0.33,
+        "gainLevels": [
+          [
+            -24,
+            -13.5
+          ],
+          [
+            -12,
+            -8.79
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            10.88
+          ],
+          [
+            24,
+            22.32
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 46.266,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 2400,
+              "gain": -9.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 77.271,
+              "q": 0.622
+            },
+            {
+              "type": "lp",
+              "hz": 2939.693,
+              "q": 0.629
+            },
+            {
+              "type": "peak",
+              "hz": 4678.649,
+              "gain": 21.398,
+              "q": 1.361
+            },
+            {
+              "type": "peak",
+              "hz": 1427.914,
+              "gain": -10.088,
+              "q": 2.581
+            },
+            {
+              "type": "peak",
+              "hz": 14073.986,
+              "gain": -19.704,
+              "q": 0.764
+            },
+            {
+              "type": "peak",
+              "hz": 10944.87,
+              "gain": 9.599,
+              "q": 3.854
+            },
+            {
+              "type": "peak",
+              "hz": 236.16,
+              "gain": 5.955,
+              "q": 1.996
+            },
+            {
+              "type": "peak",
+              "hz": 3355.981,
+              "gain": 6.511,
+              "q": 6.898
+            },
+            {
+              "type": "peak",
+              "hz": 2570.357,
+              "gain": 5.723,
+              "q": 2.83
+            },
+            {
+              "type": "peak",
+              "hz": 1680.264,
+              "gain": 5.002,
+              "q": 2.267
+            }
+          ],
+          "drive": 35.25,
+          "bias": 0.112,
+          "knee": 3.416,
+          "out": 11.691,
+          "sagThreshold": -24.75,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01915,
+          "sagRelease": 0.15
+        }
+      },
+      {
+        "id": "crunch",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 1.02,
+        "gainLevels": [
+          [
+            -24,
+            -13.51
+          ],
+          [
+            -12,
+            -8.98
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            11.01
+          ],
+          [
+            24,
+            22.43
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 4036.303,
+              "gain": -6
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 83.923,
+              "q": 1.374
+            },
+            {
+              "type": "lp",
+              "hz": 4753.615,
+              "q": 2.475
+            },
+            {
+              "type": "peak",
+              "hz": 6637.026,
+              "gain": -7.746,
+              "q": 3.751
+            },
+            {
+              "type": "peak",
+              "hz": 3771.507,
+              "gain": -7.953,
+              "q": 7.346
+            },
+            {
+              "type": "peak",
+              "hz": 1396.566,
+              "gain": -3.868,
+              "q": 1.33
+            },
+            {
+              "type": "peak",
+              "hz": 144.822,
+              "gain": -5.355,
+              "q": 1.616
+            },
+            {
+              "type": "peak",
+              "hz": 2996.64,
+              "gain": 3.486,
+              "q": 3.477
+            },
+            {
+              "type": "peak",
+              "hz": 2499.478,
+              "gain": -4.593,
+              "q": 1.991
+            },
+            {
+              "type": "peak",
+              "hz": 2150.334,
+              "gain": 5.019,
+              "q": 6.177
+            },
+            {
+              "type": "peak",
+              "hz": 4530.768,
+              "gain": -3.018,
+              "q": 3.812
+            }
+          ],
+          "drive": 35.25,
+          "bias": 0.281,
+          "knee": 2.98,
+          "out": 14.506,
+          "sagThreshold": -26.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.03221,
+          "sagRelease": 0.2215
+        }
+      },
+      {
+        "id": "drive",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 3.48,
+        "gainLevels": [
+          [
+            -24,
+            -19.08
+          ],
+          [
+            -12,
+            -10.54
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            11.54
+          ],
+          [
+            24,
+            23.33
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 42.426,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 2200.81,
+              "gain": -3
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 128.554,
+              "q": 1.436
+            },
+            {
+              "type": "lp",
+              "hz": 3750.877,
+              "q": 2.85
+            },
+            {
+              "type": "peak",
+              "hz": 14470.726,
+              "gain": -24,
+              "q": 1.352
+            },
+            {
+              "type": "peak",
+              "hz": 1252.484,
+              "gain": -8.992,
+              "q": 0.94
+            },
+            {
+              "type": "peak",
+              "hz": 562.723,
+              "gain": -8.974,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 10666.933,
+              "gain": 6.418,
+              "q": 3.206
+            },
+            {
+              "type": "peak",
+              "hz": 465.273,
+              "gain": -5.226,
+              "q": 3.802
+            },
+            {
+              "type": "peak",
+              "hz": 2891.781,
+              "gain": -4.419,
+              "q": 2.667
+            },
+            {
+              "type": "peak",
+              "hz": 3780.761,
+              "gain": -4.38,
+              "q": 4.09
+            },
+            {
+              "type": "peak",
+              "hz": 3948.15,
+              "gain": -2.61,
+              "q": 1.121
+            }
+          ],
+          "drive": 45.75,
+          "bias": 0.431,
+          "knee": 12.531,
+          "out": 21.599,
+          "sagThreshold": -28.5,
+          "sagRatio": 3.668,
+          "sagAttack": 0.03221,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "highgain",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 6.16,
+        "gainLevels": [
+          [
+            -24,
+            -16.63
+          ],
+          [
+            -12,
+            -9.56
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            11.05
+          ],
+          [
+            24,
+            22.54
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 65.43,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1427.049,
+              "gain": -12
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 116.615,
+              "q": 2.39
+            },
+            {
+              "type": "lp",
+              "hz": 5240.302,
+              "q": 4.964
+            },
+            {
+              "type": "peak",
+              "hz": 4862.922,
+              "gain": -9.451,
+              "q": 5.726
+            },
+            {
+              "type": "peak",
+              "hz": 2869.592,
+              "gain": 7.179,
+              "q": 2.239
+            },
+            {
+              "type": "peak",
+              "hz": 14356.485,
+              "gain": 13.596,
+              "q": 0.334
+            },
+            {
+              "type": "peak",
+              "hz": 12348.354,
+              "gain": -22.348,
+              "q": 2.339
+            },
+            {
+              "type": "peak",
+              "hz": 5142.875,
+              "gain": -9.339,
+              "q": 3.7
+            },
+            {
+              "type": "peak",
+              "hz": 11400.399,
+              "gain": -8.827,
+              "q": 1.806
+            },
+            {
+              "type": "peak",
+              "hz": 7136.572,
+              "gain": -9.937,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 551.81,
+              "gain": -4.732,
+              "q": 2.118
+            }
+          ],
+          "drive": 46.5,
+          "bias": 0.356,
+          "knee": 1.2,
+          "out": 14.142,
+          "sagThreshold": -25.5,
+          "sagRatio": 3.668,
+          "sagAttack": 0.00878,
+          "sagRelease": 0.1317
+        }
+      },
+      {
+        "id": "metal",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 3.4,
+        "gainLevels": [
+          [
+            -24,
+            -18.79
+          ],
+          [
+            -12,
+            -10.39
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            11.5
+          ],
+          [
+            24,
+            23.31
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 100.908,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1308.609,
+              "gain": -5.25
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 82.014,
+              "q": 0.919
+            },
+            {
+              "type": "lp",
+              "hz": 3171.226,
+              "q": 3.597
+            },
+            {
+              "type": "peak",
+              "hz": 1280.837,
+              "gain": -9.707,
+              "q": 0.3
+            },
+            {
+              "type": "peak",
+              "hz": 5580.01,
+              "gain": 10.885,
+              "q": 6.592
+            },
+            {
+              "type": "peak",
+              "hz": 566.955,
+              "gain": -6.9,
+              "q": 3.188
+            },
+            {
+              "type": "peak",
+              "hz": 2455.873,
+              "gain": 5.011,
+              "q": 3.544
+            },
+            {
+              "type": "peak",
+              "hz": 3003.432,
+              "gain": -6.217,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 12447.032,
+              "gain": 3.832,
+              "q": 1.077
+            },
+            {
+              "type": "peak",
+              "hz": 11169.4,
+              "gain": -7.289,
+              "q": 5.645
+            },
+            {
+              "type": "peak",
+              "hz": 2252.992,
+              "gain": -1.505,
+              "q": 8
+            }
+          ],
+          "drive": 47.25,
+          "bias": 0.431,
+          "knee": 21.075,
+          "out": 25.837,
+          "sagThreshold": -23.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01915,
+          "sagRelease": 0.1708
+        }
+      },
+      {
+        "id": "fuzz",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 6.16,
+        "gainLevels": [
+          [
+            -24,
+            -17.37
+          ],
+          [
+            -12,
+            -10.01
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            11.31
+          ],
+          [
+            24,
+            22.98
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 71.352,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1200,
+              "gain": -3.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 97.796,
+              "q": 4.141
+            },
+            {
+              "type": "lp",
+              "hz": 6420.202,
+              "q": 1.75
+            },
+            {
+              "type": "peak",
+              "hz": 2354.938,
+              "gain": 11.619,
+              "q": 0.491
+            },
+            {
+              "type": "peak",
+              "hz": 7508.583,
+              "gain": -15.934,
+              "q": 2.455
+            },
+            {
+              "type": "peak",
+              "hz": 543.945,
+              "gain": -8.65,
+              "q": 0.99
+            },
+            {
+              "type": "peak",
+              "hz": 9793.958,
+              "gain": -6.001,
+              "q": 5.439
+            },
+            {
+              "type": "peak",
+              "hz": 1623.437,
+              "gain": -4.996,
+              "q": 4.135
+            },
+            {
+              "type": "peak",
+              "hz": 1106.741,
+              "gain": -4.869,
+              "q": 7.978
+            },
+            {
+              "type": "peak",
+              "hz": 2535.853,
+              "gain": 3.716,
+              "q": 3.553
+            },
+            {
+              "type": "peak",
+              "hz": 2542.729,
+              "gain": -2.11,
+              "q": 1.552
+            }
+          ],
+          "drive": 47.25,
+          "bias": 0.431,
+          "knee": 2.98,
+          "out": 15.467,
+          "sagThreshold": -29.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.04177,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "basswarm",
+        "kind": "bass",
+        "gain": -6,
+        "level": -7.68,
+        "gainLevels": [
+          [
+            -24,
+            -1.56
+          ],
+          [
+            -12,
+            -1.57
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            6.84
+          ],
+          [
+            24,
+            15.5
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 21.213,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1200,
+              "gain": -24
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 86.461,
+              "q": 1.999
+            },
+            {
+              "type": "lp",
+              "hz": 3388.728,
+              "q": 2.722
+            },
+            {
+              "type": "peak",
+              "hz": 2013.513,
+              "gain": 19.934,
+              "q": 1.158
+            },
+            {
+              "type": "peak",
+              "hz": 3789.338,
+              "gain": -12.015,
+              "q": 7.882
+            },
+            {
+              "type": "peak",
+              "hz": 5599.658,
+              "gain": 8.949,
+              "q": 5.964
+            },
+            {
+              "type": "peak",
+              "hz": 1082.804,
+              "gain": -5.306,
+              "q": 1.801
+            },
+            {
+              "type": "peak",
+              "hz": 1247.951,
+              "gain": 6.947,
+              "q": 7.466
+            },
+            {
+              "type": "peak",
+              "hz": 1554.16,
+              "gain": 2.573,
+              "q": 7.548
+            },
+            {
+              "type": "peak",
+              "hz": 786.606,
+              "gain": 2.51,
+              "q": 6.24
+            },
+            {
+              "type": "peak",
+              "hz": 31.064,
+              "gain": -7.359,
+              "q": 3.357
+            }
+          ],
+          "drive": 19.5,
+          "bias": 0.412,
+          "knee": 1.2,
+          "out": 6.038,
+          "sagThreshold": -27,
+          "sagRatio": 2,
+          "sagAttack": 0.04177,
+          "sagRelease": 0.4243
+        }
+      },
+      {
+        "id": "bassgrowl",
+        "kind": "bass",
+        "gain": 0,
+        "level": -1.63,
+        "gainLevels": [
+          [
+            -24,
+            -18.06
+          ],
+          [
+            -12,
+            -10.11
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            10.57
+          ],
+          [
+            24,
+            21.19
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 35.676,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1427.049,
+              "gain": -15.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 82.236,
+              "q": 1.287
+            },
+            {
+              "type": "lp",
+              "hz": 3184.132,
+              "q": 2.27
+            },
+            {
+              "type": "peak",
+              "hz": 923.245,
+              "gain": -19.326,
+              "q": 0.915
+            },
+            {
+              "type": "peak",
+              "hz": 5951.004,
+              "gain": 16.253,
+              "q": 2.356
+            },
+            {
+              "type": "peak",
+              "hz": 462.271,
+              "gain": -10.564,
+              "q": 3.906
+            },
+            {
+              "type": "peak",
+              "hz": 1864.105,
+              "gain": -6.788,
+              "q": 3.384
+            },
+            {
+              "type": "peak",
+              "hz": 30.605,
+              "gain": -10.428,
+              "q": 1.308
+            },
+            {
+              "type": "peak",
+              "hz": 7507.83,
+              "gain": -11.896,
+              "q": 1.586
+            },
+            {
+              "type": "peak",
+              "hz": 350.522,
+              "gain": 3.749,
+              "q": 1.556
+            },
+            {
+              "type": "peak",
+              "hz": 6115.561,
+              "gain": -1.35,
+              "q": 0.953
+            }
+          ],
+          "drive": 42.75,
+          "bias": 0.094,
+          "knee": 4.43,
+          "out": 23.81,
+          "sagThreshold": -26.25,
+          "sagRatio": 2.594,
+          "sagAttack": 0.01297,
+          "sagRelease": 0.0409
+        }
+      },
+      {
+        "id": "bassdrive",
+        "kind": "bass",
+        "gain": 0,
+        "level": -1.54,
+        "gainLevels": [
+          [
+            -24,
+            -14.77
+          ],
+          [
+            -12,
+            -9.38
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            12,
+            10.72
+          ],
+          [
+            24,
+            21.36
+          ]
+        ],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 30,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 848.528,
+              "gain": 6
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 92.767,
+              "q": 0.916
+            },
+            {
+              "type": "lp",
+              "hz": 2138.622,
+              "q": 0.465
+            },
+            {
+              "type": "peak",
+              "hz": 1140.043,
+              "gain": -16.299,
+              "q": 1.701
+            },
+            {
+              "type": "peak",
+              "hz": 7630.795,
+              "gain": -23.637,
+              "q": 1.781
+            },
+            {
+              "type": "peak",
+              "hz": 3565.855,
+              "gain": -6.076,
+              "q": 5.711
+            },
+            {
+              "type": "peak",
+              "hz": 718.061,
+              "gain": -7.542,
+              "q": 3.616
+            },
+            {
+              "type": "peak",
+              "hz": 5025.886,
+              "gain": 7.119,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 312.379,
+              "gain": -5.975,
+              "q": 7.527
+            },
+            {
+              "type": "peak",
+              "hz": 3023.98,
+              "gain": 6.452,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 33.285,
+              "gain": -8.362,
+              "q": 1.86
+            }
+          ],
+          "drive": 36,
+          "bias": 0.262,
+          "knee": 1.772,
+          "out": 20.095,
+          "sagThreshold": -29.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.00771,
+          "sagRelease": 0.0688
+        }
+      }
+    ]
   }
 }

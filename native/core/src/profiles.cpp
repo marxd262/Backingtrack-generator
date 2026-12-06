@@ -5,6 +5,7 @@
 
 #include "form_internal.h"
 #include "generator_internal.h"
+#include "sound_data.h"
 #include "sound_model.h"
 
 #include <algorithm>
@@ -332,6 +333,7 @@ private:
                 if (!o.empty()) out["organ"] = std::move(o);
             }
         }
+        if (const Json* amps = member(f, "amps")) { if (validAmps(*amps)) out["amps"] = *amps; else bad(); }
         const Json* timbre = member(f, "timbre");
         if (timbre == nullptr) return;
         if (!timbre->is_object()) return bad();
@@ -635,6 +637,7 @@ Json captureParts(const Json& session, const Json& ids) {
             part["timbre"] = timbre == nullptr || timbre->is_null() ? Json::object() : *timbre;
             const Json* organ = member(session, "organ");
             if (organ != nullptr && truthy(*organ)) part["organ"] = *organ; // organ is missing in sessions without those knobs
+            if (const Json* amps = member(session, "amps"); amps != nullptr && truthy(*amps)) part["amps"] = *amps;
         } else if (id == "voices") {
             // complete (the defaults too): loading mixes per key, an empty object could never bring the default back
             part["voices"] = completeVoices(orNull(member(t, "voices"))); part["jobs"] = completeJobs(orNull(member(t, "jobs")));
@@ -735,6 +738,11 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         target[key] = std::move(base);
     };
     if (sound != nullptr && has(*sound, "organ")) merged(s, "organ", *member(*sound, "organ"));
+    // older profiles without amps leave them as they are; a layer the profile names takes its values over the ones it had
+    if (sound != nullptr && has(*sound, "amps")) {
+        const Json over = spreadValue(*member(*sound, "amps"));
+        for (auto it = over.begin(); it != over.end(); ++it) merged(s["amps"], it.key().c_str(), it.value());
+    }
     if (voices != nullptr) {
         if (has(*voices, "voices")) merged(t, "voices", *member(*voices, "voices"));
         if (has(*voices, "jobs")) merged(t, "jobs", *member(*voices, "jobs"));
@@ -844,19 +852,80 @@ Json factoryProfiles() {
     return out;
 }
 
+const std::vector<std::string>& ampLayers() { static const std::vector<std::string> ids { "chords", "lead", "bass" }; return ids; }
+
+std::vector<std::string> ampChoices(const std::string& layer) {
+    std::vector<std::string> out { "off" };
+    const std::string kind = layer == "bass" ? "bass" : "guitar";
+    for (const AmpEntry& e : soundData().amps) if (e.kind == kind) out.push_back(e.id);
+    return out;
+}
+
+Json styleAmps(const std::string& styleId) {
+    Json out = Json::object();
+    for (const Json& p : music().at("styles")) {
+        if (p.at("id") != styleId) continue;
+        const Json* amps = member(p, "amps");
+        for (const std::string& layer : ampLayers()) {
+            const Json* chosen = amps != nullptr ? member(*amps, layer) : nullptr;
+            const std::vector<std::string> choices = ampChoices(layer);
+            Json a = Json::object({ { "preset", chosen != nullptr && oneOf(*chosen, choices) ? *chosen : Json("off") }, { "gain", 0.5 }, { "tone", 0.5 } });
+            if (layer == "bass") a["mix"] = 0.5;
+            out[layer] = std::move(a);
+        }
+    }
+    return out;
+}
+
+bool validAmps(const Json& amps) {
+    if (!amps.is_object()) return false;
+    for (auto it = amps.begin(); it != amps.end(); ++it) {
+        if (!oneOf(Json(it.key()), ampLayers()) || !it.value().is_object()) return false;
+        for (auto f = it.value().begin(); f != it.value().end(); ++f) {
+            if (f.key() == "preset") { if (!oneOf(f.value(), ampChoices(it.key()))) return false; }
+            else if (f.key() == "gain" || f.key() == "tone" || (f.key() == "mix" && it.key() == "bass")) { if (!f.value().is_number() || f.value().get<double>() < 0 || f.value().get<double>() > 1) return false; }
+            else return false;
+        }
+    }
+    return true;
+}
+
+bool playsAmp(const Json& voices, const std::string& layer) {
+    const Json v = completeVoices(voices).at(layer);
+    const auto on = soundData().ampVoices.find(layer);
+    return on != soundData().ampVoices.end() && on->second.count(layer + "/" + v.at("id").get<std::string>() + "/" + v.at("variant").get<std::string>()) > 0;
+}
+
+Json ampTuning(const Json& amps) {
+    Json out = Json::object();
+    if (!amps.is_object()) return out;
+    const auto& all = soundData().amps;
+    for (const std::string& layer : ampLayers()) {
+        const Json* a = member(amps, layer);
+        if (a == nullptr || !a->is_object()) continue;
+        const Json& preset = orNull(member(*a, "preset"));
+        const auto at = std::find_if(all.begin(), all.end(), [&](const AmpEntry& e) { return preset.is_string() && e.id == preset.get<std::string>(); });
+        if (at == all.end()) continue; // "off"
+        const auto knob = [&](const char* name) { const Json& v = orNull(member(*a, name)); return v.is_number() ? v.get<double>() : 0.5; };
+        out["amp/" + layer] = Json::object({ { "preset", num(static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
+                                             { "tone", num((knob("tone") - 0.5) * 24) }, { "mix", num(layer == "bass" ? knob("mix") : 1.0) } });
+    }
+    return out;
+}
+
 Json factoryParts(const std::string& styleId) {
     for (const Json& p : music().at("styles")) {
         if (p.at("id") != styleId) continue;
         return Json::object({ { "tempo", Json::object({ { "bpm", p.at("bpm") }, { "meter", Json::array({ 4, 4 }) } }) },
                               { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") } }) },
-                              { "sound", Json::object({ { "timbre", Json::object() } }) },
+                              { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId) } }) },
                               { "voices", Json::object({ { "voices", p.at("voices") } }) } });
     }
     throw std::invalid_argument("factoryParts: no such style");
 }
 
 namespace {
-const std::vector<std::string>& sessionFields() { static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ" }; return f; }
+const std::vector<std::string>& sessionFields() { static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps" }; return f; }
 } // namespace
 
 Json readSession(const Json& state) {
@@ -886,7 +955,7 @@ void writeSession(Json& state, const Json& session) {
         if (length == nullptr || !length->is_number()) throw std::invalid_argument("writeSession: length is no number"); // shortcut: a length is a number (applyParts), upgrade: if a caller hands another kind
         state["formTarget"] = num(nearestSize(length->get<double>()));
     }
-    for (const std::string& k : sessionFields()) { if (const Json* v = member(session, k)) state[k] = *v; else state.erase(k); }
+    for (const std::string& k : sessionFields()) { if (const Json* v = member(session, k)) state[k] = *v; else if (k != "amps") state.erase(k); } // a session from before the amps keeps them
     // not here: saveMix(layoutStorage, state.mix, state.pan), the browser's memory of the mixer; the session writes it after this (session.cpp, mix.json)
     state["notice"] = nullptr;
     state["errors"] = Json::array();

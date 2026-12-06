@@ -29,9 +29,47 @@ const SoundData& soundData() {
         }
         out.kitPan = j.at("kitPan").get<std::map<std::string, double>>();
         out.uses = j.at("uses").get<std::map<std::string, std::map<std::string, std::set<std::string>>>>();
+        if (const auto amps = j.find("amps"); amps != j.end()) {
+            const auto filters = [](const json& list) {
+                std::vector<AmpFilter> f;
+                for (const json& x : list) f.push_back({ x.at("type").get<std::string>(), x.at("hz").get<double>(), x.value("gain", 0.0), x.value("q", 0.707) });
+                return f;
+            };
+            for (const json& a : amps->at("presets")) {
+                AmpEntry e;
+                e.id = a.at("id").get<std::string>();
+                e.kind = a.at("kind").get<std::string>();
+                e.gain = a.value("gain", 0.0);
+                e.level = a.value("level", 0.0);
+                for (const json& p : a.value("gainLevels", json::array())) e.gainLevels.emplace_back(p.at(0).get<double>(), p.at(1).get<double>());
+                const json& p = a.at("params");
+                e.params.pre = filters(p.value("pre", json::array()));
+                e.params.post = filters(p.value("post", json::array()));
+                e.params.drive = p.value("drive", 0.0);
+                e.params.bias = p.value("bias", 0.0);
+                e.params.knee = p.value("knee", 2.0);
+                e.params.out = p.value("out", 0.0);
+                e.params.sagThreshold = p.value("sagThreshold", 0.0);
+                e.params.sagRatio = p.value("sagRatio", 1.0);
+                e.params.sagAttack = p.value("sagAttack", 0.01);
+                e.params.sagRelease = p.value("sagRelease", 0.1);
+                out.amps.push_back(std::move(e));
+            }
+            out.ampVoices = amps->at("voices").get<std::map<std::string, std::set<std::string>>>();
+        }
         return out;
     }();
     return data;
+}
+
+double ampGainLevel(const AmpEntry& amp, double offsetDb) {
+    const auto& t = amp.gainLevels;
+    if (t.empty()) return 0.0;
+    if (offsetDb <= t.front().first) return t.front().second;
+    if (offsetDb >= t.back().first) return t.back().second;
+    for (size_t i = 1; i < t.size(); ++i)
+        if (offsetDb <= t[i].first) return t[i - 1].second + (t[i].second - t[i - 1].second) * (offsetDb - t[i - 1].first) / (t[i].first - t[i - 1].first);
+    return t.back().second;
 }
 
 bool ownsChorus(const std::string& layer, const std::string& key) {

@@ -91,9 +91,15 @@ bool isTunableValue(const Json& spec, const Json& value) {
     const double v = value.get<double>(), min = numberOf(spec.at("min")), max = numberOf(spec.at("max")), k = (v - min) / numberOf(spec.at("step"));
     return v < min || v > max || std::fabs(k - std::round(k)) < 1e-9;
 }
-// what the player gets: the organ's values (organ-panel.js) with the audition's fine values over them
-Json tuningOf(const Json& organ, const Json& tuned) {
-    Json out = detail::organTuning(organ);
+// what the player gets: the organ's values (organ-panel.js) and the amps' (amp/<layer>, profiles.h ampTuning), the audition's fine values over them
+// what of the state the player hears through tuning(): the organ's values and the amps'; a change of it is a change of the sound
+std::string pushedKey(const Json& s) { return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps")).dump() : ""); }
+Json tuningOf(const Json& s, const Json& tuned) {
+    Json out = detail::organTuning(s.at("organ"));
+    if (const Json* amps = detail::member(s, "amps")) {
+        const Json ampValues = detail::ampTuning(*amps);
+        for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
+    }
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
     return out;
 }
@@ -258,6 +264,7 @@ void applyStyle(Json& s, const std::string& id) {
     t["voices"] = detail::completeVoices(voices);
     t["timbre"] = Json::object();
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
+    s["amps"] = detail::styleAmps(id); // the style's amps, as it sets its voices
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
 }
 
@@ -352,7 +359,7 @@ Json startState(double variant) {
     for (const std::string& layer : layerIds()) pan[layer] = num(detail::soundData().tunables.at("mix/pan").at(layer).value);
     Json s = Json::object({ { "track", track }, { "formTarget", 96 }, { "formSalt", 0 }, { "formFeel", music().at("form").at("feelDefaults") }, { "scale", "minorPentatonic" },
                             { "chordColor", "triads" }, { "chordColorFromStyle", true }, { "style", "funk" }, { "mix", mix }, { "pan", pan },
-                            { "organ", music().at("organ").at("default") }, { "tempoRef", nullptr },
+                            { "organ", music().at("organ").at("default") }, { "amps", detail::styleAmps("funk") }, { "tempoRef", nullptr },
                             { "touched", Json::object({ { "key", false }, { "style", false }, { "tempo", false }, { "variant", false } }) },
                             { "selectedPart", 0 }, // form-strip.js 35: `selected`
                             { "errors", Json::array() }, { "resumed", nullptr }, { "legacy", nullptr }, // state.js 88; no resume, no take-over
@@ -449,7 +456,7 @@ struct Step {
         if (t().at("length") == playerLength && meterKey(t().at("meter")) == playerMeter) c.events = true;
         else restartIfPlaying(true);
     }
-    void renderOrgan() { const std::string key = detail::organTuning(s.at("organ")).dump(); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64
+    void renderOrgan() { const std::string key = pushedKey(s); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
     void setVariant(const Json& seed) { t()["seed"] = seed; deriveBars(s); rollNewForm(s, false); restartIfPlaying(true); } // app.js 340-346
     void commitFeel(const Json& before) { if (t().at("length") == before) applyLive(true); else restartIfPlaying(true); } // form-panel.js 19
     void commitPart(const Json& result) { // form-strip.js 49-62
@@ -700,6 +707,20 @@ const std::map<std::string, Handler>& handlers() {
                 if (detail::jsRound((drive.is_null() ? detail::presetDrive(variant) : numberOf(drive)) * 100) != 0) { x.s["organ"]["drive"] = 0; x.renderOrgan(); }
                 x.s["organ"]["drive"] = nullptr;
             } } },
+        // the amps (amp-panel.js, PROTOKOLL.md section 3): a layer's preset ("off" or one of its kind), only while its voice is one an amp plays on;
+        // a knob (gain, tone; mix only the bass's) 0..100
+        { "setAmp", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer");
+                          return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()) && oneOf(field(a, "preset"), detail::ampChoices(layer.get<std::string>())); },
+                      [](Step& x) { x.s["amps"][x.a.at("layer").get<std::string>()]["preset"] = x.a.at("preset"); },
+                      [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
+                          return l != nullptr && detail::orNull(detail::member(*l, "preset")) == a.at("preset"); } } },
+        { "setAmpKnob", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer"), & knob = field(a, "knob");
+                              return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>())
+                                     && (oneOf(knob, std::vector<std::string> { "gain", "tone" }) || (knob == "mix" && layer == "bass")) && isInt(field(a, "value"), 0, 100); },
+                          [](Step& x) { x.s["amps"][x.a.at("layer").get<std::string>()][x.a.at("knob").get<std::string>()] = num(numberOf(x.a.at("value")) / 100); },
+                          [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
+                              const Json* v = l ? detail::member(*l, a.at("knob").get<std::string>()) : nullptr;
+                              return v != nullptr && v->is_number() && detail::jsRound(v->get<double>() * 100) == numberOf(a.at("value")); } } },
         // the audition's fine values (PROTOKOLL.md section 3; the web's render-harness.html, which hands them to its instruments): held beside the state for the app's
         // run, never stored; a value is held to its table's min and max as tunedValue holds it
         { "setTunable", { [](const Json&, const Json& a) {
@@ -1291,6 +1312,11 @@ std::string Session::replaceKey(const std::string& actionJson) {
             const std::string path = group.get<std::string>() + "." + f.get<std::string>();
             return timbrePaths().count(path) ? "setTimbre/" + path : "";
         }
+        if (name == "setAmpKnob") { // amp-panel.js: amps[layer][knob] = value / 100
+            const Json& layer = field(a, "layer"), & knob = field(a, "knob");
+            return oneOf(layer, detail::ampLayers()) && (oneOf(knob, std::vector<std::string> { "gain", "tone" }) || (knob == "mix" && layer == "bass")) && isInt(value, 0, 100)
+                       ? "setAmpKnob/" + layer.get<std::string>() + "/" + knob.get<std::string>() : "";
+        }
         if (name == "setRhythmKnob") { // rhythm.js 36-49: track[knob] = value / 100
             const Json& knob = field(a, "knob");
             return oneOf(knob, std::vector<std::string> { "complexity", "loose", "ornaments" }) && isInt(value, 0, 100) ? "setRhythmKnob/" + knob.get<std::string>() : "";
@@ -1329,7 +1355,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         Json last = m.last, tuned = m.tuned;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
-        std::string pushed = detail::organTuning(s.at("organ")).dump();
+        std::string pushed = pushedKey(s);
         Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
@@ -1402,7 +1428,7 @@ std::string Session::track() const {
     } catch (...) { return ""; }
 }
 std::string Session::sound() const { try { return dump(detail::resolveTrackTimbre(memory_->state.at("track"))); } catch (...) { return ""; } }
-std::string Session::tuning() const { try { return dump(tuningOf(memory_->state.at("organ"), memory_->tuned)); } catch (...) { return ""; } }
+std::string Session::tuning() const { try { return dump(tuningOf(memory_->state, memory_->tuned)); } catch (...) { return ""; } }
 std::string Session::state() const {
     try {
         const Memory& m = *memory_;
@@ -1465,7 +1491,7 @@ std::string Session::derived() const {
         // render-harness.html 175-198 (renderTuning): the table of the voice chosen per layer, where it has one, then the mix tables; per value its spec, the value in
         // force (tunedValue on tuning()) and whether the audition holds a value of it other than the table's
         const Json& tuned = memory_->tuned;
-        const detail::Tuning force = detail::parseTuning(dump(tuningOf(s.at("organ"), tuned)));
+        const detail::Tuning force = detail::parseTuning(dump(tuningOf(s, tuned)));
         std::vector<std::string> keys;
         for (const std::string& layer : voiceLayers()) keys.push_back(layer + "/" + voices.at(layer).at("id").get<std::string>() + "/" + voices.at(layer).at("variant").get<std::string>());
         for (auto it = tunableTables().begin(); it != tunableTables().end(); ++it) if (it.key().rfind("mix/", 0) == 0 && isAuditionTable(it.key())) keys.push_back(it.key());
@@ -1516,6 +1542,13 @@ std::string Session::tables() {
             const Json& fretboard = music().at("fretboard");
             Json limits = detail::LIMITS();
             limits.erase("depth"); // the page reads no depth: the session refuses what is too deep
+            // the amps: per layer that has one the presets it may choose ("off" first), and the voices an amp plays on
+            Json amps = Json::object(), ampVoices = Json::object();
+            for (const std::string& layer : detail::ampLayers()) {
+                amps[layer] = detail::ampChoices(layer);
+                const auto on = detail::soundData().ampVoices.find(layer);
+                ampVoices[layer] = on != detail::soundData().ampVoices.end() ? Json(std::vector<std::string>(on->second.begin(), on->second.end())) : Json::array();
+            }
             Json barChords = Json::array(); // native/app/web/track.js 19-20: the names the analysis gives the twelve roots, major, then minor
             for (const bool minor : { false, true }) for (int root = 0; root < 12; ++root) barChords.push_back(btg::chordName(root, minor));
             return detail::stringify(Json::object({ { "ROOTS", music().at("roots") }, { "SCALE_NAMES", scaleNames() }, { "SCALES", keysOf(music().at("scales")) },
@@ -1527,7 +1560,7 @@ std::string Session::tables() {
                                        { "TARGET_SIZES", form.at("targetSizes") }, { "FEEL_DEFAULTS", form.at("feelDefaults") }, { "DYNAMICS_MAX", form.at("dynamicsMax") },
                                        { "PART_IDS", detail::PART_IDS() }, { "PART_PRESETS", detail::PART_PRESETS() }, { "LIMITS", std::move(limits) },
                                        { "FORMAT_FOLDER", detail::FORMATS().at("FORMAT_FOLDER") }, { "STANDARD_TUNING", fretboard.at("standardTuning") }, { "FRETS", fretboard.at("frets") },
-                                       { "DEFAULT_PAN", pan } }));
+                                       { "DEFAULT_PAN", pan }, { "AMPS", amps }, { "AMP_VOICES", ampVoices } }));
         }();
         return text;
     } catch (...) { return ""; }

@@ -8,6 +8,7 @@
 #include "compressor.h"
 #include "convolver.h"
 #include "echo.h"
+#include "amp_model.h"
 #include "guitar_fx.h"
 #include "mod_fx.h"
 #include "patch.h"
@@ -59,6 +60,15 @@ struct Setup {
     float pan[Engine::layerCount] = {};
     detail::FxChainParams fx[Engine::layerCount] = {};
     double vibrato[Engine::layerCount] = {}, chorus[Engine::layerCount] = {}; // modParams takes them with the tempo of the moment
+    // the layer's amp (amp_model.h; the tuning's amp/<layer>, where the layer's voice plays one): the preset's place in soundData().amps
+    // (-1: none), the gain into it and the tone in dB, the share of the amp beside the dry voice, the level after it (linear), and the scale
+    // of its input: the layer's trim times MASTER, so that the amp hears the layer at the level it has in the mix, the level of the voices
+    // the presets were fitted on (amp-input.mjs: btg_render's output); taken back after it
+    struct Amp {
+        int preset = -1;
+        double gain = 0.0, tone = 0.0, mix = 1.0, out = 1.0, in = 1.0;
+        bool operator==(const Amp&) const = default;
+    } amp[Engine::layerCount];
     double masterGain = 0.6, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
     std::shared_ptr<detail::Convolver> reverb, room;
@@ -136,6 +146,14 @@ struct Engine::Impl {
     static constexpr Layer FX_LAYERS[] = { bass, chords, pad, lead };
     detail::GuitarFx guitar[2][layerCount];
     detail::ModFx mod[2][layerCount];
+    // the amps before the distortion chains (Setup::Amp): the presets built for the rate at prepare, per generation and layer a run per channel,
+    // the values it was set to, and the dry voice delayed by the amp's latency for the mix (AMP_LINE frames, more than AmpRun::latency())
+    static constexpr int AMP_LINE = 256;
+    std::vector<detail::AmpPreset> ampPresets;
+    detail::AmpRun amp[2][layerCount][2];
+    Setup::Amp ampApplied[2][layerCount] = {};
+    float ampLine[2][layerCount][2][AMP_LINE] = {};
+    int ampLinePos[2][layerCount] = {};
     bool stereo[2][layerCount] = {};
     int quietFor[2][layerCount] = {}, drain = 0;
     detail::FxChainParams fxApplied[layerCount] = {};
@@ -216,6 +234,20 @@ struct Engine::Impl {
             made->serial[l] = voices[l].serial;
             made->pan[l] = static_cast<float>(detail::tunedValue("mix/pan", LAYER_NAMES[l], withTuning));
             made->roomSends[l] = detail::tunedValue("mix/room", LAYER_NAMES[l], withTuning);
+            // the amp the session chose for the layer, where its voice is one an amp plays on
+            const auto& sd = detail::soundData();
+            const auto chosenAmp = withTuning.find(std::string("amp/") + LAYER_NAMES[l]);
+            const auto onVoices = sd.ampVoices.find(LAYER_NAMES[l]);
+            if (chosenAmp != withTuning.end() && onVoices != sd.ampVoices.end() && onVoices->second.count(voices[l].key) > 0) {
+                const auto value = [&](const char* name, double fallback) { const auto v = chosenAmp->second.find(name); return v == chosenAmp->second.end() ? fallback : v->second; };
+                const double at = value("preset", -1.0);
+                if (at >= 0 && at < static_cast<double>(sd.amps.size())) {
+                    const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
+                    const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0);
+                    made->amp[l] = { static_cast<int>(at), e.gain + offset, std::clamp(value("tone", 0.0), -15.0, 15.0), std::clamp(value("mix", 1.0), 0.0, 1.0),
+                                     std::pow(10.0, (e.level + detail::ampGainLevel(e, offset)) / 20.0), sd.trim.at(LAYER_NAMES[l]) * MASTER };
+                }
+            }
         }
         const detail::Timbre& t = withTimbre;
         const detail::MasterParams mix = detail::masterParams(t.master);
@@ -341,12 +373,14 @@ struct Engine::Impl {
                     tones.gen[l] = static_cast<uint8_t>(g = 1 - g);
                 guitar[g][l].reset();
                 guitar[g][l].set(setup->fx[l], true);
+                setAmp(g, l, true);
                 mod[g][l].reset();
                 mod[g][l].set(detail::modParams(v, c, tempo), true);
                 stereo[g][l] = twoChannels;
                 quietFor[g][l] = drain; // empty
             } else {
                 if (!(setup->fx[l] == fxApplied[l])) guitar[g][l].set(setup->fx[l], false);
+                if (!(setup->amp[l] == ampApplied[g][l])) setAmp(g, l, false);
                 if (v != modApplied[l][0] || c != modApplied[l][1] || std::fabs(tempo - modApplied[l][2]) > 1e-9) mod[g][l].set(detail::modParams(v, c, tempo), false);
                 stereo[g][l] = stereo[g][l] || twoChannels;
             }
@@ -354,11 +388,26 @@ struct Engine::Impl {
             modApplied[l][0] = v; modApplied[l][1] = c; modApplied[l][2] = tempo;
         }
     }
+    // Audio thread: the amp of generation g of layer l takes the setup's values; fresh (a start): its state and the dry line emptied too.
+    // A preset switched mid-song keeps the filters' and the shaper's state (no click), the new coefficients act from the next frame.
+    void setAmp(int g, int l, bool fresh) {
+        const Setup::Amp& a = setup->amp[l];
+        const detail::AmpPreset* preset = a.preset >= 0 && a.preset < static_cast<int>(ampPresets.size()) ? &ampPresets[static_cast<size_t>(a.preset)] : nullptr;
+        for (auto& run : amp[g][l]) {
+            if (fresh) run.reset();
+            run.set(preset, a.gain, a.tone, tones.sr);
+        }
+        if (fresh) {
+            for (auto& line : ampLine[g][l]) std::fill(std::begin(line), std::end(line), 0.0f);
+            ampLinePos[g][l] = 0;
+        }
+        ampApplied[g][l] = preset != nullptr ? a : Setup::Amp {};
+    }
     // Audio thread: no generation of a layer chain that is built still has its last tones in its pipelines (the chunk loop says how that is decided).
     bool drained() const {
         for (const Layer l : FX_LAYERS)
             for (int g = 0; g < 2; ++g)
-                if ((guitar[g][l].built() || mod[g][l].built()) && quietFor[g][l] < drain) return false;
+                if ((guitar[g][l].built() || mod[g][l].built() || ampApplied[g][l].preset >= 0) && quietFor[g][l] < drain) return false;
         return true;
     }
 
@@ -615,10 +664,15 @@ void Engine::prepare(double sampleRate) {
     m.settleSum();
     // the four shapers' latency in series and 0.05 s for the modulation chain (mod_fx.cpp MAX_DELAY, the most one delay holds; the vibrato's
     // delay and a chorus copy's are in series and take 26 ms together with today's values): the chunk loop
-    m.drain = 2 * (detail::Shaper::latency(2) + detail::Shaper::latency(4)) + static_cast<int>(std::ceil(0.05 * sampleRate));
+    m.drain = 2 * (detail::Shaper::latency(2) + detail::Shaper::latency(4)) + detail::AmpRun::latency() + static_cast<int>(std::ceil(0.05 * sampleRate)); // and the amp's shaper
+    // the amp presets for this rate (the curves allocate: here, never on the audio thread); every run lets go of the old ones
+    m.ampPresets.clear();
+    for (const detail::AmpEntry& e : detail::soundData().amps) m.ampPresets.push_back(detail::makeAmpPreset(e.params, sampleRate));
     for (const Layer l : Impl::FX_LAYERS) { // the curves and kernels are computed here, never first on the audio thread
         for (int g = 0; g < 2; ++g) {
             m.guitar[g][l].prepare(l, sampleRate);
+            for (auto& run : m.amp[g][l]) { run.set(nullptr, 0.0, 0.0, sampleRate); run.reset(); }
+            m.ampApplied[g][l] = {};
             m.mod[g][l].prepare(sampleRate); // allocates: the six rings
             m.stereo[g][l] = false;
             m.quietFor[g][l] = m.drain;
@@ -888,6 +942,24 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 if (!runs) continue;
                 float* const bl = m.buffers[g][l][0];
                 float* const br = m.buffers[g][l][1];
+                if (const Setup::Amp& a = m.ampApplied[g][l]; a.preset >= 0) { // the amp, before the distortion chain (Setup::Amp)
+                    const int channels = m.stereo[g][l] ? 2 : 1;
+                    float* const io[2] = { bl, br };
+                    int& pos = m.ampLinePos[g][l];
+                    const int lag = detail::AmpRun::latency();
+                    for (int i = 0; i < count; ++i) {
+                        for (int c = 0; c < channels; ++c) {
+                            const float x = io[c][i];
+                            const float wet = static_cast<float>(m.amp[g][l][c].process(static_cast<float>(x * a.in)) * a.out / a.in);
+                            float* const line = m.ampLine[g][l][c];
+                            const float dry = line[(pos - lag + Impl::AMP_LINE) % Impl::AMP_LINE];
+                            line[pos] = x;
+                            io[c][i] = a.mix >= 1.0 ? wet : static_cast<float>(a.mix * wet + (1.0 - a.mix) * dry);
+                        }
+                        pos = (pos + 1) % Impl::AMP_LINE;
+                    }
+                    if (channels == 1) std::copy(bl, bl + count, br); // a mono layer: the right channel is the left one
+                }
                 if (m.guitar[g][l].built()) m.guitar[g][l].process(bl, br, count, m.stereo[g][l]);
                 if (m.mod[g][l].built()) m.mod[g][l].process(bl, br, bl, br, count, m.stereo[g][l]);
                 else if (m.guitar[g][l].built() && !m.stereo[g][l]) std::copy(bl, bl + count, br);

@@ -54,6 +54,7 @@ add_library(btg_core STATIC
     src/convolver.cpp
     src/compressor.cpp
     src/guitar_fx.cpp
+    src/amp_model.cpp
     src/mod_fx.cpp
     src/osc.cpp
     src/param.cpp
@@ -194,6 +195,10 @@ endif()
 add_executable(btg_render tools/render.cpp)
 target_link_libraries(btg_render PRIVATE btg_core nlohmann_json::nlohmann_json)
 add_test(NAME render COMMAND btg_render ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json ${btg_samples} ${PROJECT_BINARY_DIR}/render-test.wav)
+
+# An amp preset alone on a raw file, for native/tools/amp-fit.mjs (fitting the presets to the user's Helix renders).
+add_executable(btg_amp tools/amp.cpp)
+target_link_libraries(btg_amp PRIVATE btg_core nlohmann_json::nlohmann_json)
 
 # The compressor alone on a raw file, for native/tools/compressor-compare.mjs (against Chromium's DynamicsCompressorNode).
 add_executable(btg_compressor tools/compressor.cpp)

@@ -36,7 +36,7 @@ public:
     Change apply(const std::string& actionJson);   // never throws; an action that is not valid changes nothing
     // The key of an action whose effect a newer action with the same key replaces whole, empty for every other action (native/PROTOKOLL.md section 7,
     // "Was ein Schritt kostet": one knob's value; setTimbre of a group's field, setRhythmKnob of a knob, editPart of the selected part's level, density
-    // or transition, setTunable of a fine value). On any state: an action with a key and directly after it a newer one with the same key give what the newer alone gives: state(),
+    // or transition, setTunable of a fine value, setAmpKnob of an amp's knob). On any state: an action with a key and directly after it a newer one with the same key give what the newer alone gives: state(),
     // track(), sound(), tuning(), profiles(), the newer's flags, every stored text (btg_logic_tests holds it on the states of its sequences). Not with
     // another action between (leaving out the first would change the order of the timbre's fields). The shell drops a queued action whose next one has
     // its key. Never throws.

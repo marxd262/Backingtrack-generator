@@ -9,6 +9,7 @@
 #include "../src/mod_fx.h"
 #include "../src/patch.h"
 #include "../src/sampler.h"
+#include "../src/sound_data.h"
 
 #include <nlohmann/json.hpp>
 
@@ -1540,6 +1541,28 @@ int main(int argc, char** argv) {
     CHECK(broken.first == plain.first);                          // a tuning that is not JSON counts as none
     CHECK(synth.first == 0.0 && synth.second.find(R"("bass":"silent")") != std::string::npos);
     CHECK(plain.second.find(R"({"drums":"ready","bass":"ready",)") == 0);
+
+    // The amps (amp_model.h; the tuning's amp/<layer>, sound.json amps): on a voice an amp plays on it changes the sound and stays finite; on
+    // one it does not play on (the synth bass), and with a preset that does not exist, the layer is bit for bit as without; the mix 0 is the dry
+    // bass delayed by the amp's latency (the same loudness); a turned gain keeps it about as loud (its level table).
+    {
+        const auto& amps = btg::detail::soundData().amps;
+        const auto at = std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; });
+        CHECK(at != amps.end());
+        const std::string place = std::to_string(at - amps.begin());
+        const auto ampOn = [&](const std::string& fields) { return R"({"amp/bass":{"preset":)" + place + fields + "}}"; };
+        const auto driven = bassOnly(finger, ampOn("").c_str());
+        const auto dry = bassOnly(finger, ampOn(R"(,"mix":0)").c_str());
+        const auto hotter = bassOnly(finger, ampOn(R"(,"gain":12)").c_str());
+        const char* synthBass = R"({"bass":{"id":"synth","variant":"classic"}})";
+        const auto synthPlain = bassOnly(synthBass, "{}"), synthAmp = bassOnly(synthBass, ampOn("").c_str());
+        const auto none = bassOnly(finger, R"({"amp/bass":{"preset":999}})");
+        std::printf("amp: bass rms dry %.4f, through bassdrive %.4f, mix 0 %.4f, gain +12 dB %.4f\n", plain.first, driven.first, dry.first, hotter.first);
+        CHECK(std::isfinite(driven.first) && driven.first > 0.001 && std::fabs(driven.first / plain.first - 1) > 0.01);
+        CHECK(std::fabs(dry.first / plain.first - 1) < 0.01);
+        CHECK(std::fabs(20 * std::log10(hotter.first / driven.first)) < 3.0);
+        CHECK(synthAmp.first == synthPlain.first && none.first == plain.first);
+    }
 
     // Task 35a-1: one note (Engine::playNote), dry, no limiter, the peaks of every layer (takePeak) over the note. Standing (quiet before it): it sounds
     // on its layer only, with the layer's voice (finger and pick: the test packs of amplitude 0.5 and 0.25) and the fine values in force (finger's

@@ -16,6 +16,7 @@ import { createLcdSelect, syncLcdSelects } from './lcd-select.js';
 import { initTimbrePanel } from './timbre-panel.js';
 import { initVoices, voiceLoad } from './voices-panel.js';
 import { initJobs } from './jobs-panel.js';
+import { initAmps } from './amp-panel.js';
 import { initOrgan } from './organ-panel.js';
 import { initRhythm } from './rhythm.js';
 import { initFormPanel } from './form-panel.js';
@@ -320,11 +321,12 @@ function build() {
   const renderTimbre = initTimbrePanel(); // baut die Instrument-Module
   const renderVoices = initVoices(); // nach dem Klangpanel: füllt den Platz Stimme in dessen Modulen
   const renderJobs = initJobs(); // ebenso: Aufgabe
+  const renderAmps = initAmps(); // ebenso: der Amp unter der Stimme (Akkorde, Lead, Bass)
   const renderOrgan = initOrgan(); // ebenso: Leslie und Zerre der Orgel im Akkord-Modul
   // Akkordart-Gruppen im Popover sind <details>: immer offen (keine Klappgruppen)
   for (const el of document.querySelectorAll('#add-qualities details[data-group]')) el.open = true;
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
 }
 
 // --- Darstellung ---

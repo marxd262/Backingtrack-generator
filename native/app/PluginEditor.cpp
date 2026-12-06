@@ -265,7 +265,7 @@ private:
             // the newer one replaces its effect whole (PROTOKOLL.md section 7), it gets no answer of its own. Any other message between keeps it.
             // Only the actions named here can have a key: any other text (an import of megabytes) is not parsed on the message thread.
             const auto json = type == "action" ? message["json"].toString() : juce::String();
-            const bool keyed = json.contains ("\"setTimbre\"") || json.contains ("\"setRhythmKnob\"") || json.contains ("\"editPart\"") || json.contains ("\"setTunable\"");
+            const bool keyed = json.contains ("\"setTimbre\"") || json.contains ("\"setRhythmKnob\"") || json.contains ("\"editPart\"") || json.contains ("\"setTunable\"") || json.contains ("\"setAmpKnob\"");
             const auto key = keyed ? btg::Session::replaceKey (json.toStdString()) : std::string();
             if (! key.empty() && key == lastKey) lastDropped->store (true);
             const auto dropped = key.empty() ? nullptr : std::make_shared<std::atomic<bool>> (false);

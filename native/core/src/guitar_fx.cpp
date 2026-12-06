@@ -311,6 +311,14 @@ void Shaper::prepare(const float* curve, int points, int factor) {
 
 void Shaper::reset() { up1_.reset(); up2_.reset(); down1_.reset(); down2_.reset(); }
 
+void Shaper::setCurve(const float* curve, int points, int factor, bool fresh) {
+    if (fresh) { prepare(curve, points, factor); return; }
+    curve_ = curve;
+    points_ = points;
+    factor_ = factor;
+    scale_ = static_cast<float>(0.5 * (points - 1));
+}
+
 int Shaper::latency(int factor) { return factor == 2 ? 128 : 192; }
 
 // WaveShaperHandler::WaveShaperCurveValues, the x86 path, all in float: the index, its clamped neighbour, the interpolation

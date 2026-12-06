@@ -265,7 +265,11 @@ test('Werksprofil: Kopie in „Meine Profile“, gleichnamig mit „ (2)“; Aus
   expect(file.format).toBe('backingtrack-profile');
   expect(file.parts.style.style).toBe('blues');
   expect(file.parts.tempo.bpm).toBe(88);
-  expect(file.parts.sound).toEqual({ timbre: {} });
+  // die Klangregler leer, die Amps des Stils (music.json styles[].amps: Blues Crunch, Bass Warm), die Knöpfe in der Mitte
+  expect(file.parts.sound).toEqual({
+    timbre: {},
+    amps: { chords: { preset: 'crunch', gain: 0.5, tone: 0.5 }, lead: { preset: 'crunch', gain: 0.5, tone: 0.5 }, bass: { preset: 'basswarm', gain: 0.5, tone: 0.5, mix: 0.5 } },
+  });
 });
 
 test('Gleichnamig speichern und ohne Namen: Meldung, nichts ersetzt, die Liste bleibt bei einem Eintrag', async ({ page }) => {

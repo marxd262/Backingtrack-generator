@@ -105,6 +105,16 @@ Json parseFile(const Json& input);
 Json factoryProfiles();                                          // [{ key: "factory:<id>", styleId }] in the order of the style presets
 // Domain: the id of a style preset; another id throws std::invalid_argument (the web: a TypeError).
 Json factoryParts(const std::string& styleId);
+// The amps (sound.json amps, amp_model.h; state().amps): the layers that have one, the presets a layer may choose ("off" first, then the presets of
+// its kind), a style's defaults ({ chords: { preset, gain: 0.5, tone: 0.5 }, lead: …, bass: { …, mix: 0.5 } }, music.json styles[].amps),
+// whether a value is a valid amps object (profiles), whether a layer's voice is one an amp plays on, and what the engine gets: amp/<layer> with
+// the preset's place in sound.json, gain and tone in dB (gain: ±24 dB around the preset's own, tone: ±12 dB), the mix (bass; else 1)
+const std::vector<std::string>& ampLayers();
+std::vector<std::string> ampChoices(const std::string& layer);
+Json styleAmps(const std::string& styleId);
+bool validAmps(const Json& amps);
+bool playsAmp(const Json& voices, const std::string& layer);
+Json ampTuning(const Json& amps);
 Json readSession(const Json& state);                             // the session fields of a state (a field the state has not is left out)
 // Domain: `state` the state of PROTOKOLL.md (track an object), `session` the result of applyParts. Changes `state` as the web's writeSession does, except that it does NOT
 // remember the mix (saveMix): the session writes mix.json itself after it (session.cpp).

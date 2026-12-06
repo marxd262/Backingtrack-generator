@@ -1932,7 +1932,8 @@ int main(int argc, char** argv) {
         };
         const auto both = [&](const std::string& a) { s.apply(a); twin.apply(a); same(a); };
         const auto only = [&](const std::string& a) { const btg::Session::Change c = s.apply(a); same(a); return changeOf(c); };
-        const auto tuning = [&] { return json::parse(s.tuning()); };
+        // without the amps' values (amp/<layer>: the style's, checked on their own below)
+        const auto tuning = [&] { json t = json::parse(s.tuning()); for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) t.erase(k); return t; };
         const auto tables = [&] { return Json::parse(s.derived()).at("tunables"); };
         const auto entry = [&](const std::string& key) { for (const Json& e : tables()) if (e.at("key") == key) return e; return Json(); };
         const auto valueOf = [&](const std::string& key, const std::string& name) {
@@ -2005,7 +2006,8 @@ int main(int argc, char** argv) {
         both(R"({"action":"setVoice","layer":"chords","id":"organ","variant":"jazz"})");
         both(R"({"action":"setLeslie","mode":"fast"})");
         both(R"({"action":"setOrganDrive","value":70})");
-        json organ = json::parse(twin.tuning()); // the organ's alone
+        json organ = json::parse(twin.tuning()); // the organ's alone (and the style's amps, which tuning() here leaves out)
+        for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) organ.erase(k);
         check(organ.contains("chords/organ/jazz") && organ.at("chords/organ/jazz").at("drive") == 0.7, "the organ's tuning: " + twin.tuning());
         json withBass = organ;
         withBass["bass/sample/finger"] = { { "level", 2 }, { "decay", sound.at("bass/sample/finger").at("decay").at("value").get<double>() } };
@@ -2026,7 +2028,10 @@ int main(int argc, char** argv) {
         both(R"({"action":"rememberSession","bar":3,"at":7})");
         both(R"({"action":"saveProfile","name":"P","folder":null,"parts":["tempo","voices","sound"],"id":"p"})");
         both(R"({"action":"setLevel","channel":"bass","value":40})");
-        { SequenceStorage copy = st; btg::Session again(copy); check(again.tuning() == "{}" && copy.files == twinSt.files, "a new session on the storage has a fine value: " + again.tuning()); }
+        { SequenceStorage copy = st; btg::Session again(copy);
+          json left = json::parse(again.tuning()); // the start style's amps are no fine values
+          for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) left.erase(k);
+          check(left == json::object() && copy.files == twinSt.files, "a new session on the storage has a fine value: " + again.tuning()); }
         // the export: the changed values in sound.json's order and form, laid over its entries a valid entry
         const auto laidOver = [&](const Json& file) {
             bool ok = file.is_object();
@@ -2062,6 +2067,63 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of the fine values threw: %s\n", error.what()); ++tunablesWrong; }
     std::printf("tunables: %d of %d checks wrong (the audition's fine values: set, held to min and max, refused, replaced, dropped, over the organ's, derived, the export; never stored)\n",
                 tunablesWrong, tunablesChecks);
+    // The amps (PROTOKOLL.md sections 3 and 4; amp_model.h): a style's defaults at the start and at a change of style, setAmp and setAmpKnob (a change of the sound,
+    // the state and the tuning), refused where the layer, the preset, the knob or the voice does not allow them, replaced knob by knob, in the session's file
+    // and in a factory profile, the tables
+    int ampsWrong = 0, ampsChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++ampsChecks; if (!ok && ++ampsWrong <= 10) std::printf("FAIL: amps: %s\n", what.c_str()); };
+        SequenceStorage st;
+        btg::Session s(st);
+        s.apply(R"({"action":"start","variant":3})");
+        const auto state = [&] { return json::parse(s.state()); };
+        const auto tuned = [&] { return json::parse(s.tuning()); };
+        const auto act = [&](const json& a) { return changeOf(s.apply(a.dump())); };
+        const json presets = json::parse(btg::Session::tables()).at("AMPS");
+        const auto placeOf = [&](const std::string& id) { // the preset's place in sound.json: the guitar presets, then the bass presets
+            int n = 0;
+            for (const char* layer : { "chords", "bass" }) for (const json& p : presets.at(layer)) { if (p == "off") continue; if (p == id) return n; ++n; }
+            return -1;
+        };
+        check(presets.at("chords").at(0) == "off" && presets.at("chords").size() == 10 && presets.at("bass").size() == 4 && presets.at("lead") == presets.at("chords"), "tables().AMPS: " + presets.dump());
+        // funk: the JC-120 clean on the chords (the Gretsch plays), the clean on the lead, no bass amp; knobs in the middle
+        const json a = state().at("amps");
+        check(a.at("chords").at("preset") == "cleanjc" && a.at("lead").at("preset") == "clean" && a.at("bass").at("preset") == "off" && a.at("chords").at("gain") == 0.5
+                  && a.at("bass").at("mix") == 0.5, "funk's amps: " + a.dump());
+        check(tuned().at("amp/chords") == json { { "preset", placeOf("cleanjc") }, { "gain", 0 }, { "tone", 0 }, { "mix", 1 } } && !tuned().contains("amp/bass"), "funk's tuning: " + s.tuning());
+        json c = act({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "crunch" } });
+        check(c.at("sound") == true && state().at("amps").at("chords").at("preset") == "crunch" && tuned().at("amp/chords").at("preset") == placeOf("crunch"), "setAmp: " + c.dump() + " " + s.tuning());
+        c = act({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "gain" }, { "value", 75 } });
+        check(c.at("sound") == true && state().at("amps").at("chords").at("gain") == 0.75 && tuned().at("amp/chords").at("gain") == 12, "gain 75: " + s.tuning());
+        act({ { "action", "setAmp" }, { "layer", "bass" }, { "preset", "bassgrowl" } });
+        act({ { "action", "setAmpKnob" }, { "layer", "bass" }, { "knob", "mix" }, { "value", 30 } });
+        check(tuned().at("amp/bass").at("preset") == placeOf("bassgrowl") && tuned().at("amp/bass").at("mix") == 0.3, "the bass's amp: " + s.tuning());
+        // refused: nothing changes
+        const std::string before = s.state();
+        for (const json& bad : { json { { "action", "setAmp" }, { "layer", "pad" }, { "preset", "clean" } }, json { { "action", "setAmp" }, { "layer", "chords" }, { "preset", "bassdrive" } },
+                                 json { { "action", "setAmp" }, { "layer", "bass" }, { "preset", "drive" } }, json { { "action", "setAmp" }, { "layer", "chords" }, { "preset", "loud" } },
+                                 json { { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "mix" }, { "value", 50 } }, json { { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "gain" }, { "value", 101 } },
+                                 json { { "action", "setAmpKnob" }, { "layer", "lead" }, { "knob", "gain" }, { "value", 4.5 } } }) {
+            const json r = act(bad);
+            check(r == changeOf({}) && s.state() == before, "not refused: " + bad.dump());
+        }
+        // the organ on the chords: no amp to choose
+        act({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+        check(act({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "drive" } }) == changeOf({}), "an amp chosen for the organ");
+        act({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "sample" }, { "variant", "guitar" } });
+        // one knob's steps replace each other; another knob, setAmp: not
+        const auto key = [](const json& a) { return btg::Session::replaceKey(a.dump()); };
+        const json g1 = { { "action", "setAmpKnob" }, { "layer", "lead" }, { "knob", "gain" }, { "value", 10 } }, g2 = { { "action", "setAmpKnob" }, { "layer", "lead" }, { "knob", "gain" }, { "value", 90 } };
+        check(!key(g1).empty() && key(g1) == key(g2) && key(g1) != key({ { "action", "setAmpKnob" }, { "layer", "lead" }, { "knob", "tone" }, { "value", 10 } })
+                  && key({ { "action", "setAmp" }, { "layer", "lead" }, { "preset", "clean" } }).empty(), "replaceKey of the amps");
+        // the session's file and a style's factory profile hold them, a new style sets its own
+        check(s.exportFile("session", "E").find("\"amps\"") != std::string::npos, "the session's file has no amps");
+        check(s.exportFile("factory:rock", "Rock").find("\"drive\"") != std::string::npos, "the factory profile of rock has no amps: " + s.exportFile("factory:rock", "Rock").substr(0, 200));
+        act({ { "action", "setStyle" }, { "style", "hardrock" }, { "from", "play" } });
+        check(state().at("amps").at("chords").at("preset") == "highgain" && state().at("amps").at("bass").at("preset") == "bassdrive" && state().at("amps").at("chords").at("gain") == 0.5,
+              "hardrock's amps: " + state().at("amps").dump());
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the amps threw: %s\n", error.what()); ++ampsWrong; }
+    std::printf("amps: %d of %d checks wrong (a style's defaults, setAmp, setAmpKnob, refused, replaced, stored, the tables)\n", ampsWrong, ampsChecks);
     // Task TC-1: the corrections of the own songs' page in the storage (PROTOKOLL.md section 4d), cases of their own (the page kept them in the WebView's localStorage): none
     // before a song; stored after each change and only then; read back by a new instance; two songs kept apart, one name with another length kept apart, two lengths that round
     // alike one song; a write that fails or throws; a storage that cannot be read; damaged texts and partly usable ones; a newer version; the take-over (taken, stored, damaged,
@@ -2337,7 +2399,7 @@ int main(int argc, char** argv) {
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || tracksWrong || generatorWrong || structural;
+                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }
         size_t entries = 0, files = 0;

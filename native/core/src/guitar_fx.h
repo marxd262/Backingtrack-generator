@@ -68,6 +68,8 @@ struct Down {
 class Shaper {
 public:
     void prepare(const float* curve, int points, int factor); // then reset()
+    // another curve (amp_model.h, a preset switched mid-song): fresh (never prepared) prepares and resets, else the state goes on
+    void setCurve(const float* curve, int points, int factor, bool fresh);
     void reset();
     float process(float x); // one frame in, one frame out, late by latency(factor)
     static int latency(int factor); // 128 or 192 frames
