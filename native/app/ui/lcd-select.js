@@ -1,4 +1,6 @@
 // Auswahl als LCD: das Select bleibt ein echtes Select, davor und dahinter je eine Taste zum vorigen/nächsten Eintrag.
+import { attachLcdList } from './lcd-list.js';
+
 const syncs = new Set();
 
 // Index des nächsten nicht deaktivierten Eintrags in Richtung dir, -1 am Listenende (kein Umlauf)
@@ -7,7 +9,8 @@ const neighbour = (select, dir) => {
   return -1;
 };
 
-export function createLcdSelect(select, { prevKey, nextKey }) {
+// describe(option) -> { text, extra, why } (jedes darf fehlen): mit ihm öffnet das Display eine Liste, die jeden Eintrag erklärt (lcd-list.js); ohne bleibt die Auswahl, wie sie ist
+export function createLcdSelect(select, { prevKey, nextKey, describe }) {
   const wrap = document.createElement('span');
   wrap.className = 'lcd-select';
   const button = (text, key, dir) => {
@@ -25,6 +28,7 @@ export function createLcdSelect(select, { prevKey, nextKey }) {
   const next = button('›', nextKey, 1);
   select.before(wrap);
   wrap.append(prev, select, next);
+  if (describe) attachLcdList(select, wrap, describe);
 
   const sync = () => {
     for (const [b, dir] of [[prev, -1], [next, 1]]) {

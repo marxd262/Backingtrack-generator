@@ -1,5 +1,6 @@
 // Modul "Folge" im Rack und die Folge auf der Startseite: Muster, Aufteilung, Schluss und Würze als Auswahlen, der Würfel, sein Schalter
-// (einfach, mittel, reich) und die Zahl der Folge als Textfeld (Einfügen und Enter übernimmt eine); auf der Startseite "andere Folge" und die Zahl in der Zeile der Variante.
+// (einfach, mittel, reich) und die Zahl der Folge als Textfeld (Einfügen und Enter übernimmt eine); auf der Startseite "andere Folge" und die Zahl in der Zeile der Variante,
+// in der Kopfleiste der Spielseite die Zahl mit einem Würfel nur für die Folge.
 // Die Regeln stehen in der Sitzung (rollProgression, setProgressionCode, enterProgressionCode, setRichness); was die Auswahlen bieten, gibt
 // derived().code, den Wert state().progressions und state().richness, den Hinweis state().notice (die Live-Region sagt progression-editor.js an).
 import { t } from './i18n/index.js';
@@ -24,9 +25,16 @@ export function initProgressionCode({ roll }) {
   // die Zahl, an der die Auswahlen bauen: eine bearbeitete Folge zählt wie eine ohne Zahl (eine Stelle neu würde die Takte aus der alten Zahl
   // bauen und die Akkorde von Hand verwerfen; das Muster allein gibt eine neue Folge)
   const blockCode = () => (session.derived.code.edited ? null : session.state.progressions[0].code);
+  // was die Liste einer Auswahl zu einem Eintrag zeigt: die Erklärung nach festem Schema (fehlt der Text, keine Zeile), die Takte, die er ergäbe, und der Grund
+  const info = new WeakMap(); // <option> -> { id, why, names } aus derived().code.options
+  const textOf = (key) => { const text = t(key); return text === key ? undefined : text; };
+  const describe = (place) => (option) => {
+    const { id, why, names } = info.get(option) ?? {};
+    return { text: id && textOf(`${place}.${id}.hint`), extra: names?.join(' │ '), why: why && textOf(why === 'same' ? `why.same.${place}` : `why.${why}`) };
+  };
   PLACES.forEach((place, i) => {
     const select = selects[place];
-    createLcdSelect(select, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext' });
+    createLcdSelect(select, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext', describe: describe(place) });
     // die ganze Zahl mit dieser einen Stelle geändert; ohne Zahl ist nur das Muster zu haben: [n]
     select.addEventListener('change', () => {
       const code = blockCode();
@@ -36,7 +44,7 @@ export function initProgressionCode({ roll }) {
     });
   });
 
-  for (const id of ['roll-progression', 'new-progression']) $(id).addEventListener('click', () => send({ action: 'rollProgression', roll: roll() }));
+  for (const id of ['roll-progression', 'new-progression', 'play-code-roll']) $(id).addEventListener('click', () => send({ action: 'rollProgression', roll: roll() }));
 
   // Schalter "Würfel": drei Stellungen (0, 50, 100); jede Wahl schickt einmal (das würfelt eine unberührte Folge neu) und wird gemerkt
   const dice = $('richness');
@@ -78,10 +86,32 @@ export function initProgressionCode({ roll }) {
     const key = JSON.stringify(entries);
     if (built.get(select) !== key) {
       built.set(select, key);
-      select.replaceChildren(...entries.map(({ n, text, disabled }) => Object.assign(document.createElement('option'), { value: n, textContent: text, disabled })));
+      select.replaceChildren(...entries.map(({ n, text, disabled, ...about }) => {
+        const option = Object.assign(document.createElement('option'), { value: n, textContent: text, disabled });
+        info.set(option, about);
+        return option;
+      }));
     }
     if (!holds(select) && select.value !== value) select.value = value;
     if (select.disabled !== off) select.disabled = off;
+  }
+
+  // Ein gesperrtes Select meldet weder Zeiger noch Fokus: solange die Auswahl gesperrt ist, trägt ihr Feld den Hinweis und ist mit der Tastatur
+  // erreichbar (der Name darin behält seinen eigenen, das nächste Element mit dem Attribut gilt). aria-description schreibt render() erst im
+  // nächsten Zug, darum hier gleich.
+  function hintLocked(field, locked) {
+    const label = field.querySelector('label');
+    if (locked) {
+      label.id ||= `${label.htmlFor}-name`;
+      setAttr(field, 'data-i18n-hint', 'hint.blocksLocked'); // setAttr: schreibt nur bei Änderung, ein Schreiben desselben Werts schlösse den sichtbaren Hinweis
+      setAttr(field, 'role', 'group');
+      setAttr(field, 'aria-labelledby', label.id);
+      setAttr(field, 'aria-description', t('hint.blocksLocked'));
+      setAttr(field, 'tabindex', '0');
+    } else if (field.dataset.i18nHint === 'hint.blocksLocked') {
+      field.removeAttribute('data-i18n-hint');
+      for (const name of ['role', 'aria-labelledby', 'aria-description', 'tabindex']) field.removeAttribute(name);
+    }
   }
 
   return function renderProgressionCode() {
@@ -89,13 +119,18 @@ export function initProgressionCode({ roll }) {
     const code = blockCode();
     const at = (i) => String(code?.[i] ?? 0);
     // Muster ohne Zahl (oder bearbeitet): ein erster Eintrag "–" (gesperrt), damit sich keines vortäuscht; die anderen Stellen sind dann gesperrt
-    fill(selects.pattern, [...(code ? [] : [{ n: '', text: '–', disabled: true }]), ...options.pattern.map(({ n, name }) => ({ n: String(n), text: name }))], code ? at(0) : '');
+    fill(selects.pattern, [...(code ? [] : [{ n: '', text: '–', disabled: true }]), ...options.pattern.map(({ n, name, names }) => ({ n: String(n), text: name, names }))], code ? at(0) : '');
     for (const [i, kind] of [[1, 'layout'], [2, 'ending'], [3, 'spice']]) {
-      fill(selects[kind], options[kind].map(({ n, id, applies }) => ({ n: String(n), text: word(kind, id), disabled: !applies && String(n) !== at(i) })), at(i), !code);
+      fill(selects[kind], options[kind].map(({ n, id, applies, why, names }) => ({ n: String(n), text: word(kind, id), disabled: !applies && String(n) !== at(i), id, why, names })), at(i), !code);
+      // gewählt, aber ohne Wirkung (nach einem Wechsel von Akkordfarbe, Taktart oder Aufteilung): sein Name steht gedämpft und durchgestrichen
+      selects[kind].parentElement.classList.toggle('void', !!code && !options[kind].find((entry) => String(entry.n) === at(i))?.applies);
+      hintLocked(selects[kind].closest('.field'), !code);
     }
     showRichness();
     if (!holds(field) && !typing && field.value !== fieldText()) field.value = fieldText();
     setAttr(field, 'placeholder', edited ? t('ui.codeEdited') : '');
+    // Kopfleiste der Spielseite: die Zahl, bei bearbeiteter Folge oder ohne Zahl "bearbeitet"
+    setText($('play-code'), edited || !text ? t('ui.codeEdited') : text);
     // Startseite: die Zahl in der Zeile der Variante, bei bearbeiteter Folge nichts
     const shown = edited ? '' : text;
     setText($('start-code'), shown);

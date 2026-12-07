@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
   await page.locator('#tune-btn').click();
   await expect(page.locator('#play')).toBeVisible();
   await expect(page.locator('#rack')).toBeVisible(); // Feintuning öffnet den Zustand Einstellen
-  await openAddPop(page); // die Auswahl ist ein Popover am + im Modul Harmonie
+  await openAddPop(page); // die Auswahl ist ein Popover am + im Modul Folge
 });
 
 const roots = (page) => page.locator('#add-roots button');
@@ -145,7 +145,7 @@ test('½ Takt: der nächste Akkord füllt die zweite Hälfte des letzten Takts, 
 
 test('helper addChordByName fügt einen Akkord über beide Schritte an', async ({ page }) => {
   const before = await shown(page);
-  await addChordByName(page, 'G', '#mod-harmony');
+  await addChordByName(page, 'G', '#mod-progression');
   await addChordByName(page, 'Bdim');
   expect(await shown(page)).toEqual([...before, 'G', 'Bdim']);
 });
@@ -153,7 +153,7 @@ test('helper addChordByName fügt einen Akkord über beide Schritte an', async (
 test('360 px: kein waagerechtes Scrollen, alle Chips mindestens 44 px hoch', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  expect(await page.locator('#mod-harmony').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator('#mod-progression').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const heights = await page.locator('#add-chords button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   expect(heights.length).toBe(7 + (await chordCount(page)) + 1); // sieben Grundtöne, die Akkordarten, „½ Takt“
   for (const h of heights) expect(h).toBeGreaterThanOrEqual(43.5);

@@ -186,12 +186,13 @@ Json derivedBars(const Json& s, const Json& color) {
 }
 bool untouched(const Json& s) { return s.at("track").at("bars") == derivedBars(s, s.at("chordColor")); } // ordered_json compares keys in order, as JSON.stringify did
 bool rollsAlong(const Json& s) { return untouched(s) && progressionOf(s).at("chosen") != true; } // a rolled progression nobody touched: style and richness roll it anew
-// derived().code: the code as text (null without one), whether the bars are edited, and what each place of the code can be
+// derived().code: the code as text (null without one), whether the bars are edited, and what each place of the code can be (bars edited by hand have no code for it)
 Json progressionCode(const Json& s) {
     const Json& t = s.at("track");
     const Json& code = progressionOf(s).at("code");
-    return Json::object({ { "text", code.is_null() ? Json() : Json(detail::codeText(code)) }, { "edited", !untouched(s) },
-                          { "options", detail::codeOptions(code, t.at("key"), beatsOf(t), s.at("chordColor")) } });
+    const bool edited = !untouched(s);
+    return Json::object({ { "text", code.is_null() ? Json() : Json(detail::codeText(code)) }, { "edited", edited },
+                          { "options", detail::codeOptions(edited ? Json() : code, t.at("key"), beatsOf(t), s.at("chordColor")) } });
 }
 std::string styleColor(const Json& s) { const Json& t = s.at("track"); return detail::styleChordColor(s.at("style"), t.at("seed"), truthy(t.at("variety"))); }
 
@@ -1629,8 +1630,8 @@ std::string Session::tables() {
 }
 
 // PROTOKOLL.md section 4: what the displays compute from the playback's position (app.js onBar and tickCountdown, tuning.js, progression-editor.js, fretboard.js, form-strip.js).
-// The bar is the one in which `beats` lies, wrapped around the loop, as the player's onBar reports it (each bar `bars[chordIndex(track, i)].beats` long, walked as
-// beatsUntilChange walks them), in the loop where the web's onBar counts on across loops (PROTOKOLL.md section 4 says why); then the web's functions as the displays call them.
+// The bar is the one in which `beats` lies, wrapped around the loop, as the player's onBar reports it (each bar `bars[chordIndex(track, i)].beats` long), in the loop where
+// the web's onBar counts on across loops (PROTOKOLL.md section 4 says why); then the web's functions as the displays call them, but for the chord's next, countdown and span.
 std::string Session::position(double beats) const {
     try {
         const Json& s = memory_->state;
@@ -1647,30 +1648,34 @@ std::string Session::position(double beats) const {
         double bar = 0, start = 0;
         while (bar < length - 1 && start + dur(bar) <= pos) start += dur(bar++);
         const double index = chordIndex(bar);
-        Json chord = bars.at(static_cast<size_t>(index)).at("chord"); // chordAtBar (position.js 9), what onBar brings
-        Json next = detail::nextDistinctChord(bars, t.at("length"), num(bar), form); // tuning.js 41
-        Json countdown = detail::beatsUntilChange(t, beats * 60 / numberOf(t.at("bpm"))); // app.js 102: the song's seconds at the track's tempo
-        // a split bar (bars[i].change): the chord, the next one and the countdown walk the chords' starts, both halves; songs without one keep the web's functions above
-        if (std::any_of(bars.begin(), bars.end(), [](const Json& b) { return b.contains("change"); })) {
-            struct Start { double beat; const Json* chord; };
-            std::vector<Start> starts;
-            for (double i = 0, at = 0; i < length; at += dur(i++)) {
-                const Json& b = bars.at(static_cast<size_t>(chordIndex(i)));
-                starts.push_back({ at, &b.at("chord") });
-                if (b.contains("change")) starts.push_back({ at + numberOf(b.at("change").at("at")), &b.at("change").at("chord") });
-            }
-            size_t now = 0;
-            for (size_t k = 0; k < starts.size(); ++k) if (starts[k].beat <= pos + 1e-9) now = k;
-            chord = *starts[now].chord;
-            next = countdown = Json();
-            for (size_t step = 1; step < starts.size(); ++step) {
-                const Start& c = starts[(now + step) % starts.size()];
-                if (*c.chord == chord) continue;
-                const double ahead = c.beat > pos ? c.beat - pos : c.beat + loop - pos;
-                next = *c.chord;
-                countdown = num(std::max(1.0, std::ceil(ahead - 1e-9)));
-                break;
-            }
+        // the chords' starts over the loop (a split bar, bars[i].change, starts twice): the chord, the next other one (tuning.js 41), the countdown (app.js 102) and the span
+        // walk them by one rule, equal chords in a row are one, across bar lines, the seam and the boundary of two parts. The chord is the one of `bar`, a split bar's second from its change on.
+        struct Start { double beat; const Json* chord; };
+        std::vector<Start> starts;
+        size_t now = 0;
+        for (double i = 0, at = 0; i < length; at += dur(i++)) {
+            const Json& b = bars.at(static_cast<size_t>(chordIndex(i)));
+            if (i == bar) now = starts.size();
+            starts.push_back({ at, &b.at("chord") });
+            if (!b.contains("change")) continue;
+            const double change = at + numberOf(b.at("change").at("at"));
+            if (i == bar && change <= pos + 1e-9) now = starts.size();
+            starts.push_back({ change, &b.at("change").at("chord") });
+        }
+        const Json chord = *starts[now].chord;
+        Json next, countdown, span;
+        const size_t count = starts.size();
+        const double round = std::round(beats - pos); // where this round of the loop begins, in the count of `beats`, which counts on across rounds
+        for (size_t step = 1; step < count; ++step) {
+            const size_t k = (now + step) % count;
+            if (*starts[k].chord == chord) continue;
+            size_t first = now; // back to where the sounding chord began, at most once around the loop: another chord lies on the way
+            while (*starts[(first + count - 1) % count].chord == chord) first = (first + count - 1) % count;
+            const double from = round + starts[first].beat - (first > now ? loop : 0), to = round + starts[k].beat + (k < now ? loop : 0);
+            next = *starts[k].chord;
+            countdown = num(std::max(1.0, std::ceil(to - beats - 1e-9)));
+            span = Json::object({ { "from", num(beats >= 0 ? std::max(from, 0.0) : from) }, { "to", num(to) } }); // the song begins at 0 (beats below it: the loop's last round)
+            break;
         }
         const Json roles = detail::progressionRoles(t, num(bar)); // progression-editor.js 95, tuning.js 75
         Json progression = Json::array();
@@ -1696,7 +1701,7 @@ std::string Session::position(double beats) const {
         const Json out = Json::object({ { "bar", num(bar) }, { "beat", num(std::floor(beats + 1e-6)) }, { "chord", chord }, { "name", detail::chordName(chord) }, { "next", next },
                                         { "nextName", next.is_null() ? Json() : detail::chordName(next) }, { "index", num(index) }, { "progression", progression },
                                         { "fretboard", detail::fretboardNotes(Json::object({ { "key", t.at("key") }, { "scale", s.at("scale") }, { "current", chord }, { "next", next } })) },
-                                        { "part", part }, { "countdown", countdown.is_null() ? countdown : num(countdown.get<double>()) },
+                                        { "part", part }, { "countdown", countdown }, { "span", span },
                                         { "notes", tonesOf(t.at("key"), chord) }, { "nextNotes", next.is_null() ? Json() : tonesOf(t.at("key"), next) }, { "wheel", wheelAt(t.at("key"), chord, next) } });
         return dump(out); // every number in it is whole: the text is JSON.stringify's (stringify would take three times as long)
     } catch (...) { return ""; }

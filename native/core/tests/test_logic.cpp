@@ -501,11 +501,8 @@ const std::map<std::string, std::function<json(const json&)>> FUNCTIONS {
     { "styleChordColor", [](const json& in) { const Json o = ordered(in); return thrown([&] { return Json(styleChordColor(argument(o, "style"), argument(o, "seed"), argument(o, "variety") == true)); }); } },
     { "chordTimeline", [](const json& in) { return thrown([&] { return chordTimeline(ordered(in)); }); } },
     { "fretboardNotes", [](const json& in) { return thrown([&] { return fretboardNotes(ordered(in)); }); } },
-    { "nextDistinctChord", [](const json& in) { const Json o = ordered(in);
-        return thrown([&] { return nextDistinctChord(argument(o, "bars"), argument(o, "length"), argument(o, "barIndex"), argument(o, "form")); }); } },
     { "progressionRoles", [](const json& in) { const Json o = ordered(in); return thrown([&] { return progressionRoles(argument(o, "track"), argument(o, "bar")); }); } },
     { "romanDegree", [](const json& in) { const Json o = ordered(in); return thrown([&] { return Json(romanDegree(argument(o, "key"), argument(o, "chord"))); }); } },
-    { "beatsUntilChange", [](const json& in) { const Json o = ordered(in); return thrown([&] { return beatsUntilChange(argument(o, "track"), o.at("songSec").get<double>()); }); } },
     { "degreeLabel", [](const json& in) { const Json o = ordered(in); return thrown([&] { return Json(degreeLabel(argument(o, "key"), o.at("pc").get<double>())); }); } },
     // Task 27: rolling and editing a song form. A field a case leaves out is null; where the web throws the output is { threw: true }.
     { "resolveTemplate", [](const json& in) { const Json o = ordered(in); return thrown([&] { return resolveTemplate(argument(o, "template"), argument(o, "style"), argument(o, "tags")); }); } },
@@ -1410,7 +1407,7 @@ int main(int argc, char** argv) {
         bool allLayouts = plain.at("layout").size() == 9;
         for (const Json& o : plain.at("layout")) allLayouts = allLayouts && o.at("applies") == true;
         if (!allLayouts) fail("the layouts of 7.0.0.0: " + plain.at("layout").dump());
-        if (plain.at("ending").at(0) != Json::object({ { "n", 0 }, { "id", "plain" }, { "applies", true } })) fail("the first ending is " + plain.at("ending").at(0).dump());
+        if (const Json first = plain.at("ending").at(0); first.at("n") != 0 || first.at("id") != "plain" || first.at("applies") != true || !first.at("why").is_null()) fail("the first ending is " + first.dump());
         if (applies(plain, "ending", "home") || !applies(plain, "ending", "turnV")) fail("the endings of 7.0.0.0: " + plain.at("ending").dump());
         if (!applies(plain, "spice", "susHome") || !applies(plain, "spice", "majorSevenSix") || applies(plain, "spice", "secondaryDominant") || applies(plain, "spice", "minorFour")) fail("the spices of 7.0.0.0: " + plain.at("spice").dump());
         if (applies(codeOptions(Json({ 7, 0, 0, 0 }), am, Json(4), Json("sevenths")), "spice", "majorSevenSix")) fail("majorSevenSix applies to sevenths");
@@ -1423,6 +1420,164 @@ int main(int argc, char** argv) {
         if (!noneApplies) fail("codeOptions without a code: " + none.dump());
         std::printf("blocks: %d checks wrong (%d combinations of pattern, layout, ending, spice, meter and colour built)\n", blocksWrong, combinations);
     } catch (const std::exception& e) { std::printf("FAIL: the blocks check threw: %s\n", e.what()); ++blocksWrong; std::printf("blocks: %d checks wrong\n", blocksWrong); }
+    // code options (docs/superpowers/specs/2026-12-07-panels-design.md section 6): why an entry of the progression's selects does not fit, and the chords it would give
+    int codeOptionsWrong = 0;
+    try {
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } }), cmaj = Json::object({ { "root", "C" }, { "mode", "major" } }), amix = Json::object({ { "root", "A" }, { "mode", "mixolydian" } });
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: code options: %s\n", what.c_str()); ++codeOptionsWrong; };
+        const auto K = [](const Json& code, const Json& key, int beats = 4, const char* color = "triads") { return codeOptions(code, key, Json(beats), Json(color)); };
+        // the bar names as position().progression[].name writes them, a split bar as "G E7"
+        const auto namesOf = [](const Json& code, const Json& key, int beats, const char* color) {
+            Json out = Json::array();
+            for (const Json& bar : barsFor(code, key, Json(beats), Json(color)))
+                out.push_back(chordName(bar.at("chord")).get<std::string>() + (bar.contains("change") ? " " + chordName(bar.at("change").at("chord")).get<std::string>() : ""));
+            return out;
+        };
+        const char* const kinds[4] = { "pattern", "layout", "ending", "spice" };
+        const std::set<std::string> reasons = { "mode", "steps", "patternSplit", "needsHalf", "same", "tooLong" };
+        // the sample: every pattern of A minor and C major with each place alone set to each of its entries, 4/4, triads and sevenths
+        int codes = 0;
+        for (const Json& key : { am, cmaj })
+            for (const char* color : { "triads", "sevenths" }) {
+                const Json none = K(Json(), key);
+                for (int p = 1; p <= static_cast<int>(none.at("pattern").size()); ++p)
+                    for (size_t place = 1; place < 4; ++place)
+                        for (int n = place == 1 ? 0 : 1; n < static_cast<int>(none.at(kinds[place]).size()); ++n) { // the pattern alone once
+                            Json code = Json::array({ p, 0, 0, 0 });
+                            code[place] = n;
+                            ++codes;
+                            const Json options = K(code, key, 4, color);
+                            const std::string at = codeText(code) + " in " + key.at("root").get<std::string>() + " " + key.at("mode").get<std::string>() + ", " + color;
+                            for (size_t k = 0; k < 4; ++k)
+                                for (const Json& o : options.at(kinds[k])) {
+                                    Json with = code;
+                                    with[k] = o.at("n");
+                                    const std::string what = std::string(kinds[k]) + " " + o.at("n").dump() + " of " + at;
+                                    if (k == 0) { if (o.at("names") != namesOf(with, key, 4, color)) fail(what + ": names " + o.at("names").dump()); continue; }
+                                    if (o.at("applies") == true) {
+                                        if (!o.at("why").is_null() || o.at("names") != namesOf(with, key, 4, color)) fail(what + " fits, but why " + o.at("why").dump() + ", names " + o.at("names").dump());
+                                    } else if (!o.at("names").is_null() || !o.at("why").is_string() || !reasons.contains(o.at("why").get<std::string>()))
+                                        fail(what + " does not fit, but why " + o.at("why").dump() + ", names " + o.at("names").dump());
+                                }
+                        }
+            }
+        // without a code no block fits and none has a reason; a pattern gives the pattern alone
+        for (const Json& key : { am, cmaj }) {
+            const Json none = K(Json(), key);
+            for (const Json& o : none.at("pattern"))
+                if (o.at("names") != namesOf(Json::array({ o.at("n") }), key, 4, "triads")) fail("pattern " + o.at("n").dump() + " without a code: " + o.at("names").dump());
+            for (size_t k = 1; k < 4; ++k)
+                for (const Json& o : none.at(kinds[k]))
+                    if (o.at("applies") != false || !o.at("why").is_null() || !o.at("names").is_null()) fail(std::string(kinds[k]) + " without a code: " + o.dump());
+        }
+        // one case per reason; tooLong: today no code makes more than 32 bars (a pattern has at most 12 steps, an ending doubles it, a layout makes at most 8 of 4)
+        const auto why = [&](const Json& code, const Json& key, const char* kind, int n, const char* want, int beats = 4, const char* color = "triads") {
+            const Json o = K(code, key, beats, color).at(kind).at(static_cast<size_t>(n));
+            if (o.at("why") != want || o.at("applies") != false) fail(std::string(kind) + " " + std::to_string(n) + " on " + code.dump() + " in " + key.at("mode").get<std::string>() + ", " + std::to_string(beats) + " beats, " + color + ": " + o.dump() + ", not " + want);
+        };
+        why(Json::array({ 12 }), am, "layout", 1, "steps");
+        why(Json::array({ 16 }), am, "layout", 1, "patternSplit");
+        why(Json::array({ 1 }), am, "layout", 2, "needsHalf", 3);
+        why(Json::array({ 7 }), am, "ending", 2, "needsHalf", 3);
+        why(Json::array({ 1 }), am, "ending", 2, "same", 3); // pattern 1 ends on V already: halfV changes nothing before it would split the bar
+        why(Json::array({ 1 }), am, "spice", 3, "needsHalf", 3);
+        why(Json::array({ 1 }), amix, "ending", 1, "mode");
+        why(Json::array({ 1 }), am, "spice", 4, "mode");
+        why(Json::array({ 6 }), am, "ending", 5, "same");
+        why(Json::array({ 7 }), am, "spice", 2, "same", 4, "sevenths");
+        std::printf("code options: %d checks wrong (%d codes)\n", codeOptionsWrong, codes);
+    } catch (const std::exception& e) { std::printf("FAIL: the code options check threw: %s\n", e.what()); ++codeOptionsWrong; std::printf("code options: %d checks wrong\n", codeOptionsWrong); }
+    // chord span (docs/superpowers/specs/2026-12-07-panels-design.md section 6 point 3): position().span, from which beat to which the sounding chord lasts, by the one
+    // rule of next and countdown: equal chords in a row are one, across bar lines, the loop's seam and the boundary of two parts
+    int spanWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: chord span: %s\n", what.c_str()); ++spanWrong; };
+        // a song in A minor, 4/4, triads, of the pattern n, with the form's template (off: the progression runs over the whole length)
+        const auto song = [](btg::Session& session, int pattern, const char* form) {
+            const auto act = [&](const Json& a) { session.apply(a.dump()); };
+            act({ { "action", "start" }, { "variant", 5 } });
+            act({ { "action", "setRoot" }, { "root", "A" }, { "from", "play" } });
+            act({ { "action", "setScale" }, { "scale", "minor" }, { "from", "play" } });
+            act({ { "action", "setMeter" }, { "meter", "4/4" } });
+            act({ { "action", "setChordColor" }, { "color", "triads" } });
+            act({ { "action", "setFormTemplate" }, { "template", form } });
+            act({ { "action", "setProgressionCode" }, { "code", Json::array({ pattern }) } });
+            return Json::parse(session.state()).at("loopBars").get<double>() * 4;
+        };
+        const auto span = [](double from, double to) { return Json::object({ { "from", from }, { "to", to } }); };
+        const auto expect = [&](btg::Session& session, const std::string& what, double beats, const Json& want, const char* nextName = nullptr) {
+            const Json p = Json::parse(session.position(beats));
+            if (p.at("span") != want || (nextName != nullptr && p.at("nextName") != nextName))
+                fail(what + ": position(" + Json(beats).dump() + ") has the span " + p.at("span").dump() + " and next " + p.at("nextName").dump() + ", not " + want.dump() + (nextName != nullptr ? std::string(" and ") + nextName : ""));
+        };
+        {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            song(session, 1, "off"); // Am Am Dm E
+            expect(session, "1", 0, span(0, 8), "Dm");
+            expect(session, "1", 7.5, span(0, 8), "Dm");
+            expect(session, "1", 8, span(8, 12));
+            expect(session, "1", 12, span(12, 16), "Am");
+            expect(session, "1", 16, span(16, 24));
+            for (int k = 0; k < 3; ++k) session.apply(R"({"action":"removeChord","index":1})"); // the progression by hand down to one bar: Am alone
+            const Json p = Json::parse(session.position(5));
+            if (Json::parse(session.track()).at("bars").size() != 1 || !p.at("span").is_null() || !p.at("next").is_null() || !p.at("countdown").is_null())
+                fail("one chord alone: span " + p.at("span").dump() + ", next " + p.at("next").dump() + ", countdown " + p.at("countdown").dump());
+            // several bars, all of the same chord (Am Am Am): no change ever comes, so no span, no next, no countdown, in every bar and across the bar lines
+            for (int k = 0; k < 2; ++k) session.apply(R"({"action":"addChord","root":"A","quality":"min"})");
+            if (Json::parse(session.track()).at("bars").size() != 3) fail("all the same chord: the progression has " + Json(Json::parse(session.track()).at("bars").size()).dump() + " bars, not 3");
+            for (const double beats : { 0.0, 3.5, 4.0, 7.99, 9.0, 11.5, 12.0, 30.0 }) {
+                const Json q = Json::parse(session.position(beats));
+                if (q.at("name") != "Am" || !q.at("span").is_null() || !q.at("next").is_null() || !q.at("countdown").is_null())
+                    fail("all the same chord at " + Json(beats).dump() + ": name " + q.at("name").dump() + ", span " + q.at("span").dump() + ", next " + q.at("next").dump() + ", countdown " + q.at("countdown").dump());
+            }
+        }
+        {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            const double length = song(session, 6, "off"); // Am Dm E Am: the last bar is the first's chord
+            expect(session, "6", 0, span(0, 4));            // at the very start the chord began at 0
+            for (const double beats : { 12.0, 16.0, 19.9 }) expect(session, "6", beats, span(12, 20));
+            for (const double beats : { length - 4, length - 0.5, length, length + 3.5 }) expect(session, "6 across the seam", beats, span(length - 4, length + 4));
+        }
+        {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            song(session, 16, "off"); // Am | Dm G | Am | Dm G
+            expect(session, "16", 4, span(4, 6), "G");
+            expect(session, "16", 6, span(6, 8));
+            expect(session, "16", 8, span(8, 12));
+        }
+        // the sample: with the form's templates and without, every beat and half beat of the song
+        int checked = 0, boundaries = 0;
+        for (const int pattern : { 1, 6, 16 })
+            for (const char* form : { "off", "jam", "pop", "buildDrop", "blues", "rock" }) {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                const double length = song(session, pattern, form);
+                const std::string at = std::to_string(pattern) + ", form " + form;
+                Json before;
+                for (double beats = 0; beats < length; beats += 0.5) {
+                    const Json p = Json::parse(session.position(beats));
+                    const std::string here = at + ", position(" + Json(beats).dump() + ")";
+                    ++checked;
+                    if (p.at("span").is_null() || p.at("next").is_null()) { fail(here + ": span " + p.at("span").dump() + ", next " + p.at("next").dump()); continue; }
+                    const double from = p.at("span").at("from").get<double>(), to = p.at("span").at("to").get<double>(), beat = p.at("beat").get<double>();
+                    if (!(from <= beat && beat < to)) fail(here + ": beat " + p.at("beat").dump() + " outside " + p.at("span").dump());
+                    if (p.at("countdown") != Json(std::max(1.0, std::ceil(to - beats)))) fail(here + ": countdown " + p.at("countdown").dump() + " for the span " + p.at("span").dump());
+                    if (Json::parse(session.position(to)).at("name") != p.at("nextName")) fail(here + ": at " + Json(to).dump() + " sounds not " + p.at("nextName").dump());
+                    if (from > 0 && Json::parse(session.position(from - 0.5)).at("name") == p.at("name")) fail(here + ": before " + Json(from).dump() + " sounds " + p.at("name").dump() + " too");
+                    // a boundary of two parts at which the same chord sounds on: the span runs through it
+                    if (!before.is_null() && !p.at("part").is_null() && std::fmod(beats, 4) == 0 && before.at("part") != p.at("part") && before.at("name") == p.at("name")) {
+                        ++boundaries;
+                        if (before.at("span") != p.at("span") || !(from < beats)) fail(here + ": at the boundary of two parts the span " + before.at("span").dump() + " becomes " + p.at("span").dump());
+                    }
+                    before = p;
+                }
+            }
+        if (boundaries == 0) fail("no boundary of two parts in the sample at which the same chord sounds on");
+        std::printf("chord span: %d checks wrong (%d places, %d boundaries of two parts with the same chord)\n", spanWrong, checked, boundaries);
+    } catch (const std::exception& e) { std::printf("FAIL: the chord span check threw: %s\n", e.what()); ++spanWrong; std::printf("chord span: %d checks wrong\n", spanWrong); }
     // outside track (progressions from blocks): a chord outside the key (E7 before Am in C major, Fm after F) is a valid chord, and the chord colours leave it as it is
     int outsideKeyWrong = 0;
     try {
@@ -1574,6 +1729,8 @@ int main(int argc, char** argv) {
             auto r = fresh();
             act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
             if (derivedCode(*r).at("edited") != true) fail("after addChord the progression is not edited");
+            // an edited progression has no code for its options: a pattern gives the pattern alone, no block fits
+            if (const Json s = state(*r); derivedCode(*r).at("options") != codeOptions(Json(), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor"))) fail("the options of an edited progression are not those without a code");
             const Json before = bars(*r);
             const btg::Session::Change c = act(*r, { { "action", "setRichness" }, { "value", 10 } });
             if (bars(*r) != before || flagged(c) || state(*r).at("richness") != 0.1) fail("setRichness on an edited progression: richness " + state(*r).at("richness").dump() + ", flags " + std::to_string(flagged(c)));
@@ -3145,7 +3302,7 @@ int main(int argc, char** argv) {
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeSessionWrong || codeStorageWrong
+                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong
                         || outsideChordsWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }

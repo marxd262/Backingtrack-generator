@@ -4,6 +4,7 @@
 // count-helpers.js; die Ereignisse mit Artikulation sind die des Verlaufs, den die Hülle der Seite schickt; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
+import { plainProgression } from './chord-helpers.js';
 import { contexts, countContexts, sets } from './count-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
@@ -32,9 +33,9 @@ const progression = (page) => page.locator('#progression button');
 const pressedMeter = (page) => page.locator('#meter-chips [aria-pressed="true"]').getAttribute('data-meter');
 const pressedGroove = (page) => page.locator('#groove-select').inputValue();
 
-test('Modul Rhythmus: im Rack nach Harmonie und vor den Instrumenten, fünf Taktarten, 4/4 und Standard-Groove gedrückt, Komplexität 50 %', async ({ page }) => {
+test('Modul Rhythmus: im Rack nach Folge und vor den Instrumenten, fünf Taktarten, 4/4 und Standard-Groove gedrückt, Komplexität 50 %', async ({ page }) => {
   const order = await page.locator('#rack .rack-row > *').evaluateAll((els) => els.map((el) => el.id));
-  expect(order.indexOf('mod-progression')).toBe(order.indexOf('mod-harmony') + 1); // das Modul Folge steht zwischen Harmonie und Rhythmus
+  expect(order.indexOf('mod-progression')).toBe(order.indexOf('mod-harmony') + 1); // das Modul Folge steht zwischen Tonart und Rhythmus
   expect(order.indexOf('mod-rhythm')).toBe(order.indexOf('mod-progression') + 1);
   expect(order.indexOf('mod-rhythm')).toBeLessThan(order.indexOf('rack-instruments'));
   await expect(page.locator('#mod-rhythm')).toBeVisible();
@@ -57,6 +58,7 @@ test('die Grooves folgen der Taktart, der Standard-Groove ist gewählt', async (
 });
 
 test('Taktartwechsel: Akkorde bleiben, Tempo wird umgerechnet (Achtelgeschwindigkeit bleibt), Rückweg', async ({ page }) => {
+  await plainProgression(page); // ohne gewürfelte Bausteine: ein Schluss, der einen halben Takt braucht, fällt in 3/4 aus der Kette, und die Folge wäre dann halb so lang
   const before = await progression(page).allTextContents();
   await tempo(page).fill('100');
   await meter(page, '3/4').click();

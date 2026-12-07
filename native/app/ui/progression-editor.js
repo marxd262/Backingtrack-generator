@@ -1,5 +1,5 @@
 // Akkordfolge bearbeiten: Klick auf einen Akkord der Folge entfernt ihn (nie leer; bei einem geteilten Takt nur dessen zweiten); die zweistufige Auswahl (erst ein Grundton der
-// Tonart, dann eine Akkordart, Tastatur-Gegenstück zum Rad) fügt an. Die Folge mit Namen, Stufen und Rollen gibt position(), die Akkordarten
+// Tonart, dann eine Akkordart) fügt an. Die Folge mit Namen, Stufen und Rollen gibt position(), die Akkordarten
 // je Grundton derived(), den Hinweis "Folge voll" und die Zahl der Ablehnungen state(); die Regeln stehen in der Sitzung (addChord, removeChord).
 import { t } from './i18n/index.js';
 import { session, send } from './session.js';

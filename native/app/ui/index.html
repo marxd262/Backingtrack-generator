@@ -104,12 +104,18 @@
       <button type="button" class="chip" id="play-export" aria-haspopup="dialog" data-i18n="ui.export"></button>
       <p class="lcd play-position" id="play-position"></p>
       <p class="play-field"><span class="play-label" id="play-part-label" data-i18n="ui.part"></span><span class="lcd" id="play-part"></span></p>
-      <p class="lcd play-now" id="play-now"></p>
       <div class="variant-switch" role="group" data-i18n-label="ui.variantSwitch">
         <button type="button" class="chip" id="variant-prev" data-i18n-label="ui.variantPrev">&lsaquo;</button>
         <p class="lcd play-variant" id="play-variant"></p>
         <button type="button" class="chip" id="variant-next" data-i18n-label="ui.variantNext">&rsaquo;</button>
         <button type="button" class="chip" id="variant-random" data-i18n-label="ui.variantRandom">&#x2684;</button>
+      </div>
+      <!-- die Folge neben der Variante: das Wort, ihre Zahl (progression-code.js; "bearbeitet" ohne Zahl) und ein Würfel nur für sie. Der Hinweis sitzt am Wort und am Display:
+           bei wenig Platz weicht das Wort (app.css), und der Hinweis bleibt am Display -->
+      <div class="variant-switch code-switch" role="group" aria-labelledby="play-code-label">
+        <span class="play-label" id="play-code-label" data-i18n="mod.progression" data-i18n-hint="hint.codeHead"></span>
+        <p class="lcd play-code" id="play-code" data-i18n-hint="hint.codeHead"></p>
+        <button type="button" class="chip" id="play-code-roll" data-i18n-label="ui.rollProgression" data-i18n-hint="hint.roll">&#x2684;</button>
       </div>
       <!-- Name der App: führt zur Startseite, die Wiedergabe läuft weiter -->
       <button type="button" class="brand" id="play-back" data-i18n="ui.title" data-i18n-hint="ui.toStart"></button>
@@ -134,20 +140,24 @@
           <p class="lcd play-key" id="play-key"></p>
           <p class="key-scale" id="play-scale"></p>
           <div class="dots"></div>
-          <!-- nur mit folgendem Akkord (sonst hidden); den Countdown schreibt app.js bei laufender Wiedergabe -->
-          <div class="key-next" id="key-next">
-            <p class="key-label"><span data-i18n="ui.keyNext"></span><span id="play-countdown"></span></p>
-            <p class="lcd alt play-next" id="play-next"></p>
-          </div>
+          <!-- Tempo und Stil als zwei kleine Displays mit ihrem Namen davor, nur Anzeige (tuning.js) -->
+          <dl class="facts">
+            <dt data-i18n="ui.tempo"></dt><dd><span class="lcd" id="play-tempo"></span></dd>
+            <dt data-i18n="ui.style"></dt><dd><span class="lcd" id="play-style"></span></dd>
+          </dl>
         </section>
         <section class="module" id="mod-fretboard" aria-labelledby="mod-fretboard-title">
           <!-- Inhalt (Umschalter, Brett, Legende) baut fretboard.js: derselbe Baustein wie auf der Seite für eigene Tracks der App -->
         </section>
-        <section class="module" id="mod-wheel" aria-labelledby="mod-wheel-title">
-          <h3 class="module-title" id="mod-wheel-title" data-i18n="mod.wheel"></h3>
-          <canvas class="wheel" id="wheel" role="img" width="380" height="380" data-i18n-label="ui.wheelLabel"></canvas>
-          <!-- Folge mit Stufen, nur Anzeige (Spans); Rollenfarben wie im Modul Harmonie, baut tuning.js -->
-          <div class="wheel-prog" id="wheel-prog" tabindex="-1"></div>
+        <!-- Folge: oben das Display (klingender Akkord auf der Drittellinie, nächster auf der Zweidrittellinie, darunter der Balken bis zum Wechsel), darunter die ganze Folge
+             als Takte, nur Anzeige (Rollenfarben wie im Modul Folge im Rack). Das Display hat einen Namen für Vorleser (keine Live-Region); Namen, Takte und Balken schreibt now-display.js -->
+        <section class="module" id="mod-now" aria-labelledby="mod-now-title">
+          <h3 class="module-title" id="mod-now-title" data-i18n="mod.progression"></h3>
+          <div class="now-lcd" id="now-lcd" role="img" data-idle data-i18n-hint="hint.now">
+            <div class="now-line"><span id="play-now"></span><span id="play-next"></span></div>
+            <div class="bar" aria-hidden="true"><i id="now-bar"></i></div>
+          </div>
+          <div class="now-bars" id="now-bars" tabindex="-1"></div>
         </section>
       </div>
       <div class="shelf viz-bottom">
@@ -278,78 +288,84 @@
           <h3 class="module-title" id="mod-harmony-title" data-i18n="mod.harmony"></h3>
           <div class="pair">
             <div class="field">
-              <label class="lbl" for="key-select" data-i18n="ui.key"></label>
+              <label class="lbl" for="key-select" data-i18n="ui.key" data-i18n-hint="hint.key"></label>
               <select id="key-select"></select>
             </div>
             <div class="field">
-              <label class="lbl" for="scale-select" data-i18n="ui.scale"></label>
+              <label class="lbl" for="scale-select" data-i18n="ui.scale" data-i18n-hint="hint.scale"></label>
               <select id="scale-select"></select>
             </div>
           </div>
-          <h4 class="lbl" id="progression-title" data-i18n="ui.progression"></h4>
-          <!-- Akkorde der Folge (Klick entfernt), Farbe nach Rolle, darunter die Stufe; + öffnet die Auswahl -->
-          <div class="prog-row">
-            <div class="chips" id="progression" role="group" aria-labelledby="progression-title"></div>
-            <button type="button" class="chip add-btn" id="add-btn" popovertarget="add-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-pop" data-i18n-label="ui.addChord">+</button>
-          </div>
-          <p class="message" id="tuning-message" aria-live="polite"></p>
-          <h4 class="lbl" id="color-title" data-i18n="ui.chordColor"></h4>
-          <div class="chips" id="chord-color" role="group" aria-labelledby="color-title"></div>
-          <div class="pop pop-rack" id="add-pop" popover role="dialog" aria-labelledby="add-title">
-            <h4 class="pop-label" id="add-title" data-i18n="ui.addChord"></h4>
-            <!-- zweistufig: erst der Grundton, dann die Akkordart; Chips baut progression-editor.js -->
-            <div id="add-chords" role="group" aria-labelledby="add-title">
-              <p class="sub-label" id="add-root-label" data-i18n="ui.addRoot"></p>
-              <div class="chips" id="add-roots" role="group" aria-labelledby="add-root-label"></div>
-              <p class="sub-label" id="add-quality-label" data-i18n="ui.addQuality"></p>
-              <div id="add-qualities" role="group" aria-labelledby="add-quality-label"></div>
-              <!-- an: der nächste Akkord füllt die zweite Hälfte des letzten Takts (ein geteilter Takt; Klick auf seinen Chip nimmt den zweiten wieder weg) -->
-              <button type="button" class="chip" id="add-half" aria-pressed="false" data-i18n="ui.addHalf" data-i18n-hint="ui.addHalfHint"></button>
-            </div>
-          </div>
         </section>
-        <!-- Folge: Muster und Bausteine der Akkordfolge, der Schalter des Würfels und ihre Zahl zum Teilen; baut progression-code.js -->
+        <!-- Folge: links was klingt (die Akkorde und ihre Farbe), rechts woraus es gebaut ist (Muster, Aufteilung, Schluss, Würze, Würfel, Zahl zum Teilen); baut progression-code.js.
+             Die Hinweise hängen an den Namen und an „+“; mit dem Tastaturfokus zeigen die Auswahlen und Chips den Hinweis ihres Namens (hints.js). Nur das Feld einer gesperrten
+             Auswahl bekommt seinen von progression-code.js -->
         <section class="module" id="mod-progression" aria-labelledby="mod-progression-title">
           <h3 class="module-title" id="mod-progression-title" data-i18n="mod.progression"></h3>
-          <div class="module-row">
-            <div class="field">
-              <label class="lbl" for="pattern-select" data-i18n="ui.pattern"></label>
-              <select id="pattern-select"></select>
-            </div>
-            <button type="button" class="chip dice" id="roll-progression" data-i18n-label="ui.rollProgression">&#x2684;</button>
-          </div>
-          <div class="pair">
-            <div class="field">
-              <label class="lbl" for="layout-select" data-i18n="ui.layout"></label>
-              <select id="layout-select"></select>
-            </div>
-            <div class="field">
-              <label class="lbl" for="ending-select" data-i18n="ui.ending"></label>
-              <select id="ending-select"></select>
-            </div>
-          </div>
-          <div class="module-row">
-            <div class="field">
-              <label class="lbl" for="spice-select" data-i18n="ui.spice"></label>
-              <select id="spice-select"></select>
-            </div>
-            <!-- Würfel: wie viele Bausteine er dazunimmt, drei Stellungen (setRichness 0, 50, 100); sendet und zeigt progression-code.js -->
-            <div class="field tri-field">
-              <span class="lbl" id="richness-title" data-i18n="ui.dice"></span>
-              <!-- der Hinweis an der Gruppe (nicht an der Zelle): dort erreicht ihn als Beschreibung auch, wer die Stellungen mit der Tastatur wählt -->
-              <div class="tri-switch" id="richness" role="radiogroup" aria-labelledby="richness-title" data-i18n-hint="ui.diceHint">
-                <label><input type="radio" name="richness" value="0"><span data-i18n="richness.simple"></span></label>
-                <label><input type="radio" name="richness" value="50"><span data-i18n="richness.medium"></span></label>
-                <label><input type="radio" name="richness" value="100"><span data-i18n="richness.rich"></span></label>
+          <div class="prog-cols">
+            <div class="prog-chords">
+              <h4 class="lbl" id="progression-title" data-i18n="ui.chords" data-i18n-hint="hint.chords"></h4>
+              <!-- Akkorde der Folge (Klick entfernt), Farbe nach Rolle, darunter die Stufe; + öffnet die Auswahl -->
+              <div class="prog-row">
+                <div class="chips" id="progression" role="group" aria-labelledby="progression-title"></div>
+                <button type="button" class="chip add-btn" id="add-btn" popovertarget="add-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-pop" data-i18n-label="ui.addChord" data-i18n-hint="hint.chords">+</button>
+              </div>
+              <p class="message" id="tuning-message" aria-live="polite"></p>
+              <h4 class="lbl" id="color-title" data-i18n="ui.chordColor" data-i18n-hint="hint.chordColor"></h4>
+              <div class="chips" id="chord-color" role="group" aria-labelledby="color-title"></div>
+              <div class="pop pop-rack" id="add-pop" popover role="dialog" aria-labelledby="add-title">
+                <h4 class="pop-label" id="add-title" data-i18n="ui.addChord"></h4>
+                <!-- zweistufig: erst der Grundton, dann die Akkordart; Chips baut progression-editor.js -->
+                <div id="add-chords" role="group" aria-labelledby="add-title">
+                  <p class="sub-label" id="add-root-label" data-i18n="ui.addRoot"></p>
+                  <div class="chips" id="add-roots" role="group" aria-labelledby="add-root-label"></div>
+                  <p class="sub-label" id="add-quality-label" data-i18n="ui.addQuality"></p>
+                  <div id="add-qualities" role="group" aria-labelledby="add-quality-label"></div>
+                  <!-- an: der nächste Akkord füllt die zweite Hälfte des letzten Takts (ein geteilter Takt; Klick auf seinen Chip nimmt den zweiten wieder weg) -->
+                  <button type="button" class="chip" id="add-half" aria-pressed="false" data-i18n="ui.addHalf" data-i18n-hint="ui.addHalfHint"></button>
+                </div>
               </div>
             </div>
-          </div>
-          <div class="module-row">
-            <div class="field code-field">
-              <label class="lbl" for="progression-code" data-i18n="ui.progressionCode"></label>
-              <input type="text" id="progression-code" class="code" maxlength="32" autocomplete="off" spellcheck="false" aria-describedby="progression-code-hint">
+            <div class="prog-build">
+              <div class="module-row">
+                <div class="field">
+                  <label class="lbl" for="pattern-select" data-i18n="ui.pattern" data-i18n-hint="hint.pattern"></label>
+                  <select id="pattern-select"></select>
+                </div>
+                <button type="button" class="chip dice" id="roll-progression" data-i18n-label="ui.rollProgression" data-i18n-hint="hint.roll">&#x2684;</button>
+              </div>
+              <div class="pair">
+                <div class="field">
+                  <label class="lbl" for="layout-select" data-i18n="ui.layout" data-i18n-hint="hint.layout"></label>
+                  <select id="layout-select"></select>
+                </div>
+                <div class="field">
+                  <label class="lbl" for="ending-select" data-i18n="ui.ending" data-i18n-hint="hint.ending"></label>
+                  <select id="ending-select"></select>
+                </div>
+              </div>
+              <div class="module-row">
+                <div class="field">
+                  <label class="lbl" for="spice-select" data-i18n="ui.spice" data-i18n-hint="hint.spice"></label>
+                  <select id="spice-select"></select>
+                </div>
+                <!-- Würfel: wie viele Bausteine er dazunimmt, drei Stellungen (setRichness 0, 50, 100); sendet und zeigt progression-code.js -->
+                <div class="field tri-field">
+                  <span class="lbl" id="richness-title" data-i18n="ui.dice" data-i18n-hint="ui.diceHint"></span>
+                  <!-- der Hinweis auch an der Gruppe: dort erreicht ihn als Beschreibung auch, wer die Stellungen mit der Tastatur wählt -->
+                  <div class="tri-switch" id="richness" role="radiogroup" aria-labelledby="richness-title" data-i18n-hint="ui.diceHint">
+                    <label><input type="radio" name="richness" value="0"><span data-i18n="richness.simple"></span></label>
+                    <label><input type="radio" name="richness" value="50"><span data-i18n="richness.medium"></span></label>
+                    <label><input type="radio" name="richness" value="100"><span data-i18n="richness.rich"></span></label>
+                  </div>
+                </div>
+              </div>
+              <!-- der Hinweis auch am Feld: wer mit der Tastatur hineinkommt, bekommt ihn als Beschreibung (vorher der Absatz daneben) -->
+              <div class="field">
+                <label class="lbl" for="progression-code" data-i18n="ui.progressionCode" data-i18n-hint="hint.code"></label>
+                <input type="text" id="progression-code" class="code" maxlength="32" autocomplete="off" spellcheck="false" data-i18n-hint="hint.code">
+              </div>
             </div>
-            <p class="lbl hint" id="progression-code-hint" data-i18n="ui.codeHint"></p>
           </div>
         </section>
         <section class="module" id="mod-rhythm" aria-labelledby="mod-rhythm-title">

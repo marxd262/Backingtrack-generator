@@ -49,7 +49,8 @@ test('Septakkorde färben die Folge um, Dreiklänge stellen sie zurück', async 
   await answered(page);
   await expect(color(page, 'sevenths')).toHaveAttribute('aria-pressed', 'true');
   expect(await shown(page)).toEqual(await expected(page, AM, seed, 'sevenths'));
-  expect((await shown(page)).every((n) => /7|m7b5/.test(n))).toBe(true);
+  // sus2 ist erlaubt: die Würze „sus2 zu Hause“ setzt es auf den Grundakkord, und die Akkordfarbe ändert es nicht (music.json spices: susHome, kind quality)
+  expect((await shown(page)).every((n) => /7|m7b5|sus2/.test(n))).toBe(true);
   await color(page, 'triads').click();
   expect(await shown(page)).toEqual(await expected(page, AM, seed, 'triads'));
   await color(page, 'extended').click();

@@ -1,16 +1,16 @@
-// Bedienelemente der Spielseite: Schlagworte und Tempo (Rack), Schichten mit Verlauf, Griffbrett, Akkordrad mit der Folge darunter und das
-// Tonart-Modul (Visualisierung), Akkordfolge und Akkordfarbe (Modul Harmonie). Alles kommt aus den Texten der Sitzung (state, derived, position)
+// Bedienelemente der Spielseite: Schlagworte und Tempo (Rack), Schichten mit Verlauf, Griffbrett, das Panel "Folge" mit dem Display (now-display.js) und das
+// Tonart-Modul (Visualisierung), Akkordfolge und Akkordfarbe (Modul Folge). Alles kommt aus den Texten der Sitzung (state, derived, position)
 // und dem Verlauf der Hülle; app.js ruft die zurückgegebene Funktion in jedem render() auf.
 import { t } from './i18n/index.js';
-import { session, send, holds, post, listen } from './session.js';
+import { session, send, holds, post, listen, beatsNow } from './session.js';
 import { $, setText, setAttr } from './dom.js';
 import { buildTags, renderTags } from './tags-ui.js';
 import { initProgressionEditor } from './progression-editor.js';
 import { initChordColor } from './chord-color.js';
+import { initNowDisplay } from './now-display.js';
 import { drawLanes, activeLayers, barStarts, setLanes } from './lanes.js';
 import { drawWave, attachCursor } from './wave.js';
 import { createFretboardModule } from './fretboard.js';
-import { createWheel } from './wheel.js';
 
 // layout(): Beschriftung und Bundabstand des Griffbretts; choose(attr, value): eine neue Wahl der Umschalter (app.js merkt sie)
 export function initTuning({ page, current, layout, choose }) {
@@ -29,46 +29,17 @@ export function initTuning({ page, current, layout, choose }) {
   const renderProgression = initProgressionEditor({ current });
   const renderChordColor = initChordColor();
   const fretboard = createFretboardModule($('mod-fretboard'), { layout, choose, strings: STANDARD_TUNING, frets: FRETS });
+  const display = initNowDisplay({ current });
 
-  // Tonart-Modul (Tonart, Skala, folgender Akkord), Griffbrett und Textfassung; im Stand der Akkord von Takt 1 (position(0)).
-  // Der Countdown steht in app.js.
+  // Tonart-Modul (der Grundton allein, Skala, Stil), Griffbrett und Textfassung; im Stand der Akkord am Cursor (position() gibt dann die Stelle des Cursors).
+  // Das Tempo schreibt renderTuning.
   function renderKey() {
-    const { track, scale } = session.state;
-    const { next, nextName } = session.position;
+    const { track, scale, style } = session.state;
     fretboard.update(session.position);
-    setText($('play-key'), `${track.key.root}${track.key.mode === 'minor' ? 'm' : ''}`);
+    setText($('play-key'), track.key.root);
     setText($('play-scale'), t(`scale.${scale}`));
-    setText($('play-next'), next ? nextName : '');
-    if ($('key-next').hidden !== !next) $('key-next').hidden = !next;
+    setText($('play-style'), t(`style.${style}`));
   }
-
-  // Folge unter dem Akkordkreis, nur Anzeige: Rollen-Klassen wie im Modul Harmonie. Der Kasten ist höchstens zwei Reihen hoch und scrollt in sich
-  // (app.css); wechselt der spielende Takt, kommt sein Chip im Kasten in den Blick (nicht die Seite: scrollIntoView ließe auch sie wandern)
-  let followed = -1;
-  function renderWheelProgression() {
-    const row = $('wheel-prog');
-    const { progression, index } = session.position;
-    while (row.children.length < progression.length) row.append(Object.assign(document.createElement('span'), { className: 'chip' }));
-    while (row.children.length > progression.length) row.lastChild.remove();
-    progression.forEach(({ name, degree, role }, i) => {
-      setText(row.children[i], name);
-      setAttr(row.children[i], 'class', `chip role-${role}`);
-      setAttr(row.children[i], 'data-degree', degree);
-    });
-    const now = current() ? index : -1;
-    if (now === followed) return;
-    followed = now;
-    const chip = row.children[now];
-    if (!chip) return;
-    const [c, box] = [chip.getBoundingClientRect(), row.getBoundingClientRect()];
-    if (c.top < box.top) row.scrollTop -= box.top - c.top;
-    else if (c.bottom > box.bottom) row.scrollTop += c.bottom - box.bottom;
-  }
-
-  // Akkordrad: Klingender und nächster Knoten nur beim Spielen
-  const wheelState = () => ({ key: session.state.track.key, wheel: session.derived.wheel, at: current() ? session.position.wheel : null });
-  const wheel = createWheel($('wheel'), wheelState(), (chord) => send({ action: 'addChord', ...chord }));
-  const wheelShown = () => $('wheel').checkVisibility(); // zeichnet nur, wenn es sichtbar ist; beim Einblenden zeichnet der ResizeObserver
 
   const noEvents = [];
   // LED an Instrument-Modul und Spur: an, solange die Wiedergabe läuft, die Schicht nicht stumm ist und sie in diesem Takt spielt
@@ -116,10 +87,11 @@ export function initTuning({ page, current, layout, choose }) {
     if (page() !== 'play' || !session.state) return;
     drawWave($('wave'), session.wave, session.waveBefore, secondsOf(cursor()), playSeconds());
   }
-  // beim Spielen läuft die Abspielstelle in der Wellenform flüssig mit (nur sie wird je Bild gezeichnet)
+  // beim Spielen läuft die Abspielstelle in der Wellenform und der Balken des Displays flüssig mit (nur sie werden je Bild gezeichnet)
   function follow() {
     if (!playing()) return;
     drawWaveNow();
+    if (page() === 'play' && session.position) display.tick(beatsNow());
     requestAnimationFrame(follow);
   }
   listen((what) => { if (what === 'playing') requestAnimationFrame(follow); });
@@ -136,11 +108,10 @@ export function initTuning({ page, current, layout, choose }) {
     setAttr($('wave'), 'aria-valuenow', String(now));
     setAttr($('wave'), 'aria-valuetext', t('ui.waveValue', { bar: now, bars }));
     fretboard.resize(); // neue Größe oder anderer Bundabstand: Brett neu aufbauen
-    if (wheelShown()) wheel.update(wheelState());
   }
   // neue Größe (Fokus ⇄ Einstellen, Fenster): neu zeichnen
   const resized = new ResizeObserver(drawCanvases);
-  for (const id of ['fretboard', 'wheel', 'lanes', 'wave']) resized.observe($(id));
+  for (const id of ['fretboard', 'lanes', 'wave']) resized.observe($(id));
 
   // gewählte Schlagworte als Schilder (nur Anzeige); nur bei Änderung neu bauen, render() läuft je Schlag
   let wordsKey = '';
@@ -166,11 +137,12 @@ export function initTuning({ page, current, layout, choose }) {
       if ($(id).value !== v) $(id).value = v;
     }
     setAttr($('tuning-tempo'), 'aria-valuetext', shown);
+    setText($('play-tempo'), shown);
     for (const b of $('lane-buttons').children) setAttr(b, 'data-muted', String(!track.layers[b.dataset.layer]));
     renderProgression();
     renderChordColor();
     renderKey();
-    renderWheelProgression();
+    display.render();
     drawCanvases();
   };
 }

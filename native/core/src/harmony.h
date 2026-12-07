@@ -2,8 +2,8 @@
 
 // The harmony of the web app and the data its displays read, on JSON values, one function for each of the JavaScript's with its name:
 // progressionFor (progressions.js), stepBase (music.js), colorChord and colorProgression (harmony.js), styleChordColor (tags.js), chordTimeline (timeline.js),
-// fretboardNotes, nextDistinctChord, progressionRoles, romanDegree, beatsUntilChange and degreeLabel (fretboard.js). native/core/tests/test_logic.cpp
-// compares them with the web app one by one. Control thread only.
+// fretboardNotes, progressionRoles, romanDegree and degreeLabel (fretboard.js; its nextDistinctChord and beatsUntilChange went when Session::position
+// got one walk over the chords' starts). native/core/tests/test_logic.cpp compares them with the web app one by one. Control thread only.
 //
 // Each function says what the web app's callers hand it (its domain: src/ui/ and the profile loader) and what the core does outside it.
 // Inside the domain, and for every input the JavaScript itself guards or throws on, the answer is the JavaScript's (the tests hold that). Outside:
@@ -60,8 +60,10 @@ Json barsFor(const Json& code, const Json& key, const Json& beats, const Json& c
 // A code rolled from `roll` (a whole number below 2^32; others count as a seed does): the style's pattern, then each block with a chance of `richness` (0 to 1)
 // times its chance, among the entries that fit and keep the progression within blocks.rollMaxBars bars. `style` null is no style. Throws as barsFor.
 Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness);
-// What each place of the code can be: { pattern: [{ n, name }], layout, ending, spice: [{ n, id, applies }] }, `applies` whether the entry fits where only this
-// place of `code` is set to it (n 0, "plain", always). A code that normalizeCode does not take (null) applies nowhere. Throws as barsFor.
+// What each place of the code can be: { pattern: [{ n, name, names }], layout, ending, spice: [{ n, id, applies, why, names }] }, `applies` whether the entry fits
+// where only this place of `code` is set to it (n 0, "plain", always); `why` null where it fits, else the first reason the chain leaves it out: "patternSplit", "steps",
+// "mode", "same", "tooLong", "needsHalf"; `names` the bars' chord names that code gives (a split bar "G E7"), null where it does not fit. A code that normalizeCode
+// does not take (null) applies nowhere and has no reasons; its patterns give the pattern alone. Throws as barsFor.
 Json codeOptions(const Json& code, const Json& key, const Json& beats, const Json& color);
 // A code as text: [7,3,1,2] is "7.3.1.2". Domain: a list of whole numbers.
 std::string codeText(const Json& code);
@@ -90,10 +92,6 @@ Json chordTimeline(const Json& track);
 // a value that is no object gives []. A tuning that is no list throws as in the web; a tuning entry that is no number, and frets that is neither a number nor null
 // (null counts as 0, as in the web), throw where the web coerces them.
 Json fretboardNotes(const Json& options);
-// fretboard.js. Domain: a list of bars { chord, beats }, an integer length of at least 1, an integer barIndex or null, a form or null. The answer is the first
-// chord after the one at `barIndex` that differs from it, going around over `length` bars; null if there is none and, as in the web, for everything it
-// cannot compute (no list, a bar without a usable chord). Never throws. An input that is no integer length or barIndex is handled as the web does.
-Json nextDistinctChord(const Json& bars, const Json& length, const Json& barIndex, const Json& form);
 // fretboard.js. Domain: a track { bars (a list of { chord }), length, form }, `bar` null or an integer. Role of each bar entry: "now", "hold", "next" or "later".
 // Throws where the web does (no track or bars, a bar without a usable chord on the way). A `bar` that is a text or other non-number, and a `length` that is
 // a text, a boolean or other non-number (null and missing are as in the web), throw where the web coerces them. A number as `bar` of any value is the web's.
@@ -101,11 +99,6 @@ Json progressionRoles(const Json& track, const Json& bar);
 // fretboard.js. Domain: a valid key and chord. The numeral of the chord's root in the key, lower case for a chord with a minor third. Throws where the web does
 // (a root that is no note name, a null chord or key, a quality that is a name every object has: 'toString').
 std::string romanDegree(const Json& key, const Json& chord);
-// fretboard.js. Domain: a normalised track { bars, length, bpm, form } and a number of seconds (`songSec`). Whole beats to the next bar with another chord, at
-// least 1; null if the track has only one chord, and for a length below 1 or none, as in the web. Throws where the web does (no bars, a bar that is no chord).
-// A `length` that is a text, no or a non-numeric `bpm`, and a bar without numeric `beats` throw where the web goes on with NaN or a coerced text. NaN seconds
-// give NaN (null in JSON, the same as "no change"; the web tells them apart).
-Json beatsUntilChange(const Json& track, double songSec);
 // fretboard.js. Domain: a key with a note name as root (it is called by fretboardNotes with integer pitch classes). Throws for a key without one, and for a pitch
 // class that is no integer (the web answers `undefined`, which a JSON value cannot hold).
 std::string degreeLabel(const Json& key, double pc);

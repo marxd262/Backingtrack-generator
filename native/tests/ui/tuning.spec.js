@@ -1,10 +1,9 @@
-// Spielseite (über Feintuning geöffnet): Schlagworte, Tempo, Länge, Schichten, Verlauf, Akkordfolge, Akkordrad.
+// Spielseite (über Feintuning geöffnet): Schlagworte, Tempo, Länge, Schichten, Verlauf, Akkordfolge.
 // Portiert aus tests/e2e/tuning.spec.js: die App lädt ihre Seite; die Stile aus tables() der Sitzung, die Schlagworte, die ein Stil wählt
-// (STYLE_PRESETS[].tags), als Werte; wo ein Akkord im Rad liegt, sagen die Geometrie der Seite
-// (native/app/ui/wheel-geometry.js) und derived().wheel; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
+// (STYLE_PRESETS[].tags), als Werte; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, wheelPoint, triadOf, toOneChord, plainProgression } from './chord-helpers.js';
+import { addChordByName, openAddPop, triadOf, toOneChord, plainProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -297,7 +296,7 @@ test('Schichten: Stummtasten im Mischpult schalten live, die Spurnamen zeigen es
   await expect(playGo(page)).toHaveText('Stopp');
   await expect(position(page)).toHaveText('Takt 1 von 96', { timeout: BAR_TIMEOUT });
   const first = await page.locator('#play-now').textContent();
-  expect(await shownChords(page)).toContain(first);
+  expect((await shownChords(page)).flatMap((chip) => chip.split(' '))).toContain(first); // ein geteilter Takt zeigt zwei Akkorde in einem Chip
   await expect(position(page)).toHaveText('Takt 2 von 96', { timeout: BAR_TIMEOUT });
   // einschalten während der Wiedergabe geht ohne Neustart
   await mutes.nth(2).click();
@@ -331,26 +330,15 @@ test('Verlauf: Canvas zeichnet, Zeiger wandert beim Spielen', async ({ page }) =
   await playGo(page).click();
 });
 
-test('Akkordrad: Canvas mit Beschriftung, Klick auf passenden Akkord fügt an, auf fremden nicht', async ({ page }) => {
+test('„+“: fügt Akkorde der Tonart an (das Rad gibt es auf der Spielseite nicht mehr)', async ({ page }) => {
   await openPlayPage(page);
-  const wheel = page.locator('#wheel');
-  await expect(wheel).toHaveAttribute('role', 'img');
-  await expect(wheel).toHaveAttribute('aria-label', /\S/);
   const before = await shownChords(page);
   await expect(progression(page)).toHaveCount(before.length);
-
-  await wheel.click({ position: await wheelPoint(page, 'F', 'maj') });
-  await expect.poll(() => shownChords(page)).toEqual([...before, 'F']);
-  await expect(progression(page)).toHaveCount(before.length + 1);
-
-  await wheel.click({ position: await wheelPoint(page, 'D', 'maj') }); // D-Dur gehört nicht zu A-Moll
-  await wheel.click({ position: await wheelPoint(page, 'F#', 'min', 'inner') });
-  await wheel.click({ position: { x: 5, y: 5 } }); // daneben
-  await wheel.click({ position: await wheelPoint(page, 'E', 'min', 'inner') });
+  for (const name of ['F', 'Em']) await addChordByName(page, name);
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F', 'Em']);
-  // verminderter Akkord außen und die Dur-Dominante
-  await wheel.click({ position: await wheelPoint(page, 'B', 'dim') });
-  await wheel.click({ position: await wheelPoint(page, 'E', 'maj') });
+  await expect(progression(page)).toHaveCount(before.length + 2);
+  // verminderter Akkord und die Dur-Dominante
+  for (const name of ['Bdim', 'E']) await addChordByName(page, name);
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F', 'Em', 'Bdim', 'E']);
 });
 
@@ -401,8 +389,7 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens MAX
   await answered(page); // die volle Folge und der Fokus stünden auch vor der Antwort da
   await expect(progression(page)).toHaveCount(MAX_CHORDS);
   await expect(add.filter({ hasText: /^Am$/ })).toBeFocused();
-  // Rad ebenfalls gesperrt
-  await page.locator('#wheel').click({ position: await wheelPoint(page, 'C', 'maj') });
+  await page.locator('#add-pop').evaluate((el) => el.hidePopover());
   await answered(page);
   await expect(progression(page)).toHaveCount(MAX_CHORDS);
   // Entfernen in der Mitte räumt die Meldung, Fokus bleibt an derselben Stelle (nächster Akkord)
@@ -459,7 +446,7 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
     // die LED vor der Spur (Klasse "on") folgt den Ereignissen und wechselt, wo eine Schicht ein- oder aussteigt: Klasse ausgenommen
     quiet.observe(document.querySelector('#lane-buttons'), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-muted', 'aria-label', 'disabled'] });
     for (const id of ['#tags', '#length', '#add-chords', '#play-title', '#play-back',
-      '#play-variant', '#key-select', '#scale-select', '#mode-switch', '#mod-harmony-title']) {
+      '#play-variant', '#key-select', '#scale-select', '#mode-switch', '#mod-harmony-title', '#mod-progression .prog-build']) {
       quiet.observe(document.querySelector(id), { childList: true, characterData: true, subtree: true, attributes: true });
     }
   });
@@ -518,9 +505,9 @@ test('keine rohen Schlüssel in beiden Sprachen auf der Spielseite', async ({ pa
   await chooseLanguage(page, 'en');
   await expect(tuneBtn(page)).toHaveText('Set up');
   await expect(page.locator('#play-back')).toHaveText('Backing track generator');
-  await expect(page.locator('#play-back')).toHaveAttribute('title', 'To start page');
+  await expect(page.locator('#play-back')).toHaveAttribute('aria-description', 'To start page');
   expect(await rawKeysIn(page)).toEqual([]);
-  for (const id of ['#lanes', '#wheel']) {
+  for (const id of ['#lanes', '#now-lcd']) {
     const label = await page.locator(id).getAttribute('aria-label');
     expect(label).toMatch(/\S/);
     expect(label).not.toMatch(RAW_KEY);
@@ -542,23 +529,50 @@ test('360 px breit auf der Spielseite: kein waagerechtes Scrollen, Knöpfe minde
     .filter(({ r }) => r.width < 44 || r.height < 44)
     .map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
   expect(small).toEqual([]);
-  const wheel = await page.locator('#wheel').boundingBox();
-  expect(wheel.x).toBeGreaterThanOrEqual(0);
-  expect(wheel.x + wheel.width).toBeLessThanOrEqual(360);
+  const now = await page.locator('#mod-now').boundingBox();
+  expect(now.x).toBeGreaterThanOrEqual(0);
+  expect(now.x + now.width).toBeLessThanOrEqual(360);
 });
 
-test('Wiedergabe: Rad färbt den aktuellen Akkord, große Akkordanzeige der Startseite ist auf der Spielseite versteckt', async ({ page }) => {
+test('360 px: die Spalten der Folge stehen untereinander, erst die Akkorde; die Liste der Aufteilung liegt im Fenster, die Seite scrollt nicht seitwärts', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPlayPage(page);
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1' }));
+  await answered(page);
+  const [chords, build, mod] = await Promise.all(['#mod-progression .prog-chords', '#mod-progression .prog-build', '#mod-progression'].map((s) => page.locator(s).boundingBox()));
+  expect(chords.y + chords.height).toBeLessThanOrEqual(build.y + 0.5);
+  expect(Math.abs(chords.x - build.x)).toBeLessThanOrEqual(1);
+  expect(mod.x + mod.width).toBeLessThanOrEqual(360 + 0.5);
+  // die Bedienelemente beider Spalten sind mindestens 44 px groß (die Auswahlen, Tasten, Chips, der Schalter, das Feld der Zahl)
+  const small = await page.evaluate(() => [...document.querySelectorAll('#mod-progression button, #mod-progression input, #mod-progression select')]
+    .filter((el) => el.checkVisibility())
+    .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
+  expect(small).toEqual([]);
+  const layout = page.locator('#layout-select');
+  await layout.scrollIntoViewIfNeeded();
+  await layout.click();
+  const list = page.locator('.field:has(#layout-select) .lcd-list');
+  await expect(list).toBeVisible();
+  const r = await list.evaluate((el) => ({ box: el.getBoundingClientRect().toJSON(), w: innerWidth, h: innerHeight, sx: el.scrollWidth - el.clientWidth }));
+  expect(r.box.left).toBeGreaterThanOrEqual(0);
+  expect(r.box.top).toBeGreaterThanOrEqual(0);
+  expect(r.box.right).toBeLessThanOrEqual(r.w);
+  expect(r.box.bottom).toBeLessThanOrEqual(r.h);
+  expect(r.sx).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test('Wiedergabe: das Display spielt den aktuellen Akkord, große Akkordanzeige der Startseite ist auf der Spielseite versteckt', async ({ page }) => {
   await openPlayPage(page);
   await expect(page.locator('#now-chord')).toBeHidden();
-  const wheel = page.locator('#wheel');
-  await page.evaluate(() => document.fonts.load("14px 'Share Tech Mono'")); // die Mitte des Rads zeichnet mit der LCD-Schrift
-  const still = await wheel.evaluate((c) => c.toDataURL());
+  const lcd = page.locator('#now-lcd');
+  await expect(lcd).toHaveAttribute('data-idle', '');
   await playFast(page);
-  await expect.poll(() => wheel.evaluate((c) => c.toDataURL())).not.toBe(still);
+  await expect(lcd).not.toHaveAttribute('data-idle', '');
   await expect(page.locator('#progression [aria-current="true"]')).toHaveCount(1);
   await playGo(page).click();
   await expect(page.locator('#progression [aria-current="true"]')).toHaveCount(0);
-  await expect.poll(() => wheel.evaluate((c) => c.toDataURL())).toBe(still);
+  await expect(lcd).toHaveAttribute('data-idle', '');
   await page.locator('#play-back').click();
   await expect(page.locator('#now-chord')).toBeAttached();
 });

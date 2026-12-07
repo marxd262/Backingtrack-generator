@@ -1,12 +1,13 @@
-// Kopfzeile und Griffbrett springen nicht, wenn der Akkord wechselt (Spec-Antiziel "Das Layout springt"): lange und kurze
+// Kopfzeile, Griffbrett und das Display springen nicht, wenn der Akkord wechselt (Spec-Antiziel "Das Layout springt"): lange und kurze
 // Akkordnamen im Wechsel (As-Moll: Bbdim, E, Dbm, B), Lagen je Takt in einem einzigen evaluate gelesen, ohne Schlafzeiten.
+// Dass lange Namen sich im Display nicht berühren, prüft now-display.spec.js.
 // Portiert aus tests/e2e/layout-stability.spec.js: die App lädt ihre Seite und spielt den Song der Sitzung.
 import { test, expect, answered, settled } from './fixture.js';
 import { addChordByName, toOneChord } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const PROGRESSION = ['Bbdim', 'E', 'Dbm', 'B'];
-const WATCHED = ['play-go', 'play-position', 'play-back', 'mode-switch', 'fretboard', 'play-next'];
+const WATCHED = ['play-go', 'play-position', 'play-back', 'mode-switch', 'fretboard', 'now-lcd'];
 
 test.use({ locale: 'de-DE', reducedMotion: 'reduce' });
 
@@ -20,7 +21,7 @@ const shownChords = async (page) => (await page.locator('#chords').textContent()
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const count = async (page) => { await answered(page); return progression(page).count(); };
 
-// Folge im Modul Harmonie setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen
+// Folge im Modul Folge setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen
 async function setProgression(page, names) {
   await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
@@ -79,29 +80,3 @@ for (const width of [1280, 360]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
 }
-
-// Reservierter Platz reicht für das breiteste Etikett: kein Überlauf und kein Abschneiden bei 1280 und 360 px
-test('breiteste Akkordnamen passen in den reservierten Platz, in beiden Sprachen', async ({ page }) => {
-  await page.locator('#tune-btn').click();
-  for (const width of [1280, 360]) {
-    await page.setViewportSize({ width, height: 800 });
-    const over = await page.evaluate(() => {
-      const roots = ['C', 'C#', 'Db', 'D', 'D#', 'Eb', 'E', 'F', 'F#', 'Gb', 'G', 'G#', 'Ab', 'A', 'A#', 'Bb', 'B'];
-      const names = roots.flatMap((r) => [r, `${r}m`, `${r}dim`]);
-      const found = [];
-      for (const [id, texts] of [['play-now', names], ['play-next', names]]) {
-        const el = document.getElementById(id);
-        const saved = el.textContent;
-        const reserved = (() => { el.textContent = 'x'; return el.getBoundingClientRect().width; })();
-        for (const text of texts) {
-          el.textContent = text;
-          const r = el.getBoundingClientRect();
-          if (r.width > reserved + 0.5 || el.scrollWidth > el.clientWidth || r.right > document.documentElement.clientWidth) found.push(`${id}: ${text}`);
-        }
-        el.textContent = saved;
-      }
-      return found;
-    });
-    expect(over, `${width} px`).toEqual([]);
-  }
-});

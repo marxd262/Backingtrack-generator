@@ -46,7 +46,7 @@ async function openPlayPage(page) {
   await expect(page.locator('#play')).toBeVisible();
 }
 
-// Folge im Modul Harmonie setzen (bis auf einen entfernen, anfügen, den übrigen ersten entfernen); Tonart und Leiter bleiben
+// Folge im Modul Folge setzen (bis auf einen entfernen, anfügen, den übrigen ersten entfernen); Tonart und Leiter bleiben
 async function setProgression(page, names) {
   await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
@@ -238,7 +238,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
           }
         });
         const all = { attributes: true, childList: true, characterData: true, subtree: true };
-        for (const id of ['mod-harmony', 'mod-rhythm', 'mod-character', 'rack-instruments', 'form-song']) watch(id).observe(document.getElementById(id), all);
+        for (const id of ['mod-harmony', 'mod-progression', 'mod-rhythm', 'mod-character', 'rack-instruments', 'form-song']) watch(id).observe(document.getElementById(id), all);
         window.__nextLog = [];
         new MutationObserver(() => window.__nextLog.push(document.getElementById('play-position').textContent.match(/\d+/)?.[0] ?? ''))
           .observe(document.getElementById('play-next'), { childList: true, characterData: true, subtree: true });

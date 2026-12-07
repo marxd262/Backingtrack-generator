@@ -7,6 +7,7 @@ import { $, setText, setAttr, pressed } from './dom.js';
 import { positionLabel } from './position.js';
 import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js';
+import { initHints } from './hints.js';
 import { initTuning } from './tuning.js';
 import { initMixer } from './mixer.js';
 import { initProfiles } from './profiles.js';
@@ -65,7 +66,7 @@ try {
 
 // --- Wiedergabe: die Hülle spielt den Song der Sitzung (playSession, stop); die Seite zeigt, wo er steht ---
 const playing = () => session.engine.playing;
-// Die Web-App zeigt Takt, Akkord und Countdown erst ab dem ersten Takt (state.current), nicht im Vorlauf eines Starts (die Uhr steht 0,15 s):
+// Die Web-App zeigt Takt und Akkord erst ab dem ersten Takt (state.current), nicht im Vorlauf eines Starts (die Uhr steht 0,15 s):
 // hadBar wird wahr, sobald die Uhr in dieser Wiedergabe läuft, und bleibt es über einen Neustart am Takt; ein Neustart ab Takt 1 (die letzte
 // Antwort hat restart ohne inPlace: restartIfPlaying ohne inPlace und Weitermachen setzen state.current auf null) zeigt im Vorlauf nichts
 let hadBar = false;
@@ -75,7 +76,7 @@ let starting = false; // "Los" geschickt, die Engine hat den Start noch nicht ge
 // "Stopp" geschickt, die Engine hat noch nicht gemeldet, dass sie steht, und kein Start kam danach: ein Klick bis dahin startet, wie in der Web-App
 // (stop() setzt state.playing sofort)
 let stopped = false;
-// Takt, Akkord, Countdown und Lichter gehen mit dem Klick aus, wie in stop() der Web-App: startet ein zweiter Klick gleich neu, kommt oft keine
+// Takt, Akkord, Balken und Lichter gehen mit dem Klick aus, wie in stop() der Web-App: startet ein zweiter Klick gleich neu, kommt oft keine
 // Meldung, dass die Engine steht, und der Vorlauf zeigte sonst den alten Lauf
 function stop() {
   post('stop');
@@ -276,6 +277,7 @@ for (const button of document.querySelectorAll('[popovertarget]')) {
 // --- Aufbau der Auswahl (einmal, wenn die Festwerte da sind), Texte kommen aus render() ---
 let built = null;
 function build() {
+  initHints();
   const { STYLE_PRESETS, VOICE_LAYERS } = session.tables;
   const keyScales = [
     buildKeyScale({ keyChips: $('key-chips'), scaleChips: $('scale-chips') }),
@@ -348,8 +350,12 @@ function render() {
   for (const el of document.querySelectorAll('[data-i18n]')) setText(el, t(el.dataset.i18n));
   for (const el of document.querySelectorAll('[data-i18n-label]')) setAttr(el, 'aria-label', t(el.dataset.i18nLabel));
   for (const el of document.querySelectorAll('[data-i18n-hint]')) {
-    setAttr(el, 'title', t(el.dataset.i18nHint));
-    setAttr(el, 'aria-description', t(el.dataset.i18nHint));
+    const text = t(el.dataset.i18nHint);
+    setAttr(el, 'aria-description', text); // gezeigt wird er von hints.js
+    // was ein Name mit Hinweis benennt (sein Bedienelement, eine Gruppe mit aria-labelledby) und selbst keinen hat, bekommt ihn auch: ein Vorleser sagt die
+    // Beschreibung des Elements mit dem Fokus an, nicht die seines Namens (hints.js zeigt ihn dann am Namen)
+    const named = [el.control, ...(el.id ? document.querySelectorAll(`:is([role="group"], [role="radiogroup"])[aria-labelledby="${el.id}"]`) : [])];
+    for (const control of named) if (control && !control.closest('[data-i18n-hint]')) setAttr(control, 'aria-description', text);
   }
   for (const b of document.querySelectorAll('[data-lang]')) pressed(b, b.dataset.lang === lang);
 
@@ -386,21 +392,18 @@ function render() {
     setAttr($(id), 'aria-busy', String(loadingPacks));
     $(id).classList.toggle('playing', playing());
   }
-  for (const [id, text] of [['now-chord', now], ['play-now', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
+  for (const [id, text] of [['now-chord', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
     ['message', message], ['play-message', message], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
     setText($(id), text);
   }
-  // Countdown bis zum nächsten Akkordwechsel und Schlag-LED, nur bei laufender Wiedergabe
-  const n = place ? position.countdown : null;
-  setText($('play-countdown'), n === null ? '' : t(n === 1 ? 'ui.countdownOne' : 'ui.countdownMany', { n }));
+  // Schlag-LED, nur bei laufender Wiedergabe (der klingende und der nächste Akkord stehen im Display, now-display.js)
   if ((place ? position.beat : -1) !== lastBeat) {
     lastBeat = place ? position.beat : -1;
     if (place) flash('beat', '#beat-led');
   }
 
-  // im Stand zeigen die leeren Displays der Kopfleiste gedämpft die Länge und den ersten Akkord (nur als Bild: der Text bleibt leer)
+  // im Stand zeigt das leere Display der Kopfleiste gedämpft die Länge (nur als Bild: der Text bleibt leer)
   setAttr($('play-position'), 'data-idle', t('ui.positionIdle', { n: loopBars }));
-  setAttr($('play-now'), 'data-idle', position.progression[0]?.name ?? '');
   show($('start'), page === 'start');
   show($('play'), page === 'play');
   show($('to-play'), playing());

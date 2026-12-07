@@ -11,11 +11,11 @@
 //     the song (state and lanes) is the session's for these actions; "Los" plays it: every layer has a level where the lanes give it a note, the
 //     position line and the lanes move, the position shows no bar before the engine's clock moves; the window minimised for a moment and restored
 //     leaves the page as it was (the same document, still the play page, the position moving on); while it plays the fretboard (and its text
-//     version), the wheel, the strip and the progression show the bar of position(); a restart from bar 1 shows no bar during its lead; every layer
+//     version), the display (the sounding and the next chord), the strip and the progression show the bar of position(); a restart from bar 1 shows no bar during its lead; every layer
 //     has a level at its first note on the song's own voices and again on the synth voices; with every layer on its synth voice and every layer
 //     effect on, the effects reach the session and the engine (levels, a peak moved by 1.5 dB) and the engine stays under 25 % load without a dropout.
 // (a) Each rebuilt control sends its action and shows the answer: one control of every rebuilt building block of the first group, and the second
-//     group operated through (the progression: another root, add, remove, the wheel, the chord over the limit refused; the form: template, roll, a part's
+//     group operated through (the progression: another root, add, remove, the chord over the limit refused; the form: template, roll, a part's
 //     selection, level, density, transition, add, move, remove, the level back to its default; the profile window: save, a folder, save into it with
 //     a choice of parts, rename, select, load, overwrite, delete with its question, undo, the drag, export to a file and import it, a newer version,
 //     a damaged file), operated as a user does (a click, a select's choice, a knob's or fader's input event, the mouse), then what the page shows is
@@ -206,7 +206,7 @@ try {
   // lights flash with their notes and hits (.hit, .sound) and the beat LED with the beats
   result.moves = await page.evaluate(async () => {
     const canvas = document.getElementById('lanes');
-    const texts = [document.getElementById('play-position').textContent], pictures = [canvas.toDataURL()], countdown = new Set();
+    const texts = [document.getElementById('play-position').textContent], pictures = [canvas.toDataURL()], display = new Set(), fills = new Set();
     const lit = new Set();
     const watch = new MutationObserver((list) => { for (const m of list) if (/\b(hit|sound)\b/.test(m.target.className)) lit.add(m.target.dataset.layer ?? m.target.dataset.activity ?? m.target.id); });
     for (const el of document.querySelectorAll('#lane-buttons [data-layer], #beat-led')) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
@@ -215,16 +215,17 @@ try {
       await window.wait(500);
       texts.push(document.getElementById('play-position').textContent);
       pictures.push(canvas.toDataURL());
-      countdown.add(document.getElementById('play-countdown').textContent);
+      display.add(`${document.getElementById('play-now').textContent} ${document.getElementById('play-next').textContent}`);
+      fills.add(document.getElementById('now-bar').style.transform);
     }
     watch.disconnect();
     const bars = texts.map((s) => Number(/\d+/.exec(s)?.[0] ?? NaN));
-    return { texts: [...new Set(texts)], bars, pictures: new Set(pictures).size, countdown: [...countdown], lit: [...lit], ledsOn: [...document.querySelectorAll('#lane-buttons .on')].map((b) => b.dataset.layer),
+    return { texts: [...new Set(texts)], bars, pictures: new Set(pictures).size, display: [...display], barSteps: fills.size, lit: [...lit], ledsOn: [...document.querySelectorAll('#lane-buttons .on')].map((b) => b.dataset.layer),
       beats: [+from.toFixed(2), +window.lastEngine().beats.toFixed(2)] };
   });
   const bars = result.moves.bars;
   if (!(result.moves.texts.length >= 2 && bars.every((b, i) => Number.isFinite(b) && (i === 0 || b >= bars[i - 1])))) problems.push(`(b) the position line does not count the bars: ${JSON.stringify(result.moves.texts)}`);
-  if (!result.moves.countdown.some((c) => /\d/.test(c))) problems.push(`(b) the countdown shows nothing while playing: ${JSON.stringify(result.moves.countdown)}`);
+  if (!result.moves.display.some((d) => /\S/.test(d)) || !(result.moves.barSteps >= 3)) problems.push(`(b) the display shows no chord or its bar does not move while playing: ${JSON.stringify([result.moves.display, result.moves.barSteps])}`);
   if (!(result.moves.pictures >= 2)) problems.push('(b) the lanes do not move');
   // which lights must have flashed follows the song: the beat LED, and every layer that is not muted and whose lane (as the shell sent it) has a
   // note or hit starting inside the watched stretch (a tenth of a beat after its start up to half a beat before its end: the frames at its edges)
@@ -254,44 +255,38 @@ try {
     || String(h.minimised.at) === String(h.before.at) || String(h.after.at) !== String(h.before.at))
     problems.push(`(b) the window minimised and restored while it plays: the page did not stay as it was: ${JSON.stringify(h)}`);
 
-  // while it plays, the fretboard, its text version, the wheel, the strip and the progression show the bar of the last position() the page got:
-  // the fretboard its tones and roles, the wheel its sounding node in the first colour and the next in the second (the fill under the label),
+  // while it plays, the fretboard, its text version, the display, the strip and the progression show the bar of the last position() the page got:
+  // the fretboard its tones and roles, the display the sounding chord and the next one (and no dimming), the bars under it the entry that plays (role-now),
   // the strip and the progression the part and the entry that play (aria-current)
   result.playing = [];
   for (let i = 0; i < 6; i++) {
     await sleep(400);
     result.playing.push(await page.evaluate(async () => {
-      const { layoutWheel } = await import('./wheel-geometry.js');
       const p = JSON.parse(window.got.position.at(-1).json);
       const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', n.third && 'third', n.seventh && 'seventh', !n.scale && 'outside'].filter(Boolean).join(' ');
       const degrees = document.getElementById('labels-degrees').getAttribute('aria-pressed') === 'true';
-      const canvas = document.getElementById('wheel');
-      const css = getComputedStyle(canvas);
-      const rgb = (color) => { const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); c.fillStyle = color; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
-      const l = layoutWheel(canvas.clientWidth), dpr = window.devicePixelRatio || 1;
-      const fill = (k) => { if (k === null) return null; const n = l.nodes[k]; return [...canvas.getContext('2d').getImageData(Math.round(n.x * dpr), Math.round((n.y + 0.7 * n.r) * dpr), 1, 1).data.slice(0, 3)]; };
       return {
         bar: p.bar, name: p.name, nextName: p.nextName,
         board: [...document.querySelectorAll('#fretboard g.fret-note:not([hidden])')].map((g) => `${g.dataset.string}:${g.dataset.fret}:${g.dataset.role}:${g.querySelector('text').textContent}`).sort().join(' '),
         boardWanted: p.fretboard.map((n) => `${n.string}:${n.fret}:${roles(n)}:${degrees ? n.degree : n.name}`).sort().join(' '),
         text: document.getElementById('fretboard-text').textContent, p: { name: p.name, notes: p.notes, nextName: p.nextName, nextNotes: p.nextNotes },
-        wheel: { current: fill(p.wheel.current), next: fill(p.wheel.next), accent: rgb(css.getPropertyValue('--accent').trim()), accent2: rgb(css.getPropertyValue('--accent2').trim()), at: p.wheel },
+        display: { now: document.getElementById('play-now').textContent, next: document.getElementById('play-next').textContent, idle: document.getElementById('now-lcd').hasAttribute('data-idle'),
+          playing: [...document.querySelectorAll('#now-bars > *')].findIndex((el) => el.classList.contains('role-now')), index: p.index },
         strip: [[...document.querySelectorAll('#form-strip [role="option"]')].findIndex((el) => el.hasAttribute('aria-current')), p.part?.index ?? -1],
         progression: [[...document.querySelectorAll('#progression button')].findIndex((el) => el.hasAttribute('aria-current')), p.index],
       };
     }));
   }
-  const near = (a, b) => a && b && a.every((v, k) => Math.abs(v - b[k]) <= 8);
   for (const s of result.playing) {
     const text = `${tr('ui.fretboardNow', { chord: s.p.name, notes: s.p.notes.join(', ') })}${s.p.nextNotes ? `. ${tr('ui.fretboardNext', { chord: s.p.nextName, notes: s.p.nextNotes.join(', ') })}` : ''}`;
-    const wrong = [s.board !== s.boardWanted && 'the fretboard', s.text !== text && 'its text version', s.wheel.at.current !== null && !near(s.wheel.current, s.wheel.accent) && 'the wheel\'s sounding node',
-      s.wheel.at.next !== null && !near(s.wheel.next, s.wheel.accent2) && 'the wheel\'s next node', s.strip[0] !== s.strip[1] && 'the strip', s.progression[0] !== s.progression[1] && 'the progression'].filter(Boolean);
+    const wrong = [s.board !== s.boardWanted && 'the fretboard', s.text !== text && 'its text version', (s.display.now !== s.name || s.display.next !== (s.nextName ?? '') || s.display.idle) && 'the display\'s chords',
+      s.display.playing !== s.display.index && 'the display\'s bars', s.strip[0] !== s.strip[1] && 'the strip', s.progression[0] !== s.progression[1] && 'the progression'].filter(Boolean);
     if (wrong.length) problems.push(`(b) while it plays at bar ${s.bar + 1} (${s.name}, next ${s.nextName}): ${wrong.join(', ')} not as position() says: ${JSON.stringify(s)}`);
   }
-  if (!result.playing.some((s) => s.wheel.at.current !== null && s.wheel.at.next !== null)) problems.push('(b) while it plays: no sample had a sounding and a next node on the wheel');
+  if (!result.playing.some((s) => s.nextName)) problems.push('(b) while it plays: no sample had a sounding and a next chord in the display');
   for (const s of result.playing) { delete s.board; delete s.boardWanted; }
 
-  // the fonts the play page shows (its text, its LCDs, the wheel's middle) are the page's own: Barlow and Share Tech Mono loaded from its folder, no
+  // the fonts the play page shows (its text, its LCDs) are the page's own: Barlow and Share Tech Mono loaded from its folder, no
   // face of them failed (a fallback), and the text and the LCDs are set in them
   result.fonts = await page.evaluate(async () => {
     await document.fonts.ready;
@@ -420,7 +415,7 @@ try {
   const steps = [
     // [name, how the user operates it, what the page shows afterwards (in the page), what the session's texts say it must show: (state, derived)]
     ['root', () => setValue('#key-select', 'D', ['change']), () => page.evaluate(() => [document.getElementById('key-select').value, document.getElementById('play-key').textContent]),
-      (s) => [s.track.key.root, `${s.track.key.root}${s.track.key.mode === 'minor' ? 'm' : ''}`]],
+      (s) => [s.track.key.root, s.track.key.root]],
     ['scale', () => setValue('#scale-select', 'dorian', ['change']), () => page.evaluate(() => document.getElementById('scale-select').value), (s) => s.scale],
     ['tempo', () => setValue('#tuning-tempo', 104, ['input']), () => page.evaluate(() => document.getElementById('tuning-tempo-out').textContent), (s) => `${s.track.bpm} bpm`],
     ['tag', () => page.evaluate(([c, w]) => document.querySelector(`#tags button[data-category="${c}"][data-tag="${w}"]`).click(), [tag.id, tag.tags[0]]),
@@ -503,19 +498,8 @@ try {
   await operation('progression root', () => click('#add-roots button:nth-child(2)'), qualitiesShown, qualitiesWanted(1), { sends: 0 });
   await operation('progression add', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
   await operation('progression remove', () => click('#progression button:nth-child(2)'), progressionShown, progressionWanted);
-  // the wheel: a click on a node that carries an allowed chord not in the progression adds that chord (derived().wheel)
+  // (the play page has no wheel any more: adding a chord is the "+" above)
   await page.evaluate(() => document.getElementById('add-pop').hidePopover());
-  const spot = await page.evaluate(async () => {
-    const { layoutWheel } = await import('./wheel-geometry.js');
-    const nodes = JSON.parse(window.got.derived.at(-1).json).wheel.nodes;
-    const canvas = document.getElementById('wheel');
-    const r = canvas.getBoundingClientRect(), l = layoutWheel(canvas.clientWidth);
-    const d = nodes.find((n) => n.allowed && !n.inProgression);
-    const n = l.nodes[(d.ring === 'outer' ? 0 : 12) + d.index];
-    return { x: r.left + n.x, y: r.top + n.y, chord: d.allowed };
-  });
-  const [picked] = await operation('wheel pick', () => page.mouse.click(spot.x, spot.y), progressionShown, progressionWanted);
-  if (picked?.action !== 'addChord' || picked.root !== spot.chord.root || picked.quality !== spot.chord.quality) problems.push(`(a) the wheel's node of ${JSON.stringify(spot.chord)} sent ${JSON.stringify(picked)}`);
   await click('#add-btn');
   for (let i = 0; i < tables.MAX_CHORDS && (await texts()).state.track.bars.length < tables.MAX_CHORDS; i++) await operation('progression fill', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
   const [over] = await operation('progression over the limit', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);

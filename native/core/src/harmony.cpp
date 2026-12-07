@@ -299,7 +299,8 @@ int halfOfBeats(const Json& beats) {
     return n >= 4 && jsMod(n, 2) == 0 ? static_cast<int>(n / 2) : 0;
 }
 
-struct Chain { Bars bars; bool took[3] = {}; }; // took: whether the layout, the ending, the spice fit (and so changed the progression)
+// took: whether the layout, the ending, the spice fit (and so changed the progression); why: the reason one that is set does not fit, at the step where it is left out
+struct Chain { Bars bars; bool took[3] = {}; const char* why[3] = {}; };
 
 // the chain of a full code: pattern, layout, ending, colour, spice; after each step a split bar with two equal chords is one, and a block that does not fit is left out
 Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color) {
@@ -307,10 +308,12 @@ Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color
     const Json chords = allowedChords(key);
     const Data::Template& pattern = data().progressions.at(mode).at(static_cast<size_t>(code[0] - 1));
     const Json& blocks = data().blocks;
-    const auto fits = [&](const Bars& after) {
-        return after.size() <= 32 && (hasHalf || std::all_of(after.begin(), after.end(), [](const ChordBar& bar) { return bar.change.is_null(); }));
-    };
     Chain c;
+    const auto take = [&](size_t place, bool same, const Bars& after) { // the block of `place` changes the bars to `after`, unless it changes nothing or does not fit
+        c.why[place] = same ? "same" : after.size() > 32 ? "tooLong"
+                     : !hasHalf && !std::all_of(after.begin(), after.end(), [](const ChordBar& bar) { return bar.change.is_null(); }) ? "needsHalf" : nullptr;
+        if (c.why[place] == nullptr) { c.bars = after; c.took[place] = true; }
+    };
     bool patternSplit = false;
     for (const std::vector<int>& step : pattern.degrees) { // a meter without a half keeps the first chord of a split step, as the session's derivedBars does
         patternSplit = patternSplit || step.size() > 1;
@@ -319,17 +322,21 @@ Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color
     c.bars = merged(c.bars);
     if (code[1] > 0) {
         const Json& layout = blocks.at("layouts").at(static_cast<size_t>(code[1] - 1));
-        if (!patternSplit && layout.at("steps") == pattern.degrees.size() && forMode(layout, mode)) {
+        if (patternSplit) c.why[0] = "patternSplit";
+        else if (layout.at("steps") != pattern.degrees.size()) c.why[0] = "steps";
+        else if (!forMode(layout, mode)) c.why[0] = "mode";
+        else {
             Bars after;
             for (const Json& bar : layout.at("bars")) after.push_back({ c.bars.at(bar.at(0).get<size_t>()).chord, bar.size() > 1 ? c.bars.at(bar.at(1).get<size_t>()).chord : Json() });
             after = merged(after);
-            if (after != c.bars && fits(after)) { c.bars = after; c.took[0] = true; }
+            take(0, after == c.bars, after);
         }
     }
     if (code[2] > 0) {
         const Json& ending = blocks.at("endings").at(static_cast<size_t>(code[2] - 1));
         const Json* last = own(ending, "byMode") != nullptr ? own(ending.at("byMode"), mode.c_str()) : own(ending, "last");
-        if (last != nullptr && forMode(ending, mode)) {
+        if (last == nullptr || !forMode(ending, mode)) c.why[1] = "mode";
+        else {
             Bars second = c.bars; // the second pass, its last bar changed
             const ChordBar& before = c.bars.size() > 1 ? c.bars[c.bars.size() - 2] : c.bars.back(); // a progression of one bar: the first pass's
             const Json held = before.change.is_null() ? before.chord : before.change;
@@ -340,7 +347,7 @@ Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color
             second = merged(second);
             Bars after = c.bars;
             after.insert(after.end(), second.begin(), second.end());
-            if (second != c.bars && fits(after)) { c.bars = after; c.took[1] = true; }
+            take(1, second == c.bars, after);
         }
     }
     for (ChordBar& bar : c.bars) {
@@ -351,9 +358,10 @@ Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color
     if (code[3] > 0) {
         const Json& spice = blocks.at("spices").at(static_cast<size_t>(code[3] - 1));
         const auto kind = spiceKinds.find(spice.at("kind").get<std::string>());
-        if (kind != spiceKinds.end() && forMode(spice, mode)) {
+        if (kind == spiceKinds.end() || !forMode(spice, mode)) c.why[2] = "mode";
+        else {
             const Bars after = merged(kind->second(c.bars, spice, key));
-            if (after != c.bars && fits(after)) { c.bars = after; c.took[2] = true; }
+            take(2, after == c.bars, after);
         }
     }
     return c;
@@ -432,19 +440,28 @@ Json codeOptions(const Json& code, const Json& key, const Json& beats, const Jso
     const Json full = normalizeCode(code, key);
     const auto patterns = data().progressions.find(jsStringOf(own(key, "mode")));
     if (patterns == data().progressions.end()) thrown("no progression for the mode");
+    const auto chainWith = [&](const Code& from, size_t place, int n) { Code with = from; with[place] = n; return chainOf(with, key, hasHalf, color); };
+    const auto names = [](const Bars& bars) { // as position().progression[].name: a split bar "G E7"
+        Json out = Json::array();
+        for (const ChordBar& bar : bars) out.push_back(bar.change.is_null() ? chordName(bar.chord) : Json(chordName(bar.chord).get<std::string>() + " " + chordName(bar.change).get<std::string>()));
+        return out;
+    };
+    const Code base = full.is_null() ? Code {} : codeOf(full); // without a code a pattern gives the pattern alone
     Json out = Json::object({ { "pattern", Json::array() } });
-    for (size_t i = 0; i < patterns->second.size(); ++i) out["pattern"].push_back(Json::object({ { "n", i + 1 }, { "name", patterns->second[i].name } }));
+    for (size_t i = 0; i < patterns->second.size(); ++i)
+        out["pattern"].push_back(Json::object({ { "n", i + 1 }, { "name", patterns->second[i].name }, { "names", names(chainWith(base, 0, static_cast<int>(i + 1)).bars) } }));
     for (size_t place = 1; place <= 3; ++place) {
-        Json list = Json::array({ Json::object({ { "n", 0 }, { "id", "plain" }, { "applies", !full.is_null() } }) });
+        Json list = Json::array();
         const Json& entries = data().blocks.at(blockLists[place - 1]);
-        for (size_t n = 1; n <= entries.size(); ++n) {
-            bool applies = false;
+        for (size_t n = 0; n <= entries.size(); ++n) {
+            Json o = Json::object({ { "n", n }, { "id", n == 0 ? Json("plain") : entries[n - 1].at("id") }, { "applies", false }, { "why", Json() }, { "names", Json() } });
             if (!full.is_null()) {
-                Code with = codeOf(full);
-                with[place] = static_cast<int>(n);
-                applies = chainOf(with, key, hasHalf, color).took[place - 1];
+                const Chain chain = chainWith(base, place, static_cast<int>(n));
+                o["applies"] = n == 0 || chain.took[place - 1];
+                if (chain.why[place - 1] != nullptr) o["why"] = chain.why[place - 1];
+                if (o["applies"] == true) o["names"] = names(chain.bars);
             }
-            list.push_back(Json::object({ { "n", n }, { "id", entries[n - 1].at("id") }, { "applies", applies } }));
+            list.push_back(std::move(o));
         }
         out[blockKinds[place - 1]] = std::move(list);
     }
@@ -649,22 +666,6 @@ Json fretboardNotes(const Json& options) {
     return notes;
 }
 
-Json nextDistinctChord(const Json& bars, const Json& length, const Json& barIndex, const Json& form) {
-    if (!bars.is_array() || bars.empty() || !isInteger(length) || length.get<double>() < 1) return Json();
-    const double count = length.get<double>();
-    const double start = isInteger(barIndex) && barIndex.get<double>() > 0 ? jsMod(barIndex.get<double>(), count) : 0;
-    try { // a bar that is no chord: no result instead of an exception
-        const ChordIndex index(bars, form);
-        const Json* cur = chordOfBar(bars, index, start);
-        for (double step = 1; step < count; ++step) {
-            const Json* c = chordOfBar(bars, index, jsMod(start + step, count));
-            if (!sameChord(cur, c)) return *c;
-        }
-    } catch (const std::exception&) { // the web's catch-all
-    }
-    return Json();
-}
-
 Json progressionRoles(const Json& track, const Json& bar) {
     if (track.is_null()) thrown("Cannot destructure");
     const Json& bars = barsOf(track);
@@ -703,40 +704,6 @@ std::string romanDegree(const Json& key, const Json& chord) {
     if (spec != nullptr && std::find(spec->intervals.begin(), spec->intervals.end(), 3) != spec->intervals.end())
         for (char& c : numeral) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c | 0x20); // ASCII only: std::tolower follows the C locale
     return numeral;
-}
-
-Json beatsUntilChange(const Json& track, double songSec) {
-    if (track.is_null()) thrown("Cannot destructure");
-    const Json& bars = barsOf(track);
-    const Json form = formOf(track);
-    const Json* lengthValue = own(track, "length");
-    const Json* bpmValue = own(track, "bpm");
-    // shortcut: a length that is a text, no `bpm` or one that is no number, and (in `dur`) a bar without a numeric `beats` throw (the web goes on with NaN or a coerced text),
-    // upgrade: when a track from a file with other types is played; the web UI (at the tag web-final) handed a normalised track and a numeric tempo.
-    if ((lengthValue != nullptr && !lengthValue->is_null() && !lengthValue->is_number()) || bpmValue == nullptr || !bpmValue->is_number()) thrown("length and bpm are numbers");
-    // no length (undefined or null) makes no bars, and every comparison with it is false: the same as NaN
-    const double length = lengthValue == nullptr || lengthValue->is_null() ? NAN : lengthValue->get<double>(), bpm = bpmValue->get<double>();
-    const ChordIndex index(bars, form);
-    const auto dur = [&](double i) {
-        const Json* bar = barAt(bars, index(i));
-        const Json* beats = own(bar, "beats");
-        if (beats == nullptr || !beats->is_number()) thrown("Cannot read properties of undefined (reading 'beats')");
-        return (beats->get<double>() * 60) / bpm;
-    };
-    // Array.from({ length }, ...).reduce((a, b) => a + b, 0): the list has floor(length) entries (none for a length below 1)
-    double loopSec = 0;
-    for (double i = 0; i + 1 <= length; ++i) loopSec += dur(i);
-    const double pos = jsMod(jsMod(songSec, loopSec) + loopSec, loopSec);
-    double bar = 0, start = 0;
-    while (bar < length - 1 && start + dur(bar) <= pos) start += dur(bar++);
-    const Json* cur = chordOfBar(bars, index, bar);
-    double end = start + dur(bar);
-    for (double step = 1; step < length; ++step) {
-        const double i = jsMod(bar + step, length);
-        if (!sameChord(cur, chordOfBar(bars, index, i))) return jsMax(1, std::ceil(((end - pos) * bpm) / 60 - 1e-9));
-        end += dur(i);
-    }
-    return Json();
 }
 
 } // namespace btg::detail

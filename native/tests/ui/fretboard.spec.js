@@ -30,7 +30,7 @@ async function openPlayPage(page) {
   await expect(page.locator('#play')).toBeVisible();
 }
 
-// Folge im Modul Harmonie setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen; zurück, wenn die Seite die Antworten
+// Folge im Modul Folge setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen; zurück, wenn die Seite die Antworten
 // zeigt (das Griffbrett zeichnet mit der Lage nach der letzten)
 async function setProgression(page, names) {
   await toOneChord(page);

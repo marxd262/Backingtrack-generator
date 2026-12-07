@@ -1,4 +1,4 @@
-// Die Folge aus Bausteinen auf der Seite (Modul "Folge", Startseite, Akkordrad bei langer Folge) und die Anzeigen bei einem Akkord außerhalb der Tonart.
+// Die Folge aus Bausteinen auf der Seite (Modul "Folge", Startseite, Display bei langer Folge) und die Anzeigen bei einem Akkord außerhalb der Tonart.
 // Die Regeln stehen in der Sitzung (rollProgression, setProgressionCode, enterProgressionCode, setRichness; native/PROTOKOLL.md Abschnitt 3);
 // gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt. Jeder Test stellt zuerst eine bekannte Folge her: 7 im Feld, in a-Moll.
 import { test, expect, answered, chooseLanguage, fromSession } from './fixture.js';
@@ -163,7 +163,7 @@ test('bearbeitete Folge: die drei Bausteine sind gesperrt, das Muster zeigt "–
   for (const id of ['layout', 'ending', 'spice']) await expect(select(page, id), id).toBeEnabled();
 });
 
-test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Rad bleibt, der spielende Takt trägt aria-current, auch nach Takt 12', async ({ page }) => {
+test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Display bleibt, der spielende Takt trägt aria-current, auch nach Takt 12', async ({ page }) => {
   test.setTimeout(90_000);
   await known(page);
   const { MAX_CHORDS } = await fromSession(page, 'tables');
@@ -176,10 +176,10 @@ test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Rad bleibt, der spie
   await page.locator('#add-pop').evaluate((el) => el.hidePopover());
   await expect(chips(page)).toHaveCount(MAX_CHORDS);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  const wheel = await page.locator('#wheel').boundingBox();
-  expect(wheel.height, 'das Rad behält seine Größe').toBeGreaterThan(120);
-  // die Chips unter dem Rad scrollen in sich: höchstens zwei Reihen hoch
-  const prog = page.locator('#wheel-prog');
+  const lcd = await page.locator('#now-lcd').boundingBox();
+  expect(lcd.height, 'das Display behält seine Größe').toBeGreaterThan(80);
+  // die Takte unter dem Display scrollen in sich (now-display.spec.js prüft das genauer)
+  const prog = page.locator('#now-bars');
   expect(await prog.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto')).toBe(true);
 
   // die Folge läuft in jedem Teil von vorn: ein Teil von 32 Takten, damit Takt 14 der Akkord 14 ist
@@ -189,7 +189,7 @@ test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Rad bleibt, der spie
   await expect(page.locator('#progression [aria-current="true"]')).toHaveCount(1, { timeout: 10_000 });
   await page.evaluate(() => window.__JUCE__.backend.emitEvent('btg', { type: 'cursor', beats: 4 * 14 }));
   await expect.poll(() => chips(page).evaluateAll((els) => els.findIndex((el) => el.getAttribute('aria-current') === 'true')), { timeout: 10_000 }).toBeGreaterThanOrEqual(12);
-  // der Chip des spielenden Takts liegt im Kasten der Folge unter dem Rad, nicht außerhalb
+  // der Chip des spielenden Takts liegt im Kasten der Takte unter dem Display, nicht außerhalb
   await expect.poll(() => prog.evaluate((box) => {
     const now = [...box.children].findIndex((el) => el.className.includes('role-now'));
     const [a, b] = [box.children[now].getBoundingClientRect(), box.getBoundingClientRect()];
@@ -205,6 +205,74 @@ test('in 3/4 ist der Eintrag "schnell" der Aufteilung gesperrt', async ({ page }
   const off = (text) => page.locator('#layout-select option', { hasText: text }).evaluate((o) => o.disabled);
   expect(await off('schnell')).toBe(true);
   expect(await off('breit')).toBe(false);
+});
+
+// die Namen in „Tonart“ und „Folge“ und der Schlüssel ihres Hinweises (Texte: Spec „Hinweise an den Namen“, i18n/de.js)
+const NAMES = [
+  ['label[for="key-select"]', 'hint.key'], ['label[for="scale-select"]', 'hint.scale'], ['#progression-title', 'hint.chords'], ['#color-title', 'hint.chordColor'],
+  ['label[for="pattern-select"]', 'hint.pattern'], ['#roll-progression', 'hint.roll'], ['label[for="layout-select"]', 'hint.layout'], ['label[for="ending-select"]', 'hint.ending'],
+  ['label[for="spice-select"]', 'hint.spice'], ['#richness-title', 'ui.diceHint'], ['label[for="progression-code"]', 'hint.code'],
+];
+const tip = (page) => page.locator('#hint-tip');
+
+test('jeder Name in „Tonart“ und „Folge“ hat seinen Hinweis: überfahren zeigt den Text der Sprachdatei', async ({ page }) => {
+  await known(page);
+  for (const [selector, key] of NAMES) {
+    expect(de[key], key).toMatch(/\S/);
+    const name = page.locator(selector);
+    await name.scrollIntoViewIfNeeded();
+    await name.hover();
+    await expect(tip(page), key).toHaveText(de[key]);
+    await expect(name, key).toHaveAttribute('aria-description', de[key]);
+    await page.mouse.move(5, 300); // weg: der nächste Hinweis kommt wieder nach der halben Sekunde
+    await expect(tip(page), key).toBeHidden();
+  }
+  // ein Name mit Hinweis ist punktiert unterstrichen, der Absatz neben der Zahl ist weg
+  await expect(page.locator('label[for="layout-select"]')).toHaveCSS('text-decoration-style', 'dotted');
+  await expect(page.locator('#progression-code-hint')).toHaveCount(0);
+});
+
+test('bei einer von Hand geänderten Folge zeigt das Feld jeder gesperrten Auswahl den Hinweis der Sperre, mit der Maus und mit dem Tastaturfokus; entsperrt ist er weg', async ({ page }) => {
+  await known(page);
+  const lockedField = (id) => page.locator(`.field:has(#${id}-select)`);
+  for (const id of ['layout', 'ending', 'spice']) { // ohne Sperre hat das Feld keinen Hinweis und ist nicht fokussierbar
+    await expect(lockedField(id), id).not.toHaveAttribute('data-i18n-hint', /.*/);
+    await expect(lockedField(id), id).not.toHaveAttribute('tabindex', /.*/);
+  }
+  await addChordByName(page, 'Am');
+  await answered(page);
+  await expect(page.locator('#progression-code')).toHaveValue('');
+  for (const id of ['layout', 'ending', 'spice']) {
+    await expect(select(page, id), id).toBeDisabled();
+    await expect(lockedField(id), id).toHaveAttribute('data-i18n-hint', 'hint.blocksLocked');
+    await lockedField(id).locator('.lcd-select').hover({ position: { x: 40, y: 10 } }); // auf das gesperrte Display
+    await expect(tip(page), id).toHaveText(de['hint.blocksLocked']);
+    await page.mouse.move(5, 300);
+    await expect(tip(page), id).toBeHidden();
+  }
+  // Tastatur: Tab erreicht das Feld, der Hinweis steht sofort; der Name darin behält seinen eigenen
+  await select(page, 'pattern').focus();
+  for (const id of ['layout', 'ending', 'spice']) {
+    for (let i = 0; i < 6 && !(await page.evaluate((sel) => document.activeElement?.matches(sel), `.field:has(#${id}-select)`)); i++) await page.keyboard.press('Tab');
+    await expect(lockedField(id), id).toBeFocused();
+    await expect(tip(page), id).toHaveText(de['hint.blocksLocked'], { timeout: 400 });
+  }
+  await page.keyboard.press('Escape');
+  await expect(tip(page)).toBeHidden();
+  await page.locator('label[for="spice-select"]').hover();
+  await expect(tip(page)).toHaveText(de['hint.spice']);
+  // ein Muster entsperrt: der Hinweis geht aus dem Feld, auch ein sichtbarer verschwindet, während der Zeiger auf dem Feld ruht
+  await page.mouse.move(5, 300);
+  await lockedField('layout').locator('.lcd-select').hover({ position: { x: 40, y: 10 } });
+  await expect(tip(page)).toHaveText(de['hint.blocksLocked']);
+  await sessionSend(page, { action: 'rollProgression', roll: 5 });
+  await answered(page);
+  await expect(tip(page)).toBeHidden();
+  for (const id of ['layout', 'ending', 'spice']) {
+    await expect(lockedField(id), id).not.toHaveAttribute('data-i18n-hint', /.*/);
+    await expect(lockedField(id), id).not.toHaveAttribute('tabindex', /.*/);
+    await expect(lockedField(id), id).not.toHaveAttribute('aria-description', /.*/);
+  }
 });
 
 test('Englisch: in den neuen Elementen steht kein roher Schlüssel', async ({ page }) => {
@@ -259,7 +327,7 @@ test('Startseite: "andere Folge" würfelt nur die Folge, die Zahl steht in der Z
 });
 
 // Akkord außerhalb der Tonart durch die Seite (Task 9): C-Dur mit der Zahl 3.0.0.3, Würze "Zwischendominante": C E7 | Am
-test('3.0.0.3 in C-Dur: der Chip des ersten Takts heißt "C E7", Rad und Griffbrett zeichnen, "Los" spielt, ein Klick nimmt den E7 weg', async ({ page }) => {
+test('3.0.0.3 in C-Dur: der Chip des ersten Takts heißt "C E7", Display und Griffbrett zeigen ihn, "Los" spielt, ein Klick nimmt den E7 weg', async ({ page }) => {
   await setup(page);
   await sessionSend(page, { action: 'setScale', scale: 'major', from: 'play' });
   await sessionSend(page, { action: 'setRoot', root: 'C', from: 'play' });
@@ -268,13 +336,12 @@ test('3.0.0.3 in C-Dur: der Chip des ersten Takts heißt "C E7", Rad und Griffbr
   await expect(field(page)).toHaveValue('3.0.0.3');
   await expect(chips(page).first()).toHaveText('C E7');
   await expect(page.locator('#message')).toHaveText('');
-  const painted = await page.locator('#wheel').evaluate((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0));
-  expect(painted, 'das Rad ist gezeichnet').toBe(true);
+  await expect(page.locator('#now-bars > span').first()).toHaveText('C E7'); // die Takte unter dem Display
   await expect(page.locator('#fretboard .fret-note[data-string]')).not.toHaveCount(0);
 
   await page.locator('#play-go').click();
   await expect.poll(async () => (await fromSession(page, 'engine')).playing, { timeout: 10_000 }).toBe(true);
-  await expect(page.locator('#play-now')).toHaveText(/\S/, { timeout: 10_000 });
+  await expect(page.locator('#now-lcd')).not.toHaveAttribute('data-idle', '', { timeout: 10_000 });
   await page.locator('#play-go').click();
   await expect.poll(async () => (await fromSession(page, 'engine')).playing, { timeout: 10_000 }).toBe(false);
 

@@ -95,7 +95,7 @@ test('Los startet mit aktuellem Akkord und Taktzeile, Stopp hält an; ein AudioC
   await expect(go(page)).toHaveText('Stopp');
   const now = page.locator('#now-chord');
   await expect(now).toHaveText(/\S/, { timeout: BAR_TIMEOUT });
-  expect(chords).toContain(await now.textContent());
+  expect(chords.flatMap((chip) => chip.split(' '))).toContain(await now.textContent()); // ein geteilter Takt nennt zwei Akkorde in einem Eintrag
   const position = page.locator('#position');
   await expect(position).toHaveText(/^Takt 1 von 96$/, { timeout: BAR_TIMEOUT });
   await expect(position).toHaveText(/^Takt 2 von 96$/, { timeout: BAR_TIMEOUT });
