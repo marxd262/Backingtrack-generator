@@ -32,10 +32,10 @@ test('t: Sprachwechsel, Standard de', () => {
 test('t: Platzhalter werden ersetzt, fehlende bleiben sichtbar, unbekannter Schlüssel liefert den Schlüssel', () => {
   for (const lang of ['de', 'en']) {
     setLanguage(lang);
-    assert.ok(t('err.chordNotInKey', { chord: 'C#', bar: 3 }).includes('C#'), lang);
-    assert.ok(t('err.chordNotInKey', { chord: 'C#', bar: 3 }).includes('3'), lang);
-    assert.ok(t('err.chordNotInKey', { bar: 3 }).includes('{chord}'), lang);
-    assert.ok(!t('err.chordNotInKey').includes('undefined'), lang);
+    assert.ok(t('err.unknownQuality', { chord: 'C#', bar: 3 }).includes('C#'), lang);
+    assert.ok(t('err.unknownQuality', { chord: 'C#', bar: 3 }).includes('3'), lang);
+    assert.ok(t('err.unknownQuality', { bar: 3 }).includes('{chord}'), lang);
+    assert.ok(!t('err.unknownQuality').includes('undefined'), lang);
   }
   assert.equal(t('does.not.exist'), 'does.not.exist');
   assert.equal(t('does.not.exist', { a: 1 }), 'does.not.exist');

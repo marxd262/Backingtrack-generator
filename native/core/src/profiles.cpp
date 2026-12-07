@@ -5,6 +5,7 @@
 
 #include "form_internal.h"
 #include "generator_internal.h"
+#include "harmony.h"
 #include "sound_data.h"
 #include "sound_model.h"
 
@@ -300,6 +301,17 @@ private:
         optional("scale", [](const Json& v) { return oneOf(v, scaleNames()); });
         optional("chordColor", [](const Json& v) { return oneOf(v, chordColors()); });
         optional("chordColorFromStyle", [](const Json& v) { return v.is_boolean(); });
+        // the progression's code (the design's "Speicher."): one entry { code, roll, chosen }, its code one of the part's key or null; kept in the full form
+        if (const Json* v = member(f, "progressions")) {
+            const Json* e = v->is_array() && v->size() == 1 ? &(*v)[0] : nullptr;
+            const Json* code = e != nullptr ? member(*e, "code") : nullptr;
+            const Json* roll = e != nullptr ? member(*e, "roll") : nullptr;
+            const Json* chosen = e != nullptr ? member(*e, "chosen") : nullptr;
+            const Json full = code != nullptr && !code->is_null() ? normalizeCode(*code, out.at("key")) : Json();
+            if (code != nullptr && (code->is_null() || !full.is_null()) && isInteger(roll) && roll->get<double>() >= 0 && roll->get<double>() <= MAX_SEED && chosen != nullptr && chosen->is_boolean())
+                out["progressions"] = Json::array({ Json::object({ { "code", full }, { "roll", *roll }, { "chosen", *chosen } }) });
+            else bad();
+        }
     }
     void tempo(const Json& f, Json& out) {
         if (const Json* bpm = member(f, "bpm")) { if (bpm->is_number() && trackOk("bpm", *bpm, "badBpm")) out["bpm"] = *bpm; else bad(); }
@@ -625,6 +637,7 @@ Json captureParts(const Json& session, const Json& ids) {
         if (id == "harmony") {
             put(part, "key", member(t, "key")); put(part, "scale", member(session, "scale")); put(part, "bars", member(t, "bars"));
             put(part, "chordColor", member(session, "chordColor")); put(part, "chordColorFromStyle", member(session, "chordColorFromStyle")); put(part, "meter", member(t, "meter"));
+            put(part, "progressions", member(session, "progressions"));
         } else if (id == "tempo") {
             put(part, "bpm", member(t, "bpm")); put(part, "meter", member(t, "meter")); // bpm counts the pulse of this meter (applyParts converts)
         } else if (id == "rhythm") {
@@ -709,6 +722,8 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         } else if (has(*h, "scale")) s["scale"] = *member(*h, "scale");
         for (const char* k : { "meter", "bars" }) if (has(*h, k)) t[k] = *member(*h, k);
         for (const char* k : { "chordColor", "chordColorFromStyle" }) if (has(*h, k)) s[k] = *member(*h, k);
+        // the code goes with the bars: a part without one (from before the codes) leaves none, writeSession puts the entry without a code
+        if (has(*h, "progressions")) s["progressions"] = *member(*h, "progressions"); else s.erase("progressions");
     }
     // bpm in the meter of the profile -> the meter after loading (harmony is applied already); without a meter (older profiles) as stored
     if (tempo != nullptr && has(*tempo, "bpm")) {
@@ -925,7 +940,10 @@ Json factoryParts(const std::string& styleId) {
 }
 
 namespace {
-const std::vector<std::string>& sessionFields() { static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps" }; return f; }
+const std::vector<std::string>& sessionFields() {
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "progressions" };
+    return f;
+}
 } // namespace
 
 Json readSession(const Json& state) {
@@ -955,7 +973,12 @@ void writeSession(Json& state, const Json& session) {
         if (length == nullptr || !length->is_number()) throw std::invalid_argument("writeSession: length is no number"); // shortcut: a length is a number (applyParts), upgrade: if a caller hands another kind
         state["formTarget"] = num(nearestSize(length->get<double>()));
     }
-    for (const std::string& k : sessionFields()) { if (const Json* v = member(session, k)) state[k] = *v; else if (k != "amps") state.erase(k); } // a session from before the amps keeps them
+    for (const std::string& k : sessionFields()) {
+        if (const Json* v = member(session, k)) state[k] = *v;
+        // bars from before the codes have none: the entry without a code, its roll the track's seed (the track came first)
+        else if (k == "progressions") state[k] = Json::array({ Json::object({ { "code", nullptr }, { "roll", orNull(member(state.at("track"), "seed")) }, { "chosen", false } }) });
+        else if (k != "amps") state.erase(k); // a session from before the amps keeps them
+    }
     // not here: saveMix(layoutStorage, state.mix, state.pan), the browser's memory of the mixer; the session writes it after this (session.cpp, mix.json)
     state["notice"] = nullptr;
     state["errors"] = Json::array();

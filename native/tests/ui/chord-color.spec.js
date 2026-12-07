@@ -3,7 +3,7 @@
 // rechnet der Kern der App (core.js); gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts zählt count-helpers.js;
 // die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, toOneChord, barName } from './chord-helpers.js';
+import { addChordByName, toOneChord, barName, plainProgression } from './chord-helpers.js';
 import { contexts, countContexts } from './count-helpers.js';
 import { core } from './core.js';
 
@@ -96,15 +96,20 @@ test('Variantenwechsel und Tonartwechsel behalten die Farbe', async ({ page }) =
   await expect(color(page, 'sevenths')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('von Hand Angefügtes bleibt bis zur nächsten Ableitung; erneutes Wählen der Farbe färbt es', async ({ page }) => {
+test('von Hand Angefügtes bleibt über die Variante; erneutes Wählen der Farbe färbt es', async ({ page }) => {
+  // schlicht: die Farbe färbt in einer bearbeiteten Folge jeden Akkord der Tonart, auch den einer Würze (Asus2 würde Am7), und `before` gälte nicht mehr
+  await plainProgression(page);
   await color(page, 'sevenths').click();
   const before = await shown(page);
   await addChordByName(page, 'G');
   expect(await shown(page)).toEqual([...before, 'G']);
   await color(page, 'sevenths').click();
   expect(await shown(page)).toEqual([...before, 'Gmaj7']);
+  // eine bearbeitete Folge übersteht die andere Variante (die Variante würfelt nur eine unberührte Folge neu)
+  const seed = await seedOf(page);
   await page.locator('#variant-next').click();
-  expect(await shown(page)).toEqual(await expected(page, AM, await seedOf(page), 'sevenths'));
+  expect(await seedOf(page)).not.toBe(seed);
+  expect(await shown(page)).toEqual([...before, 'Gmaj7']);
 });
 
 test('während der Wiedergabe: Farbwahl startet neu im selben AudioContext', async ({ page }) => {

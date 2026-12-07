@@ -42,10 +42,12 @@ export function initTuning({ page, current, layout, choose }) {
     if ($('key-next').hidden !== !next) $('key-next').hidden = !next;
   }
 
-  // Folge unter dem Akkordkreis, nur Anzeige: Rollen-Klassen wie im Modul Harmonie
+  // Folge unter dem Akkordkreis, nur Anzeige: Rollen-Klassen wie im Modul Harmonie. Der Kasten ist höchstens zwei Reihen hoch und scrollt in sich
+  // (app.css); wechselt der spielende Takt, kommt sein Chip im Kasten in den Blick (nicht die Seite: scrollIntoView ließe auch sie wandern)
+  let followed = -1;
   function renderWheelProgression() {
     const row = $('wheel-prog');
-    const { progression } = session.position;
+    const { progression, index } = session.position;
     while (row.children.length < progression.length) row.append(Object.assign(document.createElement('span'), { className: 'chip' }));
     while (row.children.length > progression.length) row.lastChild.remove();
     progression.forEach(({ name, degree, role }, i) => {
@@ -53,6 +55,14 @@ export function initTuning({ page, current, layout, choose }) {
       setAttr(row.children[i], 'class', `chip role-${role}`);
       setAttr(row.children[i], 'data-degree', degree);
     });
+    const now = current() ? index : -1;
+    if (now === followed) return;
+    followed = now;
+    const chip = row.children[now];
+    if (!chip) return;
+    const [c, box] = [chip.getBoundingClientRect(), row.getBoundingClientRect()];
+    if (c.top < box.top) row.scrollTop -= box.top - c.top;
+    else if (c.bottom > box.bottom) row.scrollTop += c.bottom - box.bottom;
   }
 
   // Akkordrad: Klingender und nächster Knoten nur beim Spielen

@@ -4,7 +4,7 @@
 // (native/app/ui/wheel-geometry.js) und derived().wheel; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, wheelPoint, triadOf, toOneChord } from './chord-helpers.js';
+import { addChordByName, openAddPop, wheelPoint, triadOf, toOneChord, plainProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -354,7 +354,8 @@ test('Akkordrad: Canvas mit Beschriftung, Klick auf passenden Akkord fügt an, a
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F', 'Em', 'Bdim', 'E']);
 });
 
-test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 (MAX_CHORDS)', async ({ page }) => {
+test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens MAX_CHORDS', async ({ page }) => {
+  test.setTimeout(90_000); // MAX_CHORDS Akkorde einzeln angefügt, je mit Antwort und Fokus
   await openPlayPage(page);
   const add = page.locator('#add-qualities button'); // Akkordart-Chips; mit dem vorgewählten Grundton A ist Am der erste aktive
   const roots = page.locator('#add-roots button');
@@ -363,6 +364,7 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 
   // + öffnet die Auswahl als Popover; Tastaturbedienung der Folge schließt es nicht
   await expect(page.locator('#add-btn')).toHaveAccessibleName('Akkord hinzufügen');
   await expect(page.locator('#add-pop')).toBeHidden();
+  const { MAX_CHORDS } = await fromSession(page, 'tables');
   await openAddPop(page);
   await expect(page.locator('#add-btn')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('heading', { name: 'Akkord hinzufügen' })).toBeVisible();
@@ -382,9 +384,9 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 
   // der letzte Akkord ist gesperrt: Fokus darf nicht auf ihm oder auf body landen
   expect(await focusState(page)).toEqual(usableFocus);
 
-  // per Tastatur anfügen bis 12
+  // per Tastatur anfügen bis MAX_CHORDS
   await add.filter({ hasText: /^Am$/ }).focus();
-  for (let n = 2; n <= 12; n++) {
+  for (let n = 2; n <= MAX_CHORDS; n++) {
     await page.keyboard.press('Enter');
     await expect(progression(page)).toHaveCount(n);
     await answered(page); // der Fokus stünde auch vor der Antwort dort
@@ -395,25 +397,25 @@ test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens 12 
   await expect(message).toHaveAttribute('aria-live', 'polite');
   await expect(message).toHaveText('');
   await page.keyboard.press('Enter');
-  await expect(message).toHaveText(/12/);
-  await answered(page); // zwölf Akkorde und der Fokus stünden auch vor der Antwort da
-  await expect(progression(page)).toHaveCount(12);
+  await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
+  await answered(page); // die volle Folge und der Fokus stünden auch vor der Antwort da
+  await expect(progression(page)).toHaveCount(MAX_CHORDS);
   await expect(add.filter({ hasText: /^Am$/ })).toBeFocused();
   // Rad ebenfalls gesperrt
   await page.locator('#wheel').click({ position: await wheelPoint(page, 'C', 'maj') });
   await answered(page);
-  await expect(progression(page)).toHaveCount(12);
+  await expect(progression(page)).toHaveCount(MAX_CHORDS);
   // Entfernen in der Mitte räumt die Meldung, Fokus bleibt an derselben Stelle (nächster Akkord)
   await progression(page).nth(3).focus();
   await page.keyboard.press('Enter');
-  await expect(progression(page)).toHaveCount(11);
+  await expect(progression(page)).toHaveCount(MAX_CHORDS - 1);
   await expect(message).toHaveText('');
   await answered(page); // der Fokus stünde auch vor der Antwort dort
   await expect(progression(page).nth(3)).toBeFocused();
   // Entfernen am Ende: Fokus auf den neuen letzten Akkord
   await progression(page).last().focus();
   await page.keyboard.press('Enter');
-  await expect(progression(page)).toHaveCount(10);
+  await expect(progression(page)).toHaveCount(MAX_CHORDS - 2);
   await expect(progression(page).last()).toBeFocused();
   expect(await focusState(page)).toEqual(usableFocus);
   await expect(progression(page).first()).toHaveAccessibleName(/entfernen/);
@@ -438,13 +440,14 @@ test('Akkordfolge: Rollen als Klassen und römische Stufe darunter, gestoppt bei
 test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung meldet sich neu', async ({ page }) => {
   await openPlayPage(page);
   const add = page.locator('#add-qualities button:not([disabled])'); // erster aktiver Chip: Am
+  const { MAX_CHORDS } = await fromSession(page, 'tables');
   await openAddPop(page);
-  while ((await count(page)) < 12) await add.first().click();
+  while ((await count(page)) < MAX_CHORDS) await add.first().click();
   await playFast(page);
   const message = page.locator('#tuning-message');
   await openAddPop(page);
   await add.first().click();
-  await expect(message).toHaveText(/12/);
+  await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
   await answered(page); // die Antwort ist gezeichnet: gezählt wird nur, was die Taktwechsel schreiben
   await page.evaluate(() => {
     window.__region = 0;
@@ -468,14 +471,15 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   await openAddPop(page);
   await add.first().click();
   await expect.poll(() => page.evaluate(() => window.__region)).toBeGreaterThan(0);
-  await expect(message).toHaveText(/12/);
+  await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
   // Ablehnung startet die Wiedergabe nicht neu
   await settled(page); // ein Neustart käme nach der Antwort
   expect(await position(page).textContent()).toMatch(/^Takt \d+ von 96$/);
   await playGo(page).click();
 });
 
-test('eigene Folge übersteht Stilwahl, Variante und Tonart leiten neu ab', async ({ page }) => {
+test('eigene Folge übersteht Stilwahl und Variante; die Tonart leitet sie neu ab', async ({ page }) => {
+  await plainProgression(page); // vier Takte, damit die Zahlen unten stimmen
   await openPlayPage(page);
   await addChordByName(page, 'G');
   await addChordByName(page, 'C');
@@ -485,15 +489,18 @@ test('eigene Folge übersteht Stilwahl, Variante und Tonart leiten neu ab', asyn
   await expect(page.locator('#style-btn')).toHaveText('Psychedelischer Indie');
   // die eigene Folge bleibt, nur in der Farbe des neuen Stils (Funk färbt m7 und 7, Psych Dreiklänge)
   expect((await shownChords(page)).map(triadOf)).toEqual(edited.map(triadOf));
-  // Variante und Tonart im Startsatz wählen: zurück zur Startseite und wieder hin
+  // Variante und Tonart im Startsatz wählen: zurück zur Startseite und wieder hin; eine bearbeitete Folge übersteht die andere Variante
+  const kept = await shownChords(page);
   await page.locator('#play-back').click();
+  const variant = await page.locator('#variant').inputValue();
   await page.locator('#new-variant').click();
-  await expect.poll(async () => (await shownChords(page)).length).toBe(4);
+  await expect.poll(async () => { await answered(page); return page.locator('#variant').inputValue(); }).not.toBe(variant);
+  expect(await shownChords(page)).toEqual(kept);
   await openPlayPage(page);
-  await expect(progression(page)).toHaveCount(4);
+  await expect(progression(page)).toHaveCount(6);
 
   await addChordByName(page, 'G');
-  expect(await shownChords(page)).toHaveLength(5);
+  expect(await shownChords(page)).toHaveLength(7);
   await page.locator('#play-back').click();
   await page.locator('#key-btn').click();
   await page.locator('#key-pop').getByRole('button', { name: 'D', exact: true }).click();

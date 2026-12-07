@@ -15,7 +15,7 @@
 //     has a level at its first note on the song's own voices and again on the synth voices; with every layer on its synth voice and every layer
 //     effect on, the effects reach the session and the engine (levels, a peak moved by 1.5 dB) and the engine stays under 25 % load without a dropout.
 // (a) Each rebuilt control sends its action and shows the answer: one control of every rebuilt building block of the first group, and the second
-//     group operated through (the progression: another root, add, remove, the wheel, the ninth chord refused; the form: template, roll, a part's
+//     group operated through (the progression: another root, add, remove, the wheel, the chord over the limit refused; the form: template, roll, a part's
 //     selection, level, density, transition, add, move, remove, the level back to its default; the profile window: save, a folder, save into it with
 //     a choice of parts, rename, select, load, overwrite, delete with its question, undo, the drag, export to a file and import it, a newer version,
 //     a damaged file), operated as a user does (a click, a select's choice, a knob's or fader's input event, the mouse), then what the page shows is
@@ -27,7 +27,7 @@
 // is the one the page got; the times of the way page -> shell -> page are measured (no bar). Then the app starts once more on a folder where
 // mix.json and session.json are folders (unreadable, and mix.json cannot be written): the lines at the mixer and at the box of the last session say
 // so; and on a folder whose profiles.json is a tree of version 99: the profile window names the version and shows what this version knows of it,
-// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 2. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
+// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 3. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
 // importLegacy, a second load sends nothing, and with the app's own texts stored other entries take nothing over; a storage whose profiles.json
 // cannot be read (or is damaged) at the first start leaves no mark, and a later start on a working storage takes the profiles.
 // Writes .superpowers/native-screens/page-check.json and prints it.
@@ -481,14 +481,14 @@ try {
   }
   const click = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
 
-  // ---------- the progression (progression-editor.js): add with another root chosen, remove, fill up; the ninth chord is refused and the notice shows ----------
+  // ---------- the progression (progression-editor.js): add with another root chosen, remove, fill up to tables().MAX_CHORDS; the next chord is refused and the notice shows ----------
   const progressionShown = () => page.evaluate(() => ({
     chords: [...document.querySelectorAll('#progression button')].map((b) => [b.textContent, b.dataset.degree, b.className, b.disabled]),
     notice: document.getElementById('tuning-message').textContent,
   }));
   const progressionWanted = ({ state, position }) => ({
     chords: position.progression.length === state.track.bars.length ? position.progression.map((p) => [p.name, p.degree, `chip role-${p.role}`, position.progression.length === 1]) : 'the position is not the state\'s',
-    notice: state.notice ? de[state.notice].replace('{max}', '8') : '',
+    notice: state.notice ? de[state.notice].replace('{max}', String(tables.MAX_CHORDS)) : '',
   });
   const qualitiesShown = () => page.evaluate(() => ({
     roots: [...document.querySelectorAll('#add-roots button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
@@ -517,12 +517,12 @@ try {
   const [picked] = await operation('wheel pick', () => page.mouse.click(spot.x, spot.y), progressionShown, progressionWanted);
   if (picked?.action !== 'addChord' || picked.root !== spot.chord.root || picked.quality !== spot.chord.quality) problems.push(`(a) the wheel's node of ${JSON.stringify(spot.chord)} sent ${JSON.stringify(picked)}`);
   await click('#add-btn');
-  for (let i = 0; i < 8 && (await texts()).state.track.bars.length < 8; i++) await operation('progression fill', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
-  const [ninth] = await operation('progression ninth', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
+  for (let i = 0; i < tables.MAX_CHORDS && (await texts()).state.track.bars.length < tables.MAX_CHORDS; i++) await operation('progression fill', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
+  const [over] = await operation('progression over the limit', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
   const refused = await texts();
-  result.controls['progression ninth'].state = { bars: refused.state.track.bars.length, notice: refused.state.notice, refusals: refused.state.refusals };
-  if (ninth?.action !== 'addChord' || refused.state.track.bars.length !== 8 || refused.state.notice !== 'ui.progressionFull' || !result.controls['progression ninth'].shows.notice)
-    problems.push(`(a) the ninth chord: ${JSON.stringify(result.controls['progression ninth'])}`);
+  result.controls['progression over the limit'].state = { bars: refused.state.track.bars.length, notice: refused.state.notice, refusals: refused.state.refusals };
+  if (over?.action !== 'addChord' || refused.state.track.bars.length !== tables.MAX_CHORDS || refused.state.notice !== 'ui.progressionFull' || !result.controls['progression over the limit'].shows.notice)
+    problems.push(`(a) the chord over the limit: ${JSON.stringify(result.controls['progression over the limit'])}`);
   await page.evaluate(() => document.getElementById('add-pop').hidePopover());
 
   // ---------- the form (form-panel.js, form-strip.js): template, roll, select a part, its level, density and transition, add, move, remove a part,
@@ -961,7 +961,7 @@ try {
   if (atStart.storage.mix !== 'unreadable' || atStart.mix !== text('ui.storage.mix.unreadable')) problems.push(`storage: an unreadable mix.json is not told at the mixer: ${JSON.stringify(atStart)}`);
   if (afterWrite.storage.mix !== 'notStored' || afterWrite.mix !== text('ui.storage.mix.notStored')) problems.push(`storage: a mix.json that cannot be written is not told at the mixer: ${JSON.stringify(afterWrite)}`);
   // Task 32e, the user's decision of 2026-11-24: a stored tree of version 99 (a field and a part this version does not know): the profile window names it with the
-  // version and shows the profiles this version knows; after a save its line names profiles.newer.json, which holds the old bytes, and profiles.json is version 2
+  // version and shows the profiles this version knows; after a save its line names profiles.newer.json, which holds the old bytes, and profiles.json is version 3
   await quit();
   const newerDir = join(work, 'newer');
   mkdirSync(newerDir);
@@ -984,7 +984,7 @@ try {
   if (named.storage.profiles !== 'newer' || named.storage.profilesVersion !== 99 || named.line !== tr('ui.storage.profiles.newer', { version: 99 }) || !named.rows.includes('Aus neuerer Version ä'))
     problems.push(`storage: a stored tree of version 99 in the profile window: ${JSON.stringify(named)}`);
   if (keptNewer.storage.profiles !== 'newerKept' || keptNewer.line !== tr('ui.storage.profiles.newerKept') || !keptNewer.rows.includes('Nach dem Speichern') || !keptNewer.rows.includes('Aus neuerer Version ä')
-    || !result.storage.newer.keptSame || written?.version !== 2) problems.push(`storage: after a save over a tree of version 99: ${JSON.stringify(result.storage.newer)}`);
+    || !result.storage.newer.keptSame || written?.version !== 3) problems.push(`storage: after a save over a tree of version 99: ${JSON.stringify(result.storage.newer)}`);
 
   // ---------- the one-time take-over (importLegacy): the old page's three entries in the WebView's storage before the page loads, on new folders.
   // The texts are what the web keeps under them: those the session stored on the replay above (byte for byte the web's). The mark is set only

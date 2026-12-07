@@ -19,6 +19,7 @@ import { initJobs } from './jobs-panel.js';
 import { initAmps } from './amp-panel.js';
 import { initOrgan } from './organ-panel.js';
 import { initRhythm } from './rhythm.js';
+import { initProgressionCode } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
 import { syncKnobs } from './knob.js';
@@ -316,6 +317,7 @@ function build() {
   const renderProfiles = initProfiles();
   const renderExport = initExportDialog();
   const renderRhythm = initRhythm();
+  const renderProgressionCode = initProgressionCode({ roll: rollVariant });
   const renderForm = initFormPanel({ page: () => page });
   const renderStrip = initFormStrip({ page: () => page, current });
   const renderTimbre = initTimbrePanel(); // baut die Instrument-Module
@@ -326,7 +328,7 @@ function build() {
   // Akkordart-Gruppen im Popover sind <details>: immer offen (keine Klappgruppen)
   for (const el of document.querySelectorAll('#add-qualities details[data-group]')) el.open = true;
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderOrgan, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip] };
 }
 
 // --- Darstellung ---

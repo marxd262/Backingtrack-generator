@@ -2,7 +2,7 @@
 // Portiert aus tests/e2e/layout.spec.js: die App lädt ihre Seite; AudioContexts und Instrumentensätze zählt count-helpers.js an den Meldungen der
 // Hülle; Fokus/Einstellen merkt der Speicher der WebView (backingtrack.layout), ein Neuladen bleibt ein Neuladen; die Sprache wählt die Leiste
 // der App, die eigenen Sprachtasten der Seite stehen dort verborgen.
-import { test, expect, chooseLanguage } from './fixture.js';
+import { test, expect, answered, chooseLanguage } from './fixture.js';
 import { countContexts, sets, contexts } from './count-helpers.js';
 
 const BAR_TIMEOUT = 10_000;
@@ -45,7 +45,7 @@ test('1600 × 960 im Zustand Einstellen: Seite scrollt nicht, Visualisierung und
   const ys = boxes.map((b) => b.y); // Reihen von oben nach unten in DOM-Reihenfolge
   expect(ys).toEqual([...ys].sort((a, b) => a - b));
   const ids = await page.locator('#rack > .rack-row > *').evaluateAll((els) => els.map((el) => el.id));
-  expect(ids).toEqual(['mod-harmony', 'mod-rhythm', 'mod-character', 'rack-instruments', 'mod-mixer', 'mod-master']);
+  expect(ids).toEqual(['mod-harmony', 'mod-progression', 'mod-rhythm', 'mod-character', 'rack-instruments', 'mod-mixer', 'mod-master']);
 });
 
 test('1366 × 768: Griffbrett, Akkordkreis und Spuren ganz sichtbar, die Seite scrollt nicht, das Rack schon', async ({ page }) => {
@@ -231,11 +231,14 @@ test('eine Reihenhöhe wie im Eurorack: Startseite, Visualisierung und alle Rack
   expect(Math.abs(mid.above - mid.below)).toBeLessThanOrEqual(1);
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
-  // Einstellen (1600 × 960): 4 Module der Visualisierung, 3 + 6 + 2 im Rack
+  // Einstellen (1600 × 960): 4 Module der Visualisierung, 4 + 6 + 2 im Rack
   const setup = await heights('#play .module');
-  expect(setup).toHaveLength(15);
+  expect(setup).toHaveLength(16);
   expect(new Set(setup)).toEqual(new Set([336]));
-  // kein Rack-Modul muss in sich scrollen
+  // kein Rack-Modul muss in sich scrollen, auch Harmonie nicht mit einer Folge von acht Takten (zwei Reihen Chips), wie der Würfel sie oft bringt
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1.1' }));
+  await answered(page);
+  await expect(page.locator('#progression button')).toHaveCount(8);
   const inner = await page.locator('#rack .module').evaluateAll((els) => els.map((el) => el.scrollHeight - el.clientHeight));
   expect(Math.max(...inner)).toBeLessThanOrEqual(0);
   // die Reihen liegen im Raster von Reihenhöhe plus 3 px Fuge

@@ -173,37 +173,55 @@ bool hasForm(const Json& t) { return t.contains("form") && truthy(t.at("form"));
 // where a split bar changes its chord: in the middle of an even meter of four beats or more; others have no half (0)
 int halfOf(const Json& beats) { const int n = beats.get<int>(); return n >= 4 && n % 2 == 0 ? n / 2 : 0; }
 
-// derivedBars: the progression of the key and the variant in a chord colour, without changing the state
+// The song's progression (the design's section "Die Sitzung (Zustand und Regeln)"): progressions[0] { code, roll, chosen } names it, `code` null where the bars came
+// from elsewhere; it is untouched while the bars are those its code builds in the key, the meter and the chord colour, else edited by hand
+const Json& beatsOf(const Json& t) { return grid(meterKey(t.at("meter"))).at("beats"); }
+const Json& progressionOf(const Json& s) { return s.at("progressions").at(0); }
+// derivedBars: the bars of the code in a chord colour, without changing the state; null where the code is none or no code of the key (a profile brought the bars)
 Json derivedBars(const Json& s, const Json& color) {
     const Json& t = s.at("track");
-    const Json& beats = grid(meterKey(t.at("meter"))).at("beats");
-    Json bars = Json::array();
-    for (const Json& chord : detail::progressionFor(t.at("key"), t.at("seed"), s.at("style"))) {
-        if (!chord.is_array()) { bars.push_back(Json::object({ { "chord", chord }, { "beats", beats } })); continue; }
-        Json bar = Json::object({ { "chord", chord[0] }, { "beats", beats } }); // a split bar; a meter without a half keeps its first chord
-        if (const int half = halfOf(beats)) bar["change"] = Json::object({ { "at", half }, { "chord", chord[1] } });
-        bars.push_back(std::move(bar));
-    }
-    return detail::colorProgression(bars, color, t.at("key"));
+    const Json& code = progressionOf(s).at("code");
+    if (detail::normalizeCode(code, t.at("key")).is_null()) return Json();
+    return detail::barsFor(code, t.at("key"), beatsOf(t), color);
+}
+bool untouched(const Json& s) { return s.at("track").at("bars") == derivedBars(s, s.at("chordColor")); } // ordered_json compares keys in order, as JSON.stringify did
+bool rollsAlong(const Json& s) { return untouched(s) && progressionOf(s).at("chosen") != true; } // a rolled progression nobody touched: style and richness roll it anew
+// derived().code: the code as text (null without one), whether the bars are edited, and what each place of the code can be
+Json progressionCode(const Json& s) {
+    const Json& t = s.at("track");
+    const Json& code = progressionOf(s).at("code");
+    return Json::object({ { "text", code.is_null() ? Json() : Json(detail::codeText(code)) }, { "edited", !untouched(s) },
+                          { "options", detail::codeOptions(code, t.at("key"), beatsOf(t), s.at("chordColor")) } });
 }
 std::string styleColor(const Json& s) { const Json& t = s.at("track"); return detail::styleChordColor(s.at("style"), t.at("seed"), truthy(t.at("variety"))); }
 
-void deriveBars(Json& s) {
+void rebuildBars(Json& s) { trackOf(s)["bars"] = derivedBars(s, s.at("chordColor")); } // the caller holds a code of the key
+// a code rolled from `roll` in the state's style and richness, not chosen; the colour of the style first (it follows the variant), as the rolled code depends on it
+void rollBars(Json& s, double roll) {
     s["notice"] = nullptr;
     if (s.at("chordColorFromStyle") == true) s["chordColor"] = styleColor(s);
-    trackOf(s)["bars"] = derivedBars(s, s.at("chordColor"));
+    const Json& t = trackOf(s);
+    const Json code = detail::rollCode(t.at("key"), beatsOf(t), s.at("chordColor"), roll, s.at("style"), numberOf(s.at("richness")));
+    s["progressions"] = Json::array({ Json::object({ { "code", code }, { "roll", num(roll) }, { "chosen", false } }) });
+    rebuildBars(s);
+}
+void rollBarsAgain(Json& s) { rollBars(s, numberOf(progressionOf(s).at("roll"))); } // with the remembered roll
+// setProgressionCode: a code of the key, filled up, chosen by the user
+void chooseCode(Json& s, const Json& code) {
+    s["progressions"][0]["code"] = detail::normalizeCode(code, trackOf(s).at("key"));
+    s["progressions"][0]["chosen"] = true;
+    s["notice"] = nullptr;
+    rebuildBars(s);
 }
 
-// `untouched`: the bars are the derived progression (not edited by hand); a style change asks before it sets the style, whose progression differs
+// `untouched`: the bars are those of the code (not edited by hand): they are built in the colour, else recoloured
 void setChordColorOf(Json& s, const std::string& color, bool untouched) {
     s["chordColor"] = color;
-    if (untouched) deriveBars(s);
+    if (untouched) rebuildBars(s);
     else trackOf(s)["bars"] = detail::colorProgression(trackOf(s).at("bars"), Json(color), trackOf(s).at("key"));
     s["notice"] = nullptr;
 }
-void setChordColor(Json& s, const std::string& color) {
-    setChordColorOf(s, color, trackOf(s).at("bars") == derivedBars(s, s.at("chordColor"))); // JSON.stringify(a) === JSON.stringify(b): ordered_json compares keys in order
-}
+void setChordColor(Json& s, const std::string& color) { setChordColorOf(s, color, untouched(s)); }
 
 Json formChoice(const Json& t) { return hasForm(t) ? (truthy(t.at("form").value("auto", Json())) ? Json("auto") : t.at("form").value("template", Json())) : Json("off"); }
 Json feelNow(const Json& s) { // state.track.form?.feel ?? state.formFeel
@@ -249,12 +267,15 @@ void setFormFeel(Json& s, const std::string& name, double value) {
     if (hasForm(trackOf(s))) trackOf(s)["form"]["feel"] = feel;
 }
 
-void applyStyle(Json& s, const std::string& id) {
+// `progression` false: the caller rolls the progression anew after it (surprise), so that it is rolled once
+void applyStyle(Json& s, const std::string& id, bool progression = true) {
     const Json& p = preset(id);
-    const bool untouched = trackOf(s).at("bars") == derivedBars(s, s.at("chordColor")); // with the old style: the progressions depend on it
+    const bool built = untouched(s), rolls = built && progressionOf(s).at("chosen") != true; // in the old colour
     s["style"] = id;
     s["chordColorFromStyle"] = true;
-    setChordColorOf(s, detail::styleChordColor(Json(id), trackOf(s).at("seed"), truthy(trackOf(s).at("variety"))), untouched);
+    if (!progression) s["chordColor"] = styleColor(s);
+    else if (rolls) rollBarsAgain(s); // in the new style, with its colour
+    else setChordColorOf(s, styleColor(s), built);
     Json& t = trackOf(s);
     // the style's tempo is a quarter tempo: in 6/8 and 12/8 the same speed of eighths holds
     t["bpm"] = num(convertTempo(numberOf(p.at("bpm")), "4/4", meterKey(t.at("meter"))));
@@ -272,7 +293,7 @@ bool setMeter(Json& s, const std::string& key) {
     Json& t = trackOf(s);
     const std::string prev = meterKey(t.at("meter"));
     if (!isMeterKey(key) || key == prev) return false;
-    const bool derived = t.at("bars") == derivedBars(s, s.at("chordColor")); // the style's own bars follow the meter (a split comes back with an even one)
+    const bool derived = untouched(s); // the code's bars follow the meter (a split comes back with an even one)
     const Json& ref = s.at("tempoRef");
     const bool untouched = ref.is_object() && ref.at("key") == prev && numberOf(ref.at("shown")) == numberOf(t.at("bpm"));
     const double quarter = untouched ? numberOf(ref.at("quarter")) : numberOf(t.at("bpm")) * (subOf(prev) == 3 ? 3.0 / 2.0 : 1);
@@ -282,7 +303,7 @@ bool setMeter(Json& s, const std::string& key) {
     t["meter"] = Json::array({ std::stoi(key.substr(0, slash)), std::stoi(key.substr(slash + 1)) }); // key.split('/').map(Number)
     t.erase("groove");
     t["bpm"] = num(bpm);
-    if (derived) { t["bars"] = derivedBars(s, s.at("chordColor")); return true; }
+    if (derived) { rebuildBars(s); return true; }
     for (Json& bar : t["bars"]) {
         bar["beats"] = grid(key).at("beats");
         if (!bar.contains("change")) continue;
@@ -292,20 +313,27 @@ bool setMeter(Json& s, const std::string& key) {
     return true;
 }
 
-// key-scale.js
-void chooseRoot(Json& s, const std::string& root) {
-    trackOf(s)["key"] = Json::object({ { "root", root }, { "mode", music().at("scaleModes").at(s.at("scale").get<std::string>()) } });
-    deriveBars(s);
+// key-scale.js; the progression after the key: another mode rolls it anew with its roll (the patterns are the mode's), as a code that is none or no code of the key
+// does; else a root builds the code's bars in the new key (edited bars are lost, as before) and a scale of the same mode leaves them
+const Json& modeOf(const Json& scale) { return music().at("scaleModes").at(scale.get<std::string>()); }
+// `progression` false: the caller rolls the progression anew after it (surprise)
+void chooseRoot(Json& s, const std::string& root, bool progression = true) {
+    const Json mode = trackOf(s).at("key").at("mode");
+    trackOf(s)["key"] = Json::object({ { "root", root }, { "mode", modeOf(s.at("scale")) } });
+    if (!progression) return;
+    Json bars = derivedBars(s, s.at("chordColor"));
+    if (mode != trackOf(s).at("key").at("mode") || bars.is_null()) rollBarsAgain(s);
+    else { s["notice"] = nullptr; trackOf(s)["bars"] = std::move(bars); }
 }
 void chooseScale(Json& s, const std::string& scale) {
     s["scale"] = scale;
-    const Json root = trackOf(s).at("key").at("root");
-    trackOf(s)["key"] = Json::object({ { "root", root }, { "mode", music().at("scaleModes").at(scale) } });
-    deriveBars(s);
+    const Json root = trackOf(s).at("key").at("root"), mode = trackOf(s).at("key").at("mode");
+    trackOf(s)["key"] = Json::object({ { "root", root }, { "mode", modeOf(s.at("scale")) } });
+    if (mode != trackOf(s).at("key").at("mode")) rollBarsAgain(s);
 }
 
 // progression-editor.js
-constexpr size_t MAX_CHORDS = 12; // state.js 22 had 8; the styles' twelve-bar blues has 12
+constexpr size_t MAX_CHORDS = 32; // state.js 22 had 8, the twelve-bar blues 12; progressions from blocks are up to 32 bars
 bool addChord(Json& s, const Json& root, const Json& quality) {
     Json& t = trackOf(s);
     if (t.at("bars").size() >= MAX_CHORDS) {
@@ -345,7 +373,8 @@ void saveMix(Storage& storage, const Json& s) {
     storage.write(detail::MIX_NAME, detail::stringify(stored)); // a failing write is ignored: without storage the mixer holds until the page is loaded again
 }
 
-// The start state of the web app for a variant: the literal of state.js 58-90 (seed: the variant for rollVariant()), then app.js 484-485
+// The start state of the web app for a variant: the literal of state.js 58-90 (seed: the variant for rollVariant()), then app.js 484-485 with the progression rolled from
+// the variant
 Json startState(double variant) {
     const Json& funk = preset("funk");
     Json layers = Json::object();
@@ -358,13 +387,15 @@ Json startState(double variant) {
     for (const std::string& name : mixNames()) mix[name] = 1;
     for (const std::string& layer : layerIds()) pan[layer] = num(detail::soundData().tunables.at("mix/pan").at(layer).value);
     Json s = Json::object({ { "track", track }, { "formTarget", 96 }, { "formSalt", 0 }, { "formFeel", music().at("form").at("feelDefaults") }, { "scale", "minorPentatonic" },
-                            { "chordColor", "triads" }, { "chordColorFromStyle", true }, { "style", "funk" }, { "mix", mix }, { "pan", pan },
+                            { "chordColor", "triads" }, { "chordColorFromStyle", true }, { "style", "funk" },
+                            { "progressions", Json::array() }, { "richness", 0.5 }, // the design's "Die Sitzung": the progression is rolled below
+                            { "mix", mix }, { "pan", pan },
                             { "organ", music().at("organ").at("default") }, { "amps", detail::styleAmps("funk") }, { "tempoRef", nullptr },
                             { "touched", Json::object({ { "key", false }, { "style", false }, { "tempo", false }, { "variant", false } }) },
                             { "selectedPart", 0 }, // form-strip.js 35: `selected`
                             { "errors", Json::array() }, { "resumed", nullptr }, { "legacy", nullptr }, // state.js 88; no resume, no take-over
                             { "notice", nullptr }, { "refusals", 0 }, { "rollNote", false } }); // state.js 89; progression-editor.js 11; form-strip.js 37
-    deriveBars(s);
+    rollBars(s, variant); // the progression first, then the form (later phases let the form read it)
     setFormTemplate(s, "auto");
     return s;
 }
@@ -457,7 +488,8 @@ struct Step {
         else restartIfPlaying(true);
     }
     void renderOrgan() { const std::string key = pushedKey(s); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
-    void setVariant(const Json& seed) { t()["seed"] = seed; deriveBars(s); rollNewForm(s, false); restartIfPlaying(true); } // app.js 340-346
+    // app.js 340-346; a rolled progression nobody touched follows the variant, a chosen or edited one stays (the variant is all else), first the progression, then the form
+    void setVariant(const Json& seed) { const bool rolls = rollsAlong(s); t()["seed"] = seed; if (rolls) rollBars(s, numberOf(seed)); rollNewForm(s, false); restartIfPlaying(true); }
     void commitFeel(const Json& before) { if (t().at("length") == before) applyLive(true); else restartIfPlaying(true); } // form-panel.js 19
     void commitPart(const Json& result) { // form-strip.js 49-62
         s["rollNote"] = false;
@@ -533,14 +565,18 @@ const std::map<std::string, Handler>& handlers() {
                 const Json& touched = x.s.at("touched");
                 const bool key = touched.at("key") == true, style = touched.at("style") == true, tempo = touched.at("tempo") == true, variant = touched.at("variant") == true;
                 const Json bpm = x.t().at("bpm");
-                if (!style) applyStyle(x.s, pick(music().at("styles"), numberOf(x.a.at("style"))).at("id"));
+                const Json scale = key ? x.s.at("scale") : pick(Json(scaleNames()), numberOf(x.a.at("scale")));
+                // a new variant rolls the progression anew, also a chosen or edited one; so does another mode, with the remembered roll: once, after style and key
+                const bool reroll = !variant || modeOf(scale) != x.t().at("key").at("mode");
+                if (!style) applyStyle(x.s, pick(music().at("styles"), numberOf(x.a.at("style"))).at("id"), !reroll);
                 const double styleBpm = convertTempo(numberOf(preset(x.s.at("style")).at("bpm")), "4/4", meterKey(x.t().at("meter")));
                 x.t()["bpm"] = tempo ? bpm : num(std::min(200.0, std::max(40.0, detail::jsRound(styleBpm * (0.9 + numberOf(x.a.at("tempo")) * 0.2)))));
                 if (!variant) x.t()["seed"] = num(numberOf(x.a.at("variant")));
                 if (!key) {
-                    x.s["scale"] = pick(Json(scaleNames()), numberOf(x.a.at("scale")));
-                    chooseRoot(x.s, pick(music().at("roots"), numberOf(x.a.at("root"))));
-                } else deriveBars(x.s);
+                    x.s["scale"] = scale;
+                    chooseRoot(x.s, pick(music().at("roots"), numberOf(x.a.at("root"))), !reroll);
+                }
+                if (reroll) rollBars(x.s, variant ? numberOf(progressionOf(x.s).at("roll")) : numberOf(x.a.at("variant")));
                 rollNewForm(x.s, false);
                 x.restartIfPlaying(true);
             } } },
@@ -581,6 +617,31 @@ const std::map<std::string, Handler>& handlers() {
                                else bars.erase(bars.begin() + static_cast<std::ptrdiff_t>(numberOf(x.a.at("index"))));
                                x.s["notice"] = nullptr; // progression-editor.js 27
                                x.restartIfPlaying(false); } } },
+        // the progression's own controls (the design's "Die Sitzung (Zustand und Regeln)"): the dice, the code, its text field and the knob simple to rich
+        { "rollProgression", { [](const Json&, const Json& a) { return isVariant(field(a, "roll")); }, [](Step& x) { rollBars(x.s, numberOf(x.a.at("roll"))); x.restartIfPlaying(true); } } },
+        { "setProgressionCode", { [](const Json& s, const Json& a) { return !detail::normalizeCode(field(a, "code"), s.at("track").at("key")).is_null(); },
+                                  [](Step& x) { chooseCode(x.s, x.a.at("code")); x.restartIfPlaying(true); },
+                                  [](const Json& s, const Json& a) { return detail::normalizeCode(a.at("code"), s.at("track").at("key")) == progressionOf(s).at("code") && untouched(s); } } },
+        // a text that is no code of the key is valid and refused with a notice, as a full progression is: the page says it
+        { "enterProgressionCode", { [](const Json&, const Json& a) { return field(a, "text").is_string() && detail::utf16Length(a.at("text").get_ref<const std::string&>()) <= 32; },
+                                    [](Step& x) {
+                                        const Json parsed = detail::parseCode(x.a.at("text").get<std::string>());
+                                        if (detail::normalizeCode(parsed, x.t().at("key")).is_null()) {
+                                            x.s["notice"] = "ui.codeInvalid";
+                                            x.s["refusals"] = num(numberOf(x.s.at("refusals")) + 1);
+                                            return;
+                                        }
+                                        chooseCode(x.s, parsed);
+                                        x.restartIfPlaying(true);
+                                    } } },
+        // a progression chosen or edited keeps its bars: only the value, without flags
+        { "setRichness", { [](const Json&, const Json& a) { return isInt(field(a, "value"), 0, 100); },
+                           [](Step& x) {
+                               const bool rolls = rollsAlong(x.s);
+                               x.s["richness"] = num(numberOf(x.a.at("value")) / 100);
+                               if (rolls) { rollBarsAgain(x.s); x.restartIfPlaying(true); }
+                           },
+                           [](const Json& s, const Json& a) { return showsPercent(s.at("richness"), a.at("value")); } } },
         { "setChordColor", { [](const Json&, const Json& a) { return oneOf(field(a, "color"), keysOf(music().at("chordColors").at("table"))); },
                              [](Step& x) { x.s["chordColorFromStyle"] = false; setChordColor(x.s, x.a.at("color")); x.restartIfPlaying(false); } } },
         { "setMeter", { [](const Json&, const Json& a) { return field(a, "meter").is_string() && isMeterKey(a.at("meter")); },
@@ -1513,7 +1574,8 @@ std::string Session::derived() const {
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
-                                   { "form", std::move(form) }, { "tunables", std::move(tunables) } }));
+                                   { "form", std::move(form) }, { "tunables", std::move(tunables) },
+                                   { "code", progressionCode(s) } }));
     } catch (...) { return ""; }
 }
 

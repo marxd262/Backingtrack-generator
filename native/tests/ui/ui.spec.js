@@ -7,7 +7,7 @@
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { core } from './core.js';
-import { SYMBOLS, triadOf, barName } from './chord-helpers.js';
+import { SYMBOLS, triadOf, barName, plainProgression } from './chord-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
 // allowedChords({ root, mode }) der Web-App (src/core/music.js 101) als Namen
@@ -82,7 +82,7 @@ test('Startsatz auf Deutsch, Spielseite versteckt, kein AudioContext beim Laden'
   expect(text).toBe('A-Moll-Pentatonik im Stil Funk-Rock bei 100 bpm');
   await expect(go(page)).toHaveText('Los');
   await expect(page.getByRole('spinbutton', { name: 'Variante', exact: true })).toHaveValue(/^\d{1,4}$/);
-  expect(await shownChords(page)).toHaveLength(4);
+  expect(await shownChords(page)).toHaveLength((await fromSession(page, 'state')).track.bars.length); // die Folge der Sitzung, welche die Variante auch würfelt
   await expect(page.locator('#play')).toBeAttached();
   await expect(page.locator('#play')).toBeHidden();
   expect(await contexts(page)).toBe(0);
@@ -166,6 +166,7 @@ test('Popover: Escape schließt und fokussiert den Knopf, nur eines offen, Klick
 });
 
 test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wiedergabe', async ({ page }) => {
+  await plainProgression(page); // sonst kann die Folge einen Akkord außerhalb der Tonart bringen
   await page.locator('#key-btn').click();
   const pop = page.locator('#key-pop');
   await pop.getByRole('button', { name: 'D', exact: true }).click();
@@ -194,6 +195,7 @@ test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wieder
 });
 
 test('Dorisch: Satz, Akkorde der dorischen Tonart (mit Dur-IV), Feintuning und Englisch folgen', async ({ page }) => {
+  await plainProgression(page); // vier Takte, nur Akkorde der Tonart
   await page.locator('#key-btn').click();
   const pop = page.locator('#key-pop');
   await pop.getByRole('button', { name: 'Dorisch' }).click();
@@ -214,6 +216,7 @@ test('Dorisch: Satz, Akkorde der dorischen Tonart (mit Dur-IV), Feintuning und E
 });
 
 test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async ({ page }) => {
+  await plainProgression(page); // der Reichtum bleibt für die neuen Varianten: vier Takte, nur Akkorde der Tonart
   const variant = page.locator('#variant');
   const before = await variant.inputValue();
   let after = before;

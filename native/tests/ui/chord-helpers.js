@@ -49,6 +49,13 @@ export async function toOneChord(page) {
   }
 }
 
+/** Eine schlichte Folge: Reichtum 0 würfelt die Folge der Variante ohne Bausteine neu (ein Muster, vier Takte, im Blues zwölf; keine Akkorde
+ *  außerhalb der Tonart). Wer vier Takte oder nur Akkorde der Tonart braucht, ruft es vor der ersten Wahl; der Reichtum bleibt für die späteren Varianten. */
+export async function plainProgression(page) {
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setRichness', value: 0 }));
+  await answered(page);
+}
+
 /** Der Name eines Takts, wie die Folge ihn zeigt: ein geteilter Takt nennt beide Akkorde („Am G“). */
 export const barName = (bar, name) => (bar.change ? `${name(bar.chord)} ${name(bar.change.chord)}` : name(bar.chord));
 

@@ -58,6 +58,7 @@
     <p class="variant">
       <label for="variant" data-i18n="ui.variant"></label>
       <input type="number" id="variant" min="1" max="9999" step="1" inputmode="numeric">
+      <span id="start-code-wrap" hidden>· <span data-i18n="mod.progression"></span> <b class="code-text" id="start-code"></b></span>
       · <span data-i18n="ui.chords"></span>: <span id="chords"></span>
     </p>
     </section>
@@ -74,6 +75,8 @@
       <!-- würfelt Tonart, Skala, Stil, Tempo und Variante; was auf dieser Seite selbst gewählt wurde, bleibt stehen -->
       <button type="button" class="chip" id="surprise" data-i18n="ui.surprise"></button>
       <button type="button" class="chip" id="new-variant" data-i18n="ui.newVariant"></button>
+      <!-- würfelt nur die Akkordfolge neu; Variante und Liedform bleiben -->
+      <button type="button" class="chip" id="new-progression" data-i18n="ui.newProgression"></button>
       <button type="button" class="chip" id="tune-btn" data-i18n="ui.fineTune"></button>
     </p>
     <!-- Zuletzt gespielt (nur mit gemerkter Sitzung): Zusammenfassung und Weitermachen am gemerkten Takt -->
@@ -144,7 +147,7 @@
           <h3 class="module-title" id="mod-wheel-title" data-i18n="mod.wheel"></h3>
           <canvas class="wheel" id="wheel" role="img" width="380" height="380" data-i18n-label="ui.wheelLabel"></canvas>
           <!-- Folge mit Stufen, nur Anzeige (Spans); Rollenfarben wie im Modul Harmonie, baut tuning.js -->
-          <div class="wheel-prog" id="wheel-prog"></div>
+          <div class="wheel-prog" id="wheel-prog" tabindex="-1"></div>
         </section>
       </div>
       <div class="shelf viz-bottom">
@@ -303,6 +306,50 @@
               <!-- an: der nächste Akkord füllt die zweite Hälfte des letzten Takts (ein geteilter Takt; Klick auf seinen Chip nimmt den zweiten wieder weg) -->
               <button type="button" class="chip" id="add-half" aria-pressed="false" data-i18n="ui.addHalf" data-i18n-hint="ui.addHalfHint"></button>
             </div>
+          </div>
+        </section>
+        <!-- Folge: Muster und Bausteine der Akkordfolge, der Schalter des Würfels und ihre Zahl zum Teilen; baut progression-code.js -->
+        <section class="module" id="mod-progression" aria-labelledby="mod-progression-title">
+          <h3 class="module-title" id="mod-progression-title" data-i18n="mod.progression"></h3>
+          <div class="module-row">
+            <div class="field">
+              <label class="lbl" for="pattern-select" data-i18n="ui.pattern"></label>
+              <select id="pattern-select"></select>
+            </div>
+            <button type="button" class="chip dice" id="roll-progression" data-i18n-label="ui.rollProgression">&#x2684;</button>
+          </div>
+          <div class="pair">
+            <div class="field">
+              <label class="lbl" for="layout-select" data-i18n="ui.layout"></label>
+              <select id="layout-select"></select>
+            </div>
+            <div class="field">
+              <label class="lbl" for="ending-select" data-i18n="ui.ending"></label>
+              <select id="ending-select"></select>
+            </div>
+          </div>
+          <div class="module-row">
+            <div class="field">
+              <label class="lbl" for="spice-select" data-i18n="ui.spice"></label>
+              <select id="spice-select"></select>
+            </div>
+            <!-- Würfel: wie viele Bausteine er dazunimmt, drei Stellungen (setRichness 0, 50, 100); sendet und zeigt progression-code.js -->
+            <div class="field tri-field">
+              <span class="lbl" id="richness-title" data-i18n="ui.dice"></span>
+              <!-- der Hinweis an der Gruppe (nicht an der Zelle): dort erreicht ihn als Beschreibung auch, wer die Stellungen mit der Tastatur wählt -->
+              <div class="tri-switch" id="richness" role="radiogroup" aria-labelledby="richness-title" data-i18n-hint="ui.diceHint">
+                <label><input type="radio" name="richness" value="0"><span data-i18n="richness.simple"></span></label>
+                <label><input type="radio" name="richness" value="50"><span data-i18n="richness.medium"></span></label>
+                <label><input type="radio" name="richness" value="100"><span data-i18n="richness.rich"></span></label>
+              </div>
+            </div>
+          </div>
+          <div class="module-row">
+            <div class="field code-field">
+              <label class="lbl" for="progression-code" data-i18n="ui.progressionCode"></label>
+              <input type="text" id="progression-code" class="code" maxlength="32" autocomplete="off" spellcheck="false" aria-describedby="progression-code-hint">
+            </div>
+            <p class="lbl hint" id="progression-code-hint" data-i18n="ui.codeHint"></p>
           </div>
         </section>
         <section class="module" id="mod-rhythm" aria-labelledby="mod-rhythm-title">

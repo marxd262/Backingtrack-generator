@@ -287,9 +287,9 @@ for (const [locale, L] of Object.entries(TEXT)) {
             .filter((g) => !g.hasAttribute('hidden') && g.checkVisibility() && g.getAttribute('data-role').split(' ').includes('scale')).length));
           expect(perString.map((n) => n > 0), label).toEqual([true, true, true, true, true, true]);
 
-          // Textfassung nennt den ersten Akkord der Folge (im Stand der jetzige)
+          // Textfassung nennt den ersten Akkord der Folge (im Stand der jetzige; ein geteilter erster Takt nennt zwei, „Am7 A7“)
           const chords = await shownChords(page);
-          await expect(page.locator('#fretboard-text'), label).toHaveText(new RegExp(`^${L.now}: ${chords[0]} \\(`));
+          await expect(page.locator('#fretboard-text'), label).toHaveText(new RegExp(`^${L.now}: ${chords[0].split(' ')[0]} \\(`));
           expect(await progression(page).allTextContents(), label).toEqual(chords);
 
           // zurück zur Startseite: Satz, Stil, Tempo, Folge und Auswahl im Popover zeigen dasselbe wie die Leisten

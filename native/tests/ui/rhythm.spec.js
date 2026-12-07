@@ -34,7 +34,8 @@ const pressedGroove = (page) => page.locator('#groove-select').inputValue();
 
 test('Modul Rhythmus: im Rack nach Harmonie und vor den Instrumenten, fünf Taktarten, 4/4 und Standard-Groove gedrückt, Komplexität 50 %', async ({ page }) => {
   const order = await page.locator('#rack .rack-row > *').evaluateAll((els) => els.map((el) => el.id));
-  expect(order.indexOf('mod-rhythm')).toBe(order.indexOf('mod-harmony') + 1);
+  expect(order.indexOf('mod-progression')).toBe(order.indexOf('mod-harmony') + 1); // das Modul Folge steht zwischen Harmonie und Rhythmus
+  expect(order.indexOf('mod-rhythm')).toBe(order.indexOf('mod-progression') + 1);
   expect(order.indexOf('mod-rhythm')).toBeLessThan(order.indexOf('rack-instruments'));
   await expect(page.locator('#mod-rhythm')).toBeVisible();
   expect(await page.locator('#meter-chips button').allTextContents()).toEqual(await keys(page));

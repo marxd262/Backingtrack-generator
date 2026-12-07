@@ -45,11 +45,34 @@ uint32_t seedBase(const Json& seed);
 // `style`: a style's id; a template's weight for it is its `styles` entry for that id, else its "*" entry, else 1 (music.json progressions).
 // Without a style (null) only the templates whose weight is not 0 for "*" come, all equally likely, as before the styles had their own.
 Json progressionFor(const Json& key, const Json& seed, const Json& style = Json());
+// The pattern progressionFor takes: its place (from 0) in music.json progressions[mode], with the same draws. `style` "" is no style (progressionFor's null).
+// Throws std::invalid_argument for a mode without patterns.
+int patternFor(const std::string& mode, uint32_t seed, const std::string& style);
+
+// Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md, "Die Bausteine", "Die Zahl", "Würfeln"): a code [pattern, layout, ending,
+// spice] names a progression in a key; the pattern counts from 1, the blocks (music.json blocks) from 0, which is none. Domain of all: a valid key; `beats` a whole
+// number of at least 1 (a bar has a half where it is even and at least 4), else they throw std::invalid_argument; a colour as colorChord takes it.
+// The full code of four places from a list of 1 to 4 whole numbers (the missing ones 0), or null where it is none, a place lies outside its list or `code` is no list.
+Json normalizeCode(const Json& code, const Json& key);
+// The bars { chord, beats, change? { at, chord } } of the code's progression in the colour: pattern, layout, ending, colour, spice; a block that does not fit (it
+// changes nothing, splits a bar in a meter without a half, or makes more than 32 bars) is left out. Throws for a code that normalizeCode does not take.
+Json barsFor(const Json& code, const Json& key, const Json& beats, const Json& color);
+// A code rolled from `roll` (a whole number below 2^32; others count as a seed does): the style's pattern, then each block with a chance of `richness` (0 to 1)
+// times its chance, among the entries that fit and keep the progression within blocks.rollMaxBars bars. `style` null is no style. Throws as barsFor.
+Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness);
+// What each place of the code can be: { pattern: [{ n, name }], layout, ending, spice: [{ n, id, applies }] }, `applies` whether the entry fits where only this
+// place of `code` is set to it (n 0, "plain", always). A code that normalizeCode does not take (null) applies nowhere. Throws as barsFor.
+Json codeOptions(const Json& code, const Json& key, const Json& beats, const Json& color);
+// A code as text: [7,3,1,2] is "7.3.1.2". Domain: a list of whole numbers.
+std::string codeText(const Json& code);
+// The text of a code, without the space around it: 1 to 4 groups of 1 to 4 digits with dots between, as a list of these numbers (not filled up), else null. Never throws.
+Json parseCode(const std::string& text);
 // music.js stepBase: the base quality (maj, min, dim) of the step the chord belongs to in the key; none for an unknown quality or a root that is no step. Domain: a valid key
 // and a chord whose root is a note name; throws where the web does (a null chord, a root that is no note name).
 std::optional<std::string> stepBase(const Json& chord, const Json& key);
 // harmony.js. Domain: a chord { root, quality }, one of the four colours, a valid key. Outside it equal to the JavaScript, which guards it: an unknown colour, quality
-// or root, a root without a step in the key and an invalid key leave the chord as it is (a new object); null gives {}. Never throws.
+// or root, a root without a step in the key and an invalid key leave the chord as it is (a new object); null gives {}. Never throws. A chord outside the key (on no
+// step of its root may its quality sit, by chords[quality].on: an E7 in C major, an E in A dorian) stays as it is too.
 Json colorChord(const Json& chord, const Json& color, const Json& key);
 // harmony.js. Domain: a list of bars { chord, beats } as in a track. Throws where the JavaScript's map does (no list, a null bar). The keys of a bar keep the
 // input's order (the web puts integer-like keys first; bars have none).

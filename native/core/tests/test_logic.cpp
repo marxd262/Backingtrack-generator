@@ -40,6 +40,7 @@
 #include "json_compare.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -1050,16 +1051,17 @@ int main(int argc, char** argv) {
             }
         } catch (const std::exception& e) { std::printf("FAIL: the approach check threw: %s\n", e.what()); ++styleWrong; }
     }
-    // In a session: choosing a style brings its progression (a blues in A minor: twelve bars) and a later style its own again; a change of all
-    // voices builds the events anew (they depend on the chords' voice).
+    // In a session: choosing a style brings its progression (a blues in A minor at variant 4: twelve bars; at richness 0 the plain pattern; at variant 3
+    // the blues rolls a pattern of four) and a later style its own again; a change of all voices builds the events anew (they depend on the chords' voice).
     {
         try {
             SequenceStorage storage;
             btg::Session session(storage);
             const auto bars = [&] { return Json::parse(session.track()).at("bars").size(); };
-            session.apply(R"({"action":"start","variant":3})");
+            session.apply(R"({"action":"start","variant":4})");
             session.apply(R"({"action":"setRoot","root":"A","from":"start"})");
             session.apply(R"({"action":"setScale","scale":"minor","from":"start"})");
+            session.apply(R"({"action":"setRichness","value":0})");
             session.apply(R"({"action":"setStyle","style":"blues","from":"start"})");
             const size_t blues = bars();
             session.apply(R"({"action":"setStyle","style":"rock","from":"start"})");
@@ -1270,6 +1272,704 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
     }
     std::printf("style: %d of 17 checks wrong\n", styleWrong);
+    // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md): a pattern, a layout, an ending and a spice, named by a code of four numbers
+    int blocksWrong = 0;
+    try {
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } }), cmaj = Json::object({ { "root", "C" }, { "mode", "major" } }), ador = Json::object({ { "root", "A" }, { "mode", "dorian" } });
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: blocks: %s\n", what.c_str()); ++blocksWrong; };
+        const auto keyText = [](const Json& key) { return key.at("root").get<std::string>() + " " + key.at("mode").get<std::string>(); };
+        const auto bars = [](const std::vector<int>& code, const Json& key, int beats = 4, const char* color = "triads") { return barsFor(Json(code), key, Json(beats), Json(color)); };
+        // the chord names per bar, a split bar as "Am|F"
+        const auto names = [](const Json& bars) {
+            std::string out;
+            for (const Json& bar : bars) {
+                out += (out.empty() ? "" : " ") + chordName(bar.at("chord")).get<std::string>();
+                if (bar.contains("change")) out += "|" + chordName(bar.at("change").at("chord")).get<std::string>();
+            }
+            return out;
+        };
+        const auto expect = [&](const std::vector<int>& code, const Json& key, const char* want) {
+            const std::string got = names(bars(code, key));
+            if (got != want) fail(codeText(Json(code)) + " in " + keyText(key) + " gives " + got + ", not " + want);
+        };
+        expect({ 7, 0, 0, 0 }, am, "Am F G Am");
+        expect({ 7, 1, 0, 0 }, am, "Am Am F F G G Am Am");
+        expect({ 7, 2, 0, 0 }, am, "Am|F G|Am");
+        expect({ 7, 3, 0, 0 }, am, "Am Am F G|Am");
+        expect({ 7, 8, 0, 0 }, am, "Am Am|F G G|Am");
+        expect({ 7, 0, 1, 0 }, am, "Am F G Am Am F G E");
+        expect({ 7, 0, 2, 0 }, am, "Am F G Am Am F G Am|E");
+        expect({ 7, 0, 3, 0 }, am, "Am F G Am Am F G Am|G");
+        expect({ 7, 0, 4, 0 }, am, "Am F G Am Am F G G");
+        expect({ 7, 0, 5, 0 }, am, "Am F G Am");
+        expect({ 7, 2, 1, 0 }, am, "Am|F G|Am Am|F E");
+        expect({ 7, 2, 2, 0 }, am, "Am|F G|Am Am|F G|E");
+        expect({ 7, 0, 0, 1 }, am, "Asus2 F G Asus2");
+        expect({ 7, 0, 0, 2 }, am, "Am Fmaj7 G Am");
+        expect({ 7, 0, 1, 1 }, am, "Asus2 F G Asus2 Asus2 F G E");
+        expect({ 1, 2, 0, 0 }, am, "Am Dm|E");
+        expect({ 1, 0, 1, 0 }, ador, "Am D Am G Am D Am E");
+        expect({ 3, 0, 0, 3 }, cmaj, "C|E7 Am F G");
+        expect({ 1, 0, 0, 3 }, am, "Am Am|A7 Dm E");
+        expect({ 3, 0, 4, 3 }, cmaj, "C|E7 Am F G C|E7 Am F F");
+        expect({ 1, 0, 0, 4 }, cmaj, "C G Am F|Fm");
+        // blocks without effect, and meters without a half: the progression before them
+        const auto same = [&](const std::vector<int>& code, const std::vector<int>& as, const Json& key, int beats) {
+            if (bars(code, key, beats) != bars(as, key, beats)) fail(codeText(Json(code)) + " in " + keyText(key) + " with " + std::to_string(beats) + " beats is not " + codeText(Json(as)) + ": " + names(bars(code, key, beats)));
+        };
+        same({ 1, 0, 1, 0 }, { 1, 0, 0, 0 }, am, 4);
+        same({ 1, 0, 2, 0 }, { 1, 0, 0, 0 }, am, 4);
+        same({ 3, 0, 3, 0 }, { 3, 0, 0, 0 }, cmaj, 4);
+        same({ 7, 0, 0, 3 }, { 7, 0, 0, 0 }, am, 4);
+        same({ 3, 0, 0, 4 }, { 3, 0, 0, 0 }, cmaj, 4);
+        same({ 7, 0, 0, 4 }, { 7, 0, 0, 0 }, am, 4);
+        same({ 12, 1, 0, 0 }, { 12, 0, 0, 0 }, am, 4);
+        same({ 15, 2, 0, 0 }, { 15, 0, 0, 0 }, am, 4);
+        same({ 7, 2, 0, 0 }, { 7, 0, 0, 0 }, am, 3);
+        same({ 7, 0, 2, 0 }, { 7, 0, 0, 0 }, am, 3);
+        same({ 3, 0, 0, 3 }, { 3, 0, 0, 0 }, cmaj, 3);
+        if (bars({ 7, 0, 1, 0 }, am, 3).size() != 8) fail("7.0.1.0 in 3/4 is not 8 bars");
+        // the colour: before the spice, a chord outside the key keeps its quality
+        const auto chordAt = [&](const Json& bars, size_t i) { return chordName(bars.at(i).at("chord")).get<std::string>(); };
+        if (bars({ 7, 0, 0, 0 }, am, 4, "sevenths") != colorProgression(bars({ 7, 0, 0, 0 }, am), Json("sevenths"), am)) fail("7.0.0.0 in sevenths is not the triads coloured");
+        if (const Json b = bars({ 7, 0, 1, 0 }, am, 4, "sevenths"); chordAt(b, b.size() - 1) != "E7") fail("7.0.1.0 in sevenths ends on " + chordAt(b, b.size() - 1));
+        if (const Json b = bars({ 7, 0, 0, 1 }, am, 4, "sevenths"); chordAt(b, 0) != "Asus2") fail("7.0.0.1 in sevenths starts on " + chordAt(b, 0));
+        if (bars({ 7, 0, 0, 2 }, am, 4, "sevenths") != bars({ 7, 0, 0, 0 }, am, 4, "sevenths")) fail("majorSevenSix changes the sevenths");
+        if (const Json b = barsFor(Json({ 1, 0, 1, 0 }), ador, Json(4), Json("sevenths")); chordAt(b, b.size() - 1) != "E" || chordAt(b, 0) != "Am7") fail("1.0.1.0 in A dorian, sevenths: " + names(b));
+        if (const Json b = barsFor(Json({ 3, 0, 0, 3 }), cmaj, Json(4), Json("sevenths")); names(Json::array({ b.at(0) })) != "Cmaj7|E7") fail("3.0.0.3 in C major, sevenths: " + names(b));
+        // everything together: every result is a valid track of at most 32 bars, every bar has the beats given, a change lies in the middle, and a meter without a half has none
+        int combinations = 0;
+        for (const char* mode : { "minor", "major", "dorian", "phrygian", "lydian", "mixolydian" }) {
+            const Json key = Json::object({ { "root", "A" }, { "mode", mode } });
+            const Json patterns = codeOptions(Json(), key, Json(4), Json("triads")).at("pattern");
+            for (int p = 1; p <= static_cast<int>(patterns.size()); ++p)
+                for (int l = 0; l <= 8; ++l)
+                    for (int e = 0; e <= 5; ++e)
+                        for (int s = 0; s <= 4; ++s)
+                            for (const int beats : { 4, 3, 2 })
+                                for (const char* color : { "triads", "sevenths", "power" }) {
+                                    if (beats == 2 && color != std::string("triads")) continue; // 2/4 only for its lack of a half: the time of the run
+                                    ++combinations;
+                                    const std::string what = std::to_string(p) + "." + std::to_string(l) + "." + std::to_string(e) + "." + std::to_string(s) + " in A " + mode + ", " + std::to_string(beats) + " beats, " + color;
+                                    try {
+                                        const Json b = bars({ p, l, e, s }, key, beats, color);
+                                        bool shape = b.size() <= 32;
+                                        for (const Json& bar : b) shape = shape && bar.at("beats") == beats && (!bar.contains("change") || (beats % 2 == 0 && beats >= 4 && bar.at("change").at("at") == beats / 2));
+                                        // 2/4 is no meter of the app; validateTrack does not hold a bar's beats against the meter
+                                        const Json errors = trackErrors(normalizedTrack(Json::object({ { "key", key }, { "bars", b }, { "meter", Json::array({ beats == 3 ? 3 : 4, 4 }) }, { "bpm", 100 } })));
+                                        if (!shape || !errors.empty()) fail(what + ": " + names(b) + (errors.empty() ? "" : " " + errors.dump()));
+                                    } catch (const std::exception& error) { fail(what + " threw: " + error.what()); }
+                                }
+        }
+        // the code
+        const auto normal = [&](const Json& code, const Json& key, const Json& want) { if (normalizeCode(code, key) != want) fail("normalizeCode(" + code.dump() + ") is " + normalizeCode(code, key).dump() + ", not " + want.dump()); };
+        normal(Json::array({ 7 }), am, Json::array({ 7, 0, 0, 0 }));
+        normal(Json::array({ 7, 1 }), am, Json::array({ 7, 1, 0, 0 }));
+        normal(Json::array({ 17, 8, 5, 4 }), am, Json::array({ 17, 8, 5, 4 }));
+        for (const Json& bad : { Json::array({ 0, 0, 0, 0 }), Json::array({ 18 }), Json::array({ 7, 9 }), Json::array({ 7, 0, 6 }), Json::array({ 7, 0, 0, 5 }), Json::array({ 7, 0, 0, 0, 0 }), Json::array(),
+                                 Json::array({ 7, 0.5 }), Json::array({ -1 }), Json("7.1") }) {
+            normal(bad, am, Json());
+            try { barsFor(bad, am, Json(4), Json("triads")); fail("barsFor takes " + bad.dump()); } catch (const std::invalid_argument&) {}
+        }
+        if (codeText(Json::array({ 7, 3, 1, 2 })) != "7.3.1.2") fail("codeText of 7,3,1,2 is " + codeText(Json::array({ 7, 3, 1, 2 })));
+        const auto parsed = [&](const char* text, const Json& want) { if (parseCode(text) != want) fail(std::string("parseCode(\"") + text + "\") is " + parseCode(text).dump()); };
+        parsed("12.3", Json::array({ 12, 3 }));
+        parsed(" 7.1 ", Json::array({ 7, 1 }));
+        parsed("7", Json::array({ 7 }));
+        for (const char* bad : { "", "12.", ".3", "a.b", "1.2.3.4.5", "12345", "1,2" }) parsed(bad, Json());
+        // rolling a code
+        int differ = 0, layouts = 0;
+        for (int roll = 1; roll <= 200; ++roll) {
+            const auto rolled = [&](const Json& style, double richness, int beats = 4) { return rollCode(am, Json(beats), Json("triads"), roll, style, richness); };
+            const Json none = rolled("funk", 0), half = rolled("funk", 0.5), full = rolled("funk", 1);
+            const std::string at = " (roll " + std::to_string(roll) + ")";
+            if (none.at(1) != 0 || none.at(2) != 0 || none.at(3) != 0) fail("funk at richness 0 rolls " + none.dump() + at);
+            if (rolled("funk", 0.5) != half) fail("the same roll gives another code" + at);
+            if (none.at(0) != half.at(0) || half.at(0) != full.at(0)) fail("the richness changes the pattern: " + none.dump() + " " + half.dump() + " " + full.dump() + at);
+            if (half.at(1) != 0 && half.at(1) != full.at(1)) fail("the layout at 0.5 is not the one at 1: " + half.dump() + " " + full.dump() + at);
+            for (const Json& code : { none, half, full }) {
+                if (normalizeCode(code, am) != code) { fail("rolled " + code.dump() + " is no code" + at); continue; }
+                const size_t n = bars(code.get<std::vector<int>>(), am).size(), plain = bars({ code.at(0).get<int>() }, am).size();
+                if (n > 8 && n != plain) fail("rolled " + code.dump() + " has " + std::to_string(n) + " bars" + at);
+            }
+            if (rolled("funk", 1) != rolled("rock", 1)) ++differ;
+            if (rolled(Json(), 1).at(1) != 0) ++layouts;
+            if (const Json blues = rolled("blues", 1); blues.at(2) != 0 || blues.at(1) == 1 || blues.at(1) == 5 || blues.at(1) == 6 || blues.at(3) == 1) fail("blues rolls " + blues.dump() + at);
+            if (const Json hard = rolled("hardrock", 1); hard.at(3) != 0) fail("hardrock rolls " + hard.dump() + at);
+            // in 3/4 no bar is split; a layout with split bars fits where they merge (pushPull on Am Am Dm E is Am Dm Am E), so it is not "only 0, 1, 5 or 6"
+            if (const Json three = rolled("rock", 1, 3); !(three.at(2) == 0 || three.at(2) == 1 || three.at(2) == 4 || three.at(2) == 5) || names(bars(three.get<std::vector<int>>(), am, 3)).find('|') != std::string::npos)
+                fail("rock in 3/4 rolls " + three.dump() + at);
+        }
+        if (differ < 100) fail("funk and rock roll different codes in only " + std::to_string(differ) + " of 200");
+        if (layouts < 130) fail("without a style only " + std::to_string(layouts) + " of 200 codes have a layout");
+        // the options of each place
+        const auto entry = [](const Json& options, const char* list, const char* id) { for (const Json& o : options.at(list)) if (o.at("id") == id) return o; return Json(); };
+        const auto applies = [&](const Json& options, const char* list, const char* id) { return entry(options, list, id).at("applies").get<bool>(); };
+        const Json plain = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(4), Json("triads"));
+        if (plain.at("pattern").size() != 17 || plain.at("pattern").at(6).at("name") != "i-bVI-bVII-i" || plain.at("pattern").at(6).at("n") != 7) fail("the patterns of A minor: " + plain.at("pattern").dump());
+        bool allLayouts = plain.at("layout").size() == 9;
+        for (const Json& o : plain.at("layout")) allLayouts = allLayouts && o.at("applies") == true;
+        if (!allLayouts) fail("the layouts of 7.0.0.0: " + plain.at("layout").dump());
+        if (plain.at("ending").at(0) != Json::object({ { "n", 0 }, { "id", "plain" }, { "applies", true } })) fail("the first ending is " + plain.at("ending").at(0).dump());
+        if (applies(plain, "ending", "home") || !applies(plain, "ending", "turnV")) fail("the endings of 7.0.0.0: " + plain.at("ending").dump());
+        if (!applies(plain, "spice", "susHome") || !applies(plain, "spice", "majorSevenSix") || applies(plain, "spice", "secondaryDominant") || applies(plain, "spice", "minorFour")) fail("the spices of 7.0.0.0: " + plain.at("spice").dump());
+        if (applies(codeOptions(Json({ 7, 0, 0, 0 }), am, Json(4), Json("sevenths")), "spice", "majorSevenSix")) fail("majorSevenSix applies to sevenths");
+        if (!applies(codeOptions(Json({ 3, 0, 0, 0 }), cmaj, Json(4), Json("triads")), "spice", "secondaryDominant") || applies(codeOptions(Json({ 3, 0, 0, 0 }), cmaj, Json(3), Json("triads")), "spice", "secondaryDominant"))
+            fail("secondaryDominant on 3.0.0.0 in C major: applies in 4/4, not in 3/4");
+        if (const Json three = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(3), Json("triads")); applies(three, "layout", "fast") || !applies(three, "layout", "wide")) fail("the layouts in 3/4: " + three.at("layout").dump());
+        const Json none = codeOptions(Json(), am, Json(4), Json("triads"));
+        bool noneApplies = none.at("pattern").size() == 17;
+        for (const char* list : { "layout", "ending", "spice" }) for (const Json& o : none.at(list)) noneApplies = noneApplies && o.at("applies") == false;
+        if (!noneApplies) fail("codeOptions without a code: " + none.dump());
+        std::printf("blocks: %d checks wrong (%d combinations of pattern, layout, ending, spice, meter and colour built)\n", blocksWrong, combinations);
+    } catch (const std::exception& e) { std::printf("FAIL: the blocks check threw: %s\n", e.what()); ++blocksWrong; std::printf("blocks: %d checks wrong\n", blocksWrong); }
+    // outside track (progressions from blocks): a chord outside the key (E7 before Am in C major, Fm after F) is a valid chord, and the chord colours leave it as it is
+    int outsideKeyWrong = 0;
+    try {
+        const auto check = [&](bool ok, const char* what) { if (!ok) { std::printf("FAIL: outside track: %s\n", what); ++outsideKeyWrong; } };
+        const auto chord = [](const char* root, const char* quality) { return Json::object({ { "root", root }, { "quality", quality } }); };
+        const auto bar = [&](const char* root, const char* quality) { return Json::object({ { "chord", chord(root, quality) }, { "beats", 4 } }); };
+        const Json cmaj = Json::object({ { "root", "C" }, { "mode", "major" } }), am = Json::object({ { "root", "A" }, { "mode", "minor" } }), ador = Json::object({ { "root", "A" }, { "mode", "dorian" } });
+        const auto errorsOf = [&](const Json& bars) { return trackErrors(normalizedTrack(Json::object({ { "key", cmaj }, { "bars", bars }, { "meter", Json::array({ 4, 4 }) }, { "bpm", 100 } }))); };
+        const auto codes = [](const Json& errors) { std::string all; for (const Json& e : errors) all += e.at("code").get<std::string>() + " "; return all; };
+        check(errorsOf(Json::array({ bar("C", "maj"), bar("E", "dom7"), bar("A", "min"), bar("F", "min") })).empty(), "C E7 Am Fm in C major is no valid track");
+        Json split = bar("C", "maj");
+        split["change"] = Json::object({ { "at", 2 }, { "chord", chord("E", "dom7") } });
+        check(errorsOf(Json::array({ split })).empty(), "C|E7 in C major is no valid track");
+        check(codes(errorsOf(Json::array({ bar("C", "nope") }))) == "unknownQuality ", "a chord of the quality nope is not unknownQuality alone");
+        split["change"]["at"] = 4;
+        check(codes(errorsOf(Json::array({ split }))) == "badChange ", "a second chord at beats is not badChange alone");
+        const auto colored = [&](const char* root, const char* quality, const char* color, const Json& key) { const Json c = colorChord(chord(root, quality), Json(color), key); return c.at("root").get<std::string>() + c.at("quality").get<std::string>(); };
+        check(colored("E", "dom7", "sevenths", cmaj) == "Edom7", "E7 in C major coloured as sevenths is not E7");
+        check(colored("F", "min", "power", cmaj) == "Fmin", "Fm in C major coloured as power is not Fm");
+        check(colored("E", "maj", "sevenths", ador) == "Emaj", "E in A dorian coloured as sevenths is not E");
+        check(colored("E", "maj", "sevenths", am) == "Edom7", "E in A minor coloured as sevenths is not E7");
+        check(colored("A", "min", "sevenths", am) == "Amin7", "Am in A minor coloured as sevenths is not Am7");
+        check(colored("A", "sus2", "sevenths", am) == "Amin7", "Asus2 in A minor coloured as sevenths is not Am7");
+        // a profile whose harmony holds E7 in C major is imported and loads with that bar
+        const std::string file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "E7" },
+                                                { "parts", Json::object({ { "harmony", Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) },
+                                                                                                      { "bars", Json::array({ bar("C", "maj"), bar("E", "dom7"), bar("A", "min"), bar("F", "maj") }) } }) } }) } }).dump();
+        SequenceStorage st;
+        btg::Session s(st);
+        s.apply(R"({"action":"profileSelect","key":"mine"})");
+        s.apply(json { { "action", "importProfile" }, { "from", "text" }, { "text", file }, { "ids", json::array({ "e7" }) } }.dump());
+        s.apply(R"({"action":"profileSelect","key":"e7"})");
+        s.apply(R"({"action":"loadProfile"})");
+        const Json bars = Json::parse(s.track()).at("bars");
+        check(bars.size() == 4 && bars[1].at("chord") == chord("E", "dom7"), "the profile with E7 in C major does not load with that bar");
+        check(Json::parse(s.state()).at("errors").empty(), "after loading the profile with E7 in C major state().errors is not empty");
+    } catch (const std::exception& e) { std::printf("FAIL: outside track threw: %s\n", e.what()); ++outsideKeyWrong; }
+    std::printf("outside track: %d of 12 checks wrong\n", outsideKeyWrong);
+    // code session (progressions from blocks): the session keeps a code per song, rolls it, lets the user set it and has a richness (the design's section
+    // "Die Sitzung (Zustand und Regeln)"). Each check starts from a fresh session and start { variant: 5 } (A minor, funk, the style's colour), but where it goes on.
+    int codeSessionWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: code session: %s\n", what.c_str()); ++codeSessionWrong; };
+        struct Run { SequenceStorage storage; btg::Session session { storage }; };
+        const auto fresh = [] { auto r = std::make_unique<Run>(); r->session.apply(R"({"action":"start","variant":5})"); return r; };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto entry = [&](const Run& r) { return state(r).at("progressions").at(0); };
+        const auto codeOf = [&](const Run& r) { return entry(r).at("code"); };
+        const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
+        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto flagged = [](const btg::Session::Change& c) { return c.events || c.sound || c.voices || c.tempo || c.mix || c.restart || c.inPlace || c.profiles; };
+        // the flags PROTOKOLL.md promises for rollProgression, setProgressionCode, a valid enterProgressionCode and a setRichness that rolls: restart and inPlace, nothing else
+        const auto restartsInPlace = [](const btg::Session::Change& c) { btg::Session::Change want; want.restart = want.inPlace = true; return changeOf(c) == changeOf(want); };
+        const auto beatsOf = [](const Json& track) { return musicTable().at("meterGrid").at(meterKey(track.at("meter"))).at("beats"); };
+        // K(roll, style, richness): rollCode with the key, the meter's beats and the chord colour the state has now
+        const auto K = [&](const Run& r, double roll, const char* style, double richness) {
+            const Json s = state(r);
+            return rollCode(s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor"), roll, Json(style), richness);
+        };
+        const auto built = [&](const Run& r) { const Json s = state(r); return barsFor(codeOf(r), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")); };
+        const auto chordText = [](const Json& c) { return c.at("root").get<std::string>() + c.at("quality").get<std::string>(); };
+        const auto scaleDraw = [](const char* scale) { // the draw of surprise that picks the scale
+            const auto& names = scaleNames();
+            return (static_cast<double>(std::find(names.begin(), names.end(), scale) - names.begin()) + 0.5) / static_cast<double>(names.size());
+        };
+        {
+            auto r = fresh();
+            const Json e = entry(*r);
+            if (e.at("roll") != 5 || e.at("chosen") != false || e.at("code") != K(*r, 5, "funk", 0.5)) fail("the start's entry is " + e.dump() + ", not roll 5 with " + K(*r, 5, "funk", 0.5).dump());
+            if (bars(*r) != built(*r)) fail("the start's bars are not those of its code");
+            if (derivedCode(*r).at("edited") != false) fail("the start's progression counts as edited");
+            if (state(*r).at("richness") != 0.5 || !state(*r).at("errors").empty()) fail("after the start richness is " + state(*r).at("richness").dump() + ", errors " + state(*r).at("errors").dump());
+        }
+        {
+            auto r = fresh();
+            const Json form = Json::parse(r->session.track()).at("form");
+            const btg::Session::Change c = act(*r, { { "action", "rollProgression" }, { "roll", 77 } });
+            const Json t = Json::parse(r->session.track());
+            if (codeOf(*r) != K(*r, 77, "funk", 0.5) || t.at("seed") != 5 || t.at("form").dump() != form.dump() || !restartsInPlace(c))
+                fail("rollProgression 77: code " + codeOf(*r).dump() + ", seed " + t.at("seed").dump() + ", form kept " + std::to_string(t.at("form").dump() == form.dump()) + ", flags " + changeOf(c).dump());
+        }
+        {
+            auto r = fresh();
+            const btg::Session::Change c = act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || bars(*r).size() != 8 || entry(*r).at("chosen") != true || derivedCode(*r).at("text") != "7.1.0.0" || !restartsInPlace(c))
+                fail("setProgressionCode 7.1: " + entry(*r).dump() + ", " + std::to_string(bars(*r).size()) + " bars, text " + derivedCode(*r).at("text").dump() + ", flags " + changeOf(c).dump());
+            act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (codeOf(*r) != Json({ 7, 1, 0, 0 })) fail("a style change takes the chosen code: " + codeOf(*r).dump());
+            act(*r, { { "action", "newVariant" }, { "variant", 9 } });
+            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || state(*r).at("track").at("seed") != 9) fail("a new variant takes the chosen code: " + codeOf(*r).dump());
+            act(*r, { { "action", "rollProgression" }, { "roll", 3 } });
+            if (codeOf(*r) != K(*r, 3, "rock", 0.5) || entry(*r).at("chosen") != false) fail("rollProgression 3 after a chosen code: " + entry(*r).dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (codeOf(*r) != K(*r, 5, "rock", 0.5)) fail("a style change does not roll the code anew: " + codeOf(*r).dump() + ", not " + K(*r, 5, "rock", 0.5).dump());
+            act(*r, { { "action", "newVariant" }, { "variant", 9 } });
+            if (entry(*r).at("roll") != 9 || codeOf(*r) != K(*r, 9, "rock", 0.5)) fail("a new variant does not roll the code anew: " + entry(*r).dump());
+        }
+        {
+            auto r = fresh();
+            const Json before = codeOf(*r);
+            const btg::Session::Change c = act(*r, { { "action", "setRichness" }, { "value", 0 } });
+            const Json code = codeOf(*r);
+            if (code.at(0) != before.at(0) || code.at(1) != 0 || code.at(2) != 0 || code.at(3) != 0 || !restartsInPlace(c))
+                fail("setRichness 0 gives " + code.dump() + " from " + before.dump() + ", flags " + changeOf(c).dump());
+            act(*r, { { "action", "setRichness" }, { "value", 100 } });
+            if (codeOf(*r) != K(*r, 5, "funk", 1)) fail("setRichness 100 gives " + codeOf(*r).dump());
+            if (flagged(act(*r, { { "action", "setRichness" }, { "value", 100 } }))) fail("setRichness 100 again flags something");
+        }
+        {
+            auto r = fresh();
+            const Json before = codeOf(*r);
+            act(*r, { { "action", "setRoot" }, { "root", "E" }, { "from", "play" } });
+            if (codeOf(*r) != before || bars(*r).at(0).at("chord").at("root") != "E") fail("setRoot E: code " + codeOf(*r).dump() + ", first chord " + bars(*r).at(0).dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            // rolled anew with the remembered roll for the new key (a code of minor need not be one of major)
+            if (normalizeCode(codeOf(*r), state(*r).at("track").at("key")) != codeOf(*r) || entry(*r).at("chosen") != false || codeOf(*r) != K(*r, 5, "funk", 0.5) || bars(*r) != built(*r))
+                fail("setScale major: " + entry(*r).dump() + ", not " + K(*r, 5, "funk", 0.5).dump());
+            auto same = fresh();
+            const Json before = codeOf(*same), barsBefore = bars(*same);
+            act(*same, { { "action", "setScale" }, { "scale", "minor" }, { "from", "play" } });
+            if (codeOf(*same) != before || bars(*same) != barsBefore) fail("setScale minor from minor pentatonic changes the code: " + codeOf(*same).dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 17 } } });
+            act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            if (normalizeCode(codeOf(*r), state(*r).at("track").at("key")) != codeOf(*r)) fail("17 after setScale major: " + codeOf(*r).dump());
+            auto surprised = fresh();
+            act(*surprised, { { "action", "setProgressionCode" }, { "code", { 17 } } });
+            act(*surprised, { { "action", "enterVariant" }, { "variant", 5 } }); // the variant is fixed: the mode's row holds
+            const btg::Session::Change c = act(*surprised, { { "action", "surprise" }, { "variant", 1234 }, { "style", 0 }, { "tempo", 0.5 }, { "scale", scaleDraw("major") }, { "root", 0 } });
+            const Json key = state(*surprised).at("track").at("key");
+            if (!c.restart || key.at("mode") != "major" || normalizeCode(codeOf(*surprised), key) != codeOf(*surprised)) fail("surprise into major with 17: key " + key.dump() + ", code " + codeOf(*surprised).dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            act(*r, { { "action", "surprise" }, { "variant", 1234 }, { "style", 0 }, { "tempo", 0.5 }, { "scale", scaleDraw("minor") }, { "root", 0 } });
+            if (entry(*r).at("roll") != 1234 || entry(*r).at("chosen") != false) fail("surprise with a new variant keeps the chosen code: " + entry(*r).dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            if (derivedCode(*r).at("edited") != true) fail("after addChord the progression is not edited");
+            const Json before = bars(*r);
+            const btg::Session::Change c = act(*r, { { "action", "setRichness" }, { "value", 10 } });
+            if (bars(*r) != before || flagged(c) || state(*r).at("richness") != 0.1) fail("setRichness on an edited progression: richness " + state(*r).at("richness").dump() + ", flags " + std::to_string(flagged(c)));
+            act(*r, { { "action", "newVariant" }, { "variant", 9 } });
+            if (bars(*r) != before) fail("a new variant takes the edited bars");
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 2, 0, 1 } } });
+            act(*r, { { "action", "setMeter" }, { "meter", "3/4" } });
+            bool split = false;
+            for (const Json& bar : bars(*r)) split = split || bar.contains("change");
+            Json fast;
+            const Json options = derivedCode(*r).at("options");
+            for (const Json& o : options.at("layout")) if (o.at("id") == "fast") fast = o;
+            if (codeOf(*r) != Json({ 7, 2, 0, 1 }) || split || fast.is_null() || fast.at("applies") != false) fail("7.2.0.1 in 3/4: code " + codeOf(*r).dump() + ", split " + std::to_string(split) + ", fast " + fast.dump());
+            act(*r, { { "action", "setMeter" }, { "meter", "4/4" } });
+            split = false;
+            for (const Json& bar : bars(*r)) split = split || bar.contains("change");
+            if (!split || bars(*r) != built(*r)) fail("7.2.0.1 back in 4/4 has no split bars");
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 0, 0, 1 } } });
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            if (bars(*r).at(0).at("chord").at("quality") != "sus2" || derivedCode(*r).at("edited") != false) fail("7.0.0.1 in sevenths: " + bars(*r).at(0).dump() + ", " + derivedCode(*r).at("edited").dump());
+        }
+        {
+            auto r = fresh();
+            act(*r, { { "action", "setRoot" }, { "root", "C" }, { "from", "play" } });
+            act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 3, 0, 0, 3 } } });
+            const auto e7 = [&] { const Json b = bars(*r).at(0); return b.contains("change") && chordText(b.at("change").at("chord")) == "Edom7"; };
+            if (!e7() || !state(*r).at("errors").empty()) fail("3.0.0.3 in C major: " + bars(*r).at(0).dump() + ", errors " + state(*r).at("errors").dump());
+            act(*r, { { "action", "addChord" }, { "root", "C" }, { "quality", "maj" } });
+            act(*r, { { "action", "setChordColor" }, { "color", "power" } });
+            if (!e7()) fail("the E7 goes with the colour power: " + bars(*r).at(0).dump());
+            act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (!e7()) fail("the E7 goes with the style rock: " + bars(*r).at(0).dump());
+        }
+        {
+            auto r = fresh();
+            const btg::Session::Change entered = act(*r, { { "action", "enterProgressionCode" }, { "text", "7.0.1" } });
+            if (bars(*r).size() != 8 || !state(*r).at("notice").is_null() || !restartsInPlace(entered))
+                fail("enterProgressionCode 7.0.1: " + std::to_string(bars(*r).size()) + " bars, notice " + state(*r).at("notice").dump() + ", flags " + changeOf(entered).dump());
+            for (const char* text : { "99", "abc", "" }) {
+                const Json before = bars(*r), code = codeOf(*r), refusals = state(*r).at("refusals");
+                const btg::Session::Change c = act(*r, { { "action", "enterProgressionCode" }, { "text", text } });
+                const Json s = state(*r);
+                if (bars(*r) != before || codeOf(*r) != code || s.at("notice") != "ui.codeInvalid" || s.at("refusals") != refusals.get<int>() + 1 || flagged(c))
+                    fail(std::string("enterProgressionCode \"") + text + "\": notice " + s.at("notice").dump() + ", refusals " + s.at("refusals").dump() + ", flags " + std::to_string(flagged(c)));
+            }
+        }
+        {
+            auto r = fresh();
+            const std::string before = r->session.state();
+            for (const Json& a : { Json({ { "action", "setProgressionCode" }, { "code", { 0 } } }), Json({ { "action", "setProgressionCode" }, { "code", "7.1" } }),
+                                   Json({ { "action", "setProgressionCode" }, { "code", { 7, 0, 0, 0, 0 } } }), Json({ { "action", "rollProgression" }, { "roll", 0 } }),
+                                   Json({ { "action", "rollProgression" }, { "roll", 10000 } }), Json({ { "action", "setRichness" }, { "value", 101 } }),
+                                   Json({ { "action", "setRichness" }, { "value", 0.5 } }), Json({ { "action", "enterProgressionCode" }, { "text", std::string(33, '7') } }) })
+                if (flagged(act(*r, a)) || r->session.state() != before) fail(a.dump() + " is not refused");
+        }
+        {
+            auto r = fresh();
+            if (Json::parse(btg::Session::tables()).at("MAX_CHORDS") != 32) fail("MAX_CHORDS is " + Json::parse(btg::Session::tables()).at("MAX_CHORDS").dump());
+            while (bars(*r).size() < 32) act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            if (bars(*r).size() != 32 || state(*r).at("notice") != "ui.progressionFull") fail("the 33rd chord: " + std::to_string(bars(*r).size()) + " bars, notice " + state(*r).at("notice").dump());
+        }
+        {
+            // a profile without a code (from before the codes) brings its bars and key and no code: the progression is edited, and the dice and the key work on it
+            auto r = fresh();
+            const Json cmaj = Json::object({ { "root", "C" }, { "mode", "major" } });
+            Json harmony = Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) }, { "bars", Json::array() } });
+            for (const char* root : { "C", "F", "G", "C" }) harmony["bars"].push_back(Json::object({ { "chord", Json::object({ { "root", root }, { "quality", "maj" } }) }, { "beats", 4 } }));
+            const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "CFGC" }, { "parts", Json::object({ { "harmony", harmony } }) } });
+            act(*r, { { "action", "profileSelect" }, { "key", "mine" } });
+            act(*r, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "cfgc" } } });
+            act(*r, { { "action", "profileSelect" }, { "key", "cfgc" } });
+            act(*r, { { "action", "loadProfile" } });
+            if (r->session.derived().empty()) fail("derived() is empty after loading a profile");
+            else if (bars(*r).size() != 4 || derivedCode(*r).at("edited") != true) fail("after loading a profile: " + std::to_string(bars(*r).size()) + " bars, edited " + derivedCode(*r).at("edited").dump());
+            const btg::Session::Change root = act(*r, { { "action", "setRoot" }, { "root", "D" }, { "from", "play" } });
+            if (!root.restart || normalizeCode(codeOf(*r), state(*r).at("track").at("key")).is_null() || bars(*r) != built(*r)) fail("setRoot after loading a profile: " + entry(*r).dump());
+            if (!act(*r, { { "action", "rollProgression" }, { "roll", 12 } }).restart) fail("rollProgression after loading a profile is refused");
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: code session threw: %s\n", e.what()); ++codeSessionWrong; }
+    std::printf("code session: %d checks wrong\n", codeSessionWrong);
+    // code storage: a profile and the remembered session ("Weitermachen") carry the code, not the richness; one from before the codes loads its bars without a code
+    // (the design's section "Die Sitzung (Zustand und Regeln)", "Speicher."). Each check starts from a fresh session and start { variant: 5 } (A minor, funk).
+    int codeStorageWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: code storage: %s\n", what.c_str()); ++codeStorageWrong; };
+        struct Run { // the session reads session.json when it is made: the files come first
+            SequenceStorage storage;
+            btg::Session session;
+            explicit Run(std::map<std::string, std::string> files = {}) : session((storage.files = std::move(files), storage)) {}
+        };
+        const auto fresh = [] { auto r = std::make_unique<Run>(); r->session.apply(R"({"action":"start","variant":5})"); return r; };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto entry = [&](const Run& r) { return state(r).at("progressions").at(0); };
+        const auto codeOf = [&](const Run& r) { return entry(r).at("code"); };
+        const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
+        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto beatsOf = [](const Json& track) { return musicTable().at("meterGrid").at(meterKey(track.at("meter"))).at("beats"); };
+        const auto built = [&](const Run& r) { const Json s = state(r); return barsFor(codeOf(r), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")); };
+        const auto valid = [&](const Run& r) { return !normalizeCode(codeOf(r), state(r).at("track").at("key")).is_null() && bars(r) == built(r); };
+        const auto save = [&](Run& r) {
+            act(r, { { "action", "profileSelect" }, { "key", "session" } });
+            act(r, { { "action", "saveProfile" }, { "name", "P" }, { "folder", nullptr }, { "parts", PART_IDS() }, { "id", "p" } });
+        };
+        const auto load = [&](Run& r, const char* id) { act(r, { { "action", "profileSelect" }, { "key", id } }); act(r, { { "action", "loadProfile" } }); };
+        const auto again = [&](Run& r) { act(r, { { "action", "start" }, { "variant", 3 } }); act(r, { { "action", "setRichness" }, { "value", 20 } }); };
+        // a profile file of today (version 2, a harmony part without progressions, or with `extra` in it), imported as "old" and loaded
+        const auto loadedFile = [&](const Json& extra) {
+            auto r = fresh();
+            Json harmony = Json::object({ { "key", Json::object({ { "root", "C" }, { "mode", "major" } }) }, { "meter", Json::array({ 4, 4 }) }, { "bars", Json::array() } });
+            for (const char* root : { "C", "F", "G", "C" }) harmony["bars"].push_back(Json::object({ { "chord", Json::object({ { "root", root }, { "quality", "maj" } }) }, { "beats", 4 } }));
+            for (auto it = extra.begin(); it != extra.end(); ++it) harmony[it.key()] = it.value();
+            const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "Old" }, { "parts", Json::object({ { "harmony", harmony } }) } });
+            act(*r, { { "action", "profileSelect" }, { "key", "mine" } });
+            act(*r, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "old" } } });
+            load(*r, "old");
+            if (bars(*r) != harmony.at("bars")) fail("the profile file " + extra.dump() + " does not load its bars: " + bars(*r).dump());
+            return r;
+        };
+        // a session in C major with the code 3.0.0.3: its first bar is C│E7
+        const auto withE7 = [&] {
+            auto r = fresh();
+            act(*r, { { "action", "setRoot" }, { "root", "C" }, { "from", "play" } });
+            act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 3, 0, 0, 3 } } });
+            return r;
+        };
+        const auto e7 = [&](const Run& r) { const Json b = bars(r).at(0); return b.contains("change") && b.at("change").at("chord") == Json::object({ { "root", "E" }, { "quality", "dom7" } }); };
+        { // (a) a profile keeps code, chosen and bars, not the richness
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            act(*r, { { "action", "setRichness" }, { "value", 80 } });
+            const Json savedBars = bars(*r);
+            save(*r);
+            again(*r);
+            load(*r, "p");
+            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || entry(*r).at("chosen") != true || bars(*r) != savedBars || derivedCode(*r).at("edited") != false)
+                fail("a profile with 7.1.0.0 loads " + entry(*r).dump() + ", bars kept " + std::to_string(bars(*r) == savedBars) + ", edited " + derivedCode(*r).at("edited").dump());
+            if (state(*r).at("richness") != 0.2) fail("loading a profile sets the richness to " + state(*r).at("richness").dump());
+        }
+        { // (b) a profile of today without a code: its bars, no code, the mode's patterns to choose from; the dice, a chosen code and the key work on it
+            const auto r = loadedFile(Json::object());
+            const Json s = state(*r), options = derivedCode(*r).at("options");
+            const Json patterns = codeOptions(Json(), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")).at("pattern");
+            if (!codeOf(*r).is_null() || entry(*r).at("chosen") != false || entry(*r).at("roll") != s.at("track").at("seed") || !derivedCode(*r).at("text").is_null())
+                fail("a profile without a code loads " + entry(*r).dump() + ", text " + derivedCode(*r).at("text").dump());
+            if (patterns.empty() || options.at("pattern") != patterns) fail("a profile without a code offers the patterns " + options.at("pattern").dump());
+            auto chosen = loadedFile(Json::object());
+            act(*chosen, { { "action", "setProgressionCode" }, { "code", { 3 } } });
+            if (codeOf(*chosen) != Json({ 3, 0, 0, 0 }) || !valid(*chosen)) fail("setProgressionCode 3 after a profile without a code: " + entry(*chosen).dump());
+            auto rolled = loadedFile(Json::object());
+            act(*rolled, { { "action", "rollProgression" }, { "roll", 4 } });
+            if (entry(*rolled).at("roll") != 4 || !valid(*rolled)) fail("rollProgression 4 after a profile without a code: " + entry(*rolled).dump());
+            auto moved = loadedFile(Json::object());
+            act(*moved, { { "action", "setRoot" }, { "root", "E" }, { "from", "play" } });
+            if (state(*moved).at("track").at("key").at("root") != "E" || bars(*moved).at(0).at("chord").at("root") != "E" || !valid(*moved))
+                fail("setRoot E after a profile without a code: " + entry(*moved).dump() + ", first bar " + bars(*moved).at(0).dump());
+        }
+        { // (c) a code that is none of the key is left out, the bars load
+            const auto r = loadedFile(Json::object({ { "progressions", Json::array({ Json::object({ { "code", { 99, 0, 0, 0 } }, { "roll", 1 }, { "chosen", true } }) }) } }));
+            if (!codeOf(*r).is_null() || entry(*r).at("chosen") != false) fail("a profile with the code 99.0.0.0 loads " + entry(*r).dump());
+        }
+        { // (e) a chord outside the key: C│E7 in C major comes back from a profile and from the remembered session
+            auto r = withE7();
+            if (!e7(*r)) fail("3.0.0.3 in C major has no E7: " + bars(*r).at(0).dump());
+            save(*r);
+            again(*r);
+            load(*r, "p");
+            if (!e7(*r) || codeOf(*r) != Json({ 3, 0, 0, 3 }) || !state(*r).at("errors").empty()) fail("a profile with C│E7 loads " + bars(*r).at(0).dump() + ", " + entry(*r).dump());
+            auto played = withE7();
+            act(*played, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
+            btg::Session next(played->storage);
+            next.apply(R"({"action":"resume","playing":null})");
+            const Json t = Json::parse(next.track());
+            if (!(t.at("bars") == bars(*played)) || Json::parse(next.state()).at("progressions").at(0).at("code") != Json({ 3, 0, 0, 3 }))
+                fail("resume of C│E7 gives " + t.at("bars").at(0).dump() + ", " + Json::parse(next.state()).at("progressions").dump());
+        }
+        { // (d) the remembered session brings code and chosen back, not the richness; one from before the codes loads without a code
+            auto r = fresh();
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            act(*r, { { "action", "setRichness" }, { "value", 80 } });
+            act(*r, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
+            const Json savedBars = bars(*r);
+            // a session made with these files, then resumed
+            const auto resumed = [&](const std::map<std::string, std::string>& files, int richness) {
+                auto n = std::make_unique<Run>(files);
+                act(*n, { { "action", "setRichness" }, { "value", richness } });
+                act(*n, { { "action", "resume" }, { "playing", nullptr } });
+                return n;
+            };
+            const auto next = resumed(r->storage.files, 20);
+            if (codeOf(*next) != Json({ 7, 1, 0, 0 }) || entry(*next).at("chosen") != true || bars(*next) != savedBars || derivedCode(*next).at("edited") != false)
+                fail("resume of 7.1.0.0 gives " + entry(*next).dump() + ", bars kept " + std::to_string(bars(*next) == savedBars));
+            if (state(*next).at("richness") != 0.2) fail("resume sets the richness to " + state(*next).at("richness").dump());
+            Json old = Json::parse(r->storage.files.at("session.json"));
+            if (!old.at("parts").at("harmony").contains("progressions")) fail("the remembered session has no progressions: " + old.at("parts").at("harmony").dump());
+            old["parts"]["harmony"].erase("progressions");
+            const auto before = resumed({ { "session.json", old.dump() } }, 50);
+            if (!codeOf(*before).is_null() || entry(*before).at("roll") != state(*before).at("track").at("seed") || bars(*before) != savedBars)
+                fail("a remembered session from before the codes resumes with " + entry(*before).dump());
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: code storage threw: %s\n", e.what()); ++codeStorageWrong; }
+    std::printf("code storage: %d checks wrong\n", codeStorageWrong);
+    // outside chords (progressions from blocks): a track may hold a chord that is not of its key (an E7 in C major, an Fm in C major, an E in A dorian: the spices and endings of the
+    // blocks). For each such progression, each of the nine styles and each meter: the session builds it, the band (buildSong) plays it without throwing, the bass in the half (or bar) of the
+    // outside chord does what it does for an in-key chord of the same root (a rest of the bass there is no failure; it is counted), position() names every bar and the one with
+    // the outside chord as the design says, the fretboard shows the tones of the chord that are not of the scale, and the wheel of derived() and of position() does not throw.
+    int outsideChordsWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: outside chords: %s\n", what.c_str()); ++outsideChordsWrong; };
+        struct Case { const char* name; const char* root; const char* scale; std::vector<int> code; const char* chordRoot; const char* quality; bool half; size_t bar; const char* barName; const char* barDegree; };
+        const std::vector<Case> cases {
+            { "3.0.0.3 in C major", "C", "major", { 3, 0, 0, 3 }, "E", "dom7", true, 0, "C E7", "I III" },
+            { "1.0.0.4 in C major", "C", "major", { 1, 0, 0, 4 }, "F", "min", true, 3, "F Fm", "IV iv" },
+            { "1.0.1.0 in A dorian", "A", "dorian", { 1, 0, 1, 0 }, "E", "maj", false, 7, "E", "V" },
+        };
+        std::vector<std::string> styleIds;
+        for (const Json& s : musicTable().at("styles")) styleIds.push_back(s.at("id").get<std::string>());
+        if (styleIds.size() != 9) fail("the music table has " + std::to_string(styleIds.size()) + " styles, not 9");
+        int built = 0, withChord = 0, bassChecked = 0, bassRests = 0, positionChecked = 0, boardChecked = 0, wheelChecked = 0;
+        std::map<std::string, int> nonRest; // per style: the places of the outside chord where the bass plays
+        std::array<int, 3> withTone {}, hasTone {}, hasToneInChords {}, chordLayerTones {}, strayTones {}; // per case: sessions with the chord, with its non-scale tone in a pitched layer and in the chords; tones of the chords and the pad; those not of the chord
+        for (const Case& c : cases) {
+            const size_t caseAt = static_cast<size_t>(&c - cases.data());
+            const Json chord = Json::object({ { "root", c.chordRoot }, { "quality", c.quality } });
+            const int rootPc = btg::detail::noteToPc(c.chordRoot);
+            // the chord on its own: the fretboard shows its tones that are not of the scale (the root of E7 in C major is E, its G sharp is no tone of the scale)
+            {
+                const Json key = Json::object({ { "root", c.root }, { "mode", c.scale } });
+                const Json notes = btg::detail::fretboardNotes(Json::object({ { "key", key }, { "scale", c.scale }, { "current", chord }, { "next", Json() } }));
+                int outTones = 0, roots = 0;
+                for (const Json& n : notes) { if (n.at("current") == true && n.at("scale") == false) ++outTones; if (n.at("root") == true) ++roots; }
+                if (!notes.is_array() || notes.empty() || outTones == 0 || roots == 0) fail(std::string(c.name) + ": fretboardNotes gives " + std::to_string(notes.size()) + " notes, " + std::to_string(outTones) + " of the chord outside the scale, " + std::to_string(roots) + " roots");
+            }
+            for (const std::string& style : styleIds) for (const char* meter : { "4/4", "3/4", "6/8", "12/8", "5/4" }) {
+                const std::string at = std::string(c.name) + ", " + style + ", " + meter;
+                try {
+                    SequenceStorage storage;
+                    btg::Session session(storage);
+                    const auto act = [&](const Json& a) { session.apply(a.dump()); };
+                    act({ { "action", "start" }, { "variant", 5 } });
+                    act({ { "action", "setRoot" }, { "root", c.root }, { "from", "play" } });
+                    act({ { "action", "setScale" }, { "scale", c.scale }, { "from", "play" } });
+                    act({ { "action", "setStyle" }, { "style", style }, { "from", "play" } });
+                    act({ { "action", "setMeter" }, { "meter", meter } });
+                    act({ { "action", "setChordColor" }, { "color", "triads" } });
+                    act({ { "action", "setProgressionCode" }, { "code", c.code } });
+                    const Json state = Json::parse(session.state());
+                    if (!state.at("errors").empty()) fail(at + ": state().errors " + state.at("errors").dump());
+                    const Json track = Json::parse(session.track());
+                    const Json& bars = track.at("bars");
+                    // where the outside chord is: the second half of a bar (change), or a bar of its own
+                    int found = -1;
+                    for (size_t i = 0; i < bars.size(); ++i) {
+                        const Json& at2 = c.half ? (bars[i].contains("change") ? bars[i].at("change").at("chord") : Json()) : bars[i].at("chord");
+                        if (!at2.is_null() && at2 == chord) found = static_cast<int>(i);
+                    }
+                    ++built;
+                    if (found < 0) {
+                        if (!c.half || std::string(meter) == "4/4" || std::string(meter) == "12/8") fail(at + ": the progression has no " + std::string(c.chordRoot) + c.quality + ": " + bars.dump());
+                    } else {
+                        ++withChord;
+                        if (static_cast<size_t>(found) != c.bar) fail(at + ": the outside chord is in bar " + std::to_string(found) + ", not " + std::to_string(c.bar));
+                    }
+                    const btg::Song song = btg::buildSong(session.track());
+                    if (song.events.empty()) fail(at + ": buildSong gives no events");
+                    if (found < 0) continue;
+                    // The bass in the time of the outside chord (its half of the bar, or its bar): the generator does not make the lowest tone the root there, for any chord (it plays the
+                    // approach to the next chord and the pattern's own fifths; at a half-bar chord's start the pattern's tone, the root only where the pattern has none). So the
+                    // bass is held against the same song with the outside chord swapped for an in-key chord of the same root (E7 for Em, Fm for F): it must do the same there.
+                    // The stats: per chord event, { the bass rests, its first tone is the root, the root is among its tones }.
+                    const auto bassIn = [&](const btg::Song& s, const Json& of) {
+                        std::vector<std::array<int, 3>> out;
+                        const int pc = btg::detail::noteToPc(of.at("root").get<std::string>());
+                        for (const btg::Event& e : s.events) {
+                            if (e.type != btg::Event::Type::chord || !(c.half ? e.beat && *e.beat > 0 : true) || btg::detail::noteToPc(e.chordRoot) != pc || e.chordQuality != of.at("quality").get<std::string>()) continue;
+                            double until = 1e9; // the chord sounds until the next chord event; a tone may come a little early or late (the human feel)
+                            for (const btg::Event& n : s.events) if (n.type == btg::Event::Type::chord && n.t > e.t + 1e-6 && n.t < until) until = n.t;
+                            int first = -1, count = 0; double firstAt = 1e9; bool present = false;
+                            for (const btg::Event& n : s.events) {
+                                if (n.type != btg::Event::Type::note || n.layer != "bass" || n.t < e.t - 0.03 || n.t >= until - 0.03) continue;
+                                ++count; present = present || n.midi % 12 == pc;
+                                if (n.t < firstAt) { firstAt = n.t; first = n.midi; }
+                            }
+                            out.push_back({ count == 0, count > 0 && first % 12 == pc, present });
+                        }
+                        return out;
+                    };
+                    const std::vector<std::array<int, 3>> played = bassIn(song, chord);
+                    if (played.empty()) fail(at + ": the event stream has no chord event for the outside chord");
+                    Json same = track;
+                    const Json inKey = Json::object({ { "root", c.chordRoot }, { "quality", std::string(c.quality) == "min" ? "maj" : "min" } });
+                    if (c.half) same["bars"][c.bar]["change"]["chord"] = inKey; else same["bars"][c.bar]["chord"] = inKey;
+                    const std::vector<std::array<int, 3>> control = bassIn(btg::buildSong(same.dump()), inKey);
+                    ++bassChecked;
+                    for (const auto& p : played) { bassRests += p[0]; nonRest[style] += !p[0]; }
+                    // The pitches in the chord's time: the tone of the chord that is not of the scale (pitch class 8: the third of E7 and of Fm, the third of E in A dorian, G sharp or A flat)
+                    // is played by some pitched layer and by the chords, and the chords and the pad play tones of the chord only (no G or A in its place, no tone bent into the key).
+                    std::set<int> chordPcs;
+                    for (const Json& i : musicTable().at("chords").at(c.quality).at("intervals")) chordPcs.insert((rootPc + i.get<int>()) % 12);
+                    bool any8 = false, chords8 = false;
+                    int stray = 0;
+                    std::string strayWhat;
+                    for (const btg::Event& e : song.events) {
+                        if (e.type != btg::Event::Type::chord || !(c.half ? e.beat && *e.beat > 0 : true) || btg::detail::noteToPc(e.chordRoot) != rootPc || e.chordQuality != c.quality) continue;
+                        double until = 1e9;
+                        for (const btg::Event& n : song.events) if (n.type == btg::Event::Type::chord && n.t > e.t + 1e-6 && n.t < until) until = n.t;
+                        for (const btg::Event& n : song.events) {
+                            if (n.type != btg::Event::Type::note || n.t < e.t - 0.03 || n.t >= until - 0.03) continue;
+                            if (n.midi % 12 == 8) { any8 = true; chords8 = chords8 || n.layer == "chords"; }
+                            // the full shapes only: the pad, and the strokes of three tones or more (the two tones of a boogie pattern are the root and the sixth, a crush is a grace note beside a tone)
+                            if (n.layer != "pad" && !(n.layer == "chords" && n.strum && n.strum->second >= 3)) continue;
+                            ++chordLayerTones[caseAt];
+                            if (!chordPcs.count(n.midi % 12)) { ++stray; strayWhat = n.layer + " " + std::to_string(n.midi); }
+                        }
+                    }
+                    if (stray) fail(at + ": the chords and the pad play " + std::to_string(stray) + " tones that are not of the outside chord (the last: " + strayWhat + ")");
+                    strayTones[caseAt] += stray;
+                    ++withTone[caseAt]; hasTone[caseAt] += any8; hasToneInChords[caseAt] += chords8;
+                    if (played != control) fail(at + ": the bass in the outside chord is not the bass in " + inKey.dump() + " (" + std::to_string(played.size()) + " and " + std::to_string(control.size()) + " places)");
+                    // a bar of its own (not a half): the first tone of the bass is the root, whatever the style
+                    if (!c.half) for (const auto& p : played) if (!p[0] && (!p[1] || !p[2])) { fail(at + ": the bass in the bar of the outside chord does not start on its root"); break; }
+                    double playedFrom = -1;
+                    for (const btg::Event& e : song.events) if (e.type == btg::Event::Type::chord && (c.half ? e.beat && *e.beat > 0 : true) && btg::detail::noteToPc(e.chordRoot) == rootPc && e.chordQuality == c.quality) { playedFrom = e.t; break; }
+                    // the displays: the progression with name and degree per bar, and what it shows where the outside chord sounds
+                    const Json first = Json::parse(session.position(0));
+                    if (!first.is_object() || first.at("progression").size() != bars.size()) { fail(at + ": position(0) gives no progression of " + std::to_string(bars.size()) + " bars"); continue; }
+                    for (size_t i = 0; i < bars.size(); ++i) {
+                        const Json& row = first.at("progression").at(i);
+                        if (!row.at("name").is_string() || row.at("name").get<std::string>().empty() || !row.at("degree").is_string() || row.at("degree").get<std::string>().empty()) fail(at + ": bar " + std::to_string(i) + " has name " + row.at("name").dump() + ", degree " + row.at("degree").dump());
+                    }
+                    const Json& row = first.at("progression").at(c.bar);
+                    if (row.at("name") != c.barName || row.at("degree") != c.barDegree) fail(at + ": the bar of the outside chord is " + row.dump() + ", not " + c.barName + " / " + c.barDegree);
+                    if (playedFrom >= 0) {
+                        const double beats = playedFrom * track.at("bpm").get<double>() / 60 + 0.05;
+                        const std::string shown = session.position(beats);
+                        const Json p = Json::parse(shown.empty() ? "{}" : shown);
+                        ++positionChecked;
+                        if (!p.contains("chord") || p.at("chord") != chord) fail(at + ": position(" + std::to_string(beats) + ") has the chord " + (p.contains("chord") ? p.at("chord").dump() : "none") + ", not " + chord.dump());
+                        else {
+                            int outTones = 0;
+                            for (const Json& n : p.at("fretboard")) if (n.at("current") == true && n.at("scale") == false) ++outTones;
+                            ++boardChecked;
+                            if (p.at("fretboard").empty() || outTones == 0) fail(at + ": the fretboard of position() shows " + std::to_string(p.at("fretboard").size()) + " notes, " + std::to_string(outTones) + " of the chord outside the scale");
+                            if (!p.contains("wheel") || p.at("notes").empty()) fail(at + ": position() has no wheel or no notes");
+                        }
+                    }
+                    const Json derived = Json::parse(session.derived());
+                    const Json& wheel = derived.at("wheel");
+                    ++wheelChecked;
+                    if (wheel.at("nodes").size() != 24 || wheel.at("path").empty()) fail(at + ": the wheel has " + std::to_string(wheel.at("nodes").size()) + " nodes and a path of " + std::to_string(wheel.at("path").size()));
+                    if (!c.half && wheel.at("path").back() != 4) fail(at + ": the wheel's path of the bar of E major ends at " + wheel.at("path").back().dump() + ", not at its node 4"); // the outer ring by fifths from C: C G D A E
+                } catch (const std::exception& e) { fail(at + " threw: " + e.what()); }
+            }
+        }
+        // the wheel's path for an outside chord of a bar of its own (from a profile; the path takes the bars' main chords: a half-bar chord has no node of its own, in key or out): E7 is shown on the
+        // node of E major, as G7 is on that of G, Fm on that of F minor, and no node of the key is marked as in the progression for it (Em is not E7)
+        for (const auto& [name, quality, ring, indexOf] : std::vector<std::tuple<const char*, const char*, const char*, const char*>> { { "E", "dom7", "outer", "fifths" }, { "F", "min", "inner", "relativeMinors" } }) {
+            const auto bar = [](const char* root, const char* q) { return Json::object({ { "chord", Json::object({ { "root", root }, { "quality", q } }) }, { "beats", 4 } }); };
+            const std::string file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "oc" },
+                                                    { "parts", Json::object({ { "harmony", Json::object({ { "key", Json::object({ { "root", "C" }, { "mode", "major" } }) }, { "meter", Json::array({ 4, 4 }) },
+                                                                                                          { "bars", Json::array({ bar("C", "maj"), bar(name, quality), bar("A", "min"), bar("G", "maj") }) } }) } }) } }).dump();
+            SequenceStorage storage;
+            btg::Session session(storage);
+            session.apply(R"({"action":"profileSelect","key":"mine"})");
+            session.apply(Json({ { "action", "importProfile" }, { "from", "text" }, { "text", file }, { "ids", Json::array({ "oc" }) } }).dump());
+            session.apply(R"({"action":"profileSelect","key":"oc"})");
+            session.apply(R"({"action":"loadProfile"})");
+            const Json wheel = Json::parse(session.derived()).at("wheel");
+            const Json& roots = musicTable().at("wheel").at(indexOf);
+            const size_t at = static_cast<size_t>(std::find(roots.begin(), roots.end(), name) - roots.begin()) + (std::string(ring) == "inner" ? 12 : 0);
+            int marked = 0;
+            for (const Json& n : wheel.at("nodes")) if (n.at("inProgression") == true && n.at("short") == std::string(name) + "m") ++marked;
+            ++wheelChecked;
+            if (wheel.at("path").size() != 4 || wheel.at("path").at(1) != at || wheel.at("nodes").at(at).at("short") != std::string(name) + (std::string(ring) == "inner" ? "m" : "") || marked != 0)
+                fail(std::string("the wheel for a bar of ") + name + quality + " in C major: path " + wheel.at("path").dump() + " (the node is " + std::to_string(at) + "), " + std::to_string(marked) + " nodes of the minor chord of that root marked in the progression");
+        }
+        // the counts, so that the checks cannot pass by finding nothing: the two half-bar cases hold the chord in 4/4 and 12/8 of every style (18), the dorian case in all five meters (45);
+        // in each session the non-scale tone sounds in the chords (measured: all of them), and the full shapes of the chords and the pad play thousands of tones (measured 3206, 2350, 5011)
+        for (size_t i = 0; i < cases.size(); ++i) {
+            const int expected = cases[i].half ? static_cast<int>(2 * styleIds.size()) : static_cast<int>(5 * styleIds.size());
+            if (withTone[i] != expected || hasTone[i] != expected || hasToneInChords[i] != expected || chordLayerTones[i] < 1000)
+                fail(std::string(cases[i].name) + ": " + std::to_string(withTone[i]) + " sessions with the chord (" + std::to_string(expected) + "), the tone outside the scale in a layer in " + std::to_string(hasTone[i]) + ", in the chords in " + std::to_string(hasToneInChords[i]) + ", " + std::to_string(chordLayerTones[i]) + " tones of the full shapes");
+        }
+        for (const std::string& style : styleIds) if (nonRest[style] == 0) fail(style + ": the bass plays in no place of the outside chords");
+        if (withChord != 81) fail("the outside chord is in " + std::to_string(withChord) + " of the 135 sessions, not 81");
+        std::printf("outside chords: %d checks wrong (%d combinations built, %d with the outside chord: bass checked in %d, a bass rest in %d; the tone outside the scale in the chords in %d; position %d, fretboard %d, wheel %d)\n", outsideChordsWrong, built, withChord, bassChecked, bassRests, hasToneInChords[0] + hasToneInChords[1] + hasToneInChords[2], positionChecked, boardChecked, wheelChecked);
+    } catch (const std::exception& e) { std::printf("FAIL: outside chords threw: %s\n", e.what()); ++outsideChordsWrong; }
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
     // (form_internal.h names each of them; the web: "1" is the second part, "8" + 8 is "88", Math.round("4") is 4, "abc"[0] is "a".)
     int formWrong = 0;
@@ -1567,8 +2267,8 @@ int main(int argc, char** argv) {
             run(s, { save });
             const json first = json::parse(st.files.at("profiles.json"));
             check(st.log.size() == 2 && st.log.at(0).at(0) == "profiles.newer.json" && st.log.at(1).at(0) == "profiles.json"
-                      && fileOf(st, "profiles.newer.json") == newer && first.is_object() && first.at("version") == 2 && profilesOf(s).at("nodes") == 2
-                      && stateOf(s).at("storage").at("profiles") == "newerKept", "the next change does not keep the newer text byte for byte, then write the tree as version 2");
+                      && fileOf(st, "profiles.newer.json") == newer && first.is_object() && first.at("version") == 3 && profilesOf(s).at("nodes") == 2
+                      && stateOf(s).at("storage").at("profiles") == "newerKept", "the next change does not keep the newer text byte for byte, then write the tree as version 3");
             st.log = json::array();
             run(s, { sel("session"), json::parse(R"({"action":"saveProfile","name":"M","folder":null,"parts":["tempo"],"id":"n2"})") });
             check(st.log.size() == 1 && st.log.at(0).at(0) == "profiles.json" && fileOf(st, "profiles.newer.json") == newer && stateOf(s).at("storage").at("profiles") == "newerKept",
@@ -1617,11 +2317,29 @@ int main(int argc, char** argv) {
             check(fileOf(empty, "profiles.newer.json") == newer && stateOf(e).at("storage").at("profiles") == "newerKept",
                   "a newer text taken over from the old page is written over without being kept");
         }
-        // Task 32e: as before the task: a tree of version 2, one without a version, a version that is no number or not above 2
+        // Task 32e: as before the task: a tree of version 2 or 3, one without a version, a version that is no number or not above 3 (STORED_VERSION since the progression blocks)
         const auto version = [](const json& s) { return s.at("state").at("storage").at("profilesVersion"); };
-        for (const char* text : { R"({"version":2,"items":[]})", R"({"items":[]})", R"({"version":"99","items":[]})", R"({"version":1.5,"items":[]})" })
+        for (const char* text : { R"({"version":3,"items":[]})", R"({"version":2,"items":[]})", R"({"items":[]})", R"({"version":"99","items":[]})", R"({"version":1.5,"items":[]})", R"({"version":2.5,"items":[]})" })
             start({ { "profiles.json", text } }, "", std::string("a stored tree ") + text + " is named", [&](const json& s) { return problems(s, nullptr, nullptr, nullptr) && version(s).is_null(); });
-        start({ { "profiles.json", R"({"version":2.5,"items":[]})" } }, "", "a tree of version 2.5 is not named newer", [&](const json& s) { return problems(s, "newer", nullptr, nullptr) && version(s) == 2.5; });
+        start({ { "profiles.json", R"({"version":3.5,"items":[]})" } }, "", "a tree of version 3.5 is not named newer", [&](const json& s) { return problems(s, "newer", nullptr, nullptr) && version(s) == 3.5; });
+        // the progression blocks write the tree as version 3 (a build before them names it newer and keeps it, instead of dropping a harmony part with a chord outside
+        // the key); a tree of version 2, every stored tree before them, loads with all its profiles, names nothing, and the next write writes version 3
+        {
+            const std::string old = R"({"version":2,"items":[{"id":"f","type":"folder","name":"Ordner","items":[{"id":"a","type":"profile","name":"A","parts":{"tempo":{"bpm":100,"meter":[4,4]}}}]},)"
+                                    R"({"id":"b","type":"profile","name":"B","parts":{"harmony":{"key":{"root":"C","mode":"major"},"meter":[4,4],"bars":[{"chord":{"root":"C","quality":"maj"},"beats":4}]}}}]})";
+            const auto fileOf = [](const SequenceStorage& f, const char* name) { const auto it = f.files.find(name); return it == f.files.end() ? std::string("(none)") : it->second; };
+            SequenceStorage st;
+            st.files["profiles.json"] = old;
+            btg::Session s(st);
+            const json view = profilesOf(s), named = stateOf(s).at("storage");
+            check(view.at("nodes") == 3 && view.dump().find("\"Ordner\"") != std::string::npos && view.dump().find("\"A\"") != std::string::npos && view.dump().find("\"B\"") != std::string::npos
+                      && !s.exportFile("b", "B").empty() && named.at("profiles").is_null() && named.at("profilesVersion").is_null() && st.log.empty(),
+                  "a stored tree of version 2 does not load with all its profiles, or names a problem: " + named.dump());
+            run(s, { sel("session"), json::parse(R"({"action":"saveProfile","name":"N","folder":null,"parts":["tempo"],"id":"n1"})") });
+            const json written = json::parse(fileOf(st, "profiles.json"));
+            check(st.log.size() == 1 && st.log.at(0).at(0) == "profiles.json" && written.at("version") == 3 && profilesOf(s).at("nodes") == 4 && fileOf(st, "profiles.newer.json") == "(none)"
+                      && stateOf(s).at("storage").at("profiles").is_null(), "the write after a stored tree of version 2 is not version 3 with all its profiles: " + fileOf(st, "profiles.json"));
+        }
         // the fix wave of Phase 8 (the user's word: "Die App soll melden, wenn das Profil aus einer neueren Version stammt"): a text of a newer version in a shape this version
         // cannot read is named newer with its version (an empty tree: this version knows nothing of it), and kept byte for byte as profiles.newer.json before the first write
         {
@@ -1779,6 +2497,34 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of the generator's tables threw: %s\n", error.what()); ++generatorWrong; }
     std::printf("generator tables: %d of %d checks wrong (the generator's own chord intervals, bass tones, meters, default grooves, modes, lead scales and tag effects against music.json)\n",
                 generatorWrong, generatorChecks);
+    // Progression blocks: a progression's number (7.3.1.2) is places in these lists, shared between users, so they may only grow at their end. blocks-order.json (one folder above
+    // the frozen files) holds the ids and names as they were; each frozen list has to be the beginning of the list in music.json.
+    int blocksOrderWrong = 0, blocksOrderChecks = 0;
+    try {
+        const Json& music = musicTable();
+        std::ifstream orderFile(std::filesystem::path(argv[1]) / ".." / "blocks-order.json");
+        if (!orderFile) throw std::runtime_error("no blocks-order.json above " + std::string(argv[1]));
+        const Json frozen = Json::parse(std::string(std::istreambuf_iterator<char>(orderFile), std::istreambuf_iterator<char>()));
+        const auto namesOf = [](const Json& list) { std::vector<std::string> out; for (const Json& entry : list) out.push_back(entry.is_string() ? entry.get<std::string>() : entry.at("name").get<std::string>()); return out; };
+        const auto compare = [&](const std::string& what, const std::vector<std::string>& was, const std::vector<std::string>& now) {
+            ++blocksOrderChecks;
+            for (size_t i = 0; i < was.size(); ++i)
+                if (i >= now.size() || now[i] != was[i]) {
+                    std::printf("FAIL: %s was reordered or shortened at place %zu: frozen %s, now %s\n", what.c_str(), i, was[i].c_str(), i < now.size() ? now[i].c_str() : "(nothing)");
+                    ++blocksOrderWrong;
+                    return;
+                }
+        };
+        const Json blocks = music.contains("blocks") ? music.at("blocks") : Json::object();
+        for (const char* list : { "layouts", "endings", "spices" }) {
+            std::vector<std::string> now;
+            if (blocks.contains(list)) for (const Json& entry : blocks.at(list)) now.push_back(entry.at("id").get<std::string>());
+            compare(list, namesOf(frozen.at(list)), now);
+        }
+        for (const auto& [mode, names] : frozen.at("progressions").items()) compare("progressions of " + mode, namesOf(names), music.at("progressions").contains(mode) ? namesOf(music.at("progressions").at(mode)) : std::vector<std::string> {});
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the blocks' order threw: %s\n", error.what()); ++blocksOrderWrong; }
+    std::printf("blocks order: %d of %d lists wrong (the layouts, endings, spices and the progressions of each mode against blocks-order.json: the frozen list is the beginning of the list now)\n",
+                blocksOrderWrong, blocksOrderChecks);
     // Task 32a: derived() after every step of every sequence (withoutDerived), and its time on the state of the sequences where its text is the longest
     double perCall = 0;
     if (largest) {
@@ -2398,8 +3144,9 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || structural;
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeSessionWrong || codeStorageWrong
+                        || outsideChordsWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }
         size_t entries = 0, files = 0;

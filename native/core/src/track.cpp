@@ -395,8 +395,7 @@ Json validateTrackValue(const Json& track) {
     Val form = own(t, "form");
     checkForm(form == nullptr ? Json() : *form, add);
     Val key = own(t, "key");
-    const bool keyOk = isValidKey(key);
-    if (!keyOk) add("badKey", Json::object());
+    if (!isValidKey(key)) add("badKey", Json::object());
     checkTags(own(t, "tags"), add);
     Val bars = own(t, "bars");
     if (bars == nullptr || !bars->is_array() || bars->empty()) {
@@ -404,16 +403,13 @@ Json validateTrackValue(const Json& track) {
         return errors;
     }
 
-    // the key is not valid: no check of the chords against it, badKey is reported; else the steps of the key as (pitch class, base)
-    std::vector<std::pair<int, std::string>> steps;
-    if (keyOk) for (const Json& c : allowedChords(*key)) steps.emplace_back(noteToPc(&c.at("root")), c.at("quality").get<std::string>());
-
+    // a chord is valid with a note name as root and a quality of the register; it may lie outside the key (an E7 before Am in C major)
     for (size_t i = 0; i < bars->size(); ++i) {
         Val b = &(*bars)[i];
         const int bar = static_cast<int>(i) + 1;
         Val chord = isObject(b) ? own(*b, "chord") : nullptr;
         Val root = isObject(chord) ? own(*chord, "root") : nullptr;
-        if (!isString(root)) { add("badBar", Json::object({ { "bar", bar } })); continue; }
+        if (!isNoteName(root)) { add("badBar", Json::object({ { "bar", bar } })); continue; }
         Val quality = own(*chord, "quality");
         const ChordSpec* spec = nullptr; // isChordQuality: only own entries of the register
         if (isString(quality)) for (const ChordSpec& c : music().chords) if (c.id == quality->get<std::string>()) spec = &c;
@@ -422,29 +418,15 @@ Json validateTrackValue(const Json& track) {
         const std::string name = spec ? rootName + spec->symbol : rootName + jsString(&shownQuality);
         Val beats = own(*b, "beats");
         if (!isPosInt(beats) || beats->get<double>() > MAX_BEATS) add("badBeats", Json::object({ { "bar", bar }, { "beats", show(beats) } }));
-        if (spec == nullptr) {
-            add("unknownQuality", Json::object({ { "bar", bar }, { "chord", name } }));
-        } else if (keyOk) {
-            bool inKey = false;
-            if (isNoteName(root)) {
-                const int pc = noteToPc(root);
-                for (const auto& [stepPc, base] : steps) inKey = inKey || (stepPc == pc && has(spec->on, base));
-            }
-            if (!inKey) add("chordNotInKey", Json::object({ { "bar", bar }, { "chord", name } }));
-        }
-        // a second chord in the bar (a half-bar chord): { at: the beat it starts on, 1 to beats - 1; chord: known and in the key }
+        if (spec == nullptr) add("unknownQuality", Json::object({ { "bar", bar }, { "chord", name } }));
+        // a second chord in the bar (a half-bar chord): { at: the beat it starts on, 1 to beats - 1; chord: a note name and a known quality }
         Val change = own(*b, "change");
         if (change != nullptr && !change->is_null()) {
             Val at = isObject(change) ? own(*change, "at") : nullptr, second = isObject(change) ? own(*change, "chord") : nullptr;
             Val root2 = isObject(second) ? own(*second, "root") : nullptr, quality2 = isObject(second) ? own(*second, "quality") : nullptr;
             const ChordSpec* spec2 = nullptr;
             if (isString(quality2)) for (const ChordSpec& c : music().chords) if (c.id == quality2->get<std::string>()) spec2 = &c;
-            bool ok = isPosInt(at) && isPosInt(beats) && at->get<double>() < beats->get<double>() && isNoteName(root2) && spec2 != nullptr;
-            if (ok && keyOk) {
-                bool inKey = false;
-                for (const auto& [stepPc, base] : steps) inKey = inKey || (stepPc == noteToPc(root2) && has(spec2->on, base));
-                ok = inKey;
-            }
+            const bool ok = isPosInt(at) && isPosInt(beats) && at->get<double>() < beats->get<double>() && isNoteName(root2) && spec2 != nullptr;
             if (!ok) add("badChange", Json::object({ { "bar", bar } }));
         }
     }
