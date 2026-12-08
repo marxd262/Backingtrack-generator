@@ -24,16 +24,21 @@ namespace btg::detail {
 // whose `bars` is no integer of at least 1 on the way. Never throws.
 struct SectionHit { size_t index; double barInSection; };
 std::optional<SectionHit> sectionAt(const Json& form, double bar);
-// form.js chordIndex({ bars, form }, barIndex) for one track: the entry of `bars` for the bar; with a valid form every part starts the progression again. A number that is
+// form.js chordIndex({ bars, form }, barIndex) for one track: the entry of `bars` for the bar; with a valid form every part starts its progression again. A number that is
 // no index (below 0, or NaN) comes out as the JavaScript's does. The form is checked (isValidForm) and its parts' ends are summed once, when it is made, not for every bar
 // (the session's position asks for hundreds of bars 30 times a second). Never throws.
+// `progressions` is track.progressions (null where the track has none): with a valid list (isValidProgressions) a part plays the one its `progression` names (none, or
+// one that is not there: 0) from that one's start, `start + (bar - the part's start) % length`; without a form only progression 0 plays. Without a valid list as before.
 class ChordIndex {
 public:
-    ChordIndex(const Json& bars, const Json& form);
+    ChordIndex(const Json& bars, const Json& form, const Json& progressions);
     double operator()(double barIndex) const;
 private:
-    double count_;             // bars.length
-    std::vector<double> ends_; // with a valid form, where each part ends (sectionAt's `start + section.bars`); empty without one
+    double inProgression(size_t progression, double bar) const; // the entry for the bar-th bar of a progression
+    double count_;                                      // bars.length
+    std::vector<double> ends_;                          // with a valid form, where each part ends (sectionAt's `start + section.bars`); empty without one
+    std::vector<size_t> parts_;                         // with a valid form, the progression each part plays
+    std::vector<std::pair<double, double>> spans_;      // start and length of each progression; empty without a valid list (one over all bars)
 };
 
 // rng.js createRng: `seed >>> 0`. A number of any value (a fraction, a negative one, beyond 2^32, not finite); null counts as 0. A seed that is a text, a boolean, a list or
@@ -46,8 +51,8 @@ uint32_t seedBase(const Json& seed);
 // Without a style (null) only the templates whose weight is not 0 for "*" come, all equally likely, as before the styles had their own.
 Json progressionFor(const Json& key, const Json& seed, const Json& style = Json());
 // The pattern progressionFor takes: its place (from 0) in music.json progressions[mode], with the same draws. `style` "" is no style (progressionFor's null).
-// Throws std::invalid_argument for a mode without patterns.
-int patternFor(const std::string& mode, uint32_t seed, const std::string& style);
+// Throws std::invalid_argument for a mode without patterns. `others`: rollCode's others, as the places of their patterns (-1 for none); empty draws as before.
+int patternFor(const std::string& mode, uint32_t seed, const std::string& style, const std::vector<int>& others = {});
 
 // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md, "Die Bausteine", "Die Zahl", "Würfeln"): a code [pattern, layout, ending,
 // spice] names a progression in a key; the pattern counts from 1, the blocks (music.json blocks) from 0, which is none. Domain of all: a valid key; `beats` a whole
@@ -58,8 +63,12 @@ Json normalizeCode(const Json& code, const Json& key);
 // changes nothing, splits a bar in a meter without a half, or makes more than 32 bars) is left out. Throws for a code that normalizeCode does not take.
 Json barsFor(const Json& code, const Json& key, const Json& beats, const Json& color);
 // A code rolled from `roll` (a whole number below 2^32; others count as a seed does): the style's pattern, then each block with a chance of `richness` (0 to 1)
-// times its chance, among the entries that fit and keep the progression within blocks.rollMaxBars bars. `style` null is no style. Throws as barsFor.
-Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness);
+// times its chance, among the entries that fit and keep the progression within blocks.rollMaxBars bars. `style` null is no style. `keep` null, or a list of four:
+// per place null (rolled) or the number that stays there, also where it does not fit; a free place draws as without it, among the entries that fit with the
+// held ones (keep null, or four nulls, is the code without it). `others` null, or the codes of the progressions before this one (design 2026-12-08-mehrere-folgen,
+// "Eine weitere Folge würfeln"; an entry null where that one has none): a pattern one of them has drops out (unless none would be left), and a pattern whose first
+// chord is that of the first one's pattern weighs blocks.sameStart times; null or empty is the code without it. Throws as barsFor.
+Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness, const Json& keep = Json(), const Json& others = Json());
 // What each place of the code can be: { pattern: [{ n, name, names }], layout, ending, spice: [{ n, id, applies, why, names }] }, `applies` whether the entry fits
 // where only this place of `code` is set to it (n 0, "plain", always); `why` null where it fits, else the first reason the chain leaves it out: "patternSplit", "steps",
 // "mode", "same", "tooLong", "needsHalf"; `names` the bars' chord names that code gives (a split bar "G E7"), null where it does not fit. A code that normalizeCode
@@ -67,7 +76,9 @@ Json rollCode(const Json& key, const Json& beats, const Json& color, double roll
 Json codeOptions(const Json& code, const Json& key, const Json& beats, const Json& color);
 // A code as text: [7,3,1,2] is "7.3.1.2". Domain: a list of whole numbers.
 std::string codeText(const Json& code);
-// The text of a code, without the space around it: 1 to 4 groups of 1 to 4 digits with dots between, as a list of these numbers (not filled up), else null. Never throws.
+// The text of the codes of 1 to 3 progressions, without the space around it: per code 1 to 4 groups of 1 to 4 digits with dots between, the codes joined by "-"
+// (design 2026-12-08-mehrere-folgen, section 4: "7.3.1.2-4.0.2.0"), as a list of these codes, each a list of its numbers (not filled up), else null ("*", the
+// group of a progression edited by hand, is none). Never throws.
 Json parseCode(const std::string& text);
 // music.js stepBase: the base quality (maj, min, dim) of the step the chord belongs to in the key; none for an unknown quality or a root that is no step. Domain: a valid key
 // and a chord whose root is a note name; throws where the web does (a null chord, a root that is no note name).
@@ -79,6 +90,9 @@ Json colorChord(const Json& chord, const Json& color, const Json& key);
 // harmony.js. Domain: a list of bars { chord, beats } as in a track. Throws where the JavaScript's map does (no list, a null bar). The keys of a bar keep the
 // input's order (the web puts integer-like keys first; bars have none).
 Json colorProgression(const Json& bars, const Json& color, const Json& key);
+// The bars moved from one key to another (design 2026-12-08-mehrere-folgen, Setzung 19): each chord, the second of a split bar too, by the distance of the
+// roots, its quality kept, its root named in the spelling of `toKey`. Domain: bars as in a track (a note name as each root), two valid keys; throws otherwise.
+Json transposeBars(const Json& bars, const Json& fromKey, const Json& toKey);
 // tags.js. Domain: the id of one of STYLE_PRESETS, an integer seed (the seed is read only with variety and a style that has an alternative colour, as in the web
 // app; a seed that is no number throws, as in progressionFor). The web function takes the preset object: the core takes its id and finds the colours in
 // music.json. Any other value is no preset (the web's `undefined`): "triads". A chordColor of "" counts as none (the web keeps it; no preset has one).

@@ -1,10 +1,12 @@
 // Das Panel „Folge“ oben rechts (Spielseite, auch im Fokus): das Display mit dem klingenden und dem nächsten Akkord und dem Balken bis zum Wechsel, darunter
-// die ganze Folge als Takte. Alles kommt aus session.position: Namen und Rollen aus name, nextName und progression, der Balken aus span (von welchem bis
+// die ganze Folge als Takte; bei mehr als einer Folge oben im Display der Buchstabe der klingenden und, kurz vor einem Wechsel, der der kommenden („▸ B“).
+// Alles kommt aus session.position: Namen und Rollen aus name, nextName und progressions[playing] (die klingende Folge), upcoming, der Balken aus span (von welchem bis
 // zu welchem Schlag der klingende Akkord liegt, im Maß von position().beat, das mit den Schlägen der Engine über die Durchläufe weiterzählt) und der
 // Abspielstelle. Im Stand steht gedämpft der Akkord am Cursor da (die Shell gibt dann position(cursor)), der Balken ist leer.
 import { t } from './i18n/index.js';
 import { session, beatsNow } from './session.js';
 import { $, setText, setAttr } from './dom.js';
+import { letterOf } from './progression-code.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // bei jedem Bild gelesen: eine geänderte Einstellung gilt sofort
 
@@ -28,11 +30,16 @@ export function initNowDisplay({ current }) {
   }
 
   function render() {
-    const { name, nextName, progression, index } = session.position;
+    const { name, nextName, progressions, playing, upcoming, index } = session.position;
+    const progression = progressions[playing]; // die Takte der klingenden Folge
     const live = current();
     if (lcd.hasAttribute('data-idle') === live) lcd.toggleAttribute('data-idle', !live); // gedämpft im Stand
     setText($('play-now'), name);
     setText($('play-next'), nextName ?? '');
+    // die Buchstaben nur bei mehr als einer Folge; „▸ B“ ist der Text, die Farbe allein sagte es nicht (der Name des Displays für Vorleser bleibt ui.nowNext)
+    const many = progressions.length > 1;
+    setText($('now-letter'), many ? letterOf(playing) : '');
+    setText($('next-letter'), many && Number.isInteger(upcoming) ? `▸ ${letterOf(upcoming)}` : '');
     setAttr(lcd, 'aria-label', nextName ? t('ui.nowNext', { now: name, next: nextName }) : t('ui.nowOnly', { now: name }));
     // Stufe der Schrift nach dem längeren Namen (app.css: die Breite beider Namen bleibt unter einem Drittel des Displays)
     const chars = String(Math.min(7, Math.max(3, name.length, (nextName ?? '').length)));

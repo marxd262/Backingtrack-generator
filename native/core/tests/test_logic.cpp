@@ -1214,7 +1214,7 @@ int main(int argc, char** argv) {
                 std::vector<Json> at;
                 for (int beat = 0; beat < 200; ++beat) at.push_back(Json::parse(session.position(beat)));
                 for (int beat = 0; beat < 200; ++beat) {
-                    for (const Json& p : at[beat].at("progression"))
+                    for (const Json& p : at[beat].at("progressions").at(0))
                         if (p.at("role") == "now" && p.at("name") == "F E7" && at[beat].at("name") == "E7") ++secondHalf;
                     if (!at[beat].at("countdown").is_number()) { ++countWrong; continue; }
                     const int n = at[beat].at("countdown").get<int>();
@@ -1229,10 +1229,12 @@ int main(int argc, char** argv) {
                 SequenceStorage storage;
                 btg::Session session(storage);
                 const auto bars = [&] { return Json::parse(session.track()).at("bars"); };
-                for (int variant = 1; variant < 40 && (variant == 1 || bars().back().contains("change")); ++variant)
-                    session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}"); // a song whose last bar is whole
+                for (int variant = 1; variant < 40 && (variant == 1 || bars().back().contains("change")); ++variant) { // a song whose last bar is whole, one progression
+                    session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}");
+                    session.apply(R"({"action":"setProgressionCount","count":1})");
+                }
                 const size_t n = bars().size();
-                const std::string before = Json::parse(session.position(0)).at("progression").back().at("name").get<std::string>();
+                const std::string before = Json::parse(session.position(0)).at("progressions").at(0).back().at("name").get<std::string>();
                 session.apply(R"({"action":"addChord","root":"C","quality":"maj","half":true})");
                 const Json split = bars();
                 if (split.size() != n || !split.back().contains("change") || split.back().at("change") != Json::parse(R"({"at":2,"chord":{"root":"C","quality":"maj"}})"))
@@ -1243,7 +1245,7 @@ int main(int argc, char** argv) {
                     again.apply(R"({"action":"resume","playing":null})");
                     if (Json::parse(again.track()).at("bars") != split) editWrong += " resumed: " + Json::parse(again.track()).at("bars").back().dump();
                 }
-                const Json shown = Json::parse(session.position(0)).at("progression").back().at("name");
+                const Json shown = Json::parse(session.position(0)).at("progressions").at(0).back().at("name");
                 if (shown != Json(before + " C")) editWrong += " shown: " + shown.dump();
                 session.apply(R"({"action":"addChord","root":"G","quality":"maj","half":true})");
                 if (bars() != split) editWrong += " a second half changed the bars";
@@ -1370,9 +1372,9 @@ int main(int argc, char** argv) {
         }
         if (codeText(Json::array({ 7, 3, 1, 2 })) != "7.3.1.2") fail("codeText of 7,3,1,2 is " + codeText(Json::array({ 7, 3, 1, 2 })));
         const auto parsed = [&](const char* text, const Json& want) { if (parseCode(text) != want) fail(std::string("parseCode(\"") + text + "\") is " + parseCode(text).dump()); };
-        parsed("12.3", Json::array({ 12, 3 }));
-        parsed(" 7.1 ", Json::array({ 7, 1 }));
-        parsed("7", Json::array({ 7 }));
+        parsed("12.3", Json::array({ Json::array({ 12, 3 }) }));
+        parsed(" 7.1 ", Json::array({ Json::array({ 7, 1 }) }));
+        parsed("7", Json::array({ Json::array({ 7 }) }));
         for (const char* bad : { "", "12.", ".3", "a.b", "1.2.3.4.5", "12345", "1,2" }) parsed(bad, Json());
         // rolling a code
         int differ = 0, layouts = 0;
@@ -1501,6 +1503,7 @@ int main(int argc, char** argv) {
             act({ { "action", "setMeter" }, { "meter", "4/4" } });
             act({ { "action", "setChordColor" }, { "color", "triads" } });
             act({ { "action", "setFormTemplate" }, { "template", form } });
+            act({ { "action", "setProgressionCount" }, { "count", 1 } });
             act({ { "action", "setProgressionCode" }, { "code", Json::array({ pattern }) } });
             return Json::parse(session.state()).at("loopBars").get<double>() * 4;
         };
@@ -1616,18 +1619,135 @@ int main(int argc, char** argv) {
         check(Json::parse(s.state()).at("errors").empty(), "after loading the profile with E7 in C major state().errors is not empty");
     } catch (const std::exception& e) { std::printf("FAIL: outside track threw: %s\n", e.what()); ++outsideKeyWrong; }
     std::printf("outside track: %d of 12 checks wrong\n", outsideKeyWrong);
+    // track progressions (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md section 1): track.bars holds the bars of all progressions one after the other,
+    // track.progressions where each starts and how long it is, and a part of the form names the one it plays (section.progression; none or one that is not there: 0)
+    int progressionsWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: track progressions: %s\n", what.c_str()); ++progressionsWrong; };
+        const auto bar = [](const char* root, const char* quality) { return Json::object({ { "chord", Json::object({ { "root", root }, { "quality", quality } }) }, { "beats", 4 } }); };
+        const Json bars = Json::array({ bar("A", "min"), bar("A", "min"), bar("D", "min"), bar("E", "maj"), bar("F", "maj"), bar("G", "maj"), bar("A", "min"), bar("A", "min"),
+                                        bar("D", "min"), bar("A", "min"), bar("E", "maj"), bar("A", "min") });
+        const auto span = [](Json start, Json length) { return Json::object({ { "start", std::move(start) }, { "length", std::move(length) } }); };
+        const Json spans = Json::array({ span(0, 4), span(4, 4), span(8, 4) });
+        const auto part = [](const char* type, int length, int progression = -1) {
+            Json s = Json::object({ { "type", type }, { "bars", length } });
+            if (progression >= 0) s["progression"] = progression;
+            return s;
+        };
+        const auto form = [](std::vector<Json> parts) { return Json::object({ { "sections", Json(std::move(parts)) } }); };
+        const auto indices = [&](const Json& f, int from, int to) { // I(from) ... I(to - 1) as text
+            const ChordIndex index(bars, f, spans);
+            std::string out;
+            for (int i = from; i < to; ++i) out += (i > from ? " " : "") + std::to_string(static_cast<int>(index(i)));
+            return out;
+        };
+        const auto expect = [&](const std::string& got, const char* want, const char* what) { if (got != want) fail(std::string(what) + ": " + got + ", not " + want); };
+        expect(indices(Json(), 0, 10), "0 1 2 3 0 1 2 3 0 1", "without a form only progression 0 plays");
+        const Json abc = form({ part("verse", 8), part("chorus", 8, 1), part("bridge", 4, 2) });
+        expect(indices(abc, 0, 8), "0 1 2 3 0 1 2 3", "the verse (no field) plays progression 0");
+        expect(indices(abc, 8, 16), "4 5 6 7 4 5 6 7", "the chorus plays progression 1");
+        expect(indices(abc, 16, 21), "8 9 10 11 0", "the bridge plays progression 2, then the form begins again");
+        expect(indices(form({ part("verse", 8), part("chorus", 2, 1), part("bridge", 4, 2) }), 8, 11), "4 5 8", "a chorus of two bars, the next part from its first bar");
+        expect(indices(form({ part("verse", 8), part("chorus", 6, 1) }), 8, 14), "4 5 6 7 4 5", "a chorus of six bars");
+        expect(indices(form({ part("verse", 4), part("chorus", 4, 5) }), 4, 8), "0 1 2 3", "a part with an index without a progression plays progression 0");
+        const Json roles = progressionRoles(Json::object({ { "bars", bars }, { "length", 20 }, { "form", abc }, { "progressions", spans } }), Json(7));
+        if (roles.at(3) != "now" || roles.at(4) != "next") fail("progressionRoles at bar 7: now not on entry 3 or next not on entry 4: " + roles.dump());
+        // the generator: the chord event at the start of each bar of a loop is the entry I(bar), also for a part with an index without a progression (it plays 0)
+        const auto generated = [&](const Json& f, int length, const std::string& entries) {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            track["key"] = Json::object({ { "root", "A" }, { "mode", "minor" } });
+            track["bars"] = bars;
+            track["progressions"] = spans;
+            track["form"] = f;
+            track["layers"]["chords"] = true;
+            const std::string text = btg::normalizeTrack(track.dump());
+            if (btg::validateTrack(text) != "[]") fail("the generator's track is not valid: " + btg::validateTrack(text));
+            const ChordIndex index(bars, f, spans);
+            const auto name = [](const Json& chord) { return chord.at("root").get<std::string>() + chord.at("quality").get<std::string>(); };
+            int starts = 0;
+            for (const Json& e : Json::parse(btg::eventsJson(btg::buildEvents(text)))) {
+                if (e.at("type") != "chord" || e.at("beat") != 0) continue;
+                ++starts;
+                const int b = e.at("bar").get<int>();
+                const Json& want = bars.at(static_cast<size_t>(index(b))).at("chord");
+                if (name(e.at("chord")) != name(want)) fail("the generator plays " + name(e.at("chord")) + " in bar " + std::to_string(b) + ", not " + name(want));
+            }
+            if (starts != length) fail("the generator has " + std::to_string(starts) + " chord events at a bar's start, not " + std::to_string(length));
+            expect(indices(f, 0, length), entries.c_str(), "the entries the generator was checked against");
+        };
+        generated(abc, 20, "0 1 2 3 0 1 2 3 4 5 6 7 4 5 6 7 8 9 10 11");
+        generated(form({ part("verse", 4), part("chorus", 4, 5) }), 8, "0 1 2 3 0 1 2 3");
+        // checkForm: a part's progression is a whole number from 0 (one the track does not have is valid and plays 0); normalizeForm keeps it as it is
+        for (const Json& value : { Json(-1), Json(1.5), Json("x") }) {
+            const Json f = form({ part("verse", 8), Json::object({ { "type", "chorus" }, { "bars", 8 }, { "progression", value } }) });
+            std::string reasons;
+            checkForm(f, [&](const char* code, Json params) { reasons += std::string(code) + ":" + params.value("reason", "") + " "; });
+            if (reasons != "badForm:progression " || isValidFormValue(f)) fail("a part's progression " + value.dump() + " gives \"" + reasons + "\", not badForm progression alone");
+            if (normalizeForm(f).at("sections").at(1).value("progression", Json()) != value) fail("normalizeForm does not keep the progression " + value.dump());
+        }
+        for (const int value : { 0, 2, 5 })
+            if (!isValidFormValue(form({ part("verse", 8), part("chorus", 8, value) }))) fail("a part's progression " + std::to_string(value) + " makes the form invalid");
+        // validity: each broken list is badProgressions alone; the valid list and a track without one are valid
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } });
+        const auto codesOf = [&](const Json& list, const Json& of) {
+            Json t = Json::object({ { "key", am }, { "bars", of }, { "meter", Json::array({ 4, 4 }) }, { "bpm", 100 } });
+            if (!list.is_discarded()) t["progressions"] = list;
+            std::string all;
+            for (const Json& e : trackErrors(normalizedTrack(t))) all += e.at("code").get<std::string>() + " ";
+            return all;
+        };
+        if (const std::string c = codesOf(spans, bars); !c.empty()) fail("the valid list gives " + c);
+        if (const std::string c = codesOf(Json(Json::value_t::discarded), bars); !c.empty()) fail("a track without a list gives " + c);
+        if (const std::string c = codesOf(Json(nullptr), bars); !c.empty()) fail("a list that is null (as missing) gives " + c);
+        // progressionSpans: the track's valid list, else one over all bars (missing, null, or not valid)
+        const Json one = Json::array({ span(0, 12) });
+        const auto spansOf = [&](const Json& list) { Json t = Json::object({ { "bars", bars } }); if (!list.is_discarded()) t["progressions"] = list; return progressionSpans(t); };
+        if (spansOf(spans) != spans) fail("progressionSpans of a valid list is " + spansOf(spans).dump());
+        for (const Json& list : { Json(Json::value_t::discarded), Json(nullptr), Json::array({ span(0, 4), span(4, 4) }), Json::array({ span(0, 0), span(0, 12) }) })
+            if (spansOf(list) != one) fail("progressionSpans of " + list.dump() + " is " + spansOf(list).dump() + ", not one over all bars");
+        Json forty = Json::array();
+        for (int i = 0; i < 40; ++i) forty.push_back(bar("A", "min"));
+        const std::vector<std::pair<Json, const char*>> broken {
+            { Json("0-4"), "no list" }, { Json::object(), "an object" }, { Json::array(), "no entry" },
+            { Json::array({ span(0, 3), span(3, 3), span(6, 3), span(9, 3) }), "four entries" },
+            { Json::array({ span(0, 4), span(4, "4"), span(8, 4) }), "a length that is a text" },
+            { Json::array({ span(0, 4), span(4, 4.5), span(8.5, 3.5) }), "lengths that are no whole numbers" },
+            { Json::array({ span(0, 4), 4, span(8, 4) }), "an entry that is no object" },
+            { Json::array({ span(0, 4), Json::object({ { "start", 4 } }), span(8, 4) }), "an entry without length" },
+            { Json::array({ span(1, 4), span(5, 4), span(9, 3) }), "not from 0" },
+            { Json::array({ span(0, 4), span(5, 4), span(8, 4) }), "a gap" },
+            { Json::array({ span(0, 0), span(0, 8), span(8, 4) }), "a length of 0" },
+            { Json::array({ span(0, 4), span(4, 4) }), "together shorter than the bars" },
+            { Json::array({ span(0, 4), span(4, 4), span(8, 8) }), "together longer than the bars" },
+        };
+        for (const auto& [list, what] : broken)
+            if (const std::string c = codesOf(list, bars); c != "badProgressions ") fail(std::string(what) + " gives \"" + c + "\", not badProgressions alone");
+        if (const std::string c = codesOf(Json::array({ span(0, 33), span(33, 7) }), forty); c != "badProgressions ") fail("a progression of 33 bars gives \"" + c + "\", not badProgressions alone");
+        if (const std::string c = codesOf(Json::array({ span(0, 32), span(32, 8) }), forty); !c.empty()) fail("progressions of 32 and 8 bars give " + c);
+        // normalizeForm keeps the part's progression and drops an unknown field beside it
+        const Json kept = normalizeForm(form({ Json::object({ { "type", "chorus" }, { "bars", 8 }, { "progression", 1 }, { "other", 2 } }) })).at("sections").at(0);
+        if (kept.value("progression", Json()) != 1 || kept.contains("other")) fail("normalizeForm gives " + kept.dump());
+    } catch (const std::exception& e) { std::printf("FAIL: track progressions threw: %s\n", e.what()); ++progressionsWrong; }
+    std::printf("track progressions: %d checks wrong\n", progressionsWrong);
     // code session (progressions from blocks): the session keeps a code per song, rolls it, lets the user set it and has a richness (the design's section
-    // "Die Sitzung (Zustand und Regeln)"). Each check starts from a fresh session and start { variant: 5 } (A minor, funk, the style's colour), but where it goes on.
+    // "Die Sitzung (Zustand und Regeln)"). Each check starts from a fresh session and start { variant: 5 } (A minor, funk, the style's colour), but where it goes on;
+    // the count set to one progression and so held (the dice over all progressions leaves it).
     int codeSessionWrong = 0;
     try {
         const auto fail = [&](const std::string& what) { std::printf("FAIL: code session: %s\n", what.c_str()); ++codeSessionWrong; };
         struct Run { SequenceStorage storage; btg::Session session { storage }; };
-        const auto fresh = [] { auto r = std::make_unique<Run>(); r->session.apply(R"({"action":"start","variant":5})"); return r; };
+        const auto fresh = [] {
+            auto r = std::make_unique<Run>();
+            r->session.apply(R"({"action":"start","variant":5})");
+            r->session.apply(R"({"action":"setProgressionCount","count":1})");
+            return r;
+        };
         const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
         const auto entry = [&](const Run& r) { return state(r).at("progressions").at(0); };
         const auto codeOf = [&](const Run& r) { return entry(r).at("code"); };
         const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
-        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code").at("progressions").at(0); }; // the one progression's text, edited, options
         const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
         const auto flagged = [](const btg::Session::Change& c) { return c.events || c.sound || c.voices || c.tempo || c.mix || c.restart || c.inPlace || c.profiles; };
         // the flags PROTOKOLL.md promises for rollProgression, setProgressionCode, a valid enterProgressionCode and a setRichness that rolls: restart and inPlace, nothing else
@@ -1640,6 +1760,9 @@ int main(int argc, char** argv) {
         };
         const auto built = [&](const Run& r) { const Json s = state(r); return barsFor(codeOf(r), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")); };
         const auto chordText = [](const Json& c) { return c.at("root").get<std::string>() + c.at("quality").get<std::string>(); };
+        // the holds of an entry with the four places held (a code entered), and with nothing held
+        const char* const places[4] = { "pattern", "layout", "ending", "spice" };
+        const auto heldOf = [](bool places) { return Json::object({ { "pattern", places }, { "layout", places }, { "ending", places }, { "spice", places }, { "chords", false } }); };
         const auto scaleDraw = [](const char* scale) { // the draw of surprise that picks the scale
             const auto& names = scaleNames();
             return (static_cast<double>(std::find(names.begin(), names.end(), scale) - names.begin()) + 0.5) / static_cast<double>(names.size());
@@ -1647,7 +1770,7 @@ int main(int argc, char** argv) {
         {
             auto r = fresh();
             const Json e = entry(*r);
-            if (e.at("roll") != 5 || e.at("chosen") != false || e.at("code") != K(*r, 5, "funk", 0.5)) fail("the start's entry is " + e.dump() + ", not roll 5 with " + K(*r, 5, "funk", 0.5).dump());
+            if (e.at("roll") != 5 || e.at("held") != heldOf(false) || e.at("code") != K(*r, 5, "funk", 0.5)) fail("the start's entry is " + e.dump() + ", not roll 5 with " + K(*r, 5, "funk", 0.5).dump());
             if (bars(*r) != built(*r)) fail("the start's bars are not those of its code");
             if (derivedCode(*r).at("edited") != false) fail("the start's progression counts as edited");
             if (state(*r).at("richness") != 0.5 || !state(*r).at("errors").empty()) fail("after the start richness is " + state(*r).at("richness").dump() + ", errors " + state(*r).at("errors").dump());
@@ -1662,15 +1785,20 @@ int main(int argc, char** argv) {
         }
         {
             auto r = fresh();
+            const Json before = codeOf(*r), code = Json({ 7, 1, 0, 0 });
             const btg::Session::Change c = act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
-            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || bars(*r).size() != 8 || entry(*r).at("chosen") != true || derivedCode(*r).at("text") != "7.1.0.0" || !restartsInPlace(c))
+            Json held = heldOf(false); // the places that change are held
+            for (size_t i = 0; i < 4; ++i) if (before.at(i) != code.at(i)) held[places[i]] = true;
+            if (codeOf(*r) != code || bars(*r).size() != 8 || entry(*r).at("held") != held || derivedCode(*r).at("text") != "7.1.0.0" || !restartsInPlace(c))
                 fail("setProgressionCode 7.1: " + entry(*r).dump() + ", " + std::to_string(bars(*r).size()) + " bars, text " + derivedCode(*r).at("text").dump() + ", flags " + changeOf(c).dump());
+            const auto keeps = [&] { for (size_t i = 0; i < 4; ++i) if (entry(*r).at("held").at(places[i]) == true && codeOf(*r).at(i) != code.at(i)) return false; return true; };
             act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
-            if (codeOf(*r) != Json({ 7, 1, 0, 0 })) fail("a style change takes the chosen code: " + codeOf(*r).dump());
+            if (!keeps()) fail("a style change takes a held place: " + codeOf(*r).dump());
             act(*r, { { "action", "newVariant" }, { "variant", 9 } });
-            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || state(*r).at("track").at("seed") != 9) fail("a new variant takes the chosen code: " + codeOf(*r).dump());
+            if (!keeps() || state(*r).at("track").at("seed") != 9) fail("a new variant takes a held place: " + codeOf(*r).dump());
+            act(*r, { { "action", "releaseHolds" } });
             act(*r, { { "action", "rollProgression" }, { "roll", 3 } });
-            if (codeOf(*r) != K(*r, 3, "rock", 0.5) || entry(*r).at("chosen") != false) fail("rollProgression 3 after a chosen code: " + entry(*r).dump());
+            if (codeOf(*r) != K(*r, 3, "rock", 0.5) || entry(*r).at("held") != heldOf(false)) fail("rollProgression 3 after the holds are let go: " + entry(*r).dump());
         }
         {
             auto r = fresh();
@@ -1700,7 +1828,7 @@ int main(int argc, char** argv) {
             auto r = fresh();
             act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
             // rolled anew with the remembered roll for the new key (a code of minor need not be one of major)
-            if (normalizeCode(codeOf(*r), state(*r).at("track").at("key")) != codeOf(*r) || entry(*r).at("chosen") != false || codeOf(*r) != K(*r, 5, "funk", 0.5) || bars(*r) != built(*r))
+            if (normalizeCode(codeOf(*r), state(*r).at("track").at("key")) != codeOf(*r) || entry(*r).at("held") != heldOf(false) || codeOf(*r) != K(*r, 5, "funk", 0.5) || bars(*r) != built(*r))
                 fail("setScale major: " + entry(*r).dump() + ", not " + K(*r, 5, "funk", 0.5).dump());
             auto same = fresh();
             const Json before = codeOf(*same), barsBefore = bars(*same);
@@ -1723,7 +1851,7 @@ int main(int argc, char** argv) {
             auto r = fresh();
             act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
             act(*r, { { "action", "surprise" }, { "variant", 1234 }, { "style", 0 }, { "tempo", 0.5 }, { "scale", scaleDraw("minor") }, { "root", 0 } });
-            if (entry(*r).at("roll") != 1234 || entry(*r).at("chosen") != false) fail("surprise with a new variant keeps the chosen code: " + entry(*r).dump());
+            if (entry(*r).at("roll") != 1234 || entry(*r).at("held") != heldOf(false)) fail("surprise with a new variant keeps a held code: " + entry(*r).dump());
         }
         {
             auto r = fresh();
@@ -1790,7 +1918,8 @@ int main(int argc, char** argv) {
             for (const Json& a : { Json({ { "action", "setProgressionCode" }, { "code", { 0 } } }), Json({ { "action", "setProgressionCode" }, { "code", "7.1" } }),
                                    Json({ { "action", "setProgressionCode" }, { "code", { 7, 0, 0, 0, 0 } } }), Json({ { "action", "rollProgression" }, { "roll", 0 } }),
                                    Json({ { "action", "rollProgression" }, { "roll", 10000 } }), Json({ { "action", "setRichness" }, { "value", 101 } }),
-                                   Json({ { "action", "setRichness" }, { "value", 0.5 } }), Json({ { "action", "enterProgressionCode" }, { "text", std::string(33, '7') } }) })
+                                   Json({ { "action", "setRichness" }, { "value", 0.5 } }), Json({ { "action", "enterProgressionCode" }, { "text", std::string(65, '7') } }),
+                                   Json({ { "action", "rollProgression" }, { "roll", 3 }, { "progression", 1 } }), Json({ { "action", "setProgressionCode" }, { "code", { 7 } }, { "progression", -1 } }) })
                 if (flagged(act(*r, a)) || r->session.state() != before) fail(a.dump() + " is not refused");
         }
         {
@@ -1814,7 +1943,9 @@ int main(int argc, char** argv) {
             if (r->session.derived().empty()) fail("derived() is empty after loading a profile");
             else if (bars(*r).size() != 4 || derivedCode(*r).at("edited") != true) fail("after loading a profile: " + std::to_string(bars(*r).size()) + " bars, edited " + derivedCode(*r).at("edited").dump());
             const btg::Session::Change root = act(*r, { { "action", "setRoot" }, { "root", "D" }, { "from", "play" } });
-            if (!root.restart || normalizeCode(codeOf(*r), state(*r).at("track").at("key")).is_null() || bars(*r) != built(*r)) fail("setRoot after loading a profile: " + entry(*r).dump());
+            // the bars move with the root (design 2026-12-08-mehrere-folgen, Setzung 19), held as they came; with the chords let go the dice rolls a code
+            if (!root.restart || !codeOf(*r).is_null() || bars(*r) != transposeBars(harmony.at("bars"), cmaj, state(*r).at("track").at("key"))) fail("setRoot after loading a profile: " + entry(*r).dump());
+            act(*r, { { "action", "toggleHold" }, { "field", "chords" } });
             if (!act(*r, { { "action", "rollProgression" }, { "roll", 12 } }).restart) fail("rollProgression after loading a profile is refused");
         }
     } catch (const std::exception& e) { std::printf("FAIL: code session threw: %s\n", e.what()); ++codeSessionWrong; }
@@ -1834,7 +1965,7 @@ int main(int argc, char** argv) {
         const auto entry = [&](const Run& r) { return state(r).at("progressions").at(0); };
         const auto codeOf = [&](const Run& r) { return entry(r).at("code"); };
         const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
-        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code").at("progressions").at(0); }; // the one progression's text, edited, options
         const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
         const auto beatsOf = [](const Json& track) { return musicTable().at("meterGrid").at(meterKey(track.at("meter"))).at("beats"); };
         const auto built = [&](const Run& r) { const Json s = state(r); return barsFor(codeOf(r), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")); };
@@ -1867,39 +1998,47 @@ int main(int argc, char** argv) {
             return r;
         };
         const auto e7 = [&](const Run& r) { const Json b = bars(r).at(0); return b.contains("change") && b.at("change").at("chord") == Json::object({ { "root", "E" }, { "quality", "dom7" } }); };
-        { // (a) a profile keeps code, chosen and bars, not the richness
+        // the holds of an entry: the four places held (a code entered), or the chords alone
+        const Json entered = Json::object({ { "pattern", true }, { "layout", true }, { "ending", true }, { "spice", true }, { "chords", false } });
+        const Json chordsAlone = Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", true } });
+        { // (a) a profile keeps code, holds and bars, not the richness
             auto r = fresh();
-            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "7.1" } });
             act(*r, { { "action", "setRichness" }, { "value", 80 } });
             const Json savedBars = bars(*r);
             save(*r);
             again(*r);
             load(*r, "p");
-            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || entry(*r).at("chosen") != true || bars(*r) != savedBars || derivedCode(*r).at("edited") != false)
+            if (codeOf(*r) != Json({ 7, 1, 0, 0 }) || entry(*r).at("held") != entered || bars(*r) != savedBars || derivedCode(*r).at("edited") != false)
                 fail("a profile with 7.1.0.0 loads " + entry(*r).dump() + ", bars kept " + std::to_string(bars(*r) == savedBars) + ", edited " + derivedCode(*r).at("edited").dump());
             if (state(*r).at("richness") != 0.2) fail("loading a profile sets the richness to " + state(*r).at("richness").dump());
         }
-        { // (b) a profile of today without a code: its bars, no code, the mode's patterns to choose from; the dice, a chosen code and the key work on it
+        { // (b) a profile of today without a code: its bars, no code, the chords held, the mode's patterns to choose from; the dice (once the chords are free), a
+          // chosen pattern and the key work on it
             const auto r = loadedFile(Json::object());
             const Json s = state(*r), options = derivedCode(*r).at("options");
             const Json patterns = codeOptions(Json(), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")).at("pattern");
-            if (!codeOf(*r).is_null() || entry(*r).at("chosen") != false || entry(*r).at("roll") != s.at("track").at("seed") || !derivedCode(*r).at("text").is_null())
+            if (!codeOf(*r).is_null() || entry(*r).at("held") != chordsAlone || entry(*r).at("roll") != s.at("track").at("seed") || derivedCode(*r).at("text") != "*")
                 fail("a profile without a code loads " + entry(*r).dump() + ", text " + derivedCode(*r).at("text").dump());
             if (patterns.empty() || options.at("pattern") != patterns) fail("a profile without a code offers the patterns " + options.at("pattern").dump());
             auto chosen = loadedFile(Json::object());
             act(*chosen, { { "action", "setProgressionCode" }, { "code", { 3 } } });
             if (codeOf(*chosen) != Json({ 3, 0, 0, 0 }) || !valid(*chosen)) fail("setProgressionCode 3 after a profile without a code: " + entry(*chosen).dump());
-            auto rolled = loadedFile(Json::object());
-            act(*rolled, { { "action", "rollProgression" }, { "roll", 4 } });
-            if (entry(*rolled).at("roll") != 4 || !valid(*rolled)) fail("rollProgression 4 after a profile without a code: " + entry(*rolled).dump());
+            auto rolled = loadedFile(Json::object()); // the dice of the progression (the count stays)
+            act(*rolled, { { "action", "rollProgression" }, { "roll", 4 }, { "progression", 0 } });
+            if (state(*rolled).at("notice") != "ui.allHeld" || !codeOf(*rolled).is_null()) fail("rollProgression 4 after a profile without a code rolls: " + entry(*rolled).dump());
+            act(*rolled, { { "action", "toggleHold" }, { "field", "chords" } });
+            act(*rolled, { { "action", "rollProgression" }, { "roll", 4 }, { "progression", 0 } });
+            if (entry(*rolled).at("roll") != 4 || !valid(*rolled)) fail("rollProgression 4 after a profile without a code, its chords free: " + entry(*rolled).dump());
             auto moved = loadedFile(Json::object());
             act(*moved, { { "action", "setRoot" }, { "root", "E" }, { "from", "play" } });
-            if (state(*moved).at("track").at("key").at("root") != "E" || bars(*moved).at(0).at("chord").at("root") != "E" || !valid(*moved))
+            // the bars move with the root, held and without a code (design 2026-12-08-mehrere-folgen, Setzung 19)
+            if (state(*moved).at("track").at("key").at("root") != "E" || bars(*moved).at(0).at("chord").at("root") != "E" || !codeOf(*moved).is_null() || entry(*moved).at("held") != chordsAlone)
                 fail("setRoot E after a profile without a code: " + entry(*moved).dump() + ", first bar " + bars(*moved).at(0).dump());
         }
         { // (c) a code that is none of the key is left out, the bars load
             const auto r = loadedFile(Json::object({ { "progressions", Json::array({ Json::object({ { "code", { 99, 0, 0, 0 } }, { "roll", 1 }, { "chosen", true } }) }) } }));
-            if (!codeOf(*r).is_null() || entry(*r).at("chosen") != false) fail("a profile with the code 99.0.0.0 loads " + entry(*r).dump());
+            if (!codeOf(*r).is_null() || entry(*r).at("held") != chordsAlone) fail("a profile with the code 99.0.0.0 loads " + entry(*r).dump());
         }
         { // (e) a chord outside the key: C│E7 in C major comes back from a profile and from the remembered session
             auto r = withE7();
@@ -1916,9 +2055,9 @@ int main(int argc, char** argv) {
             if (!(t.at("bars") == bars(*played)) || Json::parse(next.state()).at("progressions").at(0).at("code") != Json({ 3, 0, 0, 3 }))
                 fail("resume of C│E7 gives " + t.at("bars").at(0).dump() + ", " + Json::parse(next.state()).at("progressions").dump());
         }
-        { // (d) the remembered session brings code and chosen back, not the richness; one from before the codes loads without a code
+        { // (d) the remembered session brings code and holds back, not the richness; one from before the codes loads without a code
             auto r = fresh();
-            act(*r, { { "action", "setProgressionCode" }, { "code", { 7, 1 } } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "7.1" } });
             act(*r, { { "action", "setRichness" }, { "value", 80 } });
             act(*r, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
             const Json savedBars = bars(*r);
@@ -1930,7 +2069,7 @@ int main(int argc, char** argv) {
                 return n;
             };
             const auto next = resumed(r->storage.files, 20);
-            if (codeOf(*next) != Json({ 7, 1, 0, 0 }) || entry(*next).at("chosen") != true || bars(*next) != savedBars || derivedCode(*next).at("edited") != false)
+            if (codeOf(*next) != Json({ 7, 1, 0, 0 }) || entry(*next).at("held") != entered || bars(*next) != savedBars || derivedCode(*next).at("edited") != false)
                 fail("resume of 7.1.0.0 gives " + entry(*next).dump() + ", bars kept " + std::to_string(bars(*next) == savedBars));
             if (state(*next).at("richness") != 0.2) fail("resume sets the richness to " + state(*next).at("richness").dump());
             Json old = Json::parse(r->storage.files.at("session.json"));
@@ -1939,9 +2078,1233 @@ int main(int argc, char** argv) {
             const auto before = resumed({ { "session.json", old.dump() } }, 50);
             if (!codeOf(*before).is_null() || entry(*before).at("roll") != state(*before).at("track").at("seed") || bars(*before) != savedBars)
                 fail("a remembered session from before the codes resumes with " + entry(*before).dump());
+            // one of version 3: its entry { code, roll, chosen } resumes with the holds a profile's reader gives it (its bars are those of its code: the chords free)
+            for (const bool chosen : { true, false }) {
+                Json three = Json::parse(r->storage.files.at("session.json"));
+                Json& e = three["parts"]["harmony"]["progressions"][0];
+                e.erase("held");
+                e["chosen"] = chosen;
+                const auto v3 = resumed({ { "session.json", three.dump() } }, 50);
+                const Json want = chosen ? entered : Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", false } });
+                if (codeOf(*v3) != Json({ 7, 1, 0, 0 }) || entry(*v3).at("held") != want || bars(*v3) != savedBars)
+                    fail(std::string("a remembered session of version 3 with chosen ") + (chosen ? "true" : "false") + " resumes with " + entry(*v3).dump());
+            }
         }
     } catch (const std::exception& e) { std::printf("FAIL: code storage threw: %s\n", e.what()); ++codeStorageWrong; }
     std::printf("code storage: %d checks wrong\n", codeStorageWrong);
+    // holds (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md, sections 2 and 7, "Entschieden: Überraschung"): every field of the progression can be held, every
+    // dice rolls only the free ones. A minor (start { variant: 5 }), triads where a case sets them, 4/4. Each case runs by itself: one that throws does not stop the others.
+    // The cases are about one progression: but where a case says otherwise, its count is set to one and so held (the dice over all progressions leaves it).
+    int holdsWrong = 0;
+    {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: holds: %s\n", what.c_str()); ++holdsWrong; };
+        const auto part = [&](const char* name, const std::function<void()>& run) { try { run(); } catch (const std::exception& e) { fail(std::string(name) + " threw: " + e.what()); } };
+        struct Run {
+            SequenceStorage storage;
+            btg::Session session;
+            explicit Run(std::map<std::string, std::string> files = {}) : session((storage.files = std::move(files), storage)) {}
+        };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto entry = [&](const Run& r) { return state(r).at("progressions").at(0); };
+        const auto codeOf = [&](const Run& r) { return entry(r).at("code"); };
+        const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
+        const auto derivedCode = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto flagged = [](const btg::Session::Change& c) { return c.events || c.sound || c.voices || c.tempo || c.mix || c.restart || c.inPlace || c.profiles; };
+        const auto beatsOf = [](const Json& track) { return musicTable().at("meterGrid").at(meterKey(track.at("meter"))).at("beats"); };
+        const auto built = [&](const Run& r) { const Json s = state(r); return barsFor(codeOf(r), s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor")); };
+        const auto started = [] { auto r = std::make_unique<Run>(); r->session.apply(R"({"action":"start","variant":5})"); return r; };
+        const auto fresh = [&] { auto r = started(); r->session.apply(R"({"action":"setProgressionCount","count":1})"); return r; };
+        // a session on `code` with nothing of it held: the richness first (it rolls a free code), triads, the code, then every hold let go (the colour stays triads)
+        // but the count's
+        const auto at = [&](const Json& code, int richness = 50) {
+            auto r = fresh();
+            act(*r, { { "action", "setRichness" }, { "value", richness } });
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "setProgressionCode" }, { "code", code } });
+            act(*r, { { "action", "releaseHolds" } });
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } });
+            return r;
+        };
+        const auto hold = [&](Run& r, const char* field) { return act(r, { { "action", "toggleHold" }, { "field", field } }); };
+        // H(r): the held fields of the entry, in their order ("pattern,layout"), "(none)" when all five are free; a missing `held` or field names itself
+        const auto H = [&](const Run& r) -> std::string {
+            const Json e = entry(r);
+            if (!e.contains("held") || !e.at("held").is_object()) return "(no held)";
+            std::string out;
+            for (const char* f : { "pattern", "layout", "ending", "spice", "chords" }) {
+                const Json v = e.at("held").value(f, Json());
+                if (!v.is_boolean()) return std::string("(no ") + f + ")";
+                if (v == true) out += (out.empty() ? "" : ",") + std::string(f);
+            }
+            return out.empty() ? "(none)" : out;
+        };
+        const auto heldCount = [&](const Run& r) { const Json s = state(r); return s.contains("held") && s.at("held").is_object() ? s.at("held").value("count", Json()) : Json("(none)"); };
+        // K(roll, style, richness, keep): rollCode with the key, the meter's beats and the chord colour the state has now
+        const auto K = [&](const Run& r, double roll, const Json& style, double richness, const Json& keep) {
+            const Json s = state(r);
+            return rollCode(s.at("track").at("key"), beatsOf(s.at("track")), s.at("chordColor"), roll, style, richness, keep);
+        };
+        const Json layoutOne = Json::array({ nullptr, 1, nullptr, nullptr });
+        part("start", [&] {
+            auto r = started();
+            if (H(*r) != "(none)" || heldCount(*r) != false || derivedCode(*r).value("held", Json()) != false)
+                fail("the start holds " + H(*r) + ", count " + heldCount(*r).dump() + ", derived " + derivedCode(*r).dump().substr(0, 80));
+        });
+        part("setProgressionCode", [&] {
+            auto r = at({ 1 });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 1, 1, 0, 0 } } });
+            if (H(*r) != "layout") fail("1.1.0.0 on 1.0.0.0 holds " + H(*r));
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 6, 1, 0, 0 } } });
+            if (H(*r) != "pattern,layout") fail("6.1.0.0 after it holds " + H(*r));
+        });
+        part("enterProgressionCode", [&] {
+            auto r = fresh();
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "6.1" } });
+            if (H(*r) != "pattern,layout,ending,spice" || heldCount(*r) != true) fail("\"6.1\" holds " + H(*r) + ", count " + heldCount(*r).dump()); // an entered code holds the count too
+        });
+        part("rolls with a held place", [&] {
+            auto r = at({ 6 }, 100);
+            hold(*r, "pattern");
+            std::set<std::string> others;
+            for (int roll = 1; roll <= 50; ++roll) {
+                act(*r, { { "action", "rollProgression" }, { "roll", roll } });
+                const Json c = codeOf(*r);
+                if (c.at(0) != 6 || bars(*r) != built(*r)) { fail("roll " + std::to_string(roll) + " with the pattern 6 held gives " + c.dump()); break; }
+                others.insert(c.dump());
+            }
+            if (others.size() < 2) fail("with the pattern held the other places take " + std::to_string(others.size()) + " value(s) in 50 rolls");
+            auto e = at({ 6, 0, 1 }, 100);
+            hold(*e, "ending");
+            for (int roll = 1; roll <= 50; ++roll) {
+                act(*e, { { "action", "rollProgression" }, { "roll", roll } });
+                if (codeOf(*e).at(2) != 1) { fail("roll " + std::to_string(roll) + " with the ending 1 held gives " + codeOf(*e).dump()); break; }
+            }
+        });
+        part("rollCode without keep", [&] {
+            // the codes of 200 rolls as rollCode gave them before `keep` (its keys, meters, colours, styles and richness spread over the rolls)
+            std::vector<Json> styles { Json() };
+            for (const Json& s : musicTable().at("styles")) styles.push_back(s.at("id"));
+            std::string codes;
+            for (int roll = 1; roll <= 200; ++roll) {
+                const Json key = Json::object({ { "root", roll % 2 ? "A" : "C" }, { "mode", roll % 2 ? "minor" : "major" } });
+                const Json beats = roll % 3 == 0 ? 3 : 4, color = roll % 4 == 0 ? "sevenths" : "triads", style = styles[static_cast<size_t>(roll) % styles.size()];
+                const double richness = (roll % 5) / 4.0;
+                const Json code = rollCode(key, beats, color, roll, style, richness, Json());
+                if (rollCode(key, beats, color, roll, style, richness, Json::array({ nullptr, nullptr, nullptr, nullptr })) != code) fail("keep of four nulls is not keep null at roll " + std::to_string(roll));
+                codes += codeText(code) + ";";
+            }
+            if (fnv(codes) != "c2e839e312d8cff8") fail("the 200 codes without keep are not those of before: " + fnv(codes));
+        });
+        part("all four held", [&] {
+            auto r = fresh();
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "6.1" } });
+            const Json code = codeOf(*r), before = bars(*r), refusals = state(*r).at("refusals");
+            const btg::Session::Change c = act(*r, { { "action", "rollProgression" }, { "roll", 33 } });
+            const Json s = state(*r);
+            if (codeOf(*r) != code || bars(*r) != before || s.at("notice") != "ui.allHeld" || s.at("refusals") != refusals.get<int>() + 1 || flagged(c))
+                fail("rollProgression with all four held: " + codeOf(*r).dump() + ", notice " + s.at("notice").dump() + ", refusals " + s.at("refusals").dump() + ", flags " + changeOf(c).dump());
+        });
+        part("chords", [&] {
+            auto r = fresh();
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            if (H(*r) != "chords") fail("addChord holds " + H(*r));
+            const Json edited = bars(*r);
+            act(*r, { { "action", "rollProgression" }, { "roll", 33 } });
+            if (bars(*r) != edited || state(*r).at("notice") != "ui.allHeld") fail("rollProgression with the chords held: notice " + state(*r).at("notice").dump());
+            hold(*r, "chords");
+            if (H(*r) != "(none)" || bars(*r) != edited) fail("toggleHold chords (off) holds " + H(*r) + " or changes the bars");
+            act(*r, { { "action", "rollProgression" }, { "roll", 7 } });
+            if (bars(*r) == edited || bars(*r) != built(*r) || codeOf(*r) != K(*r, 7, "funk", 0.5, Json())) fail("rollProgression 7 after the chords are free: " + entry(*r).dump());
+            auto removed = fresh();
+            act(*removed, { { "action", "removeChord" }, { "index", 0 } });
+            if (H(*removed) != "chords") fail("removeChord holds " + H(*removed));
+        });
+        part("a pattern on edited bars", [&] {
+            auto r = fresh();
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 6 } } });
+            if (codeOf(*r) != Json({ 6, 0, 0, 0 }) || bars(*r) != built(*r) || H(*r) != "pattern") fail("6 on edited bars: " + entry(*r).dump());
+        });
+        part("toggleHold and releaseHolds", [&] {
+            auto r = started(); // the count free: derived().code.held says the progression's holds
+            for (const char* f : { "pattern", "layout", "ending", "spice", "chords" }) {
+                hold(*r, f);
+                if (H(*r) != f || derivedCode(*r).at("held") != true) fail(std::string("toggleHold ") + f + " holds " + H(*r));
+                // the index of the one progression, 0, is the default's
+                act(*r, { { "action", "toggleHold" }, { "field", f }, { "progression", 0 } });
+                if (H(*r) != "(none)" || derivedCode(*r).at("held") != false) fail(std::string("toggleHold ") + f + " twice holds " + H(*r));
+            }
+            hold(*r, "color");
+            if (state(*r).at("chordColorFromStyle") != false || derivedCode(*r).at("held") != true) fail("toggleHold color does not hold the colour");
+            hold(*r, "color");
+            if (state(*r).at("chordColorFromStyle") != true) fail("toggleHold color twice holds the colour");
+            const std::string before = r->session.state();
+            if (flagged(hold(*r, "nope")) || r->session.state() != before) fail("toggleHold nope is not refused");
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "6.1" } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            const Json code = codeOf(*r), held = bars(*r);
+            act(*r, { { "action", "releaseHolds" } });
+            const Json s = state(*r);
+            if (H(*r) != "(none)" || s.at("chordColorFromStyle") != true || heldCount(*r) != false || derivedCode(*r).at("held") != false || codeOf(*r) != code || bars(*r) != held || s.at("chordColor") != "sevenths")
+                fail("releaseHolds: " + H(*r) + ", from style " + s.at("chordColorFromStyle").dump() + ", colour " + s.at("chordColor").dump() + ", bars kept " + std::to_string(bars(*r) == held));
+        });
+        part("a held colour and the style", [&] {
+            auto r = fresh();
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (state(*r).at("chordColor") != "sevenths" || state(*r).at("chordColorFromStyle") != false) fail("rock takes the held colour: " + state(*r).at("chordColor").dump());
+            auto free = fresh();
+            act(*free, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (state(*free).at("chordColor") != styleChordColor(Json("rock"), Json(5), true) || state(*free).at("chordColorFromStyle") != true)
+                fail("rock does not bring its colour to a free one: " + state(*free).at("chordColor").dump());
+        });
+        part("style, richness and variant keep a held place", [&] {
+            const auto withLayout = [&] { auto r = at({ 1, 1 }); hold(*r, "layout"); return r; };
+            auto style = withLayout();
+            act(*style, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            if (codeOf(*style).at(1) != 1 || codeOf(*style) != K(*style, 5, "rock", 0.5, layoutOne) || H(*style) != "layout") fail("setStyle rock with the layout held: " + entry(*style).dump());
+            auto rich = withLayout();
+            act(*rich, { { "action", "setRichness" }, { "value", 100 } });
+            if (codeOf(*rich).at(1) != 1 || codeOf(*rich) != K(*rich, 5, "funk", 1, layoutOne) || H(*rich) != "layout") fail("setRichness 100 with the layout held: " + entry(*rich).dump());
+            auto variant = withLayout();
+            act(*variant, { { "action", "newVariant" }, { "variant", 9 } });
+            if (codeOf(*variant).at(1) != 1 || entry(*variant).at("roll") != 9 || codeOf(*variant) != K(*variant, 9, "funk", 0.5, layoutOne) || H(*variant) != "layout")
+                fail("newVariant 9 with the layout held: " + entry(*variant).dump());
+        });
+        part("there and back", [&] {
+            for (const bool held : { false, true }) {
+                auto r = fresh();
+                if (held) hold(*r, "layout");
+                const Json code = codeOf(*r);
+                for (const int v : { 0, 100, 50 }) act(*r, { { "action", "setRichness" }, { "value", v } });
+                if (codeOf(*r) != code) fail(std::string(held ? "held: " : "") + "richness 0, 100, 50 gives " + codeOf(*r).dump() + ", not " + code.dump());
+                act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+                act(*r, { { "action", "setStyle" }, { "style", "funk" }, { "from", "play" } });
+                if (codeOf(*r) != code) fail(std::string(held ? "held: " : "") + "rock and back to funk gives " + codeOf(*r).dump() + ", not " + code.dump());
+            }
+        });
+        part("a held place that does not fit", [&] {
+            // halfV on pattern 6 (Am Dm E Am) splits the last bar, Am│E: in 3/4 it has no half (on pattern 1, which ends on E, halfV changes nothing in any meter)
+            auto r = fresh();
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "6.0.2" } });
+            if (derivedCode(*r).at("progressions").at(0).at("options").at("ending").at(2).at("applies") != true) fail("halfV does not fit 6.0.2 in 4/4");
+            act(*r, { { "action", "setMeter" }, { "meter", "3/4" } });
+            const Json ending = derivedCode(*r).at("progressions").at(0).at("options").at("ending").at(2);
+            if (codeOf(*r).at(2) != 2 || ending.at("why") != "needsHalf" || btg::validateTrack(r->session.track()) != "[]")
+                fail("6.0.2 in 3/4: " + codeOf(*r).dump() + ", " + ending.dump() + ", " + btg::validateTrack(r->session.track()));
+            // the dice keeps it there and rolls the free places around it
+            auto d = at({ 6, 0, 2 }, 100);
+            hold(*d, "ending");
+            act(*d, { { "action", "setMeter" }, { "meter", "3/4" } });
+            std::set<std::string> others;
+            for (int roll = 1; roll <= 30; ++roll) {
+                act(*d, { { "action", "rollProgression" }, { "roll", roll } });
+                if (codeOf(*d).at(2) != 2 || H(*d) != "ending" || bars(*d) != built(*d)) { fail("roll " + std::to_string(roll) + " with halfV held in 3/4 gives " + entry(*d).dump()); break; }
+                others.insert(codeOf(*d).dump());
+            }
+            if (others.size() < 2) fail("with halfV held in 3/4 the free places take " + std::to_string(others.size()) + " value(s) in 30 rolls");
+        });
+        part("surprise", [&] {
+            const auto scaleDraw = [](const char* scale) {
+                const auto& names = scaleNames();
+                return (static_cast<double>(std::find(names.begin(), names.end(), scale) - names.begin()) + 0.5) / static_cast<double>(names.size());
+            };
+            const Json surprise = { { "action", "surprise" }, { "variant", 1234 }, { "style", 0 }, { "tempo", 0.5 }, { "scale", scaleDraw("minor") }, { "root", 0 } };
+            auto r = fresh();
+            act(*r, { { "action", "setRichness" }, { "value", 0 } }); // the new song's count: one
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 6 } } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } });
+            act(*r, surprise);
+            const Json s = state(*r);
+            if (H(*r) != "(none)" || s.at("chordColorFromStyle") != true || heldCount(*r) != false || entry(*r).at("roll") != 1234
+                || codeOf(*r) != K(*r, 1234, s.at("style"), 0, Json()) || bars(*r) != built(*r) || s.at("chordColor") != styleChordColor(s.at("style"), Json(1234), true))
+                fail("surprise with a new variant: " + entry(*r).dump() + ", colour " + s.at("chordColor").dump());
+            auto kept = fresh();
+            act(*kept, { { "action", "enterVariant" }, { "variant", 5 } });
+            act(*kept, { { "action", "setRoot" }, { "root", "A" }, { "from", "start" } }); // the key is set: the scale stays, so does its mode
+            act(*kept, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            act(*kept, { { "action", "enterProgressionCode" }, { "text", "6.1" } });
+            const Json code = codeOf(*kept), before = bars(*kept);
+            act(*kept, surprise);
+            if (codeOf(*kept) != code || bars(*kept) != before || H(*kept) != "pattern,layout,ending,spice" || state(*kept).at("chordColorFromStyle") != false)
+                fail("surprise with the variant set: " + entry(*kept).dump() + ", bars kept " + std::to_string(bars(*kept) == before));
+        });
+        part("key", [&] {
+            // transposeBars: every chord by the roots' distance, its quality kept, named in the new key's spelling
+            const auto chord = [](const char* root, const char* quality) { return Json::object({ { "root", root }, { "quality", quality } }); };
+            const auto bar = [&](const char* root, const char* quality) { return Json::object({ { "chord", chord(root, quality) }, { "beats", 4 } }); };
+            const auto split = [&](const char* root, const char* quality, const char* to, const char* toQuality) {
+                Json b = bar(root, quality);
+                b["change"] = Json::object({ { "at", 2 }, { "chord", chord(to, toQuality) } });
+                return b;
+            };
+            const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } }), cm = Json::object({ { "root", "C" }, { "mode", "minor" } });
+            const Json from = Json::array({ bar("A", "min"), bar("F", "maj"), bar("C", "maj"), bar("G", "maj"), split("G", "maj", "E", "dom7"), bar("E", "maj") });
+            const Json want = Json::array({ bar("C", "min"), bar("Ab", "maj"), bar("Eb", "maj"), bar("Bb", "maj"), split("Bb", "maj", "G", "dom7"), bar("G", "maj") });
+            if (transposeBars(from, am, cm) != want) fail("transposeBars A minor to C minor gives " + transposeBars(from, am, cm).dump());
+            if (transposeBars(transposeBars(from, am, cm), cm, am) != from) fail("transposeBars to C minor and back is not the bars");
+            std::set<std::string> modes;
+            for (const std::string& scale : scaleNames()) modes.insert(musicTable().at("scaleModes").at(scale).get<std::string>());
+            const Json track = Json::parse(fresh()->session.track());
+            for (const std::string& mode : modes)
+                for (const Json& root : musicTable().at("roots")) {
+                    const Json fromKey = Json::object({ { "root", "A" }, { "mode", mode } }), toKey = Json::object({ { "root", root }, { "mode", mode } });
+                    Json t = track;
+                    t["key"] = toKey;
+                    t["bars"] = transposeBars(from, fromKey, toKey);
+                    if (btg::validateTrack(t.dump()) != "[]") fail("transposed to " + toKey.dump() + ": " + btg::validateTrack(t.dump()));
+                }
+            // a new root: a code's untouched bars are built in the new key, the holds stay
+            auto coded = at({ 6, 1 });
+            hold(*coded, "pattern");
+            hold(*coded, "layout");
+            const Json code = codeOf(*coded);
+            act(*coded, { { "action", "setRoot" }, { "root", "C" }, { "from", "play" } });
+            if (codeOf(*coded) != code || bars(*coded) != built(*coded) || bars(*coded).at(0).at("chord") != chord("C", "min") || H(*coded) != "pattern,layout")
+                fail("setRoot C on 6.1: " + entry(*coded).dump() + ", first bar " + bars(*coded).at(0).dump());
+            // chords edited by hand move with it and stay held; the notice goes
+            auto edited = fresh();
+            act(*edited, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*edited, { { "action", "addChord" }, { "root", "E" }, { "quality", "maj" } });
+            act(*edited, { { "action", "rollProgression" }, { "roll", 3 } }); // refused: ui.allHeld
+            const Json before = bars(*edited);
+            act(*edited, { { "action", "setRoot" }, { "root", "C" }, { "from", "play" } });
+            if (bars(*edited) != transposeBars(before, am, cm) || H(*edited) != "chords" || !state(*edited).at("notice").is_null())
+                fail("setRoot C on edited chords: " + H(*edited) + ", notice " + state(*edited).at("notice").dump() + ", bars " + bars(*edited).dump().substr(0, 120));
+            // a progression without a code (a profile brought the bars) moves too, it is not rolled anew
+            auto profile = fresh();
+            const Json cmaj = Json::object({ { "root", "C" }, { "mode", "major" } }), dmaj = Json::object({ { "root", "D" }, { "mode", "major" } });
+            Json harmony = Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) }, { "bars", Json::array() } });
+            for (const char* root : { "C", "F", "G", "C" }) harmony["bars"].push_back(bar(root, "maj"));
+            const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "CFGC" }, { "parts", Json::object({ { "harmony", harmony } }) } });
+            act(*profile, { { "action", "profileSelect" }, { "key", "mine" } });
+            act(*profile, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "cfgc" } } });
+            act(*profile, { { "action", "profileSelect" }, { "key", "cfgc" } });
+            act(*profile, { { "action", "loadProfile" } });
+            act(*profile, { { "action", "setRoot" }, { "root", "D" }, { "from", "play" } });
+            if (bars(*profile) != transposeBars(harmony.at("bars"), cmaj, dmaj) || !codeOf(*profile).is_null() || H(*profile) != "chords")
+                fail("setRoot D on a profile's bars: " + entry(*profile).dump() + ", bars " + bars(*profile).dump().substr(0, 120));
+            // another scale of the same mode changes nothing
+            auto blues = at({ 6, 1 });
+            hold(*blues, "pattern");
+            const Json kept = entry(*blues), keptBars = bars(*blues), keptNotice = state(*blues).at("notice");
+            act(*blues, { { "action", "setScale" }, { "scale", "blues" }, { "from", "play" } });
+            if (entry(*blues) != kept || bars(*blues) != keptBars || state(*blues).at("notice") != keptNotice) fail("setScale blues from minor pentatonic: " + entry(*blues).dump());
+            // another mode: the pattern rolls from the remembered roll, its hold and the chords' go, the other holds keep their numbers; a notice says so
+            auto major = at({ 6, 1 });
+            hold(*major, "pattern");
+            hold(*major, "layout");
+            const Json refusals = state(*major).at("refusals");
+            act(*major, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            if (codeOf(*major) != K(*major, 5, "funk", 0.5, layoutOne) || bars(*major) != built(*major) || H(*major) != "layout" || state(*major).at("notice") != "ui.modeRerolled"
+                || state(*major).at("refusals") != refusals.get<int>() + 1)
+                fail("setScale major with pattern and layout held: " + entry(*major).dump() + ", notice " + state(*major).at("notice").dump());
+            act(*edited, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            if (codeOf(*edited) != K(*edited, 5, "funk", 0.5, Json()) || bars(*edited) != built(*edited) || H(*edited) != "(none)" || state(*edited).at("notice") != "ui.modeRerolled")
+                fail("setScale major on edited chords: " + entry(*edited).dump() + ", notice " + state(*edited).at("notice").dump());
+            auto plain = fresh();
+            act(*plain, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            if (codeOf(*plain) != K(*plain, 5, "funk", 0.5, Json()) || bars(*plain) != built(*plain) || H(*plain) != "(none)" || !state(*plain).at("notice").is_null())
+                fail("setScale major with nothing held: " + entry(*plain).dump() + ", notice " + state(*plain).at("notice").dump());
+        });
+        part("storage", [&] {
+            const auto save = [&](Run& r) {
+                act(r, { { "action", "profileSelect" }, { "key", "session" } });
+                act(r, { { "action", "saveProfile" }, { "name", "P" }, { "folder", nullptr }, { "parts", PART_IDS() }, { "id", "p" } });
+            };
+            const auto load = [&](Run& r, const char* id) { act(r, { { "action", "profileSelect" }, { "key", id } }); act(r, { { "action", "loadProfile" } }); };
+            auto r = at({ 1, 1 });
+            hold(*r, "layout");
+            hold(*r, "count"); // free again: the profile keeps it so
+            save(*r);
+            const Json tree = Json::parse(r->storage.files.at("profiles.json"));
+            if (tree.at("version") != 4) fail("the stored tree has version " + tree.at("version").dump());
+            act(*r, { { "action", "start" }, { "variant", 3 } });
+            load(*r, "p");
+            if (H(*r) != "layout" || codeOf(*r) != Json({ 1, 1, 0, 0 }) || heldCount(*r) != false) fail("a profile with the layout held loads " + entry(*r).dump());
+            auto played = at({ 1, 1 });
+            hold(*played, "layout");
+            act(*played, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
+            Run next(played->storage.files);
+            act(next, { { "action", "resume" }, { "playing", nullptr } });
+            if (H(next) != "layout" || codeOf(next) != Json({ 1, 1, 0, 0 })) fail("resume with the layout held gives " + entry(next).dump());
+            // a harmony part of version 3: one entry { code, roll, chosen }; its bars those of its code (3.0.0.0 in C major, triads), or C F G C
+            const Json cmaj = Json::object({ { "root", "C" }, { "mode", "major" } });
+            const auto loaded = [&](const Json& progressions, bool own) {
+                auto l = fresh();
+                Json harmony = Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) }, { "chordColor", "triads" }, { "bars", barsFor(Json({ 3, 0, 0, 0 }), cmaj, Json(4), Json("triads")) },
+                                              { "progressions", progressions } });
+                if (!own) {
+                    harmony["bars"] = Json::array();
+                    for (const char* root : { "C", "F", "G", "C" }) harmony["bars"].push_back(Json::object({ { "chord", Json::object({ { "root", root }, { "quality", "maj" } }) }, { "beats", 4 } }));
+                }
+                const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "Old" }, { "parts", Json::object({ { "harmony", harmony } }) } });
+                act(*l, { { "action", "profileSelect" }, { "key", "mine" } });
+                act(*l, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "old" } } });
+                load(*l, "old");
+                if (bars(*l) != harmony.at("bars")) fail("the part " + progressions.dump() + " does not load its bars");
+                return l;
+            };
+            const auto old = [](bool chosen) { return Json::array({ Json::object({ { "code", { 3, 0, 0, 0 } }, { "roll", 1 }, { "chosen", chosen } }) }); };
+            const std::pair<std::pair<bool, bool>, const char*> olds[] = { { { true, true }, "pattern,layout,ending,spice" }, { { false, true }, "(none)" },
+                                                                         { { true, false }, "pattern,layout,ending,spice,chords" }, { { false, false }, "chords" } };
+            for (const auto& [how, want] : olds) {
+                const auto l = loaded(old(how.first), how.second);
+                if (H(*l) != want || codeOf(*l) != Json({ 3, 0, 0, 0 })) fail(std::string("a part of version 3 with chosen ") + (how.first ? "true" : "false") + (how.second ? "" : " and bars of its own") + " loads " + H(*l) + ", not " + want);
+            }
+            const Json bad = sanitizeParts(Json::object({ { "harmony", Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) }, { "bars", barsFor(Json({ 3 }), cmaj, Json(4), Json("triads")) },
+                                                                                       { "progressions", Json::array({ Json::object({ { "code", { 3, 0, 0, 0 } }, { "roll", 1 } }) }) } }) } }));
+            if (bad.at("skipped") != 1 || bad.at("parts").at("harmony").contains("progressions")) fail("an entry without held and chosen: " + bad.dump());
+        });
+    }
+    std::printf("holds: %d checks wrong\n", holdsWrong);
+    // progression list (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md sections 2, 4, 5, 7): the session keeps one to three progressions, their bars one after
+    // the other in track.bars, each with its code, its roll and its holds. A minor (start { variant: 5 }, funk, richness 0.5), triads, 4/4. Each case runs by itself.
+    int progressionListWrong = 0;
+    {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: progression list: %s\n", what.c_str()); ++progressionListWrong; };
+        const auto part = [&](const char* name, const std::function<void()>& run) { try { run(); } catch (const std::exception& e) { fail(std::string(name) + " threw: " + e.what()); } };
+        struct Run {
+            SequenceStorage storage;
+            btg::Session session;
+            explicit Run(std::map<std::string, std::string> files = {}) : session((storage.files = std::move(files), storage)) {}
+        };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto entries = [&](const Run& r) { return state(r).at("progressions"); };
+        const auto track = [](const Run& r) { return Json::parse(r.session.track()); };
+        const auto code = [](const Run& r) { return Json::parse(r.session.derived()).at("code"); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto beatsIn = [](const char* meter) { return musicTable().at("meterGrid").at(meter).at("beats"); };
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } }), triads = "triads";
+        const char* const places[4] = { "pattern", "layout", "ending", "spice" };
+        const Json allFour = Json::object({ { "pattern", true }, { "layout", true }, { "ending", true }, { "spice", true }, { "chords", false } });
+        const Json free = Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", false } });
+        const auto names = [](const Json& bars) { std::string out; for (const Json& b : bars) out += (out.empty() ? "" : " ") + chordName(b.at("chord")).get<std::string>(); return out; };
+        const auto spanList = [](std::vector<int> lengths) {
+            Json out = Json::array();
+            int at = 0;
+            for (const int n : lengths) { out.push_back(Json::object({ { "start", at }, { "length", n } })); at += n; }
+            return out;
+        };
+        // the bars of progression i: its span of track.bars
+        const auto barsOf = [&](const Run& r, size_t i) {
+            const Json t = track(r), span = progressionSpans(t).at(i);
+            const auto from = t.at("bars").begin() + span.at("start").get<std::ptrdiff_t>();
+            return Json(from, from + span.at("length").get<std::ptrdiff_t>());
+        };
+        // a session with the codes of `text` entered (triads first)
+        const auto with = [&](const char* text) {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            act(*r, { { "action", "setChordColor" }, { "color", "triads" } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", text } });
+            return r;
+        };
+        // "1-6" with B edited by hand: its first chord removed (Dm E Am)
+        const auto withEdited = [&] { auto r = with("1-6"); act(*r, { { "action", "removeChord" }, { "index", 0 }, { "progression", 1 } }); return r; };
+        const auto importAndLoad = [&](Run& r, const Json& parts) {
+            const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "List" }, { "parts", parts } });
+            act(r, { { "action", "profileSelect" }, { "key", "mine" } });
+            act(r, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "list" } } });
+            act(r, { { "action", "profileSelect" }, { "key", "list" } });
+            act(r, { { "action", "loadProfile" } });
+        };
+        part("text and parseCode", [&] {
+            auto r = with("7.3.1.2-4.0.2.0");
+            const Json c = code(*r);
+            if (c.at("text") != "7.3.1.2-4.0.2.0" || c.at("progressions").size() != 2 || c.at("progressions").at(1).at("text") != "4.0.2.0")
+                fail("7.3.1.2-4.0.2.0 gives the text " + c.at("text").dump());
+            else if (parseCode(c.at("text").get<std::string>()) != Json::array({ Json::array({ 7, 3, 1, 2 }), Json::array({ 4, 0, 2, 0 }) })) fail("parseCode does not read the text back");
+            if (parseCode("1-6") != Json::array({ Json::array({ 1 }), Json::array({ 6 }) })) fail("parseCode(\"1-6\") is " + parseCode("1-6").dump());
+            for (const char* bad : { "1-2-3-4", "1-", "-1", "1--6", "1-*", "*", "1 -6" }) if (!parseCode(bad).is_null()) fail(std::string("parseCode(\"") + bad + "\") is " + parseCode(bad).dump());
+            const std::string full = "9999.9999.9999.9999-9999.9999.9999.9999-9999.9999.9999.9999";
+            if (full.size() != 59 || parseCode(full).size() != 3) fail("a text of 59 characters with three full groups is not read");
+            // the field takes 64 characters: 59 are read (no code of the key: refused with the notice), 65 are no valid action
+            const Json refusals = state(*r).at("refusals");
+            act(*r, { { "action", "enterProgressionCode" }, { "text", full } });
+            if (state(*r).at("notice") != "ui.codeInvalid" || state(*r).at("refusals") != refusals.get<int>() + 1) fail("59 characters: notice " + state(*r).at("notice").dump());
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-*" } });
+            if (state(*r).at("notice") != "ui.codeInvalid" || entries(*r).size() != 2) fail("\"1-*\" is not refused with the notice");
+            const std::string before = r->session.state();
+            act(*r, { { "action", "enterProgressionCode" }, { "text", std::string(65, '1') } });
+            if (r->session.state() != before) fail("65 characters are taken");
+        });
+        part("enterProgressionCode", [&] {
+            auto r = with("1-6");
+            const Json e = entries(*r), t = track(*r);
+            if (e.size() != 2 || names(t.at("bars")) != "Am Am Dm E Am Dm E Am" || t.value("progressions", Json()) != spanList({ 4, 4 }))
+                fail("\"1-6\": " + std::to_string(e.size()) + " entries, bars " + names(t.at("bars")) + ", progressions " + t.value("progressions", Json()).dump());
+            for (const Json& one : e) if (one.at("held") != allFour) fail("\"1-6\" holds " + one.at("held").dump());
+            if (state(*r).at("held").at("count") != true || code(*r).at("text") != "1.0.0.0-6.0.0.0") fail("\"1-6\": count " + state(*r).at("held").dump() + ", text " + code(*r).at("text").dump());
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1" } });
+            if (entries(*r).size() != 1 || track(*r).contains("progressions") || names(track(*r).at("bars")) != "Am Am Dm E") fail("\"1\" after \"1-6\": " + entries(*r).dump());
+        });
+        part("setProgressionCode of B", [&] {
+            auto r = with("1-6");
+            const Json before = entries(*r), a = barsOf(*r, 0);
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 6, 1, 0, 0 } }, { "progression", 1 } });
+            const Json after = entries(*r);
+            if (after.at(0) != before.at(0) || barsOf(*r, 0) != a) fail("6.1.0.0 for B changes A: " + after.at(0).dump());
+            if (after.at(1).at("code") != Json({ 6, 1, 0, 0 }) || barsOf(*r, 1) != barsFor(Json({ 6, 1 }), am, Json(4), triads) || track(*r).at("progressions") != spanList({ 4, 8 }))
+                fail("6.1.0.0 for B: " + after.at(1).dump() + ", progressions " + track(*r).at("progressions").dump());
+        });
+        part("rollProgression of B", [&] {
+            auto r = with("1-6");
+            for (const char* f : places) act(*r, { { "action", "toggleHold" }, { "field", f }, { "progression", 1 } });
+            if (entries(*r).at(1).at("held") != free || entries(*r).at(0).at("held") != allFour) fail("toggleHold of B's four places: " + entries(*r).dump());
+            const Json a = entries(*r).at(0), aBars = barsOf(*r, 0), b = entries(*r).at(1).at("code");
+            bool changed = false;
+            for (int roll = 1; roll <= 50; ++roll) {
+                act(*r, { { "action", "rollProgression" }, { "roll", roll }, { "progression", 1 } });
+                const Json e = entries(*r).at(1);
+                if (entries(*r).at(0) != a || barsOf(*r, 0) != aBars || e.at("roll") != roll || barsOf(*r, 1) != barsFor(e.at("code"), am, Json(4), triads)) { fail("roll " + std::to_string(roll) + " of B: " + entries(*r).dump()); break; }
+                changed = changed || e.at("code") != b;
+            }
+            if (!changed) fail("50 rolls of B never change it");
+        });
+        part("removeChord and addChord in B", [&] {
+            auto r = with("1-6");
+            const Json a = entries(*r).at(0), aBars = barsOf(*r, 0);
+            act(*r, { { "action", "removeChord" }, { "index", 0 }, { "progression", 1 } });
+            const Json c = code(*r);
+            if (names(barsOf(*r, 1)) != "Dm E Am" || entries(*r).at(1).at("held").at("chords") != true || c.at("text") != "1.0.0.0-*" || c.at("progressions").at(1).at("edited") != true
+                || c.at("progressions").at(1).at("text") != "*" || c.at("progressions").at(0).at("edited") != false || entries(*r).at(0) != a || barsOf(*r, 0) != aBars)
+                fail("removeChord 0 of B: B " + names(barsOf(*r, 1)) + ", " + entries(*r).at(1).dump() + ", text " + c.at("text").dump());
+            act(*r, { { "action", "addChord" }, { "root", "G" }, { "quality", "maj" }, { "progression", 1 } });
+            act(*r, { { "action", "addChord" }, { "root", "C" }, { "quality", "maj" }, { "half", true }, { "progression", 1 } });
+            if (names(barsOf(*r, 1)) != "Dm E Am G" || !barsOf(*r, 1).back().contains("change") || barsOf(*r, 0) != aBars) fail("addChord G and half C in B: B " + names(barsOf(*r, 1)) + ", A " + names(barsOf(*r, 0)));
+            while (barsOf(*r, 1).size() < 32) act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" }, { "progression", 1 } });
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" }, { "progression", 1 } });
+            if (barsOf(*r, 1).size() != 32 || state(*r).at("notice") != "ui.progressionFull") fail("the 33rd chord of B: " + std::to_string(barsOf(*r, 1).size()) + ", notice " + state(*r).at("notice").dump());
+            act(*r, { { "action", "addChord" }, { "root", "C" }, { "quality", "maj" } });
+            if (barsOf(*r, 0).size() != 5 || !state(*r).at("notice").is_null() || barsOf(*r, 1).size() != 32) fail("A does not grow while B is full: A " + names(barsOf(*r, 0)));
+        });
+        part("setChordColor", [&] {
+            auto r = withEdited();
+            const Json b = barsOf(*r, 1);
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            if (barsOf(*r, 0) != barsFor(Json({ 1 }), am, Json(4), Json("sevenths")) || barsOf(*r, 1) != colorProgression(b, Json("sevenths"), am))
+                fail("sevenths: A " + names(barsOf(*r, 0)) + ", B " + names(barsOf(*r, 1)));
+        });
+        part("setMeter", [&] {
+            auto r = withEdited();
+            Json b = barsOf(*r, 1);
+            act(*r, { { "action", "setMeter" }, { "meter", "3/4" } });
+            for (Json& bar : b) bar["beats"] = beatsIn("3/4");
+            if (barsOf(*r, 0) != barsFor(Json({ 1 }), am, beatsIn("3/4"), triads) || barsOf(*r, 1) != b) fail("3/4: A " + barsOf(*r, 0).dump().substr(0, 80) + ", B " + barsOf(*r, 1).dump().substr(0, 80));
+        });
+        part("setRoot", [&] {
+            auto r = withEdited();
+            const Json b = barsOf(*r, 1), cm = Json::object({ { "root", "C" }, { "mode", "minor" } });
+            act(*r, { { "action", "setRoot" }, { "root", "C" }, { "from", "play" } });
+            if (barsOf(*r, 0) != barsFor(Json({ 1 }), cm, Json(4), triads) || barsOf(*r, 1) != transposeBars(b, am, cm) || entries(*r).at(1).at("held").at("chords") != true)
+                fail("C: A " + names(barsOf(*r, 0)) + ", B " + names(barsOf(*r, 1)) + ", " + entries(*r).at(1).dump());
+        });
+        part("setScale major", [&] {
+            auto r = withEdited();
+            act(*r, { { "action", "setScale" }, { "scale", "major" }, { "from", "play" } });
+            const Json key = state(*r).at("track").at("key"), kept = Json::array({ nullptr, 0, 0, 0 });
+            const Json held = Json::object({ { "pattern", false }, { "layout", true }, { "ending", true }, { "spice", true }, { "chords", false } });
+            for (size_t i = 0; i < 2; ++i) {
+                const Json e = entries(*r).at(i);
+                const Json want = rollCode(key, Json(4), triads, e.at("roll").get<double>(), Json("funk"), 0.5, kept);
+                if (e.at("code") != want || barsOf(*r, i) != barsFor(want, key, Json(4), triads) || e.at("held") != held) fail("major, progression " + std::to_string(i) + ": " + e.dump() + ", not " + want.dump());
+            }
+            if (state(*r).at("notice") != "ui.modeRerolled") fail("major: notice " + state(*r).at("notice").dump());
+        });
+        part("position", [&] {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            Json bars = barsFor(Json({ 1 }), am, Json(4), triads);
+            for (const Json& b : barsFor(Json({ 6 }), am, Json(4), triads)) bars.push_back(b);
+            const auto entryOf = [&](const Json& c) { return Json::object({ { "code", c }, { "roll", 5 }, { "held", free } }); };
+            const Json harmony = Json::object({ { "key", am }, { "meter", Json::array({ 4, 4 }) }, { "chordColor", "triads" }, { "bars", bars }, { "lengths", { 4, 4 } },
+                                                { "progressions", Json::array({ entryOf(Json({ 1, 0, 0, 0 })), entryOf(Json({ 6, 0, 0, 0 })) }) } });
+            const Json form = Json::object({ { "form", Json::object({ { "sections", Json::array({ Json::object({ { "type", "verse" }, { "bars", 8 } }),
+                                                                                                 Json::object({ { "type", "chorus" }, { "bars", 8 }, { "progression", 1 } }) }) } }) } });
+            importAndLoad(*r, Json::object({ { "harmony", harmony }, { "form", form } }));
+            if (track(*r).at("bars") != bars || entries(*r).size() != 2) { fail("the profile with two progressions does not load: " + entries(*r).dump()); return; }
+            for (int bar = 0; bar < 16; ++bar) {
+                const Json p = Json::parse(r->session.position(bar * 4 + 1));
+                const std::string at = "bar " + std::to_string(bar) + ": ";
+                const int playing = bar >= 8 ? 1 : 0;
+                if (p.contains("progression") || p.at("progressions").size() != 2 || p.at("playing") != playing || p.at("index") != bar % 4) { fail(at + "playing " + p.at("playing").dump() + ", index " + p.at("index").dump()); continue; }
+                if (p.at("progressions").at(playing).at(bar % 4).at("role") != "now") fail(at + "the bar that sounds is not now: " + p.at("progressions").dump());
+                if (bar == 7 && (p.at("upcoming") != 1 || p.at("progressions").at(1).at(0).at("role") != "next")) fail(at + "upcoming " + p.at("upcoming").dump() + ", " + p.at("progressions").at(1).dump());
+                if (bar < 7 && !p.at("upcoming").is_null()) fail(at + "upcoming " + p.at("upcoming").dump());
+            }
+            act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+            for (int bar = 0; bar < 16; ++bar) if (Json::parse(r->session.position(bar * 4 + 1)).at("playing") != 0) fail("without a form bar " + std::to_string(bar) + " plays another progression than A");
+        });
+        part("one progression", [&] {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            act(*r, { { "action", "setRichness" }, { "value", 0 } }); // the dice gives one progression, nothing held
+            const Json c = code(*r), e = entries(*r).at(0), t = track(*r), s = state(*r);
+            const Json one = Json::object({ { "text", codeText(e.at("code")) }, { "edited", false }, { "options", codeOptions(e.at("code"), t.at("key"), Json(4), s.at("chordColor")) }, { "sounds", true } });
+            if (c.at("text") != codeText(e.at("code")) || c.at("held") != false || c.at("progressions") != Json::array({ one })) fail("derived().code of one progression: " + c.dump().substr(0, 200));
+            for (const double beats : { 0.0, 13.0, 50.0 }) {
+                const Json p = Json::parse(r->session.position(beats));
+                const Json roles = progressionRoles(t, p.at("bar"));
+                bool same = p.at("progressions").size() == 1 && p.at("progressions").at(0).size() == t.at("bars").size();
+                for (size_t i = 0; same && i < roles.size(); ++i) same = p.at("progressions").at(0).at(i).at("role") == roles.at(i);
+                if (!same || p.at("playing") != 0 || !p.at("upcoming").is_null() || p.at("index") != ChordIndex(t.at("bars"), t.at("form"), Json())(p.at("bar").get<double>()))
+                    fail("position(" + std::to_string(beats) + ") of one progression: playing " + p.at("playing").dump() + ", index " + p.at("index").dump());
+            }
+        });
+        part("storage", [&] {
+            auto r = withEdited();
+            const Json saved = entries(*r), t = track(*r);
+            const Json captured = captureParts(state(*r), Json::array({ "harmony" })).at("harmony");
+            if (captured.value("lengths", Json()) != Json({ 4, 3 })) fail("the harmony part has the lengths " + captured.value("lengths", Json()).dump());
+            act(*r, { { "action", "profileSelect" }, { "key", "session" } });
+            act(*r, { { "action", "saveProfile" }, { "name", "P" }, { "folder", nullptr }, { "parts", PART_IDS() }, { "id", "p" } });
+            act(*r, { { "action", "start" }, { "variant", 3 } });
+            act(*r, { { "action", "profileSelect" }, { "key", "p" } });
+            act(*r, { { "action", "loadProfile" } });
+            if (entries(*r) != saved || track(*r).at("bars") != t.at("bars") || track(*r).value("progressions", Json()) != spanList({ 4, 3 }) || state(*r).at("held").at("count") != true)
+                fail("a profile with two progressions loads " + entries(*r).dump() + ", progressions " + track(*r).value("progressions", Json()).dump());
+            auto played = withEdited();
+            act(*played, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
+            Run next(played->storage.files);
+            act(next, { { "action", "resume" }, { "playing", nullptr } });
+            if (entries(next) != entries(*played) || track(next).at("bars") != track(*played).at("bars") || track(next).value("progressions", Json()) != spanList({ 4, 3 }))
+                fail("resume with two progressions gives " + entries(next).dump() + ", progressions " + track(next).value("progressions", Json()).dump());
+            // a part that is not right: four progressions, lengths that do not fit the bars, a progression above 32 bars; and entries that are not one per length
+            const auto harmony = [&](int times, const Json& lengths, size_t count) {
+                Json bars = Json::array();
+                for (int k = 0; k < times; ++k) for (const Json& b : barsFor(Json({ 1 }), am, Json(4), triads)) bars.push_back(b);
+                Json list = Json::array();
+                for (size_t k = 0; k < count; ++k) list.push_back(Json::object({ { "code", { 1, 0, 0, 0 } }, { "roll", 5 }, { "held", free } }));
+                return sanitizeParts(Json::object({ { "harmony", Json::object({ { "key", am }, { "meter", Json::array({ 4, 4 }) }, { "bars", bars }, { "lengths", lengths }, { "progressions", list } }) } }));
+            };
+            const Json good = harmony(2, Json({ 4, 4 }), 2);
+            if (good.at("skipped") != 0 || good.at("parts").at("harmony").at("lengths") != Json({ 4, 4 }) || good.at("parts").at("harmony").at("progressions").size() != 2) fail("a part with two progressions: " + good.dump().substr(0, 200));
+            for (const auto& [bad, what] : { std::pair { harmony(4, Json({ 4, 4, 4, 4 }), 4), "four progressions" }, std::pair { harmony(2, Json({ 4, 3 }), 2), "lengths that do not fit the bars" },
+                                             std::pair { harmony(10, Json({ 33, 7 }), 2), "a progression of 33 bars" } })
+                if (bad.at("skipped") != 1 || bad.at("parts").contains("harmony")) fail(std::string(what) + " gives " + bad.dump().substr(0, 200));
+            const Json mismatch = harmony(2, Json({ 4, 4 }), 1);
+            if (mismatch.at("skipped") != 1 || mismatch.at("parts").at("harmony").contains("progressions")) fail("one entry for two lengths gives " + mismatch.dump().substr(0, 200));
+            // without `lengths` the part is one progression: 32 bars load, 33 do not (a second progression could not join it)
+            for (const int n : { 32, 33 }) {
+                const Json one = sanitizeParts(Json::object({ { "harmony", Json::object({ { "key", am }, { "meter", Json::array({ 4, 4 }) },
+                    { "bars", Json(std::vector<Json>(static_cast<size_t>(n), barsFor(Json({ 1 }), am, Json(4), triads).at(0))) } }) } }));
+                const bool loads = one.at("skipped") == 0 && one.at("parts").contains("harmony"), dropped = one.at("skipped") == 1 && !one.at("parts").contains("harmony");
+                if (n == 32 ? !loads : !dropped) fail("one progression of " + std::to_string(n) + " bars without lengths gives " + one.dump().substr(0, 200));
+            }
+        });
+        part("an entry without a code holds only its chords", [&] {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            Json bars = Json::array();
+            for (const char* root : { "C", "F", "G", "C" }) bars.push_back(Json::object({ { "chord", Json::object({ { "root", root }, { "quality", "maj" } }) }, { "beats", 4 } }));
+            importAndLoad(*r, Json::object({ { "harmony", Json::object({ { "key", Json::object({ { "root", "C" }, { "mode", "major" } }) }, { "meter", Json::array({ 4, 4 }) }, { "bars", bars } }) } }));
+            if (!entries(*r).at(0).at("code").is_null()) { fail("the profile without a code has one: " + entries(*r).dump()); return; }
+            const std::string before = r->session.state();
+            for (const char* f : places) if (act(*r, { { "action", "toggleHold" }, { "field", f } }).restart || r->session.state() != before) fail(std::string("toggleHold ") + f + " on an entry without a code is taken");
+            act(*r, { { "action", "toggleHold" }, { "field", "chords" } });
+            if (entries(*r).at(0).at("held") != free) fail("toggleHold chords on an entry without a code: " + entries(*r).dump());
+            if (act(*r, { { "action", "toggleHold" }, { "field", "chords" }, { "progression", 1 } }).restart || entries(*r).at(0).at("held") != free) fail("toggleHold of a progression that is not there is taken");
+        });
+        part("place holds of an entry without a code are not read", [&] {
+            // as stored (held) and of version 3 (chosen): the four places held on an entry without a code load free
+            Json bars = Json::array();
+            for (const char* root : { "C", "F", "G", "C" }) bars.push_back(Json::object({ { "chord", Json::object({ { "root", root }, { "quality", "maj" } }) }, { "beats", 4 } }));
+            const Json cmaj = Json::object({ { "root", "C" }, { "mode", "major" } });
+            const Json four = Json::object({ { "pattern", true }, { "layout", true }, { "ending", true }, { "spice", true }, { "chords", false } });
+            const Json stored = Json::object({ { "code", nullptr }, { "roll", 5 }, { "held", four } }), old = Json::object({ { "code", nullptr }, { "roll", 5 }, { "chosen", true } });
+            for (const auto& [entry, chords] : { std::pair { stored, false }, std::pair { old, true } }) {
+                auto r = std::make_unique<Run>();
+                act(*r, { { "action", "start" }, { "variant", 5 } });
+                importAndLoad(*r, Json::object({ { "harmony", Json::object({ { "key", cmaj }, { "meter", Json::array({ 4, 4 }) }, { "bars", bars }, { "progressions", Json::array({ entry }) } }) } }));
+                Json want = free;
+                want["chords"] = chords;
+                if (entries(*r).at(0).at("held") != want) { fail(entry.dump() + " loads " + entries(*r).dump()); continue; }
+                if (!chords && code(*r).at("held") != false) fail(entry.dump() + ": derived().code.held is true with nothing held");
+                act(*r, { { "action", "setProgressionCode" }, { "code", { 3 } } });
+                Json pattern = free;
+                pattern["pattern"] = true;
+                if (entries(*r).at(0).at("held") != pattern) fail(entry.dump() + ", then setProgressionCode 3 holds " + entries(*r).at(0).at("held").dump());
+            }
+        });
+        // the song has one chord colour: a dice never changes it while the chords of a progression are held; when none are, a free colour that lags behind the
+        // style catches up at the next roll and every progression takes it (fix round 1 of task 5)
+        const Json five = Json(styleChordColor(Json("funk"), Json(5), true));
+        int other = 0; // a variant whose colour of funk is not that of variant 5
+        for (int v = 6; v < 400 && other == 0; ++v) if (Json(styleChordColor(Json("funk"), Json(v), true)) != five) other = v;
+        const auto freePlaces = [&](Run& r, int progression) { for (const char* f : places) act(r, { { "action", "toggleHold" }, { "field", f }, { "progression", progression } }); };
+        const auto rolled = [&](const Run& r, size_t i, const Json& color) { // the entry's code as rollCode gives it from its roll in funk at 0.5, nothing held, and its bars
+            const Json e = entries(r).at(i), code = rollCode(am, Json(4), color, e.at("roll").get<double>(), Json("funk"), 0.5, Json());
+            return e.at("code") == code && barsOf(r, i) == barsFor(code, am, Json(4), color);
+        };
+        part("a new variant leaves held chords and the colour", [&] {
+            if (other == 0) { fail("no variant below 400 gives funk another colour than variant 5"); return; }
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-6" } });
+            act(*r, { { "action", "removeChord" }, { "index", 0 }, { "progression", 1 } });
+            freePlaces(*r, 0);
+            const Json color = state(*r).at("chordColor"), b = barsOf(*r, 1);
+            if (color != five || state(*r).at("chordColorFromStyle") != true) { fail("the colour before the variant is " + color.dump()); return; }
+            act(*r, { { "action", "newVariant" }, { "variant", other } });
+            if (state(*r).at("chordColor") != color || barsOf(*r, 1) != b || !rolled(*r, 0, color) || code(*r).at("progressions").at(1).at("text") != "*")
+                fail("newVariant " + std::to_string(other) + " with B's chords held: colour " + state(*r).at("chordColor").dump() + ", B kept " + std::to_string(barsOf(*r, 1) == b) + ", " + entries(*r).dump().substr(0, 160));
+        });
+        part("a held A and the colour, then the colour catches up", [&] {
+            if (other == 0) return;
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-6" } });
+            act(*r, { { "action", "removeChord" }, { "index", 0 } });
+            freePlaces(*r, 1);
+            const Json color = state(*r).at("chordColor"), a = barsOf(*r, 0);
+            act(*r, { { "action", "newVariant" }, { "variant", other } });
+            act(*r, { { "action", "rollProgression" }, { "roll", 7 }, { "progression", 1 } });
+            if (state(*r).at("chordColor") != color || barsOf(*r, 0) != a || !rolled(*r, 1, color))
+                fail("rollProgression of B with A's chords held: colour " + state(*r).at("chordColor").dump() + ", A kept " + std::to_string(barsOf(*r, 0) == a) + ", " + entries(*r).dump().substr(0, 160));
+            act(*r, { { "action", "releaseHolds" } });
+            act(*r, { { "action", "rollProgression" }, { "roll", 9 }, { "progression", 1 } });
+            const Json now = Json(styleChordColor(Json("funk"), Json(other), true));
+            if (state(*r).at("chordColor") != now || barsOf(*r, 0) != colorProgression(a, now, am) || !rolled(*r, 1, now))
+                fail("the roll after releaseHolds: colour " + state(*r).at("chordColor").dump() + ", not " + now.dump() + ", A recoloured " + std::to_string(barsOf(*r, 0) == colorProgression(a, now, am)));
+        });
+    }
+    std::printf("progression list: %d checks wrong\n", progressionListWrong);
+    // part progressions (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md section 3, Setzungen 3, 12, 20): a chorus plays B, a bridge C, every other part A; a part
+    // that is not locked follows the rule when the form is rolled and when the count changes, a locked one keeps its progression while there is one; 0 is no field.
+    // Start { variant: 5 }, the template pop rolled again until its form has a bridge. Each case runs by itself.
+    int partProgressionsWrong = 0;
+    {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: part progressions: %s\n", what.c_str()); ++partProgressionsWrong; };
+        const auto part = [&](const char* name, const std::function<void()>& run) { try { run(); } catch (const std::exception& e) { fail(std::string(name) + " threw: " + e.what()); } };
+        struct Run {
+            SequenceStorage storage;
+            btg::Session session;
+            explicit Run(std::map<std::string, std::string> files = {}) : session((storage.files = std::move(files), storage)) {}
+        };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto track = [](const Run& r) { return Json::parse(r.session.track()); };
+        const auto derived = [](const Run& r) { return Json::parse(r.session.derived()); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto sections = [&](const Run& r) { return track(r).at("form").at("sections"); };
+        const auto sounds = [&](const Run& r) { const Json d = derived(r); Json out = Json::array(); for (const Json& p : d.at("code").at("progressions")) out.push_back(p.at("sounds")); return out; };
+        const auto has = [](const Json& secs, const char* type) { return std::any_of(secs.begin(), secs.end(), [&](const Json& p) { return p.at("type") == type; }); };
+        const auto indexOf = [](const Json& secs, const char* type) { for (size_t i = 0; i < secs.size(); ++i) if (secs[i].at("type") == type) return static_cast<int>(i); return -1; };
+        const auto ruleOf = [](const Json& type, size_t count) { const int p = type == "chorus" ? 1 : type == "bridge" ? 2 : 0; return p < static_cast<int>(count) ? p : 0; };
+        // what is wrong with the parts that are not locked under the rule with `count` progressions, and with derived().form.blocks (every part's index); "" when nothing
+        const auto ruleWrong = [&](const Run& r, size_t count) -> std::string {
+            const Json secs = sections(r), blocks = derived(r).at("form").at("blocks");
+            for (size_t i = 0; i < secs.size(); ++i) {
+                const Json& p = secs[i];
+                const int own = p.contains("progression") ? p.at("progression").get<int>() : 0;
+                if (p.contains("progression") && p.at("progression") == 0) return "part " + std::to_string(i) + " carries progression 0";
+                if (blocks.at(i).at("progression") != (own < static_cast<int>(count) ? own : 0)) return "block " + std::to_string(i) + " shows " + blocks.at(i).at("progression").dump() + " for " + p.dump();
+                if (p.value("locked", false) != true && own != ruleOf(p.at("type"), count)) return "part " + std::to_string(i) + " is " + p.dump() + " with " + std::to_string(count) + " progressions";
+            }
+            return "";
+        };
+        // pop rolled again until the form has a chorus and a bridge, then the codes of `text` entered (the empty text: none entered, one progression)
+        const auto bridged = [&](const char* text) {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            act(*r, { { "action", "setFormTemplate" }, { "template", "pop" } });
+            for (int k = 0; k < 60 && !(has(sections(*r), "bridge") && has(sections(*r), "chorus")); ++k) act(*r, { { "action", "rerollForm" } });
+            if (!has(sections(*r), "bridge") || !has(sections(*r), "chorus")) throw std::runtime_error("60 rolls of pop give no form with a chorus and a bridge");
+            if (*text) act(*r, { { "action", "enterProgressionCode" }, { "text", text } });
+            return r;
+        };
+        const auto select = [&](Run& r, int index) { act(r, { { "action", "selectPart" }, { "index", index } }); };
+        const auto importAndLoad = [&](Run& r, const Json& parts) {
+            const Json file = Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "Parts" }, { "parts", parts } });
+            act(r, { { "action", "profileSelect" }, { "key", "mine" } });
+            act(r, { { "action", "importProfile" }, { "from", "text" }, { "text", file.dump() }, { "ids", { "parts" } } });
+            act(r, { { "action", "profileSelect" }, { "key", "parts" } });
+            act(r, { { "action", "loadProfile" } });
+        };
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } });
+        const auto twoProgressions = [&] { // a harmony part with "1-6" in A minor, triads
+            Json bars = barsFor(Json({ 1 }), am, Json(4), Json("triads"));
+            for (const Json& b : barsFor(Json({ 6 }), am, Json(4), Json("triads"))) bars.push_back(b);
+            const Json free = Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", false } });
+            return Json::object({ { "key", am }, { "meter", Json::array({ 4, 4 }) }, { "chordColor", "triads" }, { "bars", bars }, { "lengths", { 4, 4 } },
+                                  { "progressions", Json::array({ Json::object({ { "code", { 1, 0, 0, 0 } }, { "roll", 5 }, { "held", free } }), Json::object({ { "code", { 6, 0, 0, 0 } }, { "roll", 5 }, { "held", free } }) }) } });
+        };
+        part("three progressions", [&] {
+            auto r = bridged("1-6-16");
+            if (state(*r).at("progressions").size() != 3) { fail("\"1-6-16\" gives " + state(*r).at("progressions").dump()); return; }
+            if (const std::string wrong = ruleWrong(*r, 3); !wrong.empty()) fail("three progressions: " + wrong);
+            for (const Json& p : sections(*r)) if (p.value("locked", false) == true) fail("a part of the rolled form is locked: " + p.dump());
+            if (sounds(*r) != Json::array({ true, true, true })) fail("three progressions sound " + sounds(*r).dump());
+            act(*r, { { "action", "rerollForm" } });
+            if (const std::string wrong = ruleWrong(*r, 3); !wrong.empty()) fail("three progressions, the form rolled again: " + wrong);
+        });
+        part("two progressions and progressionCap", [&] {
+            auto r = bridged("1-6");
+            const Json secs = sections(*r);
+            if (const std::string wrong = ruleWrong(*r, 2); !wrong.empty()) fail("two progressions: " + wrong);
+            if (secs.at(indexOf(secs, "bridge")).contains("progression") || sounds(*r) != Json::array({ true, true })) fail("two progressions: the bridge " + secs.at(indexOf(secs, "bridge")).dump() + ", sounds " + sounds(*r).dump());
+            const auto formOf = [](std::vector<const char*> types) { Json s = Json::array(); for (const char* t : types) s.push_back(Json::object({ { "type", t }, { "bars", 8 } })); return Json::object({ { "sections", s } }); };
+            if (progressionCap(track(*r).at("form")) != 3) fail("progressionCap of a form with chorus and bridge is " + std::to_string(progressionCap(track(*r).at("form"))));
+            for (const auto& [form, want] : { std::pair { formOf({ "verse", "chorus", "verse", "chorus" }), 2 }, std::pair { formOf({ "intro", "verse", "outro" }), 1 }, std::pair { formOf({ "verse", "bridge", "verse" }), 1 },
+                                              std::pair { formOf({ "chorus", "bridge" }), 3 }, std::pair { Json(), 1 } })
+                if (progressionCap(form) != want) fail("progressionCap of " + form.dump() + " is " + std::to_string(progressionCap(form)) + ", not " + std::to_string(want));
+        });
+        part("three to one and back to two", [&] {
+            auto r = bridged("1-6-16");
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1" } });
+            for (const Json& p : sections(*r)) if (p.contains("progression")) fail("one progression: a part carries " + p.dump());
+            if (track(*r).contains("progressions") || sounds(*r) != Json::array({ true })) fail("one progression: track.progressions " + track(*r).value("progressions", Json()).dump() + ", sounds " + sounds(*r).dump());
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-6" } });
+            if (const std::string wrong = ruleWrong(*r, 2); !wrong.empty()) fail("back to two: " + wrong);
+        });
+        part("a verse given B by hand", [&] {
+            auto r = bridged("1-6-16");
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 1 } });
+            const Json p = sections(*r).at(verse);
+            if (p.value("progression", Json()) != 1 || p.value("locked", false) != true || derived(*r).at("form").at("blocks").at(verse).at("progression") != 1) { fail("editPart progression 1 on a verse: " + p.dump()); return; }
+            act(*r, { { "action", "rerollForm" } });
+            const auto holds = [](const Json& list, const Json& one) { return std::any_of(list.begin(), list.end(), [&](const Json& s) { return json::parse(s.dump()) == json::parse(one.dump()); }); }; // in any order of the keys
+            const Json secs = sections(*r);
+            if (!holds(secs, p)) fail("the locked verse with B is gone after rerollForm: " + secs.dump().substr(0, 300));
+            if (const std::string wrong = ruleWrong(*r, 3); !wrong.empty()) fail("rerollForm with the verse locked: " + wrong);
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1" } });
+            Json after = p;
+            after.erase("progression");
+            if (!holds(sections(*r), after)) fail("after \"1\" the locked verse is not there without its field: " + sections(*r).dump().substr(0, 300));
+        });
+        part("editPart progression: an index without a progression, null, 0", [&] {
+            auto r = bridged("1-6");
+            const Json secs = sections(*r);
+            const int verse = indexOf(secs, "verse"), chorus = indexOf(secs, "chorus");
+            select(*r, verse);
+            const std::string before = r->session.state();
+            for (const Json& v : { Json(2), Json(-1), Json(0.5), Json("1"), Json(true) })
+                if (act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", v } }).restart || r->session.state() != before) fail("editPart progression " + v.dump() + " with two progressions is taken");
+            select(*r, chorus);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 0 } });
+            if (sections(*r).at(chorus).contains("progression") || sections(*r).at(chorus).value("locked", false) != true || derived(*r).at("form").at("blocks").at(chorus).at("progression") != 0)
+                fail("editPart progression 0 on a chorus: " + sections(*r).at(chorus).dump());
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", nullptr } });
+            if (sections(*r).at(chorus).value("progression", Json()) != 1) fail("editPart progression null on a chorus: " + sections(*r).at(chorus).dump());
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 1 } });
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", nullptr } });
+            if (sections(*r).at(verse).contains("progression")) fail("editPart progression null on a verse: " + sections(*r).at(verse).dump());
+        });
+        part("copyPart and the type", [&] {
+            auto r = bridged("1-6-16");
+            const int chorus = indexOf(sections(*r), "chorus");
+            select(*r, chorus);
+            act(*r, { { "action", "copyPart" } });
+            if (sections(*r).at(chorus + 1).value("progression", Json()) != 1) fail("copyPart of a chorus: " + sections(*r).at(chorus + 1).dump());
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 2 } });
+            act(*r, { { "action", "editPart" }, { "field", "type" }, { "value", "chorus" } });
+            if (sections(*r).at(verse).at("type") != "chorus" || sections(*r).at(verse).value("progression", Json()) != 2) fail("a verse with C made a chorus: " + sections(*r).at(verse).dump());
+            const int other = indexOf(sections(*r), "verse");
+            select(*r, other);
+            act(*r, { { "action", "editPart" }, { "field", "type" }, { "value", "chorus" } });
+            if (sections(*r).at(other).contains("progression")) fail("a verse with A made a chorus: " + sections(*r).at(other).dump());
+        });
+        part("without a form", [&] {
+            auto r = bridged("1-6-16");
+            act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+            if (sounds(*r) != Json::array({ true, false, false }) || state(*r).at("progressions").size() != 3) fail("without a form: sounds " + sounds(*r).dump() + ", " + std::to_string(state(*r).at("progressions").size()) + " entries");
+            act(*r, { { "action", "setFormTemplate" }, { "template", "pop" } });
+            if (const std::string wrong = ruleWrong(*r, 3); !wrong.empty()) fail("the form back: " + wrong);
+            if (!has(sections(*r), "chorus")) fail("pop has no chorus: " + sections(*r).dump().substr(0, 200));
+        });
+        part("only the form rolled", [&] {
+            auto r = bridged("1-6-16");
+            const auto kept = [&] { const Json s = state(*r), t = track(*r); return Json::array({ s.at("progressions"), s.at("held"), t.at("bars"), t.at("progressions"), derived(*r).at("code").at("text") }); };
+            const Json before = kept();
+            for (const Json& a : { Json::object({ { "action", "rerollForm" } }), Json::object({ { "action", "setFormTemplate" }, { "template", "rock" } }),
+                                   Json::object({ { "action", "setFormTarget" }, { "bars", 64 } }), Json::object({ { "action", "releaseStructure" } }) }) {
+                act(*r, a);
+                if (kept() != before) fail(a.dump() + " changes the progressions: " + kept().dump().substr(0, 300));
+                if (const std::string wrong = ruleWrong(*r, 3); !wrong.empty()) fail(a.dump() + ": " + wrong);
+            }
+        });
+        part("a profile with the harmony of two progressions", [&] {
+            auto r = bridged("");
+            act(*r, { { "action", "setRichness" }, { "value", 0 } }); // the dice gives one progression
+            if (state(*r).at("progressions").size() != 1) { fail("pop rolled again has " + state(*r).at("progressions").dump()); return; }
+            importAndLoad(*r, Json::object({ { "harmony", twoProgressions() } }));
+            if (state(*r).at("progressions").size() != 2) { fail("the harmony of two progressions does not load: " + state(*r).at("progressions").dump()); return; }
+            if (const std::string wrong = ruleWrong(*r, 2); !wrong.empty()) fail("the harmony of two progressions loaded: " + wrong);
+            if (sections(*r).at(indexOf(sections(*r), "chorus")).value("progression", Json()) != 1) fail("after the harmony of two progressions the chorus is " + sections(*r).dump().substr(0, 200));
+        });
+        part("a profile with the form and the harmony", [&] {
+            // as stored, also where the rule would say otherwise; only an index without a progression goes
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            const Json form = Json::object({ { "form", Json::object({ { "sections", Json::array({ Json::object({ { "type", "verse" }, { "bars", 8 }, { "progression", 1 } }),
+                                                                                                 Json::object({ { "type", "chorus" }, { "bars", 8 } }), Json::object({ { "type", "chorus" }, { "bars", 8 }, { "progression", 2 } }) }) } }) } });
+            importAndLoad(*r, Json::object({ { "harmony", twoProgressions() }, { "form", form } }));
+            const Json secs = sections(*r);
+            if (secs.size() != 3 || secs.at(0).value("progression", Json()) != 1 || secs.at(1).contains("progression") || secs.at(2).contains("progression"))
+                fail("form and harmony loaded: " + secs.dump());
+            // the form alone onto one progression: the rule
+            auto one = std::make_unique<Run>();
+            act(*one, { { "action", "start" }, { "variant", 5 } });
+            act(*one, { { "action", "setRichness" }, { "value", 0 } }); // the dice gives one progression
+            importAndLoad(*one, Json::object({ { "form", form } }));
+            for (const Json& p : sections(*one)) if (p.contains("progression")) fail("the form alone onto one progression: " + p.dump());
+        });
+        part("surprise rolls the count and applies the rule", [&] {
+            auto r = bridged("1-6-16");
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 2 } });
+            act(*r, { { "action", "surprise" }, { "variant", 77 }, { "style", 0.1 }, { "tempo", 0.5 }, { "scale", 0.5 }, { "root", 0.5 } });
+            const size_t n = state(*r).at("progressions").size();
+            if (state(*r).at("held").at("count") != false || n == 3) { fail("surprise leaves " + state(*r).at("progressions").dump() + ", held " + state(*r).at("held").dump()); return; }
+            if (!track(*r).contains("form")) { fail("surprise ends without a form"); return; }
+            if (const std::string wrong = ruleWrong(*r, n); !wrong.empty()) fail("after surprise: " + wrong);
+        });
+        part("a stored progression of 1e300", [&] {
+            auto r = std::make_unique<Run>();
+            act(*r, { { "action", "start" }, { "variant", 5 } });
+            const Json form = Json::object({ { "form", Json::object({ { "sections", Json::array({ Json::object({ { "type", "verse" }, { "bars", 8 }, { "progression", 1e300 } }),
+                                                                                                 Json::object({ { "type", "chorus" }, { "bars", 8 } }) }) } }) } });
+            importAndLoad(*r, Json::object({ { "harmony", twoProgressions() }, { "form", form } }));
+            const Json secs = sections(*r);
+            if (secs.size() != 2 || state(*r).at("progressions").size() != 2) { fail("the profile with a progression of 1e300 does not load: " + secs.dump()); return; }
+            if (secs.at(0).contains("progression") || derived(*r).at("form").at("blocks").at(0).at("progression") != 0) fail("a part with the progression 1e300 loads as " + secs.at(0).dump());
+        });
+        part("a profile without the harmony and the form leaves the parts", [&] {
+            auto r = bridged("1-6");
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 1 } });
+            act(*r, { { "action", "toggleLock" } });
+            if (sections(*r).at(verse).value("progression", Json()) != 1 || sections(*r).at(verse).value("locked", false) != false) { fail("the verse given B and let go: " + sections(*r).at(verse).dump()); return; }
+            act(*r, { { "action", "profileSelect" }, { "key", "session" } });
+            act(*r, { { "action", "saveProfile" }, { "name", "T" }, { "folder", nullptr }, { "parts", { "tempo" } }, { "id", "t" } });
+            act(*r, { { "action", "profileSelect" }, { "key", "t" } });
+            act(*r, { { "action", "loadProfile" } });
+            if (sections(*r).at(verse).value("progression", Json()) != 1) fail("a profile of the tempo alone resets the verse: " + sections(*r).at(verse).dump());
+        });
+        part("the count it has only holds the count", [&] {
+            auto r = bridged("1-6");
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 1 } });
+            act(*r, { { "action", "toggleLock" } }); // let go again, it still plays B
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } });
+            if (sections(*r).at(verse).value("progression", Json()) != 1 || state(*r).at("held").at("count") != false) { fail("the verse given B and let go: " + sections(*r).at(verse).dump()); return; }
+            act(*r, { { "action", "setProgressionCount" }, { "count", 2 } });
+            if (sections(*r).at(verse).value("progression", Json()) != 1 || state(*r).at("held").at("count") != true)
+                fail("setProgressionCount 2 with two: the verse " + sections(*r).at(verse).dump() + ", held " + state(*r).at("held").dump());
+        });
+        part("resume with the form and the harmony keeps the parts", [&] {
+            auto r = bridged("1-6");
+            const int verse = indexOf(sections(*r), "verse");
+            select(*r, verse);
+            act(*r, { { "action", "editPart" }, { "field", "progression" }, { "value", 1 } });
+            act(*r, { { "action", "toggleLock" } }); // the rule would give it A
+            act(*r, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 0 } });
+            Run next(r->storage.files);
+            act(next, { { "action", "resume" }, { "playing", nullptr } });
+            // in any order of the keys
+            if (!track(next).contains("form") || json::parse(sections(next).dump()) != json::parse(sections(*r).dump()))
+                fail("resume gives the parts " + (track(next).contains("form") ? sections(next).dump().substr(0, 300) : "(no form)"));
+        });
+        part("one progression: no rolled form carries the field", [&] {
+            for (const int variant : { 1, 5, 42, 300 }) {
+                auto r = std::make_unique<Run>();
+                act(*r, { { "action", "start" }, { "variant", variant } });
+                act(*r, { { "action", "setRichness" }, { "value", 0 } }); // the dice gives one progression; rolling the form leaves the count
+                for (const Json& id : musicTable().at("form").at("templateIds")) {
+                    act(*r, { { "action", "setFormTemplate" }, { "template", id } });
+                    for (int k = 0; k < 3; ++k) {
+                        for (const Json& p : sections(*r)) if (p.contains("progression")) fail("variant " + std::to_string(variant) + ", " + id.get<std::string>() + ": " + p.dump());
+                        act(*r, { { "action", "rerollForm" } });
+                    }
+                }
+            }
+        });
+    }
+    std::printf("part progressions: %d checks wrong\n", partProgressionsWrong);
+    // progression count (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md section 2, "Die Anzahl, wenn sie frei ist", "Eine weitere Folge würfeln"; Setzungen 2,
+    // 4 to 7, 21): where the count is free the dice draws it from blocks.count at the knob simple to rich, never more than the form plays and never removing a progression
+    // with something held; B is rolled to fit A; setProgressionCount sets and holds the count. Start { variant: 5 }: funk, A minor. Each case runs by itself.
+    int progressionCountWrong = 0;
+    {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: progression count: %s\n", what.c_str()); ++progressionCountWrong; };
+        const auto part = [&](const char* name, const std::function<void()>& run) { try { run(); } catch (const std::exception& e) { fail(std::string(name) + " threw: " + e.what()); } };
+        struct Run {
+            SequenceStorage storage;
+            btg::Session session;
+            Run() : session(storage) {}
+        };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto entries = [&](const Run& r) { return state(r).at("progressions"); };
+        const auto track = [](const Run& r) { return Json::parse(r.session.track()); };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto count = [&](const Run& r) { return entries(r).size(); };
+        const auto codes = [&](const Run& r) { Json out = Json::array(); for (const Json& e : entries(r)) out.push_back(e.at("code")); return out; };
+        const auto cap = [&](const Run& r) { return static_cast<size_t>(progressionCap(track(r).value("form", Json()))); };
+        const auto sections = [&](const Run& r) { return track(r).at("form").at("sections"); };
+        const auto has = [](const Json& secs, const char* type) { return std::any_of(secs.begin(), secs.end(), [&](const Json& p) { return p.at("type") == type; }); };
+        const Json am = Json::object({ { "root", "A" }, { "mode", "minor" } });
+        const Json free = Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", false } });
+        const auto started = [&] { auto r = std::make_unique<Run>(); act(*r, { { "action", "start" }, { "variant", 5 } }); act(*r, { { "action", "setFormTemplate" }, { "template", "pop" } }); return r; };
+        // pop rolled again until its form has a chorus and a bridge, the knob at `richness`; at 0 the dice has given one progression, nothing held
+        const auto bridged = [&](int richness) {
+            auto r = started();
+            for (int k = 0; k < 60 && !(has(sections(*r), "bridge") && has(sections(*r), "chorus")); ++k) act(*r, { { "action", "rerollForm" } });
+            if (!has(sections(*r), "bridge") || !has(sections(*r), "chorus")) throw std::runtime_error("60 rolls of pop give no form with a chorus and a bridge");
+            act(*r, { { "action", "setRichness" }, { "value", richness } });
+            if (richness == 0 && count(*r) != 1) throw std::runtime_error("the knob at 0 leaves " + entries(*r).dump());
+            return r;
+        };
+        part("the table", [&] {
+            auto r = started();
+            for (const int richness : { 50, 0, 100 }) {
+                act(*r, { { "action", "setRichness" }, { "value", richness } });
+                int chorus = 0, one = 0, two = 0, three = 0, threeWithoutBridge = 0;
+                for (int v = 1; v <= 400; ++v) {
+                    act(*r, { { "action", "newVariant" }, { "variant", v } });
+                    const size_t n = count(*r), most = cap(*r);
+                    if (n < 1 || n > most) { fail("switch " + std::to_string(richness) + ", variant " + std::to_string(v) + ": " + std::to_string(n) + " progressions, the form plays " + std::to_string(most)); continue; }
+                    if (most < 2) continue; // a form without a chorus: one (n <= most)
+                    ++chorus;
+                    one += n == 1;
+                    two += n == 2;
+                    three += n == 3;
+                    threeWithoutBridge += n == 3 && most < 3;
+                }
+                std::printf("progression count: switch %d: of %d forms with a chorus %d have one progression, %d two, %d three\n", richness, chorus, one, two, three);
+                if (chorus < 100) fail("switch " + std::to_string(richness) + ": only " + std::to_string(chorus) + " of 400 forms have a chorus");
+                if (richness == 50 && (two * 100 < 65 * chorus || two * 100 > 85 * chorus)) fail("switch 50: " + std::to_string(two) + " of " + std::to_string(chorus) + " have two progressions");
+                if (richness == 0 && one != chorus) fail("switch 0: " + std::to_string(chorus - one) + " of " + std::to_string(chorus) + " have more than one progression");
+                if (richness == 100 && (one != 0 || threeWithoutBridge != 0)) fail("switch 100: " + std::to_string(one) + " have one, " + std::to_string(threeWithoutBridge) + " three without a bridge");
+            }
+            act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+            for (const int richness : { 50, 100 }) {
+                act(*r, { { "action", "setRichness" }, { "value", richness } });
+                for (int v = 1; v <= 50; ++v) {
+                    act(*r, { { "action", "newVariant" }, { "variant", v } });
+                    if (count(*r) != 1) { fail("without a form, switch " + std::to_string(richness) + ", variant " + std::to_string(v) + ": " + std::to_string(count(*r)) + " progressions"); break; }
+                }
+            }
+        });
+        part("A as before", [&] {
+            auto r = started();
+            for (const int richness : { 0, 50 }) {
+                act(*r, { { "action", "setRichness" }, { "value", richness } });
+                for (int v = 1; v <= 50; ++v) {
+                    act(*r, { { "action", "newVariant" }, { "variant", v } });
+                    const Json want = rollCode(am, Json(4), state(*r).at("chordColor"), v, Json("funk"), richness / 100.0, Json(), Json());
+                    if (entries(*r).at(0).at("code") != want) { fail("switch " + std::to_string(richness) + ", variant " + std::to_string(v) + ": A is " + entries(*r).at(0).dump() + ", not " + want.dump()); break; }
+                }
+            }
+        });
+        part("B fits A", [&] {
+            auto r = started();
+            const Json& patterns = musicTable().at("progressions").at("minor");
+            const auto weight = [&](size_t p) { const Json st = patterns[p].value("styles", Json::object()); return st.contains("funk") ? st.at("funk").get<double>() : st.contains("*") ? st.at("*").get<double>() : 1.0; };
+            const auto first = [&](size_t p) { const Json& d = patterns[p].at("degrees").at(0); return d.is_array() ? d.at(0).get<int>() : d.get<int>(); };
+            int pairs = 0, same = 0;
+            double plain = 0; // the pairs with the same first chord a draw without sameStart would give
+            for (int v = 1; pairs < 400 && v <= 2000; ++v) {
+                act(*r, { { "action", "newVariant" }, { "variant", v } });
+                const Json e = entries(*r);
+                if (e.size() < 2) continue;
+                ++pairs;
+                const size_t a = e[0].at("code").at(0).get<size_t>() - 1, b = e[1].at("code").at(0).get<size_t>() - 1;
+                if (a == b) fail("variant " + std::to_string(v) + ": A and B have the pattern " + std::to_string(a + 1));
+                same += first(a) == first(b);
+                double all = 0, start = 0;
+                for (size_t p = 0; p < patterns.size(); ++p) {
+                    if (p == a || weight(p) <= 0) continue;
+                    all += weight(p);
+                    if (first(p) == first(a)) start += weight(p);
+                }
+                plain += start / all;
+            }
+            std::printf("progression count: of %d pairs A and B %d start on the same chord; a draw without sameStart would give %.1f\n", pairs, same, plain);
+            if (pairs < 400) fail("only " + std::to_string(pairs) + " variants of 2000 have two progressions");
+            // shortcut: every pattern of music.json starts on the tonic, so sameStart cannot lower the share yet (both are all pairs), upgrade: when a pattern starts elsewhere
+            if (plain < pairs - 1e-9 ? !(same < plain) : same != pairs) fail(std::to_string(same) + " pairs start on the same chord, a draw without sameStart gives " + std::to_string(plain));
+        });
+        part("setProgressionCount", [&] {
+            auto r = bridged(0);
+            act(*r, { { "action", "setProgressionCount" }, { "count", 3 } });
+            const Json e = entries(*r), s = state(*r);
+            if (e.size() != 3 || s.at("held").at("count") != true) { fail("setProgressionCount 3: " + e.dump() + ", held " + s.at("held").dump()); return; }
+            for (size_t i = 1; i < 3; ++i) {
+                Json others = Json::array();
+                for (size_t k = 0; k < i; ++k) others.push_back(e[k].at("code"));
+                const Json want = rollCode(am, Json(4), s.at("chordColor"), e[i].at("roll").get<double>(), Json("funk"), 0, Json(), others);
+                if (e[i].at("held") != free || e[i].at("code") != want) fail("setProgressionCount 3, progression " + std::to_string(i) + ": " + e[i].dump() + ", not " + want.dump());
+            }
+            for (const Json& p : sections(*r)) {
+                const int want = p.at("type") == "chorus" ? 1 : p.at("type") == "bridge" ? 2 : 0;
+                if (p.value("progression", 0) != want) fail("setProgressionCount 3: the part " + p.dump());
+            }
+            act(*r, { { "action", "setProgressionCount" }, { "count", 1 } });
+            if (count(*r) != 1 || track(*r).contains("progressions")) fail("setProgressionCount 1: " + entries(*r).dump());
+            for (const Json& p : sections(*r)) if (p.contains("progression")) fail("setProgressionCount 1: a part carries " + p.dump());
+            for (const int richness : { 0, 50, 100 }) {
+                act(*r, { { "action", "setRichness" }, { "value", richness } });
+                for (int v = 1; v <= 50; ++v) {
+                    act(*r, { { "action", "newVariant" }, { "variant", v } });
+                    if (count(*r) != 1) { fail("the count held at 1, switch " + std::to_string(richness) + ", variant " + std::to_string(v) + ": " + std::to_string(count(*r))); break; }
+                }
+            }
+            const std::string before = r->session.state();
+            for (const Json& n : { Json(0), Json(4), Json(1.5), Json("2"), Json() })
+                if (act(*r, { { "action", "setProgressionCount" }, { "count", n } }).restart || r->session.state() != before) fail("setProgressionCount " + n.dump() + " is taken");
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } });
+            if (state(*r).at("held").at("count") != false) fail("toggleHold count does not let the count go");
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } });
+            if (state(*r).at("held").at("count") != true) fail("toggleHold count does not hold the count");
+        });
+        part("the dice removes nothing held", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1.1-6.1" } });
+            act(*r, { { "action", "releaseHolds" } });
+            act(*r, { { "action", "toggleHold" }, { "field", "layout" }, { "progression", 1 } });
+            act(*r, { { "action", "setRichness" }, { "value", 0 } });
+            for (int roll = 1; roll <= 50; ++roll) {
+                act(*r, { { "action", "rollProgression" }, { "roll", roll } });
+                if (count(*r) != 2 || entries(*r).at(1).at("code").at(1) != 1) { fail("roll " + std::to_string(roll) + " with B's layout held: " + entries(*r).dump()); break; }
+            }
+            act(*r, { { "action", "toggleHold" }, { "field", "layout" }, { "progression", 1 } });
+            act(*r, { { "action", "rollProgression" }, { "roll", 51 } });
+            if (count(*r) != 1) fail("with B free the knob at 0 leaves " + std::to_string(count(*r)) + " progressions");
+        });
+        part("the scope of the dice", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "setProgressionCount" }, { "count", 2 } });
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } });
+            const Json a = entries(*r).at(0);
+            for (int roll = 1; roll <= 20; ++roll) {
+                act(*r, { { "action", "rollProgression" }, { "roll", roll }, { "progression", 1 } });
+                if (entries(*r).at(0) != a || count(*r) != 2) { fail("rollProgression of B, roll " + std::to_string(roll) + ": " + entries(*r).dump()); break; }
+            }
+            bool aChanged = false, bChanged = false, countChanged = false;
+            for (int roll = 101; roll <= 150; ++roll) {
+                const Json before = entries(*r);
+                act(*r, { { "action", "rollProgression" }, { "roll", roll } });
+                const Json after = entries(*r);
+                aChanged = aChanged || after.at(0).at("code") != before.at(0).at("code");
+                bChanged = bChanged || (after.size() > 1 && before.size() > 1 && after.at(1).at("code") != before.at(1).at("code"));
+                countChanged = countChanged || after.size() != before.size();
+            }
+            if (!aChanged || !bChanged || !countChanged) fail("50 rolls of all: A changed " + std::to_string(aChanged) + ", B " + std::to_string(bChanged) + ", the count " + std::to_string(countChanged));
+        });
+        part("there and back", [&] {
+            auto r = bridged(50);
+            for (int v = 1; v <= 50 && count(*r) != 2; ++v) act(*r, { { "action", "newVariant" }, { "variant", v } });
+            if (count(*r) != 2) { fail("50 variants give no two progressions"); return; }
+            const auto kept = [&] { return Json::array({ codes(*r), track(*r).at("bars") }); };
+            const Json before = kept();
+            act(*r, { { "action", "setRichness" }, { "value", 0 } });
+            if (count(*r) != 1) fail("the knob at 0 leaves " + std::to_string(count(*r)) + " progressions");
+            act(*r, { { "action", "setRichness" }, { "value", 50 } });
+            if (kept() != before) fail("the knob at 0 and back: " + codes(*r).dump() + ", before " + before.at(0).dump());
+            act(*r, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+            act(*r, { { "action", "setStyle" }, { "style", "funk" }, { "from", "play" } });
+            if (kept() != before) fail("rock and back: " + codes(*r).dump() + ", before " + before.at(0).dump());
+        });
+        part("surprise with a new variant", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "setProgressionCount" }, { "count", 3 } });
+            act(*r, { { "action", "toggleHold" }, { "field", "pattern" } });
+            act(*r, { { "action", "toggleHold" }, { "field", "chords" }, { "progression", 2 } });
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            act(*r, { { "action", "surprise" }, { "variant", 77 }, { "style", 0.1 }, { "tempo", 0.5 }, { "scale", 0.5 }, { "root", 0.5 } });
+            const Json s = state(*r), e = entries(*r);
+            if (s.at("held").at("count") != false || s.at("chordColorFromStyle") != true) fail("after surprise: held " + s.at("held").dump() + ", chordColorFromStyle " + s.at("chordColorFromStyle").dump());
+            for (const Json& one : e) if (one.at("held") != free) fail("after surprise a progression holds " + one.dump());
+            if (e.size() > cap(*r) || e.size() == 3) fail("after surprise " + std::to_string(e.size()) + " progressions, the form plays " + std::to_string(cap(*r)));
+            const Json want = rollCode(s.at("track").at("key"), Json(4), s.at("chordColor"), 77, s.at("style"), s.at("richness").get<double>(), Json(), Json());
+            if (e.at(0).at("roll") != 77 || e.at(0).at("code") != want) fail("after surprise A is " + e.at(0).dump() + ", not " + want.dump());
+        });
+        part("the count drops while a removed progression plays", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-6" } });
+            act(*r, { { "action", "releaseHolds" } });
+            const Json secs = sections(*r);
+            int at = 0;
+            for (const Json& p : secs) { if (p.at("type") == "chorus") break; at += p.at("bars").get<int>(); }
+            act(*r, { { "action", "setRichness" }, { "value", 0 } });
+            if (count(*r) != 1) { fail("the knob at 0 leaves " + entries(*r).dump()); return; }
+            const std::string text = r->session.position(at * 4 + 1);
+            const Json p = text.empty() ? Json() : Json::parse(text);
+            if (p.is_null() || p.at("playing") != 0 || !p.at("name").is_string() || p.at("index").get<double>() < 0 || p.at("index").get<double>() >= static_cast<double>(track(*r).at("bars").size()))
+                fail("position in the chorus after the count dropped: " + text.substr(0, 200));
+        });
+        part("notices", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "1-6" } });
+            const Json before = entries(*r), refusals = state(*r).at("refusals");
+            act(*r, { { "action", "rollProgression" }, { "roll", 3 } });
+            if (state(*r).at("notice") != "ui.allHeld" || state(*r).at("refusals") != refusals.get<int>() + 1 || entries(*r) != before) fail("all held: notice " + state(*r).at("notice").dump());
+            act(*r, { { "action", "releaseHolds" } });
+            act(*r, { { "action", "enterProgressionCode" }, { "text", "x" } });
+            act(*r, { { "action", "rollProgression" }, { "roll", 4 } });
+            if (!state(*r).at("notice").is_null()) fail("all free: notice " + state(*r).at("notice").dump());
+        });
+        // a dice that changes nothing of what sounds or shows says so and does not restart (review I2); one that changes something clears the notice and restarts
+        part("a dice that changes nothing", [&] {
+            const auto shown = [&](const Run& r) { const Json t = track(r); return Json::array({ codes(r), t.at("bars"), t.value("progressions", Json()), sections(r), state(r).at("held") }); };
+            const auto unchanged = [&](Run& r, const Json& a, const char* what) {
+                const Json before = shown(r), refusals = state(r).at("refusals");
+                const btg::Session::Change c = act(r, a);
+                const Json s = state(r);
+                if (shown(r) != before || s.at("notice") != "ui.rollUnchanged" || s.at("refusals") != refusals.get<int>() + 1 || c.restart || c.inPlace)
+                    fail(std::string(what) + ": notice " + s.at("notice").dump() + ", refusals " + s.at("refusals").dump() + ", restart " + std::to_string(c.restart) + ", kept " + std::to_string(shown(r) == before));
+            };
+            auto all = started(); // (a) one progression, its chords held, the count free, the knob at 0
+            act(*all, { { "action", "setRichness" }, { "value", 0 } });
+            if (count(*all) != 1) { fail("the knob at 0 leaves " + entries(*all).dump()); return; }
+            act(*all, { { "action", "toggleHold" }, { "field", "chords" } });
+            unchanged(*all, { { "action", "rollProgression" }, { "roll", 9 } }, "the dice over all with A's chords held at 0");
+            auto one = bridged(0); // (b) the module's dice, the pattern held, at 0
+            act(*one, { { "action", "setProgressionCount" }, { "count", 2 } });
+            act(*one, { { "action", "toggleHold" }, { "field", "pattern" }, { "progression", 0 } });
+            unchanged(*one, { { "action", "rollProgression" }, { "roll", 9 }, { "progression", 0 } }, "the module's dice with the pattern held at 0");
+            bool changed = false; // (c) a dice that changes B: the notice goes, it restarts
+            for (int roll = 11; roll <= 40 && !changed; ++roll) {
+                const Json before = codes(*one);
+                const btg::Session::Change c = act(*one, { { "action", "rollProgression" }, { "roll", roll }, { "progression", 1 } });
+                if (codes(*one) == before) continue;
+                changed = true;
+                if (!state(*one).at("notice").is_null() || !c.restart || !c.inPlace) fail("a dice that changes B: notice " + state(*one).at("notice").dump() + ", restart " + std::to_string(c.restart));
+            }
+            if (!changed) fail("30 rolls of B change nothing");
+        });
+        // the dice over all with a new roll: A remembers it also while its chords are held, so that the knob there and back gives what the dice left (Ruling 23)
+        part("A remembers the dice's roll", [&] {
+            auto r = bridged(50);
+            act(*r, { { "action", "setProgressionCount" }, { "count", 1 } });
+            act(*r, { { "action", "toggleHold" }, { "field", "count" } }); // A alone, the count free
+            act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "min" } }); // A edited by hand: its chords held
+            const Json a = track(*r).at("bars");
+            for (int roll = 11; roll <= 60 && count(*r) != 2; ++roll) act(*r, { { "action", "rollProgression" }, { "roll", roll } });
+            if (count(*r) != 2) { fail("50 rolls at 50 leave no two progressions"); return; }
+            const Json before = Json::array({ codes(*r), track(*r).at("bars") });
+            if (Json(std::vector<Json>(before.at(1).begin(), before.at(1).begin() + static_cast<std::ptrdiff_t>(a.size()))) != a) fail("the dice changes A's bars edited by hand");
+            act(*r, { { "action", "setRichness" }, { "value", 0 } });
+            act(*r, { { "action", "setRichness" }, { "value", 50 } });
+            if (Json::array({ codes(*r), track(*r).at("bars") }) != before) fail("the knob at 0 and back after the dice: " + codes(*r).dump() + ", before " + before.at(0).dump());
+        });
+    }
+    std::printf("progression count: %d checks wrong\n", progressionCountWrong);
     // outside chords (progressions from blocks): a track may hold a chord that is not of its key (an E7 in C major, an Fm in C major, an E in A dorian: the spices and endings of the
     // blocks). For each such progression, each of the nine styles and each meter: the session builds it, the band (buildSong) plays it without throwing, the bass in the half (or bar) of the
     // outside chord does what it does for an in-key chord of the same root (a rest of the bass there is no failure; it is counted), position() names every bar and the one with
@@ -1985,6 +3348,7 @@ int main(int argc, char** argv) {
                     act({ { "action", "setStyle" }, { "style", style }, { "from", "play" } });
                     act({ { "action", "setMeter" }, { "meter", meter } });
                     act({ { "action", "setChordColor" }, { "color", "triads" } });
+                    act({ { "action", "setProgressionCount" }, { "count", 1 } }); // the one progression of the code
                     act({ { "action", "setProgressionCode" }, { "code", c.code } });
                     const Json state = Json::parse(session.state());
                     if (!state.at("errors").empty()) fail(at + ": state().errors " + state.at("errors").dump());
@@ -2065,12 +3429,12 @@ int main(int argc, char** argv) {
                     for (const btg::Event& e : song.events) if (e.type == btg::Event::Type::chord && (c.half ? e.beat && *e.beat > 0 : true) && btg::detail::noteToPc(e.chordRoot) == rootPc && e.chordQuality == c.quality) { playedFrom = e.t; break; }
                     // the displays: the progression with name and degree per bar, and what it shows where the outside chord sounds
                     const Json first = Json::parse(session.position(0));
-                    if (!first.is_object() || first.at("progression").size() != bars.size()) { fail(at + ": position(0) gives no progression of " + std::to_string(bars.size()) + " bars"); continue; }
+                    if (!first.is_object() || first.at("progressions").at(0).size() != bars.size()) { fail(at + ": position(0) gives no progression of " + std::to_string(bars.size()) + " bars"); continue; }
                     for (size_t i = 0; i < bars.size(); ++i) {
-                        const Json& row = first.at("progression").at(i);
+                        const Json& row = first.at("progressions").at(0).at(i);
                         if (!row.at("name").is_string() || row.at("name").get<std::string>().empty() || !row.at("degree").is_string() || row.at("degree").get<std::string>().empty()) fail(at + ": bar " + std::to_string(i) + " has name " + row.at("name").dump() + ", degree " + row.at("degree").dump());
                     }
-                    const Json& row = first.at("progression").at(c.bar);
+                    const Json& row = first.at("progressions").at(0).at(c.bar);
                     if (row.at("name") != c.barName || row.at("degree") != c.barDegree) fail(at + ": the bar of the outside chord is " + row.dump() + ", not " + c.barName + " / " + c.barDegree);
                     if (playedFrom >= 0) {
                         const double beats = playedFrom * track.at("bpm").get<double>() / 60 + 0.05;
@@ -2424,8 +3788,8 @@ int main(int argc, char** argv) {
             run(s, { save });
             const json first = json::parse(st.files.at("profiles.json"));
             check(st.log.size() == 2 && st.log.at(0).at(0) == "profiles.newer.json" && st.log.at(1).at(0) == "profiles.json"
-                      && fileOf(st, "profiles.newer.json") == newer && first.is_object() && first.at("version") == 3 && profilesOf(s).at("nodes") == 2
-                      && stateOf(s).at("storage").at("profiles") == "newerKept", "the next change does not keep the newer text byte for byte, then write the tree as version 3");
+                      && fileOf(st, "profiles.newer.json") == newer && first.is_object() && first.at("version") == 4 && profilesOf(s).at("nodes") == 2
+                      && stateOf(s).at("storage").at("profiles") == "newerKept", "the next change does not keep the newer text byte for byte, then write the tree as version 4");
             st.log = json::array();
             run(s, { sel("session"), json::parse(R"({"action":"saveProfile","name":"M","folder":null,"parts":["tempo"],"id":"n2"})") });
             check(st.log.size() == 1 && st.log.at(0).at(0) == "profiles.json" && fileOf(st, "profiles.newer.json") == newer && stateOf(s).at("storage").at("profiles") == "newerKept",
@@ -2474,13 +3838,13 @@ int main(int argc, char** argv) {
             check(fileOf(empty, "profiles.newer.json") == newer && stateOf(e).at("storage").at("profiles") == "newerKept",
                   "a newer text taken over from the old page is written over without being kept");
         }
-        // Task 32e: as before the task: a tree of version 2 or 3, one without a version, a version that is no number or not above 3 (STORED_VERSION since the progression blocks)
+        // Task 32e: as before the task: a tree of version 2, 3 or 4, one without a version, a version that is no number or not above 4 (STORED_VERSION since the holds)
         const auto version = [](const json& s) { return s.at("state").at("storage").at("profilesVersion"); };
-        for (const char* text : { R"({"version":3,"items":[]})", R"({"version":2,"items":[]})", R"({"items":[]})", R"({"version":"99","items":[]})", R"({"version":1.5,"items":[]})", R"({"version":2.5,"items":[]})" })
+        for (const char* text : { R"({"version":4,"items":[]})", R"({"version":3,"items":[]})", R"({"version":2,"items":[]})", R"({"items":[]})", R"({"version":"99","items":[]})", R"({"version":1.5,"items":[]})", R"({"version":2.5,"items":[]})", R"({"version":3.5,"items":[]})" })
             start({ { "profiles.json", text } }, "", std::string("a stored tree ") + text + " is named", [&](const json& s) { return problems(s, nullptr, nullptr, nullptr) && version(s).is_null(); });
-        start({ { "profiles.json", R"({"version":3.5,"items":[]})" } }, "", "a tree of version 3.5 is not named newer", [&](const json& s) { return problems(s, "newer", nullptr, nullptr) && version(s) == 3.5; });
-        // the progression blocks write the tree as version 3 (a build before them names it newer and keeps it, instead of dropping a harmony part with a chord outside
-        // the key); a tree of version 2, every stored tree before them, loads with all its profiles, names nothing, and the next write writes version 3
+        start({ { "profiles.json", R"({"version":4.5,"items":[]})" } }, "", "a tree of version 4.5 is not named newer", [&](const json& s) { return problems(s, "newer", nullptr, nullptr) && version(s) == 4.5; });
+        // the progression blocks wrote the tree as version 3 (a build before them names it newer and keeps it, instead of dropping a harmony part with a chord outside
+        // the key), the holds as version 4; a tree of version 2, every stored tree before the blocks, loads with all its profiles, names nothing, and the next write writes version 4
         {
             const std::string old = R"({"version":2,"items":[{"id":"f","type":"folder","name":"Ordner","items":[{"id":"a","type":"profile","name":"A","parts":{"tempo":{"bpm":100,"meter":[4,4]}}}]},)"
                                     R"({"id":"b","type":"profile","name":"B","parts":{"harmony":{"key":{"root":"C","mode":"major"},"meter":[4,4],"bars":[{"chord":{"root":"C","quality":"maj"},"beats":4}]}}}]})";
@@ -2494,8 +3858,8 @@ int main(int argc, char** argv) {
                   "a stored tree of version 2 does not load with all its profiles, or names a problem: " + named.dump());
             run(s, { sel("session"), json::parse(R"({"action":"saveProfile","name":"N","folder":null,"parts":["tempo"],"id":"n1"})") });
             const json written = json::parse(fileOf(st, "profiles.json"));
-            check(st.log.size() == 1 && st.log.at(0).at(0) == "profiles.json" && written.at("version") == 3 && profilesOf(s).at("nodes") == 4 && fileOf(st, "profiles.newer.json") == "(none)"
-                      && stateOf(s).at("storage").at("profiles").is_null(), "the write after a stored tree of version 2 is not version 3 with all its profiles: " + fileOf(st, "profiles.json"));
+            check(st.log.size() == 1 && st.log.at(0).at(0) == "profiles.json" && written.at("version") == 4 && profilesOf(s).at("nodes") == 4 && fileOf(st, "profiles.newer.json") == "(none)"
+                      && stateOf(s).at("storage").at("profiles").is_null(), "the write after a stored tree of version 2 is not version 4 with all its profiles: " + fileOf(st, "profiles.json"));
         }
         // the fix wave of Phase 8 (the user's word: "Die App soll melden, wenn das Profil aus einer neueren Version stammt"): a text of a newer version in a shape this version
         // cannot read is named newer with its version (an empty tree: this version knows nothing of it), and kept byte for byte as profiles.newer.json before the first write
@@ -3301,8 +4665,9 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
+                        || progressionListWrong || partProgressionsWrong || progressionCountWrong
                         || outsideChordsWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }

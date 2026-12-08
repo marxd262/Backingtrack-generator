@@ -4,7 +4,8 @@
 // das, was die Sitzung zuletzt sagte, gehören zum selben render(). Jeder Test stellt zuerst eine bekannte Folge her: Zahl 1 in a-Moll mit
 // Dreiklängen, Am Am Dm E, ohne Liedform (24 Takte), schnell (200 bpm: ein Takt 1,2 s).
 import { test, expect, answered, chooseLanguage, fromSession } from './fixture.js';
-import { addChordByName, toOneChord } from './chord-helpers.js';
+import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
+import { verseChorus } from './progression-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
 
@@ -259,14 +260,15 @@ test('das Display hat den Namen aus beiden Akkorden und seinen Hinweis, es ist k
   await expect(page.locator('#mod-now-title')).toHaveText(en['mod.progression']);
 });
 
-test('die Takte: ein Feld je Takt mit den Rollen von position().progression, nur Anzeige', async ({ page }) => {
+test('die Takte: ein Feld je Takt mit den Rollen von position().progressions (die klingende Folge), nur Anzeige', async ({ page }) => {
   await known(page);
   await expect(page.locator('#mod-now-title')).toHaveText('Folge');
   const cells = page.locator('#now-bars > *');
   await expect(cells).toHaveCount(4);
   await expect(cells).toHaveText(['Am', 'Am', 'Dm', 'E']);
   await expect(page.locator('#now-bars button')).toHaveCount(0);
-  const { progression } = await fromSession(page, 'position');
+  const { progressions, playing } = await fromSession(page, 'position');
+  const progression = progressions[playing];
   expect(await cells.evaluateAll((els) => els.map((el) => [...el.classList].find((c) => c.startsWith('role-'))))).toEqual(progression.map((p) => `role-${p.role}`));
   expect(await cells.evaluateAll((els) => els.map((el) => el.dataset.degree))).toEqual(progression.map((p) => p.degree));
   // vier je Reihe: bei vier Takten eine Reihe
@@ -274,6 +276,89 @@ test('die Takte: ein Feld je Takt mit den Rollen von position().progression, nur
   await playGo(page).click();
   await expect.poll(() => cells.evaluateAll((els) => els.filter((el) => el.classList.contains('role-now')).length), { timeout: BAR_TIMEOUT }).toBe(1);
   await playGo(page).click();
+});
+
+// Zwei Folgen: Zahl 1-6 (A Am Am Dm E, B Am Dm E Am), eine Strophe auf A und ein Refrain auf B zu je acht Takten; im Stand zeigt der Cursor jeden Takt
+async function twoProgressions(page) {
+  await known(page, '1-6');
+  await verseChorus(page);
+}
+const letterBox = (page) => page.evaluate(() => {
+  const box = (id) => document.getElementById(id).getBoundingClientRect();
+  const lcd = box('now-lcd');
+  const text = (id) => document.getElementById(id).textContent;
+  const color = (id) => getComputedStyle(document.getElementById(id)).color;
+  return { now: text('now-letter'), next: text('next-letter'), nowColor: color('now-letter'), nextColor: color('next-letter'),
+    nowBox: box('now-letter').toJSON(), nextBox: box('next-letter').toJSON(), lcd: lcd.toJSON(), playNow: box('play-now').toJSON(), playNext: box('play-next').toJSON() };
+});
+const overlap = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+test('zwei Folgen: in der Strophe steht „A“, im letzten Takt davor „▸ B“ mit dem ersten Akkord von B als nächstem, im Refrain „B“; die Takte sind die der klingenden Folge', async ({ page }) => {
+  await twoProgressions(page);
+  const cells = page.locator('#now-bars > *');
+  const nowAt = () => cells.evaluateAll((els) => els.findIndex((el) => el.classList.contains('role-now')));
+  const expectNowAt = (i) => expect.poll(nowAt).toBe(i);
+  await moveCursor(page, 0);
+  await expect(page.locator('#now-letter')).toHaveText('A');
+  await expect(page.locator('#next-letter')).toHaveText('');
+  await expect(cells).toHaveText(['Am', 'Am', 'Dm', 'E']);
+  await expectNowAt(0);
+  // der letzte Takt der Strophe (Takt 8): E klingt, der nächste Akkord ist der erste von B
+  await moveCursor(page, 7);
+  await expect(page.locator('#next-letter')).toHaveText('▸ B');
+  await expect(page.locator('#now-letter')).toHaveText('A');
+  await expect(cells).toHaveText(['Am', 'Am', 'Dm', 'E']);
+  await expectNowAt(3);
+  const { progressions } = await fromSession(page, 'position');
+  await expect(page.locator('#play-now')).toHaveText('E');
+  await expect(page.locator('#play-next')).toHaveText(progressions[1][0].name);
+  await expect(page.locator('#now-lcd')).toHaveAccessibleName(de['ui.nowNext'].replace('{now}', 'E').replace('{next}', progressions[1][0].name)); // der Name bleibt: keine Buchstaben darin
+  // der Refrain: B, kein Buchstabe rechts, die Takte von B mit dem klingenden im Bild
+  await moveCursor(page, 8);
+  await expect(page.locator('#now-letter')).toHaveText('B');
+  await expect(page.locator('#next-letter')).toHaveText('');
+  await expect(cells).toHaveText(['Am', 'Dm', 'E', 'Am']);
+  await expectNowAt(0);
+  await moveCursor(page, 10);
+  await expectNowAt(2);
+  await expect(page.locator('#now-letter')).toHaveText('B');
+});
+
+test('zwei Folgen: die Buchstaben tragen die Farben des Displays, bleiben im Display und decken die Akkorde nicht, im Einstellen und im Fokus', async ({ page }) => {
+  await twoProgressions(page);
+  await moveCursor(page, 7);
+  await expect(page.locator('#next-letter')).toHaveText('▸ B');
+  for (const mode of ['setup', 'focus']) {
+    if (mode === 'focus') await page.locator('#mode-switch').click();
+    const s = await letterBox(page);
+    expect(s.nowColor).toBe('rgb(185, 242, 107)'); // --lcd-ink
+    expect(s.nextColor).toBe('rgb(111, 227, 230)'); // --lcd-ink-2
+    for (const key of ['nowBox', 'nextBox']) {
+      const b = s[key];
+      expect(b.left, `${mode} ${key}`).toBeGreaterThanOrEqual(s.lcd.left);
+      expect(b.right, `${mode} ${key}`).toBeLessThanOrEqual(s.lcd.right);
+      expect(b.top, `${mode} ${key}`).toBeGreaterThanOrEqual(s.lcd.top);
+      for (const chord of ['playNow', 'playNext']) expect(overlap(b, s[chord]), `${mode} ${key} und ${chord}`).toBe(false);
+    }
+    expect(overlap(s.nowBox, s.nextBox), mode).toBe(false);
+    expect(s.nowBox.left, mode).toBeLessThan(s.lcd.left + s.lcd.width / 2); // „A“ oben links, „▸ B“ oben rechts
+    expect(s.nextBox.left, mode).toBeGreaterThan(s.lcd.left + s.lcd.width / 2);
+  }
+});
+
+test('eine Folge: beide Buchstaben sind leer, in jedem Takt der Form, und die Takte sind die der einen Folge', async ({ page }) => {
+  await twoProgressions(page);
+  await oneProgression(page);
+  const cells = page.locator('#now-bars > *');
+  for (const bar of [0, 7, 8]) {
+    await moveCursor(page, bar);
+    await expect(page.locator('#play-now')).toHaveText(['Am', 'E', 'Am'][[0, 7, 8].indexOf(bar)]);
+    await expect(page.locator('#now-letter')).toHaveText('');
+    await expect(page.locator('#next-letter')).toHaveText('');
+    await expect(cells).toHaveCount(4);
+  }
+  const s = await letterBox(page);
+  expect(s.nowBox.width + s.nextBox.width, 'leere Buchstaben nehmen keinen Platz').toBe(0);
 });
 
 test('32 Takte: nur die Takte scrollen senkrecht, der spielende Takt ist im Bild, das Panel und die Seite scrollen nicht', async ({ page }) => {
@@ -355,7 +440,7 @@ test('Kopfleiste: die Zahl der Folge mit dem Wort davor und eigenem Würfel; der
   await expect(page.locator('#play-code-label')).toHaveAttribute('aria-description', de['hint.codeHead']);
   await expect(page.locator('#play-code')).toHaveAttribute('data-i18n-hint', 'hint.codeHead'); // weicht das Wort, sitzt der Hinweis am Display
   const roll = page.locator('#play-code-roll');
-  await expect(roll).toHaveAccessibleName(de['ui.rollProgression']);
+  await expect(roll).toHaveAccessibleName(de['ui.rollAll']); // der Würfel der Kopfleiste würfelt alle Folgen, nicht nur eine
   await expect(roll).toHaveAttribute('aria-description', de['hint.roll']);
   // Reihenfolge: Variante, dann die Folge; bei 1280 px weicht das Wort, bei 1600 steht es vor der Zahl
   const order = (ids) => page.evaluate((list) => list.map((id) => document.getElementById(id).getBoundingClientRect().left), ids);
@@ -366,13 +451,14 @@ test('Kopfleiste: die Zahl der Folge mit dem Wort davor und eigenem Würfel; der
   await expect(page.locator('#play-code-label')).toBeVisible();
   ordered(await order(['variant-next', 'play-code-label', 'play-code', 'play-code-roll']));
   await page.setViewportSize({ width: 1280, height: 900 });
-  // der Würfel würfelt nur die Folge: Variante und Form bleiben
+  // der Würfel würfelt nur die Folge: Variante und Form bleiben (die eingegebene Zahl hält alle vier Stellen: erst freigeben)
+  await sendAll(page, [{ action: 'releaseHolds' }]);
   const variant = await page.locator('#play-variant').textContent();
   const form = (await fromSession(page, 'state')).track.form;
   await roll.click();
   await answered(page);
   const rolled = (await fromSession(page, 'state')).progressions[0];
-  expect(rolled.chosen).toBe(false);
+  expect(rolled.held).toEqual({ pattern: false, layout: false, ending: false, spice: false, chords: false });
   expect(Number.isInteger(rolled.roll) && rolled.roll >= 1 && rolled.roll <= 9999).toBe(true);
   await expect(page.locator('#play-variant')).toHaveText(variant);
   expect((await fromSession(page, 'state')).track.form).toEqual(form);
@@ -415,13 +501,14 @@ for (const lang of ['de', 'en']) {
     test.setTimeout(120_000);
     await page.locator('#tune-btn').click();
     await expect(page.locator('#rack')).toBeVisible();
-    await sendAll(page, [{ action: 'enterProgressionCode', text: '16' }, { action: 'setTempo', bpm: 60, from: 'play' }]);
+    // die Zahl mit drei Gruppen: wo die Kopfleiste sie nicht ganz zeigen kann, steht sie mit „…“ gekürzt (progression-list.spec.js prüft den Hinweis mit der ganzen Zahl)
+    await sendAll(page, [{ action: 'enterProgressionCode', text: '16-4.0.2.0-5.1.0.0' }, { action: 'setTempo', bpm: 60, from: 'play' }]);
     for (let i = 0; i < 12; i++) await send(page, { action: 'addPart' }); // je eine gesperrte Strophe von acht Takten am Ende
     await answered(page);
     if (lang === 'en') await chooseLanguage(page, 'en');
     await moveCursor(page, (await fromSession(page, 'state')).loopBars - 6); // in der letzten Strophe; bei 60 bpm spielt sie 24 s
     await expect(page.locator('#play-part')).toHaveText(/^\p{L}+ \d\d$/u);
-    await expect(page.locator('#play-code')).toHaveText(/^16(\.\d+)*$/);
+    await expect(page.locator('#play-code')).toHaveText(/^16(\.\d+)*(-[\d.]*)*…?$/);
     const measure = async () => {
       const out = {};
       for (const mode of ['setup', 'focus']) {

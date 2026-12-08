@@ -2,7 +2,7 @@
 // des Tooltips des Systems. Geprüft an der Taste „½ Takt“ im Fenster von „+“, am Namen der App in der Kopfleiste, am Schalter „Würfel“, an „+“ und an den
 // Namen im Modul „Folge“ (mit der Tastatur über das Bedienelement, das sie benennen).
 import { test, expect, chooseLanguage } from './fixture.js';
-import { openAddPop } from './chord-helpers.js';
+import { openAddPop, oneProgression } from './chord-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 
 test.use({ locale: 'de-DE' });
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 
 const tip = (page) => page.locator('#hint-tip');
 const HALF = 'Der nächste Akkord füllt die zweite Hälfte des letzten Takts';
-const DICE = 'Wie viele Bausteine der Würfel dazunimmt. Eine gewählte oder von Hand geänderte Folge bleibt, wie sie ist.';
+const DICE = 'Wie viele Bausteine der Würfel dazunimmt und wie viele Folgen er dem Song gibt. Gehaltenes bleibt, wie es ist.';
 const hoverHalf = async (page) => { await openAddPop(page); await page.locator('#add-half').hover(); };
 /** Mit Tab bis in den Schalter „Würfel“ (der Fokus liegt auf einer Auswahl darin). */
 async function tabToDice(page) {
@@ -161,6 +161,7 @@ test('ändert oder verliert das Element seinen Hinweis, während er steht, geht 
 test('Tastatur: Tab auf „Aufteilung“ zeigt sofort den Hinweis ihres Namens am Namen, die Auswahl trägt ihn; Enter öffnet die Liste und nimmt ihn weg', async ({ page }) => {
   await page.locator('#pattern-select').focus();
   await page.keyboard.press('Tab'); // der Würfel
+  await page.keyboard.press('Tab'); // das Schloss der Aufteilung
   await page.keyboard.press('Tab');
   await expect(page.locator('#layout-select')).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 300 });
@@ -177,7 +178,9 @@ test('Tastatur: Tab auf „Aufteilung“ zeigt sofort den Hinweis ihres Namens a
 });
 
 test('Tastatur: ein Chip der Folge zeigt den Hinweis von „Akkorde“, „+“ seinen eigenen; solange das Fenster von „+“ offen ist, keinen', async ({ page }) => {
+  await oneProgression(page); // mit mehreren Folgen steht ein Buchstabe vor dem Schloss, die Chips sind dann Gruppen „Folge X“
   await page.locator('#scale-select').focus();
+  await page.keyboard.press('Tab'); // das Schloss der Akkorde
   await page.keyboard.press('Tab');
   await expect(page.locator('#progression button').first()).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 300 });

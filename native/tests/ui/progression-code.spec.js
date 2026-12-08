@@ -42,11 +42,20 @@ test('Würfel: würfelt die Folge neu und lässt Variante und Form, wie sie sind
   await known(page);
   const variant = await page.locator('#play-variant').textContent();
   const form = (await fromSession(page, 'state')).track.form;
-  expect((await progressions(page)).chosen).toBe(true);
+  // die eingegebene Zahl hält alle vier Stellen: der Würfel ändert nichts und sagt es
+  expect((await progressions(page)).held).toEqual({ pattern: true, layout: true, ending: true, spice: true, chords: false });
+  await page.locator('#roll-progression').click();
+  await answered(page);
+  expect((await progressions(page)).code).toEqual([7, 0, 0, 0]);
+  expect((await fromSession(page, 'state')).notice).toBe('ui.allHeld');
+  await expect(page.locator('#tuning-message')).toHaveText(de['ui.allHeld']);
+  // freigegeben würfelt er
+  await sessionSend(page, { action: 'releaseHolds' });
+  await answered(page);
   await page.locator('#roll-progression').click();
   await answered(page);
   const after = await progressions(page);
-  expect(after.chosen).toBe(false);
+  expect(after.held).toEqual({ pattern: false, layout: false, ending: false, spice: false, chords: false });
   expect(Number.isInteger(after.roll) && after.roll >= 1 && after.roll <= 9999).toBe(true);
   await expect(page.locator('#play-variant')).toHaveText(variant);
   expect((await fromSession(page, 'state')).track.form).toEqual(form);
@@ -142,7 +151,7 @@ test('nach einem Akkord von Hand steht im Feld "bearbeitet" als Platzhalter, der
   await answered(page);
   await expect(field(page)).toHaveValue('');
   await expect(field(page)).toHaveAttribute('placeholder', de['ui.codeEdited']);
-  await expect.poll(async () => (await fromSession(page, 'derived')).code.edited).toBe(true);
+  await expect.poll(async () => (await fromSession(page, 'derived')).code.progressions[0].edited).toBe(true);
 });
 
 test('bearbeitete Folge: die drei Bausteine sind gesperrt, das Muster zeigt "–"; ein Muster gibt n.0.0.0 und die Folge ist nicht mehr bearbeitet', async ({ page }) => {
@@ -158,7 +167,7 @@ test('bearbeitete Folge: die drei Bausteine sind gesperrt, das Muster zeigt "–
   await select(page, 'pattern').selectOption('7');
   await answered(page);
   expect((await progressions(page)).code).toEqual([7, 0, 0, 0]);
-  expect((await fromSession(page, 'derived')).code.edited).toBe(false);
+  expect((await fromSession(page, 'derived')).code.progressions[0].edited).toBe(false);
   await expect(field(page)).toHaveValue('7.0.0.0');
   for (const id of ['layout', 'ending', 'spice']) await expect(select(page, id), id).toBeEnabled();
 });
@@ -170,6 +179,7 @@ test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Display bleibt, der 
   await openAddPop(page);
   const am = page.locator('#add-qualities button', { hasText: /^Am$/ });
   while ((await chips(page).count()) < MAX_CHORDS) {
+    await page.locator('#add-btn').scrollIntoViewIfNeeded(); // „+“ wandert mit der Folge in weitere Zeilen, das Fenster mit ihm
     await am.click();
     await answered(page);
   }
@@ -210,8 +220,8 @@ test('in 3/4 ist der Eintrag "schnell" der Aufteilung gesperrt', async ({ page }
 // die Namen in „Tonart“ und „Folge“ und der Schlüssel ihres Hinweises (Texte: Spec „Hinweise an den Namen“, i18n/de.js)
 const NAMES = [
   ['label[for="key-select"]', 'hint.key'], ['label[for="scale-select"]', 'hint.scale'], ['#progression-title', 'hint.chords'], ['#color-title', 'hint.chordColor'],
-  ['label[for="pattern-select"]', 'hint.pattern'], ['#roll-progression', 'hint.roll'], ['label[for="layout-select"]', 'hint.layout'], ['label[for="ending-select"]', 'hint.ending'],
-  ['label[for="spice-select"]', 'hint.spice'], ['#richness-title', 'ui.diceHint'], ['label[for="progression-code"]', 'hint.code'],
+  ['label[for="pattern-select"]', 'hint.pattern'], ['#roll-progression', 'hint.rollOne'], ['label[for="layout-select"]', 'hint.layout'], ['label[for="ending-select"]', 'hint.ending'],
+  ['label[for="spice-select"]', 'hint.spice'], ['#richness-title', 'ui.diceHint'], ['#count-title', 'hint.count'], ['label[for="progression-code"]', 'hint.code'],
 ];
 const tip = (page) => page.locator('#hint-tip');
 
@@ -261,10 +271,12 @@ test('bei einer von Hand geänderten Folge zeigt das Feld jeder gesperrten Auswa
   await expect(tip(page)).toBeHidden();
   await page.locator('label[for="spice-select"]').hover();
   await expect(tip(page)).toHaveText(de['hint.spice']);
-  // ein Muster entsperrt: der Hinweis geht aus dem Feld, auch ein sichtbarer verschwindet, während der Zeiger auf dem Feld ruht
+  // ein Würfel entsperrt (die Akkorde von Hand sind gehalten: erst freigeben): der Hinweis geht aus dem Feld, auch ein sichtbarer verschwindet, während der
+  // Zeiger auf dem Feld ruht
   await page.mouse.move(5, 300);
   await lockedField('layout').locator('.lcd-select').hover({ position: { x: 40, y: 10 } });
   await expect(tip(page)).toHaveText(de['hint.blocksLocked']);
+  await sessionSend(page, { action: 'releaseHolds' });
   await sessionSend(page, { action: 'rollProgression', roll: 5 });
   await answered(page);
   await expect(tip(page)).toBeHidden();
@@ -294,7 +306,7 @@ test('Englisch: in den neuen Elementen steht kein roher Schlüssel', async ({ pa
   expect(texts.length).toBeGreaterThan(10);
   expect(texts.filter((s) => RAW_KEY.test(s))).toEqual([]);
   // jede Aufteilung, jeder Schluss, jede Würze hat ein englisches Wort
-  const { code } = await fromSession(page, 'derived');
+  const code = (await fromSession(page, 'derived')).code.progressions[0]; // Folge A
   for (const kind of ['layout', 'ending', 'spice']) {
     const words = await select(page, kind).locator('option').allTextContents();
     expect(words, kind).toHaveLength(code.options[kind].length);
@@ -308,12 +320,15 @@ test('Startseite: "andere Folge" würfelt nur die Folge, die Zahl steht in der Z
   await page.locator('#play-back').click();
   await expect(page.locator('#start')).toBeVisible();
   const variant = await page.locator('#variant').inputValue();
+  await sessionSend(page, { action: 'releaseHolds' }); // die eingegebene Zahl hält alle vier Stellen und die Anzahl
+  await sessionSend(page, { action: 'setProgressionCount', count: 1 }); // die Anzahl frei würfelte „andere Folge“ auch: dann zwei Folgen und in der Zeile „*-…“
+  await answered(page);
   const before = await progressions(page);
   await page.locator('#new-progression').click();
   await answered(page);
   const after = await progressions(page);
   expect(after.roll).not.toBe(before.roll);
-  expect(after.chosen).toBe(false);
+  expect(after.held).toEqual({ pattern: false, layout: false, ending: false, spice: false, chords: false });
   await expect(page.locator('#variant')).toHaveValue(variant);
   const { code } = await fromSession(page, 'derived');
   expect(code.text).not.toBeNull();

@@ -9,6 +9,7 @@ import { $, setText, setAttr, pressed } from './dom.js';
 import { createKnob } from './knob.js';
 import { createLcdSelect } from './lcd-select.js';
 import { barsText, barsFromDrag, labelText } from './form-ui.js';
+import { letterOf } from './progression-code.js';
 
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 const setDisabled = (el, off) => { if (el.disabled !== off) el.disabled = off; };
@@ -27,7 +28,9 @@ export function initFormStrip({ page, current }) {
   for (const tr of TRANSITIONS) transitionSel.append(new Option('', tr));
   // Anschlag im Teil: auto (wie der Stil, der Teil hat keinen eigenen) oder einer von ATTACKS
   for (const at of ['auto', ...ATTACKS]) attackSel.append(new Option('', at));
-  for (const sel of [typeSel, transitionSel, attackSel]) createLcdSelect(sel, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext' });
+  // Folge des Teils: die Einträge (A, B, C) hängen an der Zahl der Folgen des Songs und kommen mit syncInspector
+  const progressionSel = $('part-prog');
+  for (const sel of [typeSel, transitionSel, attackSel, progressionSel]) createLcdSelect(sel, { prevKey: 'ui.lcdPrev', nextKey: 'ui.lcdNext' });
   // Pegel und Dichte: Doppelklick auf den Knopf drückt die Reset-Taste (data-reset)
   createKnob($('part-level'), { origin: 'center' });
   createKnob($('part-density'), { origin: 'center' });
@@ -106,6 +109,7 @@ export function initFormStrip({ page, current }) {
   transitionSel.addEventListener('change', () => edit('transition', transitionSel.value, transitionSel));
   // auto setzt zurück (null), so wie die Reset-Tasten von Pegel und Dichte
   attackSel.addEventListener('change', () => edit('attack', attackSel.value === 'auto' ? null : attackSel.value, attackSel));
+  progressionSel.addEventListener('change', () => edit('progression', Number(progressionSel.value), progressionSel));
   // Crash schaltet vom zuletzt geschickten Wert um, solange dessen Antwort aussteht (zwei schnelle Klicks: an und wieder aus)
   const crash = $('part-crash');
   let crashed = false;
@@ -148,13 +152,16 @@ export function initFormStrip({ page, current }) {
       name.className = 'form-part-name';
       const n = document.createElement('span');
       n.className = 'form-part-bars';
-      el.append(name, n);
+      const letter = document.createElement('b'); // die Folge des Teils (nur bei mehr als einer); der Name des Teils für Vorleser nennt sie schon
+      letter.className = 'part-letter';
+      el.append(letter, name, n);
       strip.append(el);
-      options.push({ el, name, bars: n });
+      options.push({ el, name, bars: n, letter });
     }
     while (options.length > blocks.length) options.pop().el.remove();
+    const many = session.state.progressions.length > 1;
     blocks.forEach((b, i) => {
-      const { el, name, bars: n } = options[i];
+      const { el, name, bars: n, letter } = options[i];
       const label = t(`form.part.${b.type}`);
       const count = barsOf(b, i);
       setText(name, label);
@@ -163,7 +170,10 @@ export function initFormStrip({ page, current }) {
       setStyle(el, '--bars', String(count));
       setStyle(el, 'flex-grow', String(count));
       setStyle(el, 'height', `${(b.height * 100).toFixed(1)}%`);
-      const full = `${t('form.partLabel', { name: label, bars: barsText(b.bars), from: b.from, to: b.to })}${b.locked ? `, ${t('form.locked')}` : ''}`;
+      setText(letter, many ? letterOf(b.progression) : '');
+      show(letter, many);
+      const about = many ? `, ${t('ui.progressionLetter', { letter: letterOf(b.progression) })}` : '';
+      const full = `${t('form.partLabel', { name: label, bars: barsText(b.bars), from: b.from, to: b.to })}${about}${b.locked ? `, ${t('form.locked')}` : ''}`;
       setAttr(el, 'aria-label', full);
       setAttr(el, 'title', full); // schmale Blöcke kürzen den Namen: der Tooltip nennt ihn ganz
       setAttr(el, 'aria-selected', String(i === selected()));
@@ -191,6 +201,22 @@ export function initFormStrip({ page, current }) {
     set(typeSel, block.type);
     set(transitionSel, part.transition);
     set(attackSel, part.attack);
+    // Folge: bietet die Folgen des Songs; mit einer ist die Wahl gesperrt, und das Feld trägt den Hinweis, warum, und ist mit der Tastatur erreichbar (ein gesperrtes
+    // Select meldet weder Zeiger noch Fokus; hintLocked in progression-code.js)
+    const count = session.state.progressions.length;
+    if (progressionSel.options.length !== count) progressionSel.replaceChildren(...Array.from({ length: count }, (_, k) => new Option(letterOf(k), String(k))));
+    set(progressionSel, String(block.progression));
+    const field = progressionSel.closest('.field');
+    const hint = count < 2 ? 'hint.partProgressionOne' : 'hint.partProgression';
+    setAttr(field, 'data-i18n-hint', hint); // setAttr: ein Schreiben desselben Werts schlösse den sichtbaren Hinweis
+    setAttr(field, 'aria-description', t(hint)); // render() schreibt es erst im nächsten Zug
+    setAttr(progressionSel, 'aria-description', t(hint)); // render() setzt ihn nur am Feld (ohne Rolle, wenn die Auswahl frei ist): die Auswahl selbst trägt ihn für Vorleser
+    setDisabled(progressionSel, count < 2);
+    if (count < 2) {
+      setAttr(field, 'role', 'group');
+      setAttr(field, 'aria-labelledby', 'part-prog-name');
+      setAttr(field, 'tabindex', '0');
+    } else for (const name of ['role', 'aria-labelledby', 'tabindex']) field.removeAttribute(name);
     pressed($('part-crash'), part.crash);
     setText($('part-len-out'), barsText(barsOf(block, i)));
     setDisabled($('part-shorter'), !lim.canShorter);

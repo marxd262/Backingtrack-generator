@@ -111,9 +111,9 @@ const copied = async (page) => {
 };
 // gespeicherten Baum vorgeben und das Fenster neu öffnen (eigene Ordner sind dann zugeklappt); hoch genug, dass der Baum nicht scrollt.
 // Die Web-App legte ihn in den localStorage und lud neu; hier startet die App neu auf dem Ordner mit diesem profiles.json: die neue Seite.
-// Version 3, wie die App ihn schreibt (seit den Folgen aus Bausteinen): ein Rückgängig gibt dann denselben Text Byte für Byte
+// Version 4, wie die App ihn schreibt (seit dem Halten): ein Rückgängig gibt dann denselben Text Byte für Byte
 const seed = async (nodes, height = 1500) => {
-  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 3, items: nodes }) });
+  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 4, items: nodes }) });
   await page.setViewportSize({ width: 1280, height });
   await page.locator('#tune-btn').click();
   await openWindow(page);
@@ -150,7 +150,7 @@ const buzz = (page) => page.evaluate(() => { window.__buzz = []; navigator.vibra
 // Die Web-App machte für die Touch-Tests einen Kontext mit hasTouch; die App hat eine WebView: auf einer neuen App mit diesem profiles.json
 // schaltet eine CDP-Sitzung der Seite Touch ein (Emulation), dann lädt die Seite neu (sie lädt mit Touch); gibt die Seite und die Sitzung
 const touchPage = async (nodes, viewport) => {
-  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 3, items: nodes }) }); // Version 3: wie seed
+  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 4, items: nodes }) }); // Version 4: wie seed
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   if (viewport) await page.setViewportSize(viewport);

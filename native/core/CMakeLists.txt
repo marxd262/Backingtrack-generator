@@ -221,6 +221,9 @@ add_test(NAME parity COMMAND btg_parity_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/
 # The logic of the core function by function against the frozen set: per function a file of cases with the checksum of the result (see tests/test_logic.cpp).
 add_executable(btg_logic_tests tests/test_logic.cpp)
 target_link_libraries(btg_logic_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+if(MSVC)
+    target_compile_options(btg_logic_tests PRIVATE /bigobj) # its many lambdas outgrow the sections of a plain object file
+endif()
 add_test(NAME logic COMMAND btg_logic_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/logic)
 
 # Not for the tests of this folder: the app's ui_imports needs it.

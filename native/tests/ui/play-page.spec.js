@@ -4,7 +4,7 @@
 // now-display.spec.js; die Sprache wählt die Leiste der App, die eigenen Sprachtasten der
 // Seite stehen dort verborgen; Fokus/Einstellen merkt der Speicher der WebView (backingtrack.layout): ein Neuladen bleibt ein Neuladen.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, toOneChord } from './chord-helpers.js';
+import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
 import { openTags } from './style-helpers.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 
@@ -120,6 +120,7 @@ test('Los während der Wiedergabe auf der Startseite stoppt und bleibt dort', as
 
 test('Tonart im Modul Tonart: Folge ändert sich, Popover der Startseite zeigt dieselbe Tonart', async ({ page }) => {
   await page.locator('#tune-btn').click();
+  await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
   const side = page.locator('#key-select');
   await expect(side.locator('option')).toHaveCount(12);
   await expect(side).toHaveValue('A');
@@ -147,6 +148,7 @@ test('Tonart im Modul Tonart: Folge ändert sich, Popover der Startseite zeigt d
 
 test('Feintuning-Funktionen arbeiten auf der Spielseite: Schlagworte, Länge, Akkorde, Stummschalter', async ({ page }) => {
   await page.locator('#tune-btn').click();
+  await oneProgression(page); // der angefügte Akkord steht am Ende der Startzeile
   const swing = page.locator('#rack #tags [data-tag="swing"]');
   await openTags(page);
   await swing.click();

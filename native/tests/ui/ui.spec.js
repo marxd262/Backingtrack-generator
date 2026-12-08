@@ -46,8 +46,9 @@ async function goAndBack(page) {
   await page.locator('#play-back').click();
   await expect(page.locator('#start')).toBeVisible();
 }
-// angezeigte Folge "Am – Am – Dm – E" als Liste, gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
-const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim()); };
+// angezeigte Folge "Am – Am – Dm – E" als Liste, gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort);
+// bei mehreren Folgen steht die Zeile „A: Am – F · B: C – G“ da: die Buchstaben und „ · “ weg, die Akkorde aller Folgen hintereinander wie track.bars
+const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(/ – | · /).map((s) => s.trim().replace(/^[A-C]: /, '')); };
 const normalized = async (locator) => (await locator.textContent()).replace(/\s+/g, ' ').trim();
 
 async function rawKeysIn(page) {

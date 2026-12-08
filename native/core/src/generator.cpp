@@ -132,6 +132,8 @@ Track parseTrack(const std::string& text) {
             t.changes.push_back(std::pair<int, Chord>(b.at("change").at("at").get<int>(), { b.at("change").at("chord").at("root"), b.at("change").at("chord").at("quality") }));
         else t.changes.push_back(std::nullopt);
     }
+    if (j.contains("progressions") && detail::isValidProgressions(j["progressions"], t.bars.size())) // as ChordIndex: a list that is not valid is none
+        for (const auto& p : j["progressions"]) t.spans.emplace_back(p.at("start").get<int>(), p.at("length").get<int>());
     t.length = j.at("length");
     t.meter = std::to_string(j.at("meter")[0].get<int>()) + "/" + std::to_string(j.at("meter")[1].get<int>());
     if (j.contains("groove") && j["groove"].is_string()) t.groove = j["groove"];
@@ -159,6 +161,8 @@ Track parseTrack(const std::string& text) {
             if (s.contains("transition") && s["transition"].is_string()) p.transition = s["transition"].get<std::string>();
             if (s.contains("crash") && s["crash"].is_boolean()) p.crash = s["crash"].get<bool>();
             if (s.contains("attack") && s["attack"].is_string()) p.attack = s["attack"].get<std::string>();
+            // as ChordIndex (harmony.h) reads it: a whole number that names one of the progressions, else 0
+            if (const auto v = number(s, "progression"); v && *v >= 0 && std::floor(*v) == *v && *v < static_cast<double>(t.spans.size())) p.progression = static_cast<int>(*v);
             t.parts.push_back(std::move(p));
         }
         if (form.contains("feel") && form["feel"].is_object()) {
@@ -170,18 +174,20 @@ Track parseTrack(const std::string& text) {
     return t;
 }
 
-// src/core/form.js, chordIndex: the progression starts again in every part
+// src/core/form.js, chordIndex: every part starts its progression again (ChordIndex in harmony.h, which the displays use, gives the same entry)
 int chordIndex(const Track& track, int barIndex) {
     const int n = static_cast<int>(track.bars.size());
-    if (!track.hasForm) return barIndex % n;
+    // the entry for the bar-th bar of a progression; without track.progressions one over all bars
+    const auto in = [&](int progression, int bar) { return track.spans.empty() ? bar % n : track.spans[progression].first + bar % track.spans[progression].second; };
+    if (!track.hasForm) return in(0, barIndex);
     int total = 0;
     for (const Part& p : track.parts) total += p.bars;
     int bar = barIndex % total, start = 0;
     for (const Part& p : track.parts) {
-        if (bar < start + p.bars) return (bar - start) % n;
+        if (bar < start + p.bars) return in(p.progression, bar - start);
         start += p.bars;
     }
-    return barIndex % n;
+    return in(0, barIndex);
 }
 
 std::vector<Bar> barTimeline(const Track& track) {

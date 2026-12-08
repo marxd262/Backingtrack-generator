@@ -22,8 +22,20 @@ async function parseChord(page, name) {
   return { root: m[1], quality };
 }
 
-/** Klickt die Folge im Modul Folge bis auf einen ganzen Takt herunter: ein geteilter Chip („Am G“) verliert beim Klick erst seinen zweiten Akkord. */
+/** Eine einzige Folge (A, wie sie ist): seit der Würfel einem Song mit Refrain oft zwei gibt, zeigen Modul und Startzeile sonst nicht dieselben Takte.
+ *  Die Anzahl ist danach gehalten; eine neue Variante oder ein Stil lässt es bei einer. */
+export async function oneProgression(page) {
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setProgressionCount', count: 1 }));
+  await answered(page);
+}
+
+/** Die Takte der Folge A eines Tracks (bei mehreren Folgen ihr Abschnitt, track.progressions[0]). */
+export const barsOfA = (track) => (track.progressions ? track.bars.slice(track.progressions[0].start, track.progressions[0].start + track.progressions[0].length) : track.bars);
+
+/** Klickt die Folge im Modul Folge bis auf einen ganzen Takt herunter: ein geteilter Chip („Am G“) verliert beim Klick erst seinen zweiten Akkord.
+ *  Vorher eine einzige Folge, damit der Song nur diese Takte hat. */
 export async function toOneChord(page) {
+  await oneProgression(page);
   const chips = page.locator('#progression button');
   for (;;) {
     await answered(page);

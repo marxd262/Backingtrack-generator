@@ -20,7 +20,7 @@ import { initJobs } from './jobs-panel.js';
 import { initAmps } from './amp-panel.js';
 import { initOrgan } from './organ-panel.js';
 import { initRhythm } from './rhythm.js';
-import { initProgressionCode } from './progression-code.js';
+import { initProgressionCode, letterOf } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
 import { syncKnobs } from './knob.js';
@@ -338,6 +338,7 @@ const langGroup = document.querySelector('.lang');
 const topBar = document.querySelector('.top');
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 let lastBeat = -1;
+const said = { notice: '', refusals: 0, again: false }; // die Meldung der Sitzung, wie die Zeilen #message und #play-message sie zuletzt zeigten
 
 function render() {
   const { tables, state, derived, position } = session;
@@ -378,7 +379,9 @@ function render() {
 
   // während der Eingabe nicht überschreiben
   if (document.activeElement !== $('variant') && $('variant').value !== String(track.seed)) $('variant').value = String(track.seed);
-  setText($('chords'), position.progression.map((p) => p.name).join(' – '));
+  // die Akkorde je Folge; bei mehreren mit ihrem Buchstaben davor, durch " · " getrennt
+  const chordLines = position.progressions.map((bars) => bars.map((p) => p.name).join(' – '));
+  setText($('chords'), chordLines.length > 1 ? chordLines.map((line, i) => `${letterOf(i)}: ${line}`).join(' · ') : chordLines[0]);
   const place = current();
   const now = place ? position.name : '';
   const bar = place ? positionLabel(position.bar, loopBars) : '';
@@ -386,6 +389,17 @@ function render() {
   const tuned = derived.tunables.flatMap((table) => table.values).filter((v) => v.changed).length;
   const message = [...[...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : [])].map((e) => t(`err.${e.code}`, e.params)),
     ...(tuned ? [t('ui.tunablesInForce', { n: tuned })] : [])].join(' ');
+  // die Meldung der Sitzung (state().notice) auch dort, wo ein Würfel oder die Zahl liegt, während der Baustein „Folge“ nicht zu sehen ist: auf der Startseite
+  // und in der Kopfleiste im Fokus; im Zustand Einstellen sagt sie der Baustein allein (progression-editor.js). Kommt dieselbe wieder (state().refusals zählt
+  // weiter), steht sie einen Frame lang nicht da, damit die Live-Region sie noch einmal ansagt (wie im Baustein)
+  const notice = state.notice ? t(state.notice, { max: tables.MAX_CHORDS }) : '';
+  if (notice && notice === said.notice && state.refusals !== said.refusals) {
+    said.again = true;
+    requestAnimationFrame(() => { said.again = false; render(); });
+  }
+  said.notice = notice;
+  said.refusals = state.refusals;
+  const told = [message, said.again ? '' : notice].filter(Boolean).join(' ');
   const loadingPacks = starting && !playing() && built.loading();
   for (const id of ['go', 'play-go']) {
     setText($(id), t(playing() ? 'ui.stop' : loadingPacks ? 'voice.status.loading' : 'ui.go'));
@@ -393,7 +407,7 @@ function render() {
     $(id).classList.toggle('playing', playing());
   }
   for (const [id, text] of [['now-chord', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
-    ['message', message], ['play-message', message], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
+    ['message', told], ['play-message', layout.mode === 'setup' ? message : told], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
     setText($(id), text);
   }
   // Schlag-LED, nur bei laufender Wiedergabe (der klingende und der nächste Akkord stehen im Display, now-display.js)

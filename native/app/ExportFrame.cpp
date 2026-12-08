@@ -216,8 +216,25 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
     if (fade < 1.0f && before.isObject()) paintNotes (g, before["fretboard"], 1.0f - fade, 1.0f);
     paintNotes (g, now["fretboard"], fade, lastBeat ? 0.75f + 0.25f * pulseNext : 0.55f);
 
-    // 3. the progression: the chip that sounds fills over its bar, the next one pulses in the last beat
-    if (const auto* entries = now["progression"].getArray(); entries != nullptr && ! entries->isEmpty()) {
+    // 3. the progression that sounds (position().progressions[playing]): the chip that sounds fills over its bar, the next one pulses in the last beat
+    const auto* lists = now["progressions"].getArray();
+    const int playing = static_cast<int> (now["playing"]);
+    const auto* entries = lists != nullptr && playing >= 0 && playing < lists->size() ? lists->getReference (playing).getArray() : nullptr;
+    if (lists != nullptr && lists->size() > 1 && entries != nullptr) { // as in the display: the sounding progression's letter on the left, the next one's (when it is another) as "> B" on the right
+        const auto letter = [] (int index) { return juce::String::charToString (static_cast<juce::juce_wchar> ('A' + index)); };
+        const float y = chipY - 34, right = chipsX + chipsWidth;
+        g.setFont (font (46, true)); // the video's semibold: the mono face is too thin to read at a glance
+        g.setColour (ink);
+        text (g, letter (playing), chipsX, y, 80, juce::Justification::centredLeft);
+        if (now["upcoming"].isInt() && static_cast<int> (now["upcoming"]) >= 0 && static_cast<int> (now["upcoming"]) < lists->size()) {
+            g.setColour (teal);
+            text (g, letter (now["upcoming"]), right, y, 40, juce::Justification::centredRight);
+            juce::Path arrow; // a triangle drawn, not the sign in the font: the video's fonts do not have it
+            arrow.addTriangle (right - 70, y - 13, right - 70, y + 13, right - 46, y);
+            g.fillPath (arrow);
+        }
+    }
+    if (entries != nullptr && ! entries->isEmpty()) {
         const int n = entries->size();
         float gap = 30, chipW = std::min (290.0f, (chipsWidth - gap * static_cast<float> (n - 1)) / static_cast<float> (n));
         if (chipW < 120) {

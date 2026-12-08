@@ -64,6 +64,7 @@ struct Part { // one part of the song form as given
     std::optional<std::string> transition;
     std::optional<bool> crash;
     std::optional<std::string> attack; // how the chords strike in the part: strum, pick, mix; none: as the style has it
+    int progression = 0;               // the progression of track.progressions the part plays; one that is not there plays 0
 };
 
 struct Track {
@@ -71,6 +72,7 @@ struct Track {
     double bpm = 0.0;
     std::vector<std::pair<Chord, int>> bars; // chord, beats
     std::vector<std::optional<std::pair<int, Chord>>> changes; // per entry of bars: a second chord from a beat on (a half-bar chord)
+    std::vector<std::pair<int, int>> spans;   // track.progressions: start and length in entries of bars; empty = one progression over all bars
     int length = 0;
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter

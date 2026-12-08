@@ -12,7 +12,8 @@ namespace btg {
 std::string normalizeTrack(const std::string& trackJson);
 
 // validateTrack(): a JSON list of { "code", "params" } in the order the web app reports them; "[]" means the track is valid.
-// The codes are VALIDATION_CODES of track.js (the web app also reports badLoose and badOrnaments).
+// The codes are VALIDATION_CODES of track.js (the web app also reports badLoose and badOrnaments), and badProgressions (no params, after the bars' codes):
+// track.progressions is not 1 to 3 spans { start, length } of whole numbers, one after the other from 0, each 1 to 32 bars, together all bars.
 std::string validateTrack(const std::string& trackJson);
 
 } // namespace btg

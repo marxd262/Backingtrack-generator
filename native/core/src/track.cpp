@@ -241,7 +241,7 @@ double formLength(Val form) {
     return sum;
 }
 
-const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "attack", "locked" };
+const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "attack", "locked", "progression" };
 
 // only the known own fields that are not null
 Json pick(const Json& source, const std::vector<std::string>& keys) {
@@ -310,6 +310,18 @@ std::vector<NamedChord> diatonicChords(const Json& key) {
 
 constexpr double MIN_BPM = 20, MAX_BPM = 400, MAX_BEATS = 16;
 const double MAX_LENGTH = 512;
+
+// progressions: 1 to 3 spans { start, length } of whole numbers in entries of `bars`, each where the one before ends (the first at 0), 1 to 32 bars long, together all `count` bars
+bool isValidProgressionList(Val list, size_t count) {
+    if (list == nullptr || !list->is_array() || list->empty() || list->size() > MAX_PROGRESSIONS) return false;
+    double at = 0;
+    for (const Json& p : *list) {
+        Val start = isRecord(&p) ? own(p, "start") : nullptr, length = isRecord(&p) ? own(p, "length") : nullptr;
+        if (!isInteger(start) || !isInteger(length) || start->get<double>() != at || length->get<double>() < 1 || length->get<double>() > static_cast<double>(MAX_PROGRESSION_BARS)) return false;
+        at += length->get<double>();
+    }
+    return at == static_cast<double>(count);
+}
 
 // tags: missing/null or { category: [tag ids] }
 void checkTags(Val tags, const Add& add) {
@@ -430,6 +442,8 @@ Json validateTrackValue(const Json& track) {
             if (!ok) add("badChange", Json::object({ { "bar", bar } }));
         }
     }
+    // missing or null: one progression over all bars
+    if (Val progressions = own(t, "progressions"); !isNullish(progressions) && !isValidProgressionList(progressions, bars->size())) add("badProgressions", Json::object());
     return errors;
 }
 
@@ -700,6 +714,8 @@ void checkForm(const Json& form, const std::function<void(const char*, Json)>& a
         Val attack = own(s, "attack");
         if (!isNullish(attack) && !(isString(attack) && has(m.attacks, attack->get<std::string>()))) bad("attack");
         if (!isNullish(locked) && !locked->is_boolean()) bad("locked");
+        Val progression = own(s, "progression"); // the index of the part's progression; one the track does not have plays progression 0, so only its form is checked
+        if (!isNullish(progression) && !(isInteger(progression) && progression->get<double>() >= 0)) bad("progression");
     }
     if (formLength(&form) > m.length) bad("length");
 }
@@ -792,6 +808,14 @@ Json spreadValue(const Json& source) { Json out = Json::object(); spread(out, &s
 Json normalizedTrack(const Json& track) { return normalizeTrackValue(track); }
 Json trackErrors(const Json& track) { return validateTrackValue(track); }
 Json parsedText(const std::string& text) { return parseTrack(text); }
+bool isValidProgressions(const Json& progressions, size_t bars) { return isValidProgressionList(&progressions, bars); }
+
+Json progressionSpans(const Json& track) {
+    Val bars = own(track, "bars"), list = own(track, "progressions");
+    const size_t count = bars != nullptr && bars->is_array() ? bars->size() : 0;
+    if (list != nullptr && isValidProgressionList(list, count)) return *list;
+    return Json::array({ Json::object({ { "start", 0 }, { "length", count } }) });
+}
 
 } // namespace btg::detail
 

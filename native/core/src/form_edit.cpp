@@ -125,7 +125,7 @@ Json editPart(const Json& form, const Json& index, const Json& patch) {
     // shortcut: a patch that is no object (the web takes the keys of a text, a list or a number, and throws for null) throws, the strip builds an object,
     // upgrade: when a patch of another kind is ever handed over.
     if (!patch.is_object()) thrown("the patch is no object");
-    static const std::vector<std::string> EDITABLE { "type", "bars", "level", "density", "transition", "crash", "attack" };
+    static const std::vector<std::string> EDITABLE { "type", "bars", "level", "density", "transition", "crash", "attack", "progression" }; // progression: checkForm below
     for (auto it = patch.begin(); it != patch.end(); ++it) if (!contains(EDITABLE, it.key())) return Json();
     Json next = patch;
     const auto num = [&](const char* k, double lo, double hi) { // a field that is set must be a finite number, clamped; `undefined` (a reset) and missing pass
@@ -155,6 +155,19 @@ Json editPart(const Json& form, const Json& index, const Json& patch) {
     Json edited = replace(form, std::move(list));
     if (!isValidFormValue(edited)) return Json();
     return result(std::move(edited), at);
+}
+
+int progressionOfType(const Json& type) {
+    static const Json& table = musicTable().at("form").at("progressionOf");
+    return type.is_string() && table.contains(type.get<std::string>()) ? table.at(type.get<std::string>()).get<int>() : 0;
+}
+// one more than the last of 1, 2, ... that a part of the form plays by its type: a bridge without a chorus would play C without a B
+int progressionCap(const Json& form) {
+    if (!isValidFormValue(form)) return 1;
+    const Json& sections = form.at("sections");
+    int cap = 1;
+    while (std::any_of(sections.begin(), sections.end(), [&](const Json& part) { return progressionOfType(part.at("type")) == cap; })) ++cap;
+    return cap;
 }
 
 Json setLocked(const Json& form, const Json& index, const Json& locked) {

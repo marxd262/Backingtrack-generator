@@ -103,7 +103,7 @@ test('3/4: „schnell“ ist gesperrt und nennt den Grund; ein Klick ändert nic
 
 test('Muster: jeder Eintrag hat eine Akkordzeile und keinen Erklärtext', async ({ page }) => {
   await open(page, 'pattern');
-  const { code } = await fromSession(page, 'derived');
+  const code = (await fromSession(page, 'derived')).code.progressions[0]; // Folge A
   const items = list(page, 'pattern').locator('.lcd-list-option');
   await expect(items).toHaveCount(code.options.pattern.length);
   await expect(list(page, 'pattern').locator('.lcd-list-text')).toHaveCount(0);
@@ -115,7 +115,7 @@ test('Muster: jeder Eintrag hat eine Akkordzeile und keinen Erklärtext', async 
 test('Schluss, Würze und Aufteilung: jeder Eintrag der Daten hat seinen Erklärtext, deutsch und englisch, und kein roher Schlüssel steht in einer Liste', async ({ page }) => {
   await send(page, { action: 'setMeter', meter: '3/4' }); // damit auch Gründe zu sehen sind
   await answered(page);
-  const { code } = await fromSession(page, 'derived');
+  const code = (await fromSession(page, 'derived')).code.progressions[0]; // Folge A
   for (const lang of ['de', 'en']) {
     if (lang === 'en') await chooseLanguage(page, 'en');
     await answered(page);
@@ -200,14 +200,14 @@ test('geschlossen schalten die Pfeiltasten der Auswahl und die Tasten ‹ › we
 test('eine von Hand geänderte Folge: Aufteilung, Schluss und Würze öffnen sich nicht, das Muster zeigt je Muster seine Akkorde allein', async ({ page }) => {
   await addChordByName(page, 'Am');
   await answered(page);
-  await expect.poll(async () => (await fromSession(page, 'derived')).code.edited).toBe(true);
+  await expect.poll(async () => (await fromSession(page, 'derived')).code.progressions[0].edited).toBe(true);
   for (const kind of ['layout', 'ending', 'spice']) {
     await expect(select(page, kind)).toBeDisabled();
     await select(page, kind).click({ force: true }); // ein gesperrtes Select meldet nichts
     await expect(list(page, kind), kind).toBeHidden();
   }
   await open(page, 'pattern');
-  const { code } = await fromSession(page, 'derived');
+  const code = (await fromSession(page, 'derived')).code.progressions[0]; // Folge A
   expect(await list(page, 'pattern').locator('.lcd-list-extra').allTextContents()).toEqual(code.options.pattern.map((p) => p.names.join(' │ ')));
   await expect(list(page, 'pattern').locator('.lcd-list-text')).toHaveCount(0);
 });
@@ -353,6 +353,7 @@ test('mit der Tastatur geöffnet: an der Auswahl mit Hinweis (am Feld) bleibt de
   await field.evaluate((el) => { el.dataset.i18nHint = 'ui.diceHint'; });
   await select(page, 'pattern').focus();
   await page.keyboard.press('Tab'); // der Würfel
+  await page.keyboard.press('Tab'); // das Schloss der Aufteilung
   await page.keyboard.press('Tab'); // die Aufteilung: mit der Tastatur erreicht, der Fokus zeigt den Hinweis sofort (eine Umschalttaste allein gilt Chromium nicht als Tastatur)
   await expect(select(page, 'layout')).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 300 });

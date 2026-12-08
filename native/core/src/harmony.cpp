@@ -136,18 +136,30 @@ std::optional<SectionHit> sectionAt(const Json& form, double bar) {
     return std::nullopt;
 }
 
-ChordIndex::ChordIndex(const Json& bars, const Json& form) : count_(static_cast<double>(bars.size())) {
+ChordIndex::ChordIndex(const Json& bars, const Json& form, const Json& progressions) : count_(static_cast<double>(bars.size())) {
+    if (isValidProgressions(progressions, bars.size()))
+        for (const Json& p : progressions) spans_.emplace_back(p.at("start").get<double>(), p.at("length").get<double>());
     if (!isValidFormValue(form)) return;
     double start = 0; // a valid form's parts all have whole bars of at least 1, so sectionAt meets no part that stops it
-    for (const Json& section : form.at("sections")) ends_.push_back(start += section.at("bars").get<double>());
+    for (const Json& section : form.at("sections")) {
+        ends_.push_back(start += section.at("bars").get<double>());
+        const Json* progression = own(section, "progression");
+        parts_.push_back(progression != nullptr && isInteger(*progression) && progression->get<double>() >= 0 && progression->get<double>() < static_cast<double>(spans_.size())
+                             ? static_cast<size_t>(progression->get<double>()) : 0);
+    }
+}
+
+double ChordIndex::inProgression(size_t progression, double bar) const {
+    if (spans_.empty()) return jsMod(bar, count_); // one progression over all bars, as before there were several
+    return spans_[progression].first + jsMod(bar, spans_[progression].second);
 }
 
 double ChordIndex::operator()(double barIndex) const {
-    if (ends_.empty()) return jsMod(barIndex, count_); // no valid form (a valid one has at least one part)
+    if (ends_.empty()) return inProgression(0, barIndex); // no valid form (a valid one has at least one part)
     const double bar = jsMod(barIndex, ends_.back()); // formLength: the end of the last part
     if (isIntegerNumber(bar) && bar >= 0)              // sectionAt: none for what is no index
-        for (size_t i = 0; i < ends_.size(); ++i) if (bar < ends_[i]) return jsMod(bar - (i ? ends_[i - 1] : 0), count_);
-    return jsMod(barIndex, count_);
+        for (size_t i = 0; i < ends_.size(); ++i) if (bar < ends_[i]) return inProgression(parts_[i], bar - (i ? ends_[i - 1] : 0));
+    return inProgression(0, barIndex);
 }
 
 namespace {
@@ -173,7 +185,7 @@ Json formOf(const Json& track) { return valueOf(own(track, "form")); }
 
 // ---------- progressions.js ----------
 
-int patternFor(const std::string& mode, uint32_t seed, const std::string& id) {
+int patternFor(const std::string& mode, uint32_t seed, const std::string& id, const std::vector<int>& others) {
     Rng rng(seed);
     const auto templates = data().progressions.find(mode);
     if (templates == data().progressions.end()) thrown("no progression for the mode");
@@ -186,9 +198,24 @@ int patternFor(const std::string& mode, uint32_t seed, const std::string& id) {
     bool even = true;
     for (const Data::Template& t : templates->second)
         if (const double w = weightOf(t); w > 0) { even = even && (pool.empty() || w == weightOf(*pool.front())); pool.push_back(&t); total += w; }
-    if (pool.empty()) // no template for this style in this mode: the plain choice
+    const bool plain = pool.empty();
+    if (plain) // no template for this style in this mode: the plain choice
         for (const Data::Template& t : templates->second) { const auto every = t.styles.find("*"); if (every == t.styles.end() || every->second > 0) pool.push_back(&t); }
     if (pool.empty()) thrown("no progression for the mode");
+    const auto placeOf = [&](const Data::Template* t) { return static_cast<int>(t - templates->second.data()); };
+    if (!others.empty()) { // another progression: the others' patterns drop out (unless none is left), one on the first chord of the first one's weighs sameStart
+        const auto taken = [&](const Data::Template* t) { return std::find(others.begin(), others.end(), placeOf(t)) != others.end(); };
+        const bool left = !std::all_of(pool.begin(), pool.end(), taken);
+        const int start = others[0] >= 0 && static_cast<size_t>(others[0]) < templates->second.size() ? templates->second[static_cast<size_t>(others[0])].degrees[0][0] : -1;
+        const double sameStart = data().blocks.at("sameStart").get<double>();
+        std::vector<double> weights;
+        double sum = 0;
+        for (const Data::Template* t : pool) sum += weights.emplace_back((plain ? 1.0 : weightOf(*t)) * (left && taken(t) ? 0 : 1) * (t->degrees[0][0] == start ? sameStart : 1));
+        size_t k = 0;
+        for (double r = rng.next() * sum; k + 1 < pool.size() && (r -= weights[k]) >= 0;) ++k;
+        while (k > 0 && weights[k] == 0) --k; // past the last weight by rounding: the last that counts
+        return placeOf(pool[k]);
+    }
     for (const Data::Template* t : pool) even = even && weightOf(*t) == weightOf(*pool.front());
     // equal weights draw as before the styles had their own (rng.pick), so a style without own weights keeps its progressions
     const Data::Template* chosen = pool.front();
@@ -310,7 +337,7 @@ Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color
     const Json& blocks = data().blocks;
     Chain c;
     const auto take = [&](size_t place, bool same, const Bars& after) { // the block of `place` changes the bars to `after`, unless it changes nothing or does not fit
-        c.why[place] = same ? "same" : after.size() > 32 ? "tooLong"
+        c.why[place] = same ? "same" : after.size() > MAX_PROGRESSION_BARS ? "tooLong"
                      : !hasHalf && !std::all_of(after.begin(), after.end(), [](const ChordBar& bar) { return bar.change.is_null(); }) ? "needsHalf" : nullptr;
         if (c.why[place] == nullptr) { c.bars = after; c.took[place] = true; }
     };
@@ -400,18 +427,23 @@ Json barsFor(const Json& code, const Json& key, const Json& beats, const Json& c
     return out;
 }
 
-Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness) {
+Json rollCode(const Json& key, const Json& beats, const Json& color, double roll, const Json& style, double richness, const Json& keep, const Json& others) {
     const bool hasHalf = halfOfBeats(beats) > 0;
     const std::string mode = jsStringOf(own(key, "mode")), id = style.is_string() ? style.get<std::string>() : "";
     const Rng base(seedBase(Json(roll)));
+    // a held place keeps its number; each place draws from its own fork, so holding one leaves the draws of the others as they were
+    const auto held = [&](size_t place) { return keep.is_array() && !keep.at(place).is_null(); };
     Rng patternRng = base.fork("pattern:" + id);
-    Code code { patternFor(mode, static_cast<uint32_t>(patternRng.next() * 4294967296.0), id) + 1, 0, 0, 0 };
+    std::vector<int> taken; // the others' patterns, from 0; -1 for one without a code
+    if (others.is_array()) for (const Json& c : others) taken.push_back(c.is_array() && !c.empty() ? c.at(0).get<int>() - 1 : -1);
+    Code code { held(0) ? keep.at(0).get<int>() : patternFor(mode, static_cast<uint32_t>(patternRng.next() * 4294967296.0), id, taken) + 1, 0, 0, 0 };
     const Json& blocks = data().blocks;
     const double maxBars = blocks.at("rollMaxBars").get<double>();
     const double patternBars = static_cast<double>(chainOf(code, key, hasHalf, color).bars.size());
+    for (size_t place = 1; place <= 3; ++place) if (held(place)) code[place] = keep.at(place).get<int>();
     for (size_t place = 1; place <= 3; ++place) {
         const std::string kind = blockKinds[place - 1];
-        if (!(base.fork("on:" + kind + ":" + id).next() < richness * blocks.at("chance").at(kind).get<double>())) continue;
+        if (held(place) || !(base.fork("on:" + kind + ":" + id).next() < richness * blocks.at("chance").at(kind).get<double>())) continue;
         const double before = static_cast<double>(chainOf(code, key, hasHalf, color).bars.size());
         std::vector<std::pair<int, double>> pool;
         double total = 0;
@@ -478,14 +510,18 @@ Json parseCode(const std::string& text) {
     const char* const space = " \t\n\r\f\v";
     const size_t from = text.find_first_not_of(space);
     if (from == std::string::npos) return Json();
-    const std::string code = text.substr(from, text.find_last_not_of(space) - from + 1) + ".";
-    Json out = Json::array();
+    const std::string codes = text.substr(from, text.find_last_not_of(space) - from + 1) + "-";
+    Json out = Json::array(), code = Json::array();
     std::string group;
-    for (const char c : code) {
-        if (c == '.') {
-            if (group.empty() || group.size() > 4 || out.size() == 4) return Json();
-            out.push_back(std::stoi(group));
+    for (const char c : codes) {
+        if (c == '.' || c == '-') {
+            if (group.empty() || group.size() > 4 || code.size() == 4) return Json();
+            code.push_back(std::stoi(group));
             group.clear();
+            if (c == '.') continue;
+            if (out.size() == MAX_PROGRESSIONS) return Json();
+            out.push_back(std::move(code));
+            code = Json::array();
         } else if (c >= '0' && c <= '9') group += c;
         else return Json();
     }
@@ -539,6 +575,18 @@ Json colorProgression(const Json& bars, const Json& color, const Json& key) {
     return out;
 }
 
+Json transposeBars(const Json& bars, const Json& fromKey, const Json& toKey) {
+    const int shift = keyPc(toKey) - keyPc(fromKey);
+    const char* const* names = spelledNames(toKey);
+    const auto move = [&](Json& chord) { chord["root"] = names[static_cast<size_t>(mod12(noteToPcOf(chord.at("root")) + shift))]; };
+    Json out = bars;
+    for (Json& bar : out) {
+        move(bar.at("chord"));
+        if (bar.contains("change")) move(bar.at("change").at("chord"));
+    }
+    return out;
+}
+
 // ---------- tags.js ----------
 
 // shortcut: takes the style's id and looks the colours up in the built-in table (music.json), not a preset object; a chordColor of "" counts as none (the web's `??` keeps it),
@@ -564,7 +612,7 @@ Json chordTimeline(const Json& input) {
     const Json& bars = track.at("bars");
     const Json form = formOf(track);
     const double bpm = track.at("bpm").get<double>(), length = track.at("length").get<double>();
-    const ChordIndex chordIndex(bars, form);
+    const ChordIndex chordIndex(bars, form, valueOf(own(track, "progressions")));
     double startBeat = 0;
     Json out = Json::array();
     for (double index = 0; index < length; ++index) {
@@ -675,7 +723,7 @@ Json progressionRoles(const Json& track, const Json& bar) {
     if (!bar.is_null() && !bar.is_number()) thrown("bar is a number or null");
     const double from = bar.is_null() ? 0 : bar.get<double>();
     std::vector<std::string> roles(bars.size(), "later");
-    const ChordIndex chordIndex(bars, form);
+    const ChordIndex chordIndex(bars, form, valueOf(own(track, "progressions")));
     const double nowIdx = chordIndex(from);
     if (barAt(bars, nowIdx) != nullptr) roles[static_cast<size_t>(nowIdx)] = "now"; // another property of the array is no entry of the list
     const Json* length = own(track, "length");

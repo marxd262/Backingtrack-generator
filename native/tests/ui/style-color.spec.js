@@ -3,7 +3,7 @@
 // Portiert aus tests/e2e/style-color.spec.js: die App lädt ihre Seite; was der Test aus src/core rechnete (die Farbe des Stils, die Folge des
 // Seeds in einer Farbe), rechnet der Kern der App (core.js); AudioContexts und Instrumentensätze zählt count-helpers.js.
 import { test, expect, answered, fromSession } from './fixture.js';
-import { addChordByName, barName } from './chord-helpers.js';
+import { addChordByName, barName, barsOfA, oneProgression } from './chord-helpers.js';
 import { chooseStyle } from './style-helpers.js';
 import { contexts, countContexts, sets } from './count-helpers.js';
 import { core } from './core.js';
@@ -19,23 +19,24 @@ test.beforeEach(async ({ page }) => {
   await page.locator('#tune-btn').click();
   await expect(page.locator('#play')).toBeVisible();
   await expect(page.locator('#rack')).toBeVisible(); // Feintuning öffnet den Zustand Einstellen
+  await oneProgression(page); // das Modul zeigt die Takte des ganzen Songs
 });
 
-const color = (page, id) => page.locator(`#chord-color [data-color="${id}"]`);
+const chooseColor = (page, id) => page.locator('#color-select').selectOption(id); // die Farbe ist eine Auswahl (#color-select)
 // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const shown = async (page) => { await answered(page); return page.locator('#progression button').allTextContents(); };
 const seedOf = async (page) => { await answered(page); return Number(await page.locator('#variant').inputValue()); };
-const pressedColor = async (page) => { await answered(page); return page.locator('#chord-color [aria-pressed="true"]').getAttribute('data-color'); };
+const pressedColor = async (page) => { await answered(page); return page.locator('#color-select').inputValue(); };
 // die Farbe des Stils für den Seed (styleChordColor mit variety): der Stil in einer frischen Sitzung auf dem Seed, gewählt wie mit der Karte der
 // Startseite (sie löst auch auf dem Stil, der schon gilt, aus: so kann core() eine Ablehnung erkennen)
 const styleColor = (id, seed) => core([{ action: 'start', variant: seed }, { action: 'setStyle', style: id, from: 'start' }]).at(-1).chordColor;
-// erwartete Folge: die vom Seed erzeugten Dreiklänge in der Farbe (eine frische Sitzung auf dem Seed in der Tonart; die Namen der Tonart aus derived())
-// (die Folge hängt am Stil: jeder Stil hat seine Vorlagen; ohne `style` der der Startseite, Funk)
+// erwartete Folge: die vom Seed erzeugten Dreiklänge in der Farbe (eine frische Sitzung auf dem Seed in der Tonart; ihre Folge A, die eine der Seite; die Namen
+// der Tonart aus derived()) (die Folge hängt am Stil: jeder Stil hat seine Vorlagen; ohne `style` der der Startseite, Funk)
 const expected = async (page, key, seed, c, style) => {
   const steps = [{ action: 'start', variant: seed }, ...(style ? [{ action: 'setStyle', style, from: 'start' }] : []), ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'play' }]),
     { action: 'setChordColor', color: c }];
   const { chordOptions } = await fromSession(page, 'derived');
-  return core(steps).at(-1).track.bars.map((b) => barName(b, (chord) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]));
+  return barsOfA(core(steps).at(-1).track).map((b) => barName(b, (chord) => chordOptions.find((o) => o.root === chord.root)?.names[chord.quality]));
 };
 
 test('Stil Blues setzt seine Farbe und seine Folge, Funk bringt seine eigenen zurück', async ({ page }) => {
@@ -85,13 +86,17 @@ test('Variantenwechsel: Funk zeigt beide Farben, Blues nie eine andere als seine
   }
 });
 
-test('eine selbst gewählte Farbe bleibt über Variantenwechsel und wird vom nächsten Stil wieder überschrieben', async ({ page }) => {
+// seit dem Halten (Entwurf 2026-12-08-mehrere-folgen, Setzung 8) gibt ein Stilwechsel die gewählte Farbe nicht mehr frei; freigegeben bringt der Stil seine
+test('eine selbst gewählte Farbe bleibt über Variantenwechsel und Stilwechsel; freigegeben bringt der nächste Stil seine', async ({ page }) => {
   await chooseStyle(page, 'blues');
-  await color(page, 'triads').click();
+  await chooseColor(page, 'triads');
   for (let i = 0; i < 12; i++) {
     await page.locator('#variant-next').click();
     expect(await pressedColor(page)).toBe('triads');
   }
+  await chooseStyle(page, 'blues');
+  expect(await pressedColor(page)).toBe('triads');
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'toggleHold', field: 'color' }));
   await chooseStyle(page, 'blues');
   expect(await pressedColor(page)).toBe('blues');
 });

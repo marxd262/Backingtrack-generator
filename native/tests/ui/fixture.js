@@ -244,8 +244,11 @@ export const test = base.extend({
     const problems = [];
     const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, refusedNavigations, problems };
     let run = null;
+    let seed = null; // the start variant the shell rolled (state.track.seed): a failed test names it, so that it can be reproduced
+    const seedOf = (page) => page.evaluate(async () => (await import('./session.js')).session.state?.track.seed ?? null).catch(() => null);
     try {
       run = await launch(options);
+      seed = await seedOf(run.page);
       await use({
         page: run.page,
         folder,
@@ -256,12 +259,17 @@ export const test = base.extend({
           run = null;
           for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
           run = await launch({ ...options, env });
+          seed = await seedOf(run.page);
           return run.page;
         },
         strip: (press = null) => stripButton(run.app, press),
         stripText: () => stripText(run.app),
       });
     } finally {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        testInfo.annotations.push({ type: 'start variant', description: String(seed) });
+        console.log(`${testInfo.title}: the start variant was ${seed}`);
+      }
       if (run) await quit(run, port);
       await remove(folder);
     }

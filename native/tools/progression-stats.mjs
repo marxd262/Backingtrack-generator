@@ -2,6 +2,8 @@
 // btg_session and the bars of each song are summed up: shapes (how many different progressions, a progression being its chords as root and
 // length in beats, without the chord kind), top (share of the most frequent one, percent), bars (how often each bar count occurs), split (share of
 // bars with a second chord, percent) and outside (share of chords outside the key by the rule of colorChord in native/core/src/harmony.cpp, percent).
+// A song can have up to three progressions: these five are counted on its first (A), as before there were several. Beside them: one, two, three
+// (share of songs with that many progressions, percent) and silent (share of songs in which a progression is played by no part, percent).
 //   node native/tools/progression-stats.mjs <folder with btg_session.exe> [--n 500] [--richness <0..100>] [--out <file.json>]
 //   node native/tools/progression-stats.mjs --self-test
 // The numbers before and after a change of the generator are the measure of that change: keep the "before" folder of btg_session.exe.
@@ -58,10 +60,25 @@ export function summarize(listOfBars, allowed, chordsTable) {
   return { shapes: shapes.size, top: pct(Math.max(0, ...shapes.values()), listOfBars.length, 0), bars, split: pct(split, barCount), outside: pct(outside, chordCount) };
 }
 
+// What a track says of its progressions: the bars of the first (A), how many there are, and whether one of them is played by no part
+// (a part without the field, a part whose index has no progression, and a song without a form play A).
+export function songOf(track) {
+  const spans = track.progressions ?? [{ start: 0, length: track.bars.length }];
+  const played = new Set((track.form?.sections ?? [{}]).map((s) => ((s.progression ?? 0) < spans.length ? s.progression ?? 0 : 0)));
+  return { bars: track.bars.slice(spans[0].start, spans[0].start + spans[0].length), count: spans.length, silent: spans.some((_, i) => !played.has(i)) };
+}
+
+// The share of songs with one, two and three progressions and of songs with a progression that no part plays, percent.
+export function countsOf(songs) {
+  const pct = (n) => (songs.length ? Number((100 * n / songs.length).toFixed(1)) : 0);
+  const [one, two, three] = [1, 2, 3].map((c) => pct(songs.filter((s) => s.count === c).length));
+  return { one, two, three, silent: pct(songs.filter((s) => s.silent).length) };
+}
+
 const A = (action, fields = {}) => JSON.stringify({ action, ...fields });
 
-// The bars of variants first..last of a style and scale, from one run of btg_session.
-function barsOfBatch(bin, work, style, scale, first, last, richness) {
+// The songs (songOf) of variants first..last of a style and scale, from one run of btg_session.
+function songsOfBatch(bin, work, style, scale, first, last, richness) {
   const steps = [], at = [];
   for (let n = first; n <= last; n++) {
     steps.push(A('start', { variant: n }), A('setStyle', { style, from: 'start' }), A('setRoot', { root: KEY_ROOT, from: 'start' }), A('setScale', { scale, from: 'start' }));
@@ -73,7 +90,7 @@ function barsOfBatch(bin, work, style, scale, first, last, richness) {
   const ran = spawnSync(join(bin, 'btg_session.exe'), [stepsFile, outFile, '--no-events'], { encoding: 'utf8', maxBuffer: 2 ** 28 });
   if (ran.status !== 0) throw new Error(`btg_session failed: ${ran.stdout}${ran.stderr}`);
   const records = JSON.parse(readFileSync(outFile, 'utf8'));
-  return at.map((k) => JSON.parse(records[k].state).track.bars);
+  return at.map((k) => songOf(JSON.parse(records[k].state).track));
 }
 
 export function collect(bin, n, richness) {
@@ -83,8 +100,8 @@ export function collect(bin, n, richness) {
     for (const style of music.styles.map((s) => s.id)) {
       for (const scale of SCALES) {
         const songs = [];
-        for (let first = 1; first <= n; first += BATCH) songs.push(...barsOfBatch(bin, work, style, scale, first, Math.min(n, first + BATCH - 1), richness));
-        (result[style] ??= {})[scale] = summarize(songs, allowedChords(KEY_ROOT, scale), music.chords);
+        for (let first = 1; first <= n; first += BATCH) songs.push(...songsOfBatch(bin, work, style, scale, first, Math.min(n, first + BATCH - 1), richness));
+        (result[style] ??= {})[scale] = { ...summarize(songs.map((s) => s.bars), allowedChords(KEY_ROOT, scale), music.chords), ...countsOf(songs) };
       }
     }
     return result;
@@ -115,6 +132,15 @@ function selfTest() {
   // the second chord of a bar counts as a chord of its own
   assert.equal(summarize([[bar('C', 'maj', 4, { at: 2, chord: { root: 'E', quality: 'dom7' } })]], cMajor, music.chords).outside, 50);
   assert.equal(summarize([[bar('C#', 'maj', 4, { at: 2, chord: { root: 'E', quality: 'dom7' } })]], cMajor, music.chords).outside, 100);
+  // a song's progressions: one without the list; two of which the chorus plays the second; a second that no part plays; an index without a progression plays A
+  const two = { bars: [...am, ...other], progressions: [{ start: 0, length: 4 }, { start: 4, length: 4 }] };
+  const part = (type, progression) => ({ type, bars: 8, ...(progression === undefined ? {} : { progression }) });
+  assert.deepEqual(songOf({ bars: am }), { bars: am, count: 1, silent: false });
+  assert.deepEqual(songOf({ ...two, form: { sections: [part('verse'), part('chorus', 1)] } }), { bars: am, count: 2, silent: false });
+  assert.equal(songOf({ ...two, form: { sections: [part('verse'), part('verse', 0)] } }).silent, true);
+  assert.equal(songOf({ ...two, form: { sections: [part('verse'), part('bridge', 2)] } }).silent, true);
+  assert.equal(songOf(two).silent, true); // no form: only A plays
+  assert.deepEqual(countsOf([{ count: 1, silent: false }, { count: 2, silent: false }, { count: 2, silent: true }, { count: 3, silent: false }]), { one: 25, two: 50, three: 25, silent: 25 });
   console.log('progression-stats self-test ok');
 }
 
@@ -126,9 +152,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!bin) { console.error('usage: node native/tools/progression-stats.mjs <folder with btg_session.exe> [--n 500] [--richness <0..100>] [--out <file.json>]'); process.exit(2); }
   const n = Number(value('--n') ?? 500), richness = value('--richness') === undefined ? undefined : Number(value('--richness'));
   const result = collect(resolve(bin), n, richness);
-  console.log('style      scale  shapes  top%  split%  outside%  bars');
+  console.log('style      scale  shapes  top%  split%  outside%  one%  two%  three%  silent%  bars');
   for (const [style, scales] of Object.entries(result)) {
-    for (const [scale, r] of Object.entries(scales)) console.log(`${style.padEnd(10)} ${scale.padEnd(6)} ${String(r.shapes).padStart(6)} ${String(r.top).padStart(5)} ${String(r.split).padStart(7)} ${String(r.outside).padStart(9)}  ${JSON.stringify(r.bars)}`);
+    for (const [scale, r] of Object.entries(scales)) console.log(`${style.padEnd(10)} ${scale.padEnd(6)} ${String(r.shapes).padStart(6)} ${String(r.top).padStart(5)} ${String(r.split).padStart(7)} ${String(r.outside).padStart(9)} ${String(r.one).padStart(5)} ${String(r.two).padStart(5)} ${String(r.three).padStart(7)} ${String(r.silent).padStart(8)}  ${JSON.stringify(r.bars)}`);
   }
   if (value('--out')) writeFileSync(value('--out'), JSON.stringify({ n, richness: richness ?? null, result }, null, 1));
 }

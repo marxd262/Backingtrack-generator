@@ -119,15 +119,16 @@ Json ampTuning(const Json& amps);
 Json readSession(const Json& state);                             // the session fields of a state (a field the state has not is left out)
 // Domain: `state` the state of PROTOKOLL.md (track an object), `session` the result of applyParts. Changes `state` as the web's writeSession does, except that it does NOT
 // remember the mix (saveMix): the session writes mix.json itself after it (session.cpp). A session without `progressions` (applyParts of a harmony part from before the codes)
-// gives the entry [{ code: null, roll: the track's seed, chosen: false }]: the core's own addition, the web had no codes.
+// gives the entry [{ code: null, roll: the track's seed, held: { …, chords: true } }] and one without `held` { count: false }: the core's own addition, the web had no codes.
 void writeSession(Json& state, const Json& session);
 
 // the names under which the shell stores them (the web: the keys backingtrack.profiles, backingtrack.session and backingtrack.mix; the mixer's is session.cpp's)
 inline constexpr const char* PROFILES_NAME = "profiles.json";
 inline constexpr const char* SESSION_NAME = "session.json";
 inline constexpr const char* MIX_NAME = "mix.json";
-// 3 since the progression blocks (profile-store.js 10: 2): a stored profile may hold a chord outside the key, which a build before them drops; it names a tree of 3 newer and keeps it
-inline constexpr int STORED_VERSION = 3; // the `version` saveTree writes into profiles.json
+// 3 since the progression blocks (profile-store.js 10: 2): a stored profile may hold a chord outside the key, which a build before them drops; it names a tree of 3 newer and keeps it.
+// 4 since the holds (design 2026-12-08-mehrere-folgen, section 7): an entry { code, roll, held }, which a build of 3 drops as a damaged field
+inline constexpr int STORED_VERSION = 4; // the `version` saveTree writes into profiles.json
 // Domain: `session` as captureParts, `bar` and `at` numbers (the web: Date.now(); the core has no clock, the caller gives it). Writes { parts, bar, at } as JSON text; a write that
 // fails is ignored (the web: no storage); returns the entry.
 Json saveLast(Storage& storage, const Json& session, const Json& bar, const Json& at);

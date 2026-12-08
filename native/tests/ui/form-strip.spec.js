@@ -7,6 +7,10 @@
 // Zustand …“ und „Neu würfeln bei defekter Form …“; von „Fokus: …“ der letzte Schritt, der die Einstellungen mit einer defekten Form verschwinden ließ.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { recordPositions, positionsSince, shownBar, expectContinuous, sets, contexts, countContexts } from './count-helpers.js';
+import { oneProgression } from './chord-helpers.js';
+import { verseChorus } from './progression-helpers.js';
+import de from '../../app/ui/i18n/de.js';
+import en from '../../app/ui/i18n/en.js';
 
 const RAW_KEY = /\b(ui|form|group)\.[A-Za-z.]+\b/;
 const BAR_TIMEOUT = 10_000;
@@ -100,6 +104,7 @@ test('Streifen liegt auf derselben Takt-Achse wie die Leinwand der Spuren (linke
 
 test('Streifen ist eine Listbox: Optionen, genau eine ausgewählt und im Tab-Stopp (roving tabindex), Beschriftung nennt Name, Takte, Bereich', async ({ page }) => {
   await setForm(page, FORM96);
+  await oneProgression(page); // der Start würfelt eine oder zwei Folgen; bei zwei nennt der Name des Refrains seine Folge B
   await expect(strip(page)).toHaveAttribute('role', 'listbox');
   await expect(strip(page)).toHaveAttribute('aria-label', 'Teile des Songs');
   expect(await parts(page).evaluateAll((els) => els.map((el) => el.getAttribute('aria-selected')))).toEqual(['true', ...Array(7).fill('false')]);
@@ -153,6 +158,142 @@ test('Auswahl per Klick hebt den Teil hervor und zeigt dessen Einstellungen', as
   await pick(page, 1);
   await expect(page.locator('#part-crash')).toHaveAttribute('aria-pressed', 'false');
   expect((await form(page)).sections.every((s) => !s.locked), 'Auswahl allein sperrt nichts').toBe(true);
+});
+
+// Zwei Folgen (die Zahl 1-6 hält auch ihre Anzahl) und eine Form aus Strophe (A) und Refrain (B) zu je acht Takten, beide Teile gesperrt
+async function twoProgressions(page) {
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1-6' }));
+  await verseChorus(page);
+}
+const partProg = (page) => page.locator('#part-prog');
+const blocks = async (page) => (await answered(page), (await fromSession(page, 'derived')).form.blocks);
+
+test('Folge am Teil: bei zwei Folgen trägt jeder Teil den Buchstaben seiner Folge und nennt sie im Namen für Vorleser, bei einer keinen', async ({ page }) => {
+  await twoProgressions(page);
+  const letters = parts(page).locator('.part-letter');
+  await expect(letters).toHaveText(['A', 'B']);
+  await expect(parts(page).nth(0)).toHaveAttribute('aria-label', new RegExp(de['ui.progressionLetter'].replace('{letter}', 'A')));
+  await expect(parts(page).nth(1)).toHaveAttribute('aria-label', new RegExp(`${de['ui.progressionLetter'].replace('{letter}', 'B')}, ${de['form.locked']}$`));
+  await expect(parts(page).nth(1)).toHaveAttribute('title', await parts(page).nth(1).getAttribute('aria-label'));
+  // der Buchstabe sitzt oben links im Teil
+  const box = await parts(page).nth(1).evaluate((el) => {
+    const r = (e) => e.getBoundingClientRect().toJSON();
+    return { part: r(el), letter: r(el.querySelector('.part-letter')) };
+  });
+  expect(box.letter.left).toBeGreaterThanOrEqual(box.part.left);
+  expect(box.letter.top).toBeGreaterThanOrEqual(box.part.top);
+  expect(box.letter.right).toBeLessThan(box.part.left + box.part.width / 2);
+  await oneProgression(page);
+  await expect(parts(page).locator('.part-letter:visible')).toHaveCount(0);
+  for (let i = 0; i < 2; i++) expect(await parts(page).nth(i).getAttribute('aria-label')).not.toContain(de['ui.progressionLetter'].replace('{letter}', ''));
+});
+
+for (const width of [1280, 1600]) {
+  test(`Buchstabe am Teil (${width} px): deckt weder den Namen noch die Takte, bei gewähltem und nicht gewähltem Teil, auch bei einem Teil mit 2 Takten`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setForm(page, [['intro', 4], ['verse', 16], ['chorus', 2], ['verse', 16], ['outro', 2]]);
+    await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1-6' })); // zwei Folgen: der Refrain spielt B
+    await answered(page);
+    await expect(parts(page).locator('.part-letter')).toHaveText(['A', 'A', 'B', 'A', 'A']);
+    const height = () => page.evaluate(() => ({ strip: document.getElementById('form-strip').getBoundingClientRect().height, page: document.documentElement.scrollHeight, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+    const before = await height();
+    for (let i = 0; i < 5; i++) {
+      await pick(page, i);
+      const boxes = await parts(page).evaluateAll((els) => els.map((el) => {
+        const r = (e) => e.getBoundingClientRect();
+        const l = r(el.querySelector('.part-letter'));
+        return ['.form-part-name', '.form-part-bars'].map((sel) => {
+          const b = r(el.querySelector(sel));
+          return { sel, hit: l.left < b.right && b.left < l.right && l.top < b.bottom && b.top < l.bottom, letter: l.width };
+        });
+      }));
+      boxes.forEach((row, k) => row.forEach((b) => expect(b.hit, `Teil ${k} (gewählt ${i}): Buchstabe auf ${b.sel}`).toBe(false)));
+    }
+    // der Streifen wird nicht höher, die Seite nicht größer
+    expect(await height()).toEqual(before);
+    expect(before.wide).toBe(0);
+  });
+}
+
+test('Feld „Folge“: zeigt die Folge des gewählten Teils und bietet nur die Folgen des Songs; eine Wahl ändert den Buchstaben am Teil und sperrt den Teil', async ({ page }) => {
+  await twoProgressions(page);
+  await pick(page, 1);
+  await expect(page.locator('label[for="part-prog"]')).toHaveText(de['form.insp.progression']);
+  expect(await partProg(page).locator('option').allTextContents()).toEqual(['A', 'B']);
+  await expect(partProg(page)).toBeEnabled();
+  await expect(partProg(page)).toHaveValue('1');
+  await pick(page, 0);
+  await expect(partProg(page)).toHaveValue('0');
+  await pick(page, 1);
+  await page.locator('#part-lock').click(); // frei, damit die Wahl den Teil sichtbar sperrt
+  await answered(page);
+  expect((await form(page)).sections[1].locked).toBe(false);
+  await partProg(page).selectOption('0');
+  await answered(page);
+  expect((await blocks(page)).map((b) => b.progression)).toEqual([0, 0]);
+  expect((await form(page)).sections.map((s) => s.locked)).toEqual([true, true]);
+  await expect(parts(page).locator('.part-letter')).toHaveText(['A', 'A']);
+  await expect(page.locator('#part-lock')).toHaveAttribute('aria-pressed', 'true');
+  await expect(partProg(page)).toHaveValue('0');
+  // der Strophe die Folge B: nur dieser Teil wechselt
+  await pick(page, 0);
+  await partProg(page).selectOption('1');
+  await answered(page);
+  expect((await blocks(page)).map((b) => b.progression)).toEqual([1, 0]);
+  await expect(parts(page).locator('.part-letter')).toHaveText(['B', 'A']);
+  // eine dritte Folge steht zur Wahl, sobald der Song sie hat
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setProgressionCount', count: 3 }));
+  await answered(page);
+  expect(await partProg(page).locator('option').allTextContents()).toEqual(['A', 'B', 'C']);
+  await partProg(page).selectOption('2');
+  await answered(page);
+  expect((await blocks(page))[0].progression).toBe(2);
+  await expect(parts(page).locator('.part-letter')).toHaveText(['C', 'A']);
+  await chooseLanguage(page, 'en');
+  await expect(page.locator('label[for="part-prog"]')).toHaveText(en['form.insp.progression']);
+  expect(en['form.insp.progression']).not.toBe(de['form.insp.progression']);
+});
+
+test('Feld „Folge“ bei einer Folge: gesperrt, zeigt A, und sein Hinweis sagt, warum, und erreicht man mit der Tastatur', async ({ page }) => {
+  await twoProgressions(page);
+  await oneProgression(page);
+  await pick(page, 0);
+  await expect(partProg(page)).toBeDisabled();
+  expect(await partProg(page).locator('option').allTextContents()).toEqual(['A']);
+  await expect(partProg(page)).toHaveValue('0');
+  const field = partProg(page).locator('xpath=ancestor::div[contains(@class,"field")]');
+  await expect(field).toHaveAttribute('data-i18n-hint', 'hint.partProgressionOne');
+  await expect(field).toHaveAttribute('aria-description', de['hint.partProgressionOne']);
+  await expect(partProg(page)).toHaveAttribute('aria-description', de['hint.partProgressionOne']);
+  await expect(field).toHaveAttribute('tabindex', '0');
+  await expect(field).toHaveAccessibleName(de['form.insp.progression']);
+  await page.locator('label[for="part-prog"]').hover();
+  await expect(page.locator('#hint-tip')).toHaveText(de['hint.partProgressionOne'], { timeout: 3000 });
+  // mit zwei Folgen ist das Feld wieder bedienbar und liegt nicht mehr im Tab-Stopp als Gruppe
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setProgressionCount', count: 2 }));
+  await answered(page);
+  await expect(partProg(page)).toBeEnabled();
+  await expect(field).not.toHaveAttribute('tabindex', /.*/);
+  await expect(field).not.toHaveAttribute('role', /.*/);
+  await expect(field).toHaveAttribute('data-i18n-hint', 'hint.partProgression'); // der Hinweis erklärt es auch dann
+  await expect(partProg(page)).toHaveAccessibleDescription(de['hint.partProgression']); // und die Auswahl selbst trägt ihn für Vorleser (am Feld ohne Rolle liest ihn keiner)
+});
+
+test('Inspektor mit dem Feld „Folge“: bei 1280 × 720 scrollt er nicht waagerecht, die Seite auch nicht', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await twoProgressions(page);
+  await pick(page, 1);
+  for (const lang of ['de', 'en']) {
+    await chooseLanguage(page, lang);
+    await expect(partProg(page)).toBeVisible();
+    expect(await page.evaluate(() => {
+      const insp = document.getElementById('form-insp');
+      return { insp: insp.scrollWidth - insp.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    }), lang).toEqual({ insp: 0, page: 0 });
+    const r = await partProg(page).evaluate((el) => el.closest('.lcd-select').getBoundingClientRect().toJSON());
+    expect(r.height, lang).toBeGreaterThanOrEqual(24);
+    expect(r.width, lang).toBeGreaterThanOrEqual(24);
+  }
 });
 
 test('Anschlag je Teil: zupfen, anschlagen oder gemischt; „wie der Stil“ nimmt den eigenen Wert zurück', async ({ page }) => {
@@ -373,6 +514,7 @@ test('Nach links und nach rechts: Teil und Auswahl wandern, an den Rändern gesp
 });
 
 test('Kopie: gleicher Teil direkt dahinter, gesperrt, gewählt; Länge wächst', async ({ page }) => {
+  await oneProgression(page); // der Refrain spielt A und trägt kein Feld `progression`
   await setForm(page, [['intro', 4], ['verse', 8], ['chorus', 8]]);
   await pick(page, 1);
   await page.locator('#part-copy').click();
@@ -420,6 +562,7 @@ test('Ohne Form: Streifen und Einstellungen weg, ein Hinweis steht da; mit Vorla
 
 test('Sprachwechsel beschriftet Streifen, Teilnamen, Einstellungen und Knöpfe neu', async ({ page }) => {
   await setForm(page, FORM96);
+  await oneProgression(page); // der Start würfelt eine oder zwei Folgen; bei zwei nennt der Name des Refrains seine Folge B
   await pick(page, 3);
   await chooseLanguage(page, 'en');
   await expect(page.locator('#form-roll')).toHaveAccessibleName('Roll again');

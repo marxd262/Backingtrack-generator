@@ -5,7 +5,7 @@
 // Portiert aus tests/e2e/flow.spec.js: die App lädt ihre Seite; die Texte der Stile aus native/app/ui/i18n; gelesen wird, wenn die Seite die
 // Antworten auf ihre Aktionen zeigt; die Sprache wählt die Leiste der App (die eigenen Sprachtasten der Seite stehen dort verborgen).
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName, toOneChord } from './chord-helpers.js';
+import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
@@ -273,6 +273,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
 
     test('alle drei Stile und alle vier Leitern auf der Spielseite: Leiterton auf jeder Saite, Akkord im Text, Startseite stimmt überein', async ({ page }) => {
       await openPlayPage(page);
+      await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
       const shownOption = (selector) => page.locator(selector).evaluate((el) => el.selectedOptions[0].textContent);
       for (const style of ['funk', 'psych', 'dreamy']) {
         for (const scale of ['minorPentatonic', 'majorPentatonic', 'blues', 'dorian']) {

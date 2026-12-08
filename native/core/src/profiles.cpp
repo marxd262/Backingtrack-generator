@@ -129,6 +129,20 @@ double convertTempo(double bpm, const std::string& fromKey, const std::string& t
 
 namespace {
 
+// a harmony part's `lengths` (the bars of each progression, design 2026-12-08-mehrere-folgen section 7) as track.progressions: { start, length } one after the other;
+// null where it is no list of numbers (isValidProgressions then refuses it)
+Json spansOfLengths(const Json& lengths) {
+    if (!lengths.is_array()) return Json();
+    Json out = Json::array();
+    double at = 0;
+    for (const Json& n : lengths) {
+        if (!n.is_number()) return Json();
+        out.push_back(Json::object({ { "start", num(at) }, { "length", num(n.get<double>()) } }));
+        at += n.get<double>();
+    }
+    return out;
+}
+
 const std::vector<std::string>& leslieModes() { static const std::vector<std::string> ids = music().at("organ").at("leslieModes").get<std::vector<std::string>>(); return ids; }
 const std::vector<std::string>& templateIds() { static const std::vector<std::string> ids = music().at("form").at("templateIds").get<std::vector<std::string>>(); return ids; }
 const std::vector<std::string>& timbreGroups() { // DEFAULT_TIMBRE's groups, in order
@@ -293,24 +307,63 @@ private:
 
     void harmony(const Json& f, Json& out) {
         const std::optional<Json> core = cleanHarmonyCore(f);
-        if (!core) return bad();
+        // the bars of each progression (design 2026-12-08-mehrere-folgen, section 7): without `lengths` one over all bars, so of at most 32; lengths that make no valid
+        // list of the bars (one to three progressions of 1 to 32 bars, together all of them) spoil the part, as the bars would
+        const Json* lengths = member(f, "lengths");
+        const Json spans = lengths != nullptr ? spansOfLengths(*lengths) : Json();
+        if (!core || (lengths != nullptr ? !isValidProgressions(spans, core->at("bars").size()) : core->at("bars").size() > MAX_PROGRESSION_BARS)) return bad();
         for (auto it = core->begin(); it != core->end(); ++it) out[it.key()] = it.value();
+        if (lengths != nullptr) {
+            out["lengths"] = Json::array();
+            for (const Json& span : spans) out["lengths"].push_back(span.at("length"));
+        }
+        const size_t progressionCount = lengths != nullptr ? spans.size() : 1;
         const auto optional = [&](const char* name, const std::function<bool(const Json&)>& ok) {
             if (const Json* v = member(f, name)) { if (ok(*v)) out[name] = *v; else bad(); }
         };
         optional("scale", [](const Json& v) { return oneOf(v, scaleNames()); });
         optional("chordColor", [](const Json& v) { return oneOf(v, chordColors()); });
         optional("chordColorFromStyle", [](const Json& v) { return v.is_boolean(); });
-        // the progression's code (the design's "Speicher."): one entry { code, roll, chosen }, its code one of the part's key or null; kept in the full form
+        // the progressions' codes (the design's "Speicher."): one entry { code, roll, held } per progression, its code one of the part's key or null; kept in the full
+        // form. `held` five booleans; an entry of version 3 has `chosen` instead: true holds the four places, and bars that are not those of its code hold the chords
+        // (design 2026-12-08-mehrere-folgen, section 2). One entry that is not right, or not one per progression, and the field goes
         if (const Json* v = member(f, "progressions")) {
-            const Json* e = v->is_array() && v->size() == 1 ? &(*v)[0] : nullptr;
-            const Json* code = e != nullptr ? member(*e, "code") : nullptr;
-            const Json* roll = e != nullptr ? member(*e, "roll") : nullptr;
-            const Json* chosen = e != nullptr ? member(*e, "chosen") : nullptr;
-            const Json full = code != nullptr && !code->is_null() ? normalizeCode(*code, out.at("key")) : Json();
-            if (code != nullptr && (code->is_null() || !full.is_null()) && isInteger(roll) && roll->get<double>() >= 0 && roll->get<double>() <= MAX_SEED && chosen != nullptr && chosen->is_boolean())
-                out["progressions"] = Json::array({ Json::object({ { "code", full }, { "roll", *roll }, { "chosen", *chosen } }) });
-            else bad();
+            static const char* const holds[5] = { "pattern", "layout", "ending", "spice", "chords" };
+            const Json all = Json(Json::value_t::discarded);
+            const Json& bars = out.at("bars");
+            Json list = v->is_array() && v->size() == progressionCount ? Json::array() : all;
+            for (size_t k = 0; !list.is_discarded() && k < progressionCount; ++k) {
+                const Json* e = &(*v)[k];
+                const Json* code = member(*e, "code");
+                const Json* roll = member(*e, "roll");
+                const Json* held = member(*e, "held");
+                const Json* chosen = held == nullptr ? member(*e, "chosen") : nullptr;
+                const bool heldOk = held != nullptr && held->is_object() && std::all_of(std::begin(holds), std::end(holds), [&](const char* key) { const Json* b = member(*held, key); return b != nullptr && b->is_boolean(); });
+                const Json full = code != nullptr && !code->is_null() ? normalizeCode(*code, out.at("key")) : Json();
+                if (!(code != nullptr && (code->is_null() || !full.is_null()) && isInteger(roll) && roll->get<double>() >= 0 && roll->get<double>() <= MAX_SEED && (heldOk || (chosen != nullptr && chosen->is_boolean())))) {
+                    list = all;
+                    break;
+                }
+                Json h = Json::object();
+                // an entry without a code can hold only its chords: a place held there is read as free
+                for (size_t i = 0; i < 5; ++i) h[holds[i]] = i < 4 && full.is_null() ? Json(false) : heldOk ? *member(*held, holds[i]) : Json(i < 4 && *chosen == true);
+                if (!heldOk) { // the chords: bars of its span that no colour of its code builds (the part's colour where it has one)
+                    const Json beats = meterGrid().at(meterKey(out.at("meter"))).at("beats");
+                    const auto from = bars.begin() + (lengths != nullptr ? spans.at(k).at("start").get<std::ptrdiff_t>() : 0);
+                    const Json own(from, lengths != nullptr ? from + spans.at(k).at("length").get<std::ptrdiff_t>() : bars.end());
+                    const auto builds = [&](const Json& color) { return barsFor(full, out.at("key"), beats, color) == own; };
+                    const Json* color = member(out, "chordColor");
+                    const std::vector<std::string> colors = color != nullptr ? std::vector<std::string> { color->get<std::string>() } : chordColors();
+                    h["chords"] = full.is_null() || std::none_of(colors.begin(), colors.end(), [&](const std::string& c) { return builds(Json(c)); });
+                }
+                list.push_back(Json::object({ { "code", full }, { "roll", *roll }, { "held", std::move(h) } }));
+            }
+            if (!list.is_discarded()) out["progressions"] = std::move(list); else bad();
+        }
+        // what is held beside the progressions: the count (design 2026-12-08-mehrere-folgen, section 7)
+        if (const Json* v = member(f, "held")) {
+            const Json* count = v->is_object() ? member(*v, "count") : nullptr;
+            if (count != nullptr && count->is_boolean()) out["held"] = Json::object({ { "count", *count } }); else bad();
         }
     }
     void tempo(const Json& f, Json& out) {
@@ -637,7 +690,11 @@ Json captureParts(const Json& session, const Json& ids) {
         if (id == "harmony") {
             put(part, "key", member(t, "key")); put(part, "scale", member(session, "scale")); put(part, "bars", member(t, "bars"));
             put(part, "chordColor", member(session, "chordColor")); put(part, "chordColorFromStyle", member(session, "chordColorFromStyle")); put(part, "meter", member(t, "meter"));
-            put(part, "progressions", member(session, "progressions"));
+            put(part, "progressions", member(session, "progressions")); put(part, "held", member(session, "held"));
+            if (const Json* spans = member(t, "progressions"); spans != nullptr && spans->is_array()) { // the bars of each progression, where there is more than one
+                part["lengths"] = Json::array();
+                for (const Json& span : *spans) part["lengths"].push_back(orNull(member(span, "length")));
+            }
         } else if (id == "tempo") {
             put(part, "bpm", member(t, "bpm")); put(part, "meter", member(t, "meter")); // bpm counts the pulse of this meter (applyParts converts)
         } else if (id == "rhythm") {
@@ -721,9 +778,13 @@ Json applyParts(const Json& session, const Json& partsGiven) {
             }
         } else if (has(*h, "scale")) s["scale"] = *member(*h, "scale");
         for (const char* k : { "meter", "bars" }) if (has(*h, k)) t[k] = *member(*h, k);
+        if (has(*h, "bars")) { // the progressions of the bars: track.progressions with more than one, else none
+            const Json* lengths = member(*h, "lengths");
+            if (lengths != nullptr && lengths->is_array() && lengths->size() > 1) t["progressions"] = spansOfLengths(*lengths); else t.erase("progressions");
+        }
         for (const char* k : { "chordColor", "chordColorFromStyle" }) if (has(*h, k)) s[k] = *member(*h, k);
-        // the code goes with the bars: a part without one (from before the codes) leaves none, writeSession puts the entry without a code
-        if (has(*h, "progressions")) s["progressions"] = *member(*h, "progressions"); else s.erase("progressions");
+        // the code goes with the bars: a part without one (from before the codes) leaves none, writeSession puts the entry without a code; so does the hold of the count
+        for (const char* k : { "progressions", "held" }) if (has(*h, k)) s[k] = *member(*h, k); else s.erase(k);
     }
     // bpm in the meter of the profile -> the meter after loading (harmony is applied already); without a meter (older profiles) as stored
     if (tempo != nullptr && has(*tempo, "bpm")) {
@@ -941,7 +1002,7 @@ Json factoryParts(const std::string& styleId) {
 
 namespace {
 const std::vector<std::string>& sessionFields() {
-    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "progressions" };
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "progressions", "held" };
     return f;
 }
 } // namespace
@@ -975,8 +1036,14 @@ void writeSession(Json& state, const Json& session) {
     }
     for (const std::string& k : sessionFields()) {
         if (const Json* v = member(session, k)) state[k] = *v;
-        // bars from before the codes have none: the entry without a code, its roll the track's seed (the track came first)
-        else if (k == "progressions") state[k] = Json::array({ Json::object({ { "code", nullptr }, { "roll", orNull(member(state.at("track"), "seed")) }, { "chosen", false } }) });
+        // bars from before the codes have none: the entry without a code, its roll the track's seed (the track came first); bars no code builds, so the chords held
+        else if (k == "progressions") { // one entry per progression of the track
+            state[k] = Json::array();
+            for (size_t i = 0; i < progressionSpans(state.at("track")).size(); ++i)
+                state[k].push_back(Json::object({ { "code", nullptr }, { "roll", orNull(member(state.at("track"), "seed")) },
+                                                  { "held", Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", true } }) } }));
+        }
+        else if (k == "held") state[k] = Json::object({ { "count", false } });
         else if (k != "amps") state.erase(k); // a session from before the amps keeps them
     }
     // not here: saveMix(layoutStorage, state.mix, state.pan), the browser's memory of the mixer; the session writes it after this (session.cpp, mix.json)

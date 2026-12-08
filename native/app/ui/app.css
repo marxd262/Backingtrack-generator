@@ -373,7 +373,8 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 /* rechts: eine Auswahl neben dem Würfel, Würze neben dem Regler, die Zahl */
 .module-row { display: flex; align-items: flex-end; gap: 8px; }
 .module-row > .field { flex: 1; }
-.dice { font-size: 22px; line-height: 1; }
+.dice { position: relative; font-size: 22px; line-height: 1; }
+.dice b { position: absolute; right: 4px; bottom: 3px; font: 11px/1 var(--mono); color: var(--lcd-ink); } /* der Würfel des Bausteins sagt, welche Folge er würfelt */
 /* Schalter mit drei Stellungen (Würfel: einfach, mittel, reich): Schiene mit dem Ring des Schalters Fokus/Einstellen, innen dunkel wie ein Display; die
    gewählte Stellung leuchtet im Grün der Displays wie eine Leuchte, die leeren haben einen matten Punkt; darunter die Wörter, das gewählte dunkel.
    Drei echte Radio-Eingaben: die Pfeiltasten wechseln, jedes Wort samt dem Stück Schiene darüber ist Trefferfläche. */
@@ -403,11 +404,9 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .word-tag.inert { opacity: 0.5; } /* bewirkt zurzeit nichts */
 #tags-btn { align-self: flex-start; }
 #mod-progression .message:empty { display: none; }
-/* die Folge mit drei Reihen Chips und den sechs Farben (zwei Reihen) passt in die Reihenhöhe: dafür nur hier engere Abstände
+/* die Folge mit drei Reihen Chips und der Akkordfarbe darunter passt in die Reihenhöhe: dafür nur hier engere Abstände
    (mit den 6 und 8 px der anderen Module scrollte das Modul bei jeder gewürfelten Folge von acht Takten in sich) */
 #mod-progression { gap: 4px; }
-#progression { row-gap: 4px; }
-#chord-color { row-gap: 0; }
 /* Popover im Rack: über dem Knopf (unten ist kein Platz), links bündig mit ihm, scrollt in sich */
 #add-btn { anchor-name: --add; }
 #tags-btn { anchor-name: --tags; }
@@ -508,6 +507,11 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 #play-now { grid-area: 1 / 1 / 2 / 5; justify-self: center; color: var(--lcd-ink); font-size: var(--now); }
 #play-next { grid-area: 1 / 3 / 2 / 7; justify-self: center; color: var(--lcd-ink-2); font-size: calc(var(--now) * 0.55); }
 .now-lcd[data-idle] :is(#play-now, #play-next) { opacity: 0.45; }
+/* die Folge: oben links die klingende, oben rechts „▸ B“, wenn der nächste Akkord zu einer anderen gehört (leer bei einer Folge) */
+.now-letter, .next-letter { position: absolute; top: 8px; font-size: 13px; line-height: 1; white-space: nowrap; }
+.now-letter { left: 12px; color: var(--lcd-ink); }
+.next-letter { right: 12px; color: var(--lcd-ink-2); }
+.now-lcd[data-idle] :is(.now-letter, .next-letter) { opacity: 0.45; }
 .now-lcd .bar { position: absolute; left: 12px; right: 12px; bottom: 14px; height: 5px; background: color-mix(in srgb, var(--lcd-ink) 18%, var(--lcd)); }
 .now-lcd .bar i { display: block; height: 100%; background: var(--lcd-ink); transform: scaleX(0); transform-origin: left; }
 #play[data-mode="focus"] .now-lcd { --now-max: 58px; height: 140px; }
@@ -737,6 +741,9 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .form-part[data-type="outro"] { background: var(--part-outro); }
 .form-part-name, .form-part-bars { display: block; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .form-part-name { font-weight: bold; }
+.part-letter { position: absolute; top: 3px; left: 3px; padding: 1px 3px; border-radius: 2px; background: var(--lcd); color: var(--lcd-ink); font: 11px/1.1 var(--mono); } /* die Folge, die der Teil spielt (nur bei mehr als einer) */
+/* Name und Takte liegen unten im Teil, in niedrigen Teilen reicht ihre Zeile bis hinauf: sie rücken neben den Buchstaben (nicht darunter), der Name kürzt sich dann wie sonst */
+.part-letter:not([hidden]) ~ :is(.form-part-name, .form-part-bars) { margin-left: 18px; }
 .form-part[aria-selected="true"] { outline: 3px solid var(--ink); outline-offset: -3px; z-index: 1; }
 .form-part[aria-selected="true"]:focus-visible { outline-color: var(--accent); }
 /* gesperrt: Ecke oben rechts; spielt gerade: Balken in Tintenfarbe unten (Akzentrot hätte auf dem Refrain unter 3:1) */
@@ -818,9 +825,47 @@ select {
 .chip.role-hold { background: var(--pink-soft); box-shadow: inset 0 0 0 2px var(--pink), 0 0 0 1px var(--ring); }
 .role-next { background: var(--teal); }
 .role-later { background: var(--white); }
-.prog-row { display: flex; align-items: flex-start; gap: 8px; }
-.prog-row .chips { flex: 1; }
 .add-btn { font-size: 22px; line-height: 1; }
+/* Die Folgen untereinander, wie ein Notenblatt: je Folge eine Zeile (.prog-line) mit dem Schloss der Akkorde vorn (.prog-head) und acht Takten je Raster-Zeile
+   (.prog-grid); die Chips (#progression, display: contents) und "+" als Feld dahinter sind die Zellen. Längere Folgen laufen in weitere Zeilen; wird alles zu hoch,
+   scrollt die Liste senkrecht in sich, nie waagerecht. */
+.prog-list { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px 3px 4px 6px; overflow: hidden auto; scrollbar-width: thin; } /* oben und links Platz für den Ring des Fokus (Buchstabe: 5 px, Schloss: 4 px), sonst schneidet die Liste ihn ab */
+.prog-line { display: flex; align-items: flex-start; gap: 7px; }
+.prog-head { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 26px; min-height: 44px; }
+.prog-head .hold { margin: 0; }
+.prog-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+#progression, .prog-chips { display: contents; }
+.prog-grid .chip { min-width: 0; min-height: 44px; padding: 0 2px; font-size: 13px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.prog-grid .add-btn { font-size: 18px; }
+/* Buchstabe der Folge (nur bei mehreren): wählt die Folge, deren Bausteine rechts stehen; die gewählte dunkel mit Ring, die klingende mit Leuchte (Punkt) */
+.prog-letter { position: relative; flex: none; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink); font-family: var(--mono); font-size: 13px; cursor: pointer; }
+.prog-letter[aria-checked="true"] { background: var(--key); color: var(--key-ink); box-shadow: 0 0 0 2px var(--white), 0 0 0 3px var(--ring); }
+.prog-letter.sounding::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 5px var(--pink); }
+.prog-letter:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+/* eine Folge, die kein Liedteil spielt: ihre Akkorde gedämpft und gestrichelt (der Hinweis steht an der Zeile) */
+.prog-line.silent .chip[class*="role-"] { opacity: 0.55; outline: 1px dashed var(--ink-soft); outline-offset: -3px; }
+.prog-foot #chord-color { max-width: 15rem; }
+.hold:disabled { opacity: 0.4; cursor: default; }
+.hold:disabled:hover { box-shadow: none; }
+/* Schloss: eine kleine rastende Taste hinter dem Namen eines Felds, das ein Würfel ändern kann (hold.js). Frei: offener Bügel, blass. Gehalten: dunkle Taste mit
+   geschlossenem Bügel. Die Zeile des Namens wird nicht höher (negative Ränder); die Trefferfläche ist 24 px (::after). */
+.lbl-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.field > .lbl-row { margin-bottom: 6px; } /* die Trefferfläche der Taste (24 px) reicht 5,5 px unter die Zeile und soll die Auswahl darunter nicht überdecken */
+.hold { position: relative; flex: none; width: 18px; height: 18px; margin: -3px 0; padding: 0; border: 0; border-radius: 2px; background: none; color: var(--ink-soft); cursor: pointer; }
+.hold::after { content: ""; position: absolute; inset: -3px; }
+.hold svg { display: block; width: 14px; height: 14px; margin: 2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.hold .open { opacity: 0.75; }
+.hold .closed { display: none; }
+.hold:hover { box-shadow: 0 0 0 1px var(--ring); }
+.hold[aria-pressed="true"] { background: var(--key); color: var(--key-ink); box-shadow: 0 0 0 1px var(--white), 0 0 0 2px var(--ring); }
+.hold[aria-pressed="true"] .open { display: none; }
+.hold[aria-pressed="true"] .closed { display: block; }
+.hold[aria-pressed="true"] .closed rect { fill: currentColor; }
+.hold:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* Zeile der Zahl: der Name davor, dahinter "Freigeben" in der Höhe des Felds */
+.code-row { display: flex; align-items: center; gap: 8px; }
+.code-row .code { flex: 1; width: auto; min-width: 0; padding: 0 6px; font-size: 13px; letter-spacing: 0; }
+.free-btn { min-height: 32px; min-width: 0; padding: 0 10px; font-size: 12px; }
 
 .tag-group {
   display: flex;
@@ -915,7 +960,7 @@ select {
 }
 .lcd-select .lcd-out { display: flex; align-items: center; justify-content: center; cursor: default; white-space: nowrap; }
 /* Aufteilung und Schluss teilen sich die rechte Spalte der Folge (je Display etwa 68 px): ohne Sperrung und mit 2 px Innenrand steht "schlicht" ganz
-   (61 von 65 px; mit den 0,06 em und 6 px brauchte es 68 von 57). Die Spalte kann nicht breiter werden: bei 1600 px brächen sonst die Akkordfarben in drei Reihen um */
+   (61 von 65 px; mit den 0,06 em und 6 px brauchte es 68 von 57). Die Spalte kann nicht breiter werden: sonst wird die der Akkorde schmaler, und ihre Chips (acht je Zeile) brächen Namen um */
 .prog-build .pair .lcd-select select { padding-inline: 2px; letter-spacing: 0; }
 .lcd-select select:disabled { opacity: 0.55; cursor: default; }
 .lcd-select select option { background: var(--lcd); color: var(--lcd-ink); }
@@ -980,7 +1025,8 @@ select {
   .brand { max-width: 6.5rem; white-space: normal; line-height: 1.1; font-size: 14px; }
   .play-head .lang .chip { min-width: 0; padding: 0 8px; }
   .play-head .variant-switch { gap: 4px; }
-  #play-part { min-width: 9ch; font-size: 12px; }
+  /* so breit wie der längste Teil mit einer Ziffer ("STROPHE 1", "REFRAIN 1": 9 Zeichen samt Sperrung und 2 × 6 px Innenrand), sonst rückt die Leiste beim Teilwechsel */
+  #play-part { min-width: calc(9 * (1ch + 0.06em) + 12px); font-size: 12px; }
   .play-head .play-code { font-size: 12px; }
 }
 
@@ -1007,6 +1053,12 @@ select {
   #play .rack .module { height: auto; overflow: visible; } /* untereinander: jedes Modul so hoch wie sein Inhalt */
   #play .prog-cols { flex-direction: column; gap: 10px; } /* die Folge: erst die Akkorde, dann was sie baut, durch eine Punktlinie getrennt */
   #play .prog-cols > .prog-chords, #play .prog-cols > .prog-build { flex: none; }
+  #play .prog-list { flex: none; overflow: visible; } /* untereinander gibt es keine feste Höhe, in der sie scrollen könnte */
+  #play .prog-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } /* vier statt acht je Zeile: so bleiben die Felder (und „+“) mindestens 44 px breit */
+  #play .prog-head { width: var(--target); }
+  #play .prog-letter { width: var(--target); height: var(--target); } /* der Wähler der Folge in Fingergröße */
+  #play .free-btn { min-height: var(--target); }
+  #play .prog-foot #chord-color { max-width: none; }
   #play .prog-cols > .prog-build { padding: 10px 0 0; border-left: 0; border-top: 1.5px dotted var(--dots); }
   #play #lanes { height: calc(var(--lanes, 6) * 44px); } /* Spurnamen in Fingerhöhe */
   #play .now-bars { flex: none; max-height: 12rem; } /* untereinander hat das Panel keine feste Höhe: die Takte nehmen so viel wie sie brauchen, bis 12 rem */

@@ -1,4 +1,4 @@
-// Hinweise der Seite: jedes Element mit data-i18n-hint zeigt seinen Text in einem eigenen Kasten (#hint-tip), nach einer halben Sekunde
+// Hinweise der Seite: jedes Element mit data-i18n-hint (oder data-hint-text, der Text selbst) zeigt seinen Text in einem eigenen Kasten (#hint-tip), nach einer halben Sekunde
 // beim Überfahren, sofort mit dem Tastaturfokus. Die Ereignisse hängen am Dokument, damit auch später entstandene Elemente einen Hinweis
 // haben; render() rührt den Kasten nicht an, ein sichtbarer Hinweis bleibt also bei jedem Neuzeichnen stehen (solange das Element dasselbe bleibt).
 // Ein Element, das aufgeklappt ist (aria-expanded), ein aufgeklapptes enthält oder dessen Name es ist (label), zeigt keinen.
@@ -47,11 +47,12 @@ export function initHints() {
   const show = (el) => {
     hide();
     const key = el.dataset.i18nHint;
-    const text = key && el.isConnected && t(key);
+    // data-hint-text: ein Text statt eines Schlüssels (die ganze Zahl an #play-code, wenn die Kopfleiste sie kürzt)
+    const text = el.dataset.hintText ?? (key && el.isConnected && t(key));
     if (!text || text === key) return; // ohne Text liefert t() den Schlüssel: dann kein Hinweis
     if (expanded(el) || !el.getClientRects().length) return; // verborgen, während der Hinweis wartete: kein Kasten in der Ecke des Fensters
     target = el;
-    changed.observe(el, { attributes: true, attributeFilter: ['data-i18n-hint'] });
+    changed.observe(el, { attributes: true, attributeFilter: ['data-i18n-hint', 'data-hint-text'] });
     gone.observe(el);
     tip.textContent = text;
     tip.style.left = tip.style.top = '0'; // der Umbruch hängt von der Breite bis zum rechten Rand ab, nicht vom Platz des letzten Hinweises
@@ -62,7 +63,7 @@ export function initHints() {
     tip.style.left = `${Math.max(MARGIN, Math.min(innerWidth - w - MARGIN, r.left))}px`;
     tip.style.top = `${r.top - h - GAP < MARGIN ? r.bottom + GAP : r.top - h - GAP}px`;
   };
-  const hinted = (node) => node.closest?.('[data-i18n-hint]'); // das nächste Element mit dem Attribut entscheidet
+  const hinted = (node) => node.closest?.('[data-i18n-hint], [data-hint-text]'); // das nächste Element mit einem der Attribute entscheidet
 
   document.addEventListener('pointerover', (e) => {
     if (tip.contains(e.target)) return; // auf dem Hinweis selbst: bleibt

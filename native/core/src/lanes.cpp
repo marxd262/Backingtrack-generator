@@ -16,7 +16,7 @@ double barStart(const std::string& trackJson, int bar) {
     if (!track.is_object() || detail::member(track, "bars") == nullptr || !track.at("bars").is_array()) throw std::invalid_argument("barStart: no track");
     const detail::Json& bars = track.at("bars");
     static const detail::Json none;
-    const detail::ChordIndex chordIndex(bars, track.contains("form") ? track.at("form") : none);
+    const detail::ChordIndex chordIndex(bars, track.contains("form") ? track.at("form") : none, track.contains("progressions") ? track.at("progressions") : none);
     if (bar < 0 || bar >= detail::numberOf(track.at("length"))) throw std::invalid_argument("barStart: the bar lies outside the loop"); // play.js 39-41
     double beats = 0;
     for (int i = 0; i < bar; ++i) beats += detail::numberOf(bars.at(static_cast<size_t>(chordIndex(i))).at("beats"));

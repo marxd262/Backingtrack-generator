@@ -3,7 +3,7 @@
 // (STYLE_PRESETS[].tags), als Werte; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, triadOf, toOneChord, plainProgression } from './chord-helpers.js';
+import { addChordByName, openAddPop, triadOf, toOneChord, plainProgression, oneProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -332,6 +332,7 @@ test('Verlauf: Canvas zeichnet, Zeiger wandert beim Spielen', async ({ page }) =
 
 test('„+“: fügt Akkorde der Tonart an (das Rad gibt es auf der Spielseite nicht mehr)', async ({ page }) => {
   await openPlayPage(page);
+  await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
   const before = await shownChords(page);
   await expect(progression(page)).toHaveCount(before.length);
   for (const name of ['F', 'Em']) await addChordByName(page, name);
@@ -345,6 +346,7 @@ test('„+“: fügt Akkorde der Tonart an (das Rad gibt es auf der Spielseite n
 test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens MAX_CHORDS', async ({ page }) => {
   test.setTimeout(90_000); // MAX_CHORDS Akkorde einzeln angefügt, je mit Antwort und Fokus
   await openPlayPage(page);
+  await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
   const add = page.locator('#add-qualities button'); // Akkordart-Chips; mit dem vorgewählten Grundton A ist Am der erste aktive
   const roots = page.locator('#add-roots button');
   await expect(roots).toHaveCount(7); // A-Moll: sieben Grundtöne, die Dur-Dominante E teilt sich den Chip mit Em
@@ -429,7 +431,10 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   const add = page.locator('#add-qualities button:not([disabled])'); // erster aktiver Chip: Am
   const { MAX_CHORDS } = await fromSession(page, 'tables');
   await openAddPop(page);
-  while ((await count(page)) < MAX_CHORDS) await add.first().click();
+  while ((await count(page)) < MAX_CHORDS) {
+    await page.locator('#add-btn').scrollIntoViewIfNeeded(); // „+“ wandert mit der Folge in weitere Zeilen, das Fenster mit ihm
+    await add.first().click();
+  }
   await playFast(page);
   const message = page.locator('#tuning-message');
   await openAddPop(page);
@@ -465,7 +470,7 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   await playGo(page).click();
 });
 
-test('eigene Folge übersteht Stilwahl und Variante; die Tonart leitet sie neu ab', async ({ page }) => {
+test('eigene Folge übersteht Stilwahl und Variante; ein neuer Grundton verschiebt sie und lässt sie gehalten', async ({ page }) => {
   await plainProgression(page); // vier Takte, damit die Zahlen unten stimmen
   await openPlayPage(page);
   await addChordByName(page, 'G');
@@ -488,11 +493,23 @@ test('eigene Folge übersteht Stilwahl und Variante; die Tonart leitet sie neu a
 
   await addChordByName(page, 'G');
   expect(await shownChords(page)).toHaveLength(7);
+  const before = await fromSession(page, 'state');
+  expect(before.track.key).toEqual({ root: 'A', mode: 'minor' });
   await page.locator('#play-back').click();
   await page.locator('#key-btn').click();
   await page.locator('#key-pop').getByRole('button', { name: 'D', exact: true }).click();
   await page.keyboard.press('Escape');
-  await expect.poll(async () => (await shownChords(page)).length).toBe(4);
+  // die Akkorde von Hand wandern mit (Entwurf 2026-12-08-mehrere-folgen, Setzung 19): dieselben sieben, jeder eine Quarte höher, die Art bleibt,
+  // geschrieben wie d-Moll (mit b, wie F-Dur); sie bleiben gehalten
+  const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const PC = { C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11 };
+  const moved = (chord) => ({ ...chord, root: FLAT[(PC[chord.root] + 5) % 12] });
+  const want = before.track.bars.map((bar) => (bar.change ? { ...bar, chord: moved(bar.chord), change: { ...bar.change, chord: moved(bar.change.chord) } } : { ...bar, chord: moved(bar.chord) }));
+  await expect.poll(async () => { await answered(page); return (await fromSession(page, 'state')).track.key.root; }).toBe('D');
+  const after = await fromSession(page, 'state');
+  expect(after.track.bars).toEqual(want);
+  expect(after.progressions[0].held.chords).toBe(true);
+  expect(await shownChords(page)).toHaveLength(7);
   await openPlayPage(page);
   // Akkord-Knöpfe folgen der Tonart
   await answered(page);
@@ -524,7 +541,8 @@ test('360 px breit auf der Spielseite: kein waagerechtes Scrollen, Knöpfe minde
   await openPlayPage(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   const small = await page.evaluate(() => [...document.querySelectorAll('#play button, #play input, #play select')]
-    .filter((el) => el.checkVisibility() && !el.closest('.instrument, #mod-mixer')) // kleine Klangknöpfe und Fader (28 px): Handy-Unterstützung folgt später (Spec, Nicht-Ziele)
+    // kleine Klangknöpfe und Fader (28 px): Handy-Unterstützung folgt später (Spec, Nicht-Ziele); die Schlösser (.hold) sind 18 px mit einer Trefferfläche von 24 px (holds.spec.js)
+    .filter((el) => el.checkVisibility() && !el.closest('.instrument, #mod-mixer') && !el.matches('.hold'))
     .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect() }))
     .filter(({ r }) => r.width < 44 || r.height < 44)
     .map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
@@ -543,9 +561,10 @@ test('360 px: die Spalten der Folge stehen untereinander, erst die Akkorde; die 
   expect(chords.y + chords.height).toBeLessThanOrEqual(build.y + 0.5);
   expect(Math.abs(chords.x - build.x)).toBeLessThanOrEqual(1);
   expect(mod.x + mod.width).toBeLessThanOrEqual(360 + 0.5);
-  // die Bedienelemente beider Spalten sind mindestens 44 px groß (die Auswahlen, Tasten, Chips, der Schalter, das Feld der Zahl)
+  // die Bedienelemente beider Spalten sind mindestens 44 px groß (die Auswahlen, Tasten, Chips, der Schalter, das Feld der Zahl); die Schlösser (.hold) sind 18 px mit einer
+  // Trefferfläche von 24 px (holds.spec.js)
   const small = await page.evaluate(() => [...document.querySelectorAll('#mod-progression button, #mod-progression input, #mod-progression select')]
-    .filter((el) => el.checkVisibility())
+    .filter((el) => el.checkVisibility() && !el.matches('.hold'))
     .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
   expect(small).toEqual([]);
   const layout = page.locator('#layout-select');

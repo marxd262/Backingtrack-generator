@@ -265,8 +265,8 @@ test('Reihe „Lied“: Tonart, Folge, Rhythmus, Charakter in dieser Reihenfolge
   expect(await page.locator('#mod-harmony .chips, #mod-harmony .chip:not(.lcd-btn)').count()).toBe(0);
   // „Folge“: links Akkorde und Akkordfarbe, rechts Muster bis Zahl
   const inside = (column, ids) => Promise.all(ids.map((id) => page.locator(`#mod-progression ${column} #${id}`).count()));
-  expect(await inside('.prog-chords', ['progression', 'add-btn', 'tuning-message', 'add-pop', 'chord-color'])).toEqual([1, 1, 1, 1, 1]);
-  expect(await inside('.prog-build', ['pattern-select', 'roll-progression', 'layout-select', 'ending-select', 'spice-select', 'richness', 'progression-code'])).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  expect(await inside('.prog-chords', ['progression-list', 'progression', 'add-btn', 'tuning-message', 'add-pop', 'chord-color', 'count'])).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  expect(await inside('.prog-build', ['pattern-select', 'roll-progression', 'roll-letter', 'layout-select', 'ending-select', 'spice-select', 'richness', 'progression-code'])).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
   await expect(page.locator('#progression-code-hint')).toHaveCount(0);
   const [chords, build] = await Promise.all(['.prog-chords', '.prog-build'].map((s) => page.locator(`#mod-progression ${s}`).boundingBox()));
   expect(chords.x + chords.width).toBeLessThanOrEqual(build.x + 0.5);

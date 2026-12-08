@@ -98,5 +98,11 @@ Json spreadValue(const Json& source);                // {...source}
 Json normalizedTrack(const Json& track);             // track.js normalizeTrack
 Json trackErrors(const Json& track);                 // track.js validateTrack: the list of errors
 Json parsedText(const std::string& text);            // JSON.parse as track.cpp reads a track's text (see its Reader); text that is no JSON, or nests deeper than 64 levels, is null
+inline constexpr size_t MAX_PROGRESSIONS = 3, MAX_PROGRESSION_BARS = 32; // a song's progressions, and the bars of each (also the editor's limit: MAX_CHORDS)
+// track.progressions (docs/superpowers/specs/2026-12-08-mehrere-folgen-design.md section 1): 1 to 3 spans { start, length } in entries of track.bars, one after the other
+// from 0, each 1 to 32 bars, together all `bars` of them. validateTrack reports a list that is not this as badProgressions.
+bool isValidProgressions(const Json& progressions, size_t bars);
+// The track's progressions, or one over all its bars ([{ start: 0, length: bars.length }]) where it has none (or a list that is not valid). Never throws.
+Json progressionSpans(const Json& track);
 
 } // namespace btg::detail

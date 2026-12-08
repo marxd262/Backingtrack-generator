@@ -42,6 +42,8 @@ const shownVariant = async (page) => Number((await page.locator('#play-variant')
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 // die Folge, die die Variante in A-Moll erzeugt: eine frische Sitzung auf der Variante (progressionFor der Web-App)
 const expectedChords = (seed) => core([{ action: 'start', variant: seed }]).at(-1).track.bars.map((b) => barName(b, (chord) => chord.root + SYMBOLS[chord.quality]));
+// die Akkordzeile der Startseite bei mehreren Folgen („A: Am – F · B: C – G“): die Buchstaben und „ · “ weg, die Akkorde aller Folgen hintereinander wie track.bars
+const flatChords = (text) => text.replace(/ · [A-C]: /g, ' – ').replace(/^A: /, '');
 // das gespeicherte Mischpult (die Web-App: localStorage backingtrack.mix)
 const storedMix = (app) => readFileSync(join(app.folder, 'mix.json'), 'utf8');
 
@@ -208,7 +210,7 @@ test('Variantenknöpfe: vor, zurück, neu, Umbruch 9999 und 1, Fokus bleibt, nic
 
   // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
   const focusId = async () => { await answered(page); return page.evaluate(() => document.activeElement.id); };
-  const chords = async () => { await answered(page); return page.locator('#chords').textContent(); };
+  const chords = async () => { await answered(page); return flatChords(await page.locator('#chords').textContent()); };
   await page.locator('#variant-next').click();
   await expect(page.locator('#play-variant')).toHaveText('Variante 1');
   expect(await focusId()).toBe('variant-next');
@@ -280,7 +282,7 @@ test('Variante während der Wiedergabe: Neustart im laufenden Takt, Tags, Tempo,
     await expect(playGo(page), id).toHaveText('Stopp');
     expect(await page.evaluate(() => document.activeElement.id), id).toBe(id);
   }
-  await expect(page.locator('#chords')).toHaveText(expectedChords(await shownVariant(page)).join(' – '));
+  await expect.poll(async () => flatChords(await page.locator('#chords').textContent())).toBe(expectedChords(await shownVariant(page)).join(' – '));
   await playGo(page).click();
   await expect(playGo(page)).toHaveText('Los');
 });

@@ -141,7 +141,7 @@ void writer (const juce::File& folder) {
 // A frame of a 4-bar song in 4/4 at 120 bpm (8 s, no tail), at beat 6 (bar 2, its middle): Am, Dm, Am, E; the chip of bar 2 is half pink.
 void frame (const juce::File& fonts) {
     ExportFrame::Song song;
-    song.title = "Funk-Rock \xc2\xb7 Am \xc2\xb7 120 bpm";
+    song.title = juce::String::fromUTF8 ("Funk-Rock \xc2\xb7 Am \xc2\xb7 120 bpm"); // UTF-8 bytes: a narrow literal would read them as two Latin-1 characters ("Â·")
     song.scale = "Tonleiter: A Moll-Pentatonik";
     song.barWord = "Takt";
     song.inWord = "in";
@@ -151,8 +151,13 @@ void frame (const juce::File& fonts) {
     song.seconds = 8;
     song.peaks.assign (ExportFrame::columns, 0.5f);
     const auto position = juce::JSON::parse (R"({"bar":1,"beat":6,"name":"Dm","nextName":"Am","countdown":2,
-        "progression":[{"name":"Am","degree":"i","role":"later"},{"name":"Dm","degree":"iv","role":"now"},{"name":"Am","degree":"i","role":"next"},{"name":"E","degree":"V","role":"later"}],
+        "progressions":[[{"name":"Am","degree":"i","role":"later"},{"name":"Dm","degree":"iv","role":"now"},{"name":"Am","degree":"i","role":"next"},{"name":"E","degree":"V","role":"later"}]],"playing":0,"upcoming":null,
         "fretboard":[{"string":0,"fret":5,"pc":9,"name":"A","degree":"1","scale":true,"current":true,"next":true,"root":false,"third":false,"seventh":false}]})");
+    // two progressions, the second (3 bars) sounds and the first is next after it: three chips, and the letters "B" on the left and "> A" on the right
+    const auto two = juce::JSON::parse (R"({"bar":1,"beat":6,"name":"Dm","nextName":"Am","countdown":2,
+        "progressions":[[{"name":"Am","degree":"i","role":"later"},{"name":"Dm","degree":"iv","role":"later"},{"name":"Am","degree":"i","role":"later"},{"name":"E","degree":"V","role":"later"}],
+                        [{"name":"Am","degree":"i","role":"later"},{"name":"Dm","degree":"iv","role":"now"},{"name":"E","degree":"V","role":"next"}]],"playing":1,"upcoming":0,
+        "fretboard":[]})");
     for (const int height : { 1080, 2160 }) {
         const int width = height * 16 / 9;
         const float k = static_cast<float> (height) / 1080;
@@ -161,6 +166,32 @@ void frame (const juce::File& fonts) {
         painter.paint (picture, position, {}, 6.0, 3.0, 1.0);
         const auto at = [&] (float x, float y) { return picture.getPixelAt (juce::roundToInt (x * k), juce::roundToInt (y * k)); };
         const juce::String size = " at " + juce::String (height) + "p";
+        // the pixels of a design rectangle that are not the panel's colour: where something is drawn
+        const auto drawn = [&] (const juce::Image& image, int xa, int xb, int ya, int yb) {
+            int n = 0;
+            for (int y = juce::roundToInt (static_cast<float> (ya) * k); y < juce::roundToInt (static_cast<float> (yb) * k); ++y)
+                for (int x = juce::roundToInt (static_cast<float> (xa) * k); x < juce::roundToInt (static_cast<float> (xb) * k); ++x)
+                    if (image.getPixelAt (x, y) != juce::Colour (0xffe9e9e6)) ++n;
+            return n;
+        };
+        expect (drawn (picture, 80, 200, 646, 692) == 0 && drawn (picture, 1160, 1280, 646, 692) == 0, "one progression: no letters above the chips" + size);
+        juce::Image second (juce::Image::ARGB, width, height, true);
+        painter.paint (second, two, {}, 6.0, 3.0, 1.0);
+        // to look at the pictures: with BTG_EXPORT_FRAMES naming a folder that exists they are written there as PNG (the test program draws off-screen)
+        if (const juce::File dump (juce::SystemStats::getEnvironmentVariable ("BTG_EXPORT_FRAMES", {})); dump.isDirectory()) {
+            const auto write = [&] (const juce::String& name, const juce::Image& image) {
+                juce::FileOutputStream out (dump.getChildFile (name + juce::String (height) + ".png"));
+                if (out.openedOk()) { out.setPosition (0); out.truncate(); juce::PNGImageFormat().writeImageToStream (image, out); }
+            };
+            write ("video-eine-folge-", picture);
+            write ("video-zwei-folgen-", second);
+        }
+        const auto atTwo = [&] (float x, float y) { return second.getPixelAt (juce::roundToInt (x * k), juce::roundToInt (y * k)); };
+        // the sounding progression has three bars: three chips (80 to 370, 400 to 690, 720 to 1010), no fourth one where A's would stand (1040 to 1330)
+        expect (atTwo (100, 705) == juce::Colour (0xfff4f4f1) && atTwo (420, 705) == juce::Colour (0xffe3465e) && atTwo (760, 705) == juce::Colour (0xfff4f4f1),
+               "as many chips as the sounding progression has bars" + size);
+        expect (atTwo (1100, 705) == juce::Colour (0xffe9e9e6), "no chip of the progression that does not sound" + size);
+        expect (drawn (second, 80, 200, 646, 692) > 0 && drawn (second, 1160, 1280, 646, 692) > 0, "two progressions: the letter of the sounding one and of the next one are drawn" + size);
         // the second chip: four chips and three gaps of 30 in 1200 from x 80, so x 387.5 to 665, y 700 to 820: pink up to its middle (526), pink-soft after it
         expect (at (420, 705) == juce::Colour (0xffe3465e), "the bar's first half of the chip is pink" + size);
         expect (at (620, 705) == juce::Colour (0xfff8d6dc), "the bar's second half of the chip is pink-soft, not " + at (620, 705).toDisplayString (true) + size);

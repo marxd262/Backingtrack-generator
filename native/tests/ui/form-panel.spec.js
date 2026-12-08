@@ -5,6 +5,7 @@
 // die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { recordPositions, positionsSince, shownBar, expectContinuous, sets, contexts, countContexts } from './count-helpers.js';
+import { oneProgression } from './chord-helpers.js';
 
 const FEEL = ['structure', 'dynamics', 'pauses', 'randomness'];
 const RAW_KEY = /\b(ui|form|group)\.[A-Za-z.]+\b/;
@@ -212,7 +213,8 @@ test('mit Form läuft die Akkordfolge in jedem Teil neu: Anzeige, aria-current u
   // keinen Teil glatt, jede Teilgrenze bricht den Kreis
   const names = ['Am', 'Dm', 'E', 'F', 'G'];
   const chords = [['A', 'min'], ['D', 'min'], ['E', 'maj'], ['F', 'maj'], ['G', 'maj']];
-  // bis auf einen ganzen Takt entfernen: ein geteilter verliert beim ersten Mal nur seinen zweiten Akkord
+  // eine Folge (der Würfel gibt einem Song mit Refrain oft zwei); bis auf einen ganzen Takt entfernen: ein geteilter verliert beim ersten Mal nur seinen zweiten Akkord
+  await oneProgression(page);
   const { bars } = (await state(page)).track;
   await sendAll(page, [
     ...bars.flatMap((b, i) => Array((i < bars.length - 1 ? 1 : 0) + (b.change ? 1 : 0)).fill({ action: 'removeChord', index: 0 })),

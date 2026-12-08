@@ -87,7 +87,13 @@ test('Tastatur: Enter wählt den Grundton und fügt eine Art an, der Fokus bleib
 
 test('volle Folge (MAX_CHORDS Akkorde): weitere Auswahl wird abgelehnt und gemeldet', async ({ page }) => {
   const { MAX_CHORDS } = await fromSession(page, 'tables');
-  while ((await count(page)) < MAX_CHORDS) await quality(page, 'Am').click();
+  // „+“ liegt als Feld hinter dem letzten Akkord und wandert mit der Folge in weitere Zeilen, das Fenster mit ihm: erst „+“ ins Bild, dann klicken
+  const addButton = page.locator('#add-btn');
+  while ((await count(page)) < MAX_CHORDS) {
+    await addButton.scrollIntoViewIfNeeded();
+    await quality(page, 'Am').click();
+  }
+  await addButton.scrollIntoViewIfNeeded();
   await quality(page, 'Am').click();
   await answered(page); // die volle Folge stünde auch vor der Antwort da
   await expect(page.locator('#tuning-message')).toHaveText(new RegExp(String(MAX_CHORDS)));
