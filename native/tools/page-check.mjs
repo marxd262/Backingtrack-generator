@@ -902,7 +902,10 @@ try {
   })));
   result.credits = licences.map(({ href, status, type, text }) => ({ href, status, type, chars: text?.length ?? null }));
   const ofPacks = licences.filter((l) => l.href.startsWith('/samples/'));
-  if (ofPacks.length !== 4) problems.push(`credits.html links ${ofPacks.length} licence texts of the packs, not the packs' 4`);
+  // the packs' licence files are counted in their folder, not written here: the 4 that stood here were true until the voices of 2026-12-05
+  const packLicences = readdirSync(packs).filter((name) => /^LICENSE-.+\.md$/.test(name));
+  for (const name of packLicences) if (!ofPacks.some((l) => l.href === `/samples/${name}`)) problems.push(`credits.html does not link the packs' ${name}`);
+  if (ofPacks.length !== packLicences.length) problems.push(`credits.html links ${ofPacks.length} licence texts of the packs, not the packs' ${packLicences.length}`);
   for (const l of licences) {
     const file = l.href.startsWith('/samples/') ? join(packs, l.href.slice('/samples/'.length)) : join(pages, l.href);
     if (l.text !== readFileSync(file, 'utf8') || !l.type?.startsWith('text/plain')) problems.push(`credits.html: ${l.href} gives ${l.status} ${l.type}, not the text of ${file}`);

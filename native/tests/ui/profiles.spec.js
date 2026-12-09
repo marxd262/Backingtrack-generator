@@ -129,6 +129,10 @@ const storedTree = async (page) => JSON.parse(await stored(page));
 const moveOptions = async (page) => (await page.locator('#profile-move-to option').allTextContents()).map((o) => o.trim());
 const grip = (page, name) => item(page, name).locator('.drag-handle');
 const center = async (locator) => { const b = await locator.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+// Die Mitte, sobald das Element ruht und an seiner Mitte getroffen wird (Playwrights Prüfung vor einer Aktion, ohne die Aktion): Nach einer
+// Größenänderung steht das Profilfenster noch kurz woanders, und eine rohe Berührung per CDP wartet auf nichts. Gemessen in 83 Läufen:
+// dreimal lag der Griff bei (307, 445) statt (631, 395), die Berührung traf die Seite dahinter, und statt des Baums scrollte das Dokument.
+const restingCenter = async (locator) => { await locator.hover({ trial: true }); return center(locator); };
 // Maus: am Griff drücken, in Schritten zum Ziel, dort (noch nicht) loslassen
 const mouseTo = async (page, from, to) => {
   const a = await center(from);
@@ -1327,8 +1331,8 @@ test('Touch über Chromes echte Eingabe (CDP): langes Drücken und Ziehen legt a
   await page.setViewportSize({ width: 1280, height: 560 });
   const tree = page.locator('#profile-tree');
   await item(page, 'Q05').evaluate((r) => r.scrollIntoView({ block: 'end' }));
+  const q = await restingCenter(grip(page, 'Q05'));
   const top0 = await tree.evaluate((t) => t.scrollTop);
-  const q = await center(grip(page, 'Q05'));
   await send('touchStart', [q]);
   for (let i = 1; i <= 10; i++) { await send('touchMove', [{ x: q.x, y: q.y - i * 15 }]); await page.waitForTimeout(16); }
   await page.waitForTimeout(500);
@@ -1339,8 +1343,8 @@ test('Touch über Chromes echte Eingabe (CDP): langes Drücken und Ziehen legt a
   await page.setViewportSize({ width: 1280, height: 1500 });
   await tree.evaluate((t) => { t.scrollTop = 0; });
   const before = await stored(page);
-  const a = await center(grip(page, 'P'));
-  const d = await center(item(page, 'D1').locator('.tree-label'));
+  const a = await restingCenter(grip(page, 'P'));
+  const d = await restingCenter(item(page, 'D1').locator('.tree-label'));
   await send('touchStart', [a]);
   await page.waitForTimeout(550);
   await expect(item(page, 'P')).toHaveAttribute('data-dragging', 'true');

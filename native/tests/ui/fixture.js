@@ -14,10 +14,12 @@ const exe = join(import.meta.dirname, '../../build/app/BackingtrackApp_artefacts
 // A start takes 1.3 to 2.6 s (160 starts measured: no step over 2 s), and startApp may hold its spawn back behind the other workers' spawns
 // (START_GAP_MS apart, app-window.mjs; in a run 158 of 377 starts waited, at most 1.7 s). After this deadline the start fails, naming its step;
 // ending the app (at most 10 s) and removing the folder (at most 5 s) still fit in the fixture's 30 s, so the deadline cannot grow. It holds for
-// both tries of a start together (below). At the measured maxima the second try has no time to spare: the first try's wait at the gate (1.7 s),
-// its attach (3.0 s) and NO_PAGE_MS (5 s), and ending its app (well under 1 s, at most 10 s) leave about 4.3 s, which the second try's wait at
-// the gate (1.7 s) and its start (2.6 s) take whole; a second try with less is ended by the deadline. If the 15 s are over when the first try's
-// app is ended, no second try is made.
+// both tries of a start together (below). The second try has room since NO_PAGE_MS is 2 s: with every first try treated as one without a page
+// (40 starts, four workers, a quiet machine, 2026-12-09) the first try stood 3.7 to 5.8 s and the second was done 6.1 to 9.0 s after the launch
+// began. With the 5 s that stood here before, it was done after 9.0 to 12.4 s: 2.6 s to spare when nothing else ran, and two starts of whole
+// runs failed at this deadline with `the browser's pages: []` while other work ran on the machine (whether those were second tries their logs
+// no longer say; the deadline's error names a second try from now on). If the 15 s are over when the first try's app is ended, no second try
+// is made.
 const START_S = 15;
 // shortcut: of two apps spawned within about 100 ms of each other on desktops of their own, one now and then stands with its WebView2 running and
 // no page at all (`the browser's pages: []`; Task 33g's probe, at START_GAP_MS in app-window.mjs: spawned at once in 20 and 23 of 100 starts,
@@ -27,8 +29,9 @@ const START_S = 15;
 // and the app started once more on the same folder and port, with a line in the log ("the app's start was tried again: …") to count it by; every
 // other way a start stands, and every start with BTG_SHOW=1, fails at the deadline as before, upgrade: when it is known what blocks a WebView2
 // that starts beside another. A normal start has a page 6 ms after the attach (mean of 88; at most 562 ms) and the app's own page after 161 ms
-// (at most 1112 ms).
-const NO_PAGE_MS = 5000;
+// (at most 1112 ms); measured again on 120 starts (2026-12-09): a page at most 1 ms after the attach, the app's own at most 218 ms. So 2 s
+// without any page is no slow start, and waiting longer only takes the time the second try needs (above).
+const NO_PAGE_MS = 2000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const portOpen = (port) => fetch(`http://127.0.0.1:${port}/json/version`).then(() => true, () => false);
 // A test's debug port: 9440 + the worker's index, or the same in a later hundred while another program holds it. Until 2026-12-02 it was a fixed
@@ -53,9 +56,10 @@ const drawn = (page) => page.waitForFunction(() => /\S/.test(document.getElement
 async function launch(options) {
   const fresh = () => ({ app: null, browser: null, page: null, closing: false, step: 'check the app and its port', since: Date.now() });
   let run = fresh();
+  let again = ''; // said by the deadline's error: a start that fails in its second try is the retry out of time, not a hanging app
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the app's start did not finish within ${START_S} s, at the step: ${run.step}`)), START_S * 1000);
+    timer = setTimeout(() => reject(new Error(`the app's start did not finish within ${START_S} s, at the step: ${run.step}${again}`)), START_S * 1000);
   });
   deadline.catch(() => {}); // it may come while the first try's app is being ended, before the second try races it
   try {
@@ -69,6 +73,7 @@ async function launch(options) {
       run = fresh(); // already here: the outer catch would end the first try once more, 5 s for an exit that has come (kill() leaves exitCode null)
       await Promise.race([deadline, null]); // the deadline came while that app was being ended: the start fails with it, no second try
       console.log(`the app's start was tried again: port ${options.port}, the first try stood ${stood} ms, its WebView2 without any page for ${e.noPage} ms after the attach`);
+      again = ` (the second try; the first stood ${stood} ms without any page)`;
       await Promise.race([start(run, options, false), deadline]);
     }
     return run;
