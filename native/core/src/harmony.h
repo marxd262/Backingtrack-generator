@@ -74,6 +74,8 @@ Json rollCode(const Json& key, const Json& beats, const Json& color, double roll
 // "mode", "same", "tooLong", "needsHalf"; `names` the bars' chord names that code gives (a split bar "G E7"), null where it does not fit. A code that normalizeCode
 // does not take (null) applies nowhere and has no reasons; its patterns give the pattern alone. Throws as barsFor.
 Json codeOptions(const Json& code, const Json& key, const Json& beats, const Json& color);
+// Whether the core builds spices of this `kind` (music.json blocks.spices); the test of the lists' order reads it. Never throws.
+bool knowsSpiceKind(const std::string& kind);
 // A code as text: [7,3,1,2] is "7.3.1.2". Domain: a list of whole numbers.
 std::string codeText(const Json& code);
 // The text of the codes of 1 to 3 progressions, without the space around it: per code 1 to 4 groups of 1 to 4 digits with dots between, the codes joined by "-"

@@ -3,7 +3,9 @@
 // length in beats, without the chord kind), top (share of the most frequent one, percent), bars (how often each bar count occurs), split (share of
 // bars with a second chord, percent) and outside (share of chords outside the key by the rule of colorChord in native/core/src/harmony.cpp, percent).
 // A song can have up to three progressions: these five are counted on its first (A), as before there were several. Beside them: one, two, three
-// (share of songs with that many progressions, percent) and silent (share of songs in which a progression is played by no part, percent).
+// (share of songs with that many progressions, percent) and silent (share of songs in which a progression is played by no part, percent). And where
+// they start: home (share of songs whose A starts on the root of the key, percent) and apart (among the songs with several progressions, the share
+// whose B starts on another chord than A, percent; "-" without such songs).
 //   node native/tools/progression-stats.mjs <folder with btg_session.exe> [--n 500] [--richness <0..100>] [--out <file.json>]
 //   node native/tools/progression-stats.mjs --self-test
 // The numbers before and after a change of the generator are the measure of that change: keep the "before" folder of btg_session.exe.
@@ -65,14 +67,21 @@ export function summarize(listOfBars, allowed, chordsTable) {
 export function songOf(track) {
   const spans = track.progressions ?? [{ start: 0, length: track.bars.length }];
   const played = new Set((track.form?.sections ?? [{}]).map((s) => ((s.progression ?? 0) < spans.length ? s.progression ?? 0 : 0)));
-  return { bars: track.bars.slice(spans[0].start, spans[0].start + spans[0].length), count: spans.length, silent: spans.some((_, i) => !played.has(i)) };
+  const starts = spans.map((span) => pitchClass(track.bars[span.start].chord.root)); // a split bar starts with its first chord
+  return { bars: track.bars.slice(spans[0].start, spans[0].start + spans[0].length), count: spans.length, silent: spans.some((_, i) => !played.has(i)), starts };
 }
 
-// The share of songs with one, two and three progressions and of songs with a progression that no part plays, percent.
-export function countsOf(songs) {
-  const pct = (n) => (songs.length ? Number((100 * n / songs.length).toFixed(1)) : 0);
+// The share of songs with one, two and three progressions, of songs with a progression that no part plays, of songs whose A starts on the root of
+// the key (home) and, among the songs with several progressions, of those whose B starts on another chord than A (apart, null without such songs), percent.
+export function countsOf(songs, keyRoot) {
+  const pct = (n, of = songs.length) => (of ? Number((100 * n / of).toFixed(1)) : 0);
   const [one, two, three] = [1, 2, 3].map((c) => pct(songs.filter((s) => s.count === c).length));
-  return { one, two, three, silent: pct(songs.filter((s) => s.silent).length) };
+  const several = songs.filter((s) => s.starts.length > 1);
+  return {
+    one, two, three, silent: pct(songs.filter((s) => s.silent).length),
+    home: pct(songs.filter((s) => s.starts[0] === pitchClass(keyRoot)).length),
+    apart: several.length ? pct(several.filter((s) => s.starts[1] !== s.starts[0]).length, several.length) : null,
+  };
 }
 
 const A = (action, fields = {}) => JSON.stringify({ action, ...fields });
@@ -101,7 +110,7 @@ export function collect(bin, n, richness) {
       for (const scale of SCALES) {
         const songs = [];
         for (let first = 1; first <= n; first += BATCH) songs.push(...songsOfBatch(bin, work, style, scale, first, Math.min(n, first + BATCH - 1), richness));
-        (result[style] ??= {})[scale] = { ...summarize(songs.map((s) => s.bars), allowedChords(KEY_ROOT, scale), music.chords), ...countsOf(songs) };
+        (result[style] ??= {})[scale] = { ...summarize(songs.map((s) => s.bars), allowedChords(KEY_ROOT, scale), music.chords), ...countsOf(songs, KEY_ROOT) };
       }
     }
     return result;
@@ -133,14 +142,19 @@ function selfTest() {
   assert.equal(summarize([[bar('C', 'maj', 4, { at: 2, chord: { root: 'E', quality: 'dom7' } })]], cMajor, music.chords).outside, 50);
   assert.equal(summarize([[bar('C#', 'maj', 4, { at: 2, chord: { root: 'E', quality: 'dom7' } })]], cMajor, music.chords).outside, 100);
   // a song's progressions: one without the list; two of which the chorus plays the second; a second that no part plays; an index without a progression plays A
-  const two = { bars: [...am, ...other], progressions: [{ start: 0, length: 4 }, { start: 4, length: 4 }] };
+  const two = { bars: [...am, ...am.slice(1), bar('A', 'min')],progressions: [{ start: 0, length: 4 }, { start: 4, length: 4 }] };
   const part = (type, progression) => ({ type, bars: 8, ...(progression === undefined ? {} : { progression }) });
-  assert.deepEqual(songOf({ bars: am }), { bars: am, count: 1, silent: false });
-  assert.deepEqual(songOf({ ...two, form: { sections: [part('verse'), part('chorus', 1)] } }), { bars: am, count: 2, silent: false });
+  assert.deepEqual(songOf({ bars: am }), { bars: am, count: 1, silent: false, starts: [9] });
+  assert.deepEqual(songOf({ ...two, form: { sections: [part('verse'), part('chorus', 1)] } }), { bars: am, count: 2, silent: false, starts: [9, 5] });
+  // a bar split in two starts with its first chord
+  assert.deepEqual(songOf({ bars: [bar('F', 'maj', 4, { at: 2, chord: { root: 'A', quality: 'min' } })] }).starts, [5]);
   assert.equal(songOf({ ...two, form: { sections: [part('verse'), part('verse', 0)] } }).silent, true);
   assert.equal(songOf({ ...two, form: { sections: [part('verse'), part('bridge', 2)] } }).silent, true);
   assert.equal(songOf(two).silent, true); // no form: only A plays
-  assert.deepEqual(countsOf([{ count: 1, silent: false }, { count: 2, silent: false }, { count: 2, silent: true }, { count: 3, silent: false }]), { one: 25, two: 50, three: 25, silent: 25 });
+  // four songs in A: one starts on F; two have two progressions, one of them starting elsewhere than A
+  const counts = countsOf([{ count: 1, silent: false, starts: [9] }, { count: 2, silent: false, starts: [9, 5] }, { count: 2, silent: true, starts: [9, 9] }, { count: 1, silent: false, starts: [5] }], 'A');
+  assert.deepEqual(counts, { one: 50, two: 50, three: 0, silent: 25, home: 75, apart: 50 });
+  assert.equal(countsOf([{ count: 1, silent: false, starts: [9] }], 'A').apart, null); // no song with several progressions
   console.log('progression-stats self-test ok');
 }
 
@@ -152,9 +166,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!bin) { console.error('usage: node native/tools/progression-stats.mjs <folder with btg_session.exe> [--n 500] [--richness <0..100>] [--out <file.json>]'); process.exit(2); }
   const n = Number(value('--n') ?? 500), richness = value('--richness') === undefined ? undefined : Number(value('--richness'));
   const result = collect(resolve(bin), n, richness);
-  console.log('style      scale  shapes  top%  split%  outside%  one%  two%  three%  silent%  bars');
+  console.log('style      scale  shapes  top%  split%  outside%  one%  two%  three%  silent%  home%  apart%  bars');
   for (const [style, scales] of Object.entries(result)) {
-    for (const [scale, r] of Object.entries(scales)) console.log(`${style.padEnd(10)} ${scale.padEnd(6)} ${String(r.shapes).padStart(6)} ${String(r.top).padStart(5)} ${String(r.split).padStart(7)} ${String(r.outside).padStart(9)} ${String(r.one).padStart(5)} ${String(r.two).padStart(5)} ${String(r.three).padStart(7)} ${String(r.silent).padStart(8)}  ${JSON.stringify(r.bars)}`);
+    for (const [scale, r] of Object.entries(scales)) console.log(`${style.padEnd(10)} ${scale.padEnd(6)} ${String(r.shapes).padStart(6)} ${String(r.top).padStart(5)} ${String(r.split).padStart(7)} ${String(r.outside).padStart(9)} ${String(r.one).padStart(5)} ${String(r.two).padStart(5)} ${String(r.three).padStart(7)} ${String(r.silent).padStart(8)} ${String(r.home).padStart(6)} ${String(r.apart ?? '-').padStart(7)}  ${JSON.stringify(r.bars)}`);
   }
   if (value('--out')) writeFileSync(value('--out'), JSON.stringify({ n, richness: richness ?? null, result }, null, 1));
 }

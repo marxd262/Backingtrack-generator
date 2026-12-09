@@ -1529,6 +1529,113 @@
           "*": 0,
           "blues": 16
         }
+      },
+      {
+        "name": "bVI-bVII-i-i",
+        "degrees": [
+          5,
+          6,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "psych": 0.6,
+          "dreamy": 1.05,
+          "rock": 2.45,
+          "hardrock": 2.3,
+          "reggae": 0.45,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
+      },
+      {
+        "name": "bVI-bIII-bVII-i",
+        "degrees": [
+          5,
+          2,
+          6,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1.05,
+          "poppunk": 0.7,
+          "psych": 0.6,
+          "reggae": 0.45
+        }
+      },
+      {
+        "name": "iv-bVI-i-bVII",
+        "degrees": [
+          3,
+          5,
+          0,
+          6
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2.3,
+          "rock": 2.45
+        }
+      },
+      {
+        "name": "bVII-bVI-V-i",
+        "degrees": [
+          6,
+          5,
+          7,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "psych": 0.6
+        }
+      },
+      {
+        "name": "bVI-V-i-i",
+        "degrees": [
+          5,
+          7,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "reggae": 0.45
+        }
+      },
+      {
+        "name": "iv-V-i-i",
+        "degrees": [
+          3,
+          7,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "country": 0.65
+        }
+      },
+      {
+        "name": "bIII-bVII-i-bVI",
+        "degrees": [
+          2,
+          6,
+          0,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1.05,
+          "poppunk": 0.7,
+          "rock": 2.45
+        }
       }
     ],
     "major": [
@@ -1701,6 +1808,100 @@
           "*": 0,
           "blues": 16
         }
+      },
+      {
+        "name": "IV-I-V-vi",
+        "degrees": [
+          3,
+          0,
+          4,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 1.05,
+          "hardrock": 0.55,
+          "reggae": 0.45,
+          "country": 0.75,
+          "poppunk": 0.8
+        }
+      },
+      {
+        "name": "vi-IV-I-V",
+        "degrees": [
+          5,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 0.65,
+          "poppunk": 0.8,
+          "reggae": 0.45,
+          "psych": 0.6
+        }
+      },
+      {
+        "name": "IV-V-I-I",
+        "degrees": [
+          3,
+          4,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 0.75,
+          "poppunk": 0.8,
+          "rock": 1.05
+        }
+      },
+      {
+        "name": "IV-I-IV-V",
+        "degrees": [
+          3,
+          0,
+          3,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1.05,
+          "country": 0.75
+        }
+      },
+      {
+        "name": "V-IV-I-I",
+        "degrees": [
+          4,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1.05,
+          "hardrock": 0.55
+        }
+      },
+      {
+        "name": "ii-V-I-I",
+        "degrees": [
+          1,
+          4,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 0.75,
+          "reggae": 0.45,
+          "funk": 0.7
+        }
       }
     ],
     "dorian": [
@@ -1768,6 +1969,66 @@
           "*": 0,
           "funk": 1
         }
+      },
+      {
+        "name": "IV-i-IV-i",
+        "degrees": [
+          3,
+          0,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45
+        }
+      },
+      {
+        "name": "bVII-IV-i-i",
+        "degrees": [
+          6,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45
+        }
+      },
+      {
+        "name": "bIII-IV-i-i",
+        "degrees": [
+          2,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45
+        }
       }
     ],
     "phrygian": [
@@ -1806,6 +2067,46 @@
           1,
           0
         ]
+      },
+      {
+        "name": "bII-i-bII-i",
+        "degrees": [
+          1,
+          0,
+          1,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
+      },
+      {
+        "name": "bIII-bII-i-i",
+        "degrees": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
       }
     ],
     "lydian": [
@@ -1844,6 +2145,46 @@
           1,
           0
         ]
+      },
+      {
+        "name": "II-I-II-I",
+        "degrees": [
+          1,
+          0,
+          1,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
+      },
+      {
+        "name": "vii-II-I-I",
+        "degrees": [
+          6,
+          1,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
       }
     ],
     "mixolydian": [
@@ -1882,6 +2223,46 @@
           6,
           3
         ]
+      },
+      {
+        "name": "bVII-IV-I-I",
+        "degrees": [
+          6,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
+      },
+      {
+        "name": "IV-I-bVII-IV",
+        "degrees": [
+          3,
+          0,
+          6,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7
+        }
       }
     ]
   },
@@ -1909,7 +2290,7 @@
         0.5
       ]
     },
-    "sameStart": 0.25,
+    "sameStart": 0.12,
     "layouts": [
       {
         "id": "wide",

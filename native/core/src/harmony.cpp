@@ -400,6 +400,8 @@ const char* const blockKinds[3] = { "layout", "ending", "spice" };
 
 } // namespace
 
+bool knowsSpiceKind(const std::string& kind) { return spiceKinds.count(kind) > 0; }
+
 Json normalizeCode(const Json& code, const Json& key) {
     const auto patterns = data().progressions.find(jsStringOf(own(key, "mode")));
     if (!code.is_array() || code.empty() || code.size() > 4 || patterns == data().progressions.end()) return Json();

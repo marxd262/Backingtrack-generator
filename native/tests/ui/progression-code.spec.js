@@ -145,6 +145,33 @@ test('Feld: 7.0.1 ergibt acht Chips; 99, abc und leer werden gemeldet, die Chips
   await expect(field(page)).toHaveValue('7.1.0.0');
 });
 
+// Muster, die nicht zu Hause beginnen (Spec 2026-12-09-muster-anfang): eines ohne Gewicht im Stil lässt sich von Hand wählen, gehalten bleibt es beim Würfeln stehen
+test('Muster 20 in a-Moll bei Funk (dort ohne Gewicht): Chips Dm F Am G, Zahl 20.0.0.0; gehalten lässt der Würfel es über 10 Klicks stehen; 25 gibt es nicht', async ({ page }) => {
+  await setup(page);
+  for (const action of [{ action: 'setStyle', style: 'funk', from: 'play' }, { action: 'setRoot', root: 'A', from: 'play' }, { action: 'setScale', scale: 'minor', from: 'play' },
+    { action: 'setChordColor', color: 'triads' }]) await sessionSend(page, action);
+  await enter(page, '1'); // eine Folge
+  await sessionSend(page, { action: 'releaseHolds' });
+  await sessionSend(page, { action: 'setProgressionCount', count: 1 });
+  await answered(page);
+  await select(page, 'pattern').selectOption('20');
+  await answered(page);
+  await expect(chips(page)).toHaveText(['Dm', 'F', 'Am', 'G']);
+  await expect(field(page)).toHaveValue('20.0.0.0');
+  expect((await progressions(page)).held.pattern).toBe(true);
+  for (let i = 1; i <= 10; i++) {
+    await page.locator('#roll-progression').click();
+    await answered(page);
+    expect((await progressions(page)).code[0], `Klick ${i}`).toBe(20);
+    // der Würfel hatte etwas Freies zu würfeln (er wurde nicht abgewiesen)
+    if (i === 1) expect((await fromSession(page, 'state')).notice).not.toBe('ui.allHeld');
+  }
+  const { refusals } = await fromSession(page, 'state');
+  await enter(page, '25');
+  expect((await fromSession(page, 'state')).refusals).toBe(refusals + 1);
+  await expect(page.locator('#tuning-message')).toHaveText(de['ui.codeInvalid']);
+});
+
 test('nach einem Akkord von Hand steht im Feld "bearbeitet" als Platzhalter, der Wert ist leer', async ({ page }) => {
   await known(page);
   await addChordByName(page, 'Am');

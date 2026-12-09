@@ -150,6 +150,61 @@ std::string fnv(const std::string& text) {
     f.raw(text);
     return f.hex();
 }
+// The order of the progression blocks: a progression's number (7.3.1.2) is places in the lists of music.json (progressions of each mode, blocks.layouts, endings,
+// spices), shared between users, so a list may only grow at its end and no entry may change what it builds. blocks-order.json (one folder above the frozen files)
+// holds { "name": <name or id>, "sum": <FNV-1a, 32 bits, of the entry's compact JSON text without `styles` (the weights may change), 8 hex digits> } per entry.
+// Returns what is wrong, one text per finding (none: all is well). An entry of the data that is not frozen yet comes with the line to add; for any other finding
+// the text says to restore the entry in music.json: a frozen line is never edited.
+std::string fnv32(const std::string& text) { // FNV-1a, 32 bits, eight lower-case hex digits
+    uint32_t hash = 0x811c9dc5u;
+    for (const unsigned char byte : text) { hash ^= byte; hash *= 0x01000193u; }
+    char hex[9];
+    std::snprintf(hex, sizeof hex, "%08x", hash);
+    return hex;
+}
+std::string entrySum(Json entry) { entry.erase("styles"); return fnv32(entry.dump()); } // the entry's keys stay in the file's order (ordered_json)
+std::vector<std::string> orderProblems(const Json& frozen, const Json& music) {
+    std::vector<std::string> out;
+    const Json none = Json::array();
+    const auto nameOf = [](const Json& entry) { return entry.at(entry.contains("id") ? "id" : "name").get<std::string>(); };
+    const auto compare = [&](const std::string& what, const Json& was, const Json& now) {
+        for (size_t i = 0; i < was.size(); ++i) {
+            const std::string place = what + " place " + std::to_string(i + 1), name = was[i].at("name").get<std::string>();
+            const std::string restore = "; restore the entry in music.json, a frozen line is never edited";
+            if (i >= now.size()) out.push_back(place + ": the frozen " + name + " is gone, the list is shorter" + restore);
+            else if (nameOf(now[i]) != name) out.push_back(place + ": frozen " + name + ", now " + nameOf(now[i]) + " (reordered, or an entry inserted)" + restore);
+            else if (entrySum(now[i]) != was[i].at("sum").get<std::string>()) out.push_back(place + " " + name + ": what the entry builds changed (its sum is not the frozen one)" + restore);
+        }
+        for (size_t i = was.size(); i < now.size(); ++i)
+            out.push_back(what + " place " + std::to_string(i + 1) + ": not frozen yet, add to blocks-order.json: { \"name\": " + Json(nameOf(now[i])).dump() + ", \"sum\": \"" + entrySum(now[i]) + "\" }");
+    };
+    const Json& blocks = music.at("blocks");
+    const Json& patterns = music.at("progressions");
+    for (const char* list : { "layouts", "endings", "spices" }) compare(list, frozen.at(list), blocks.at(list));
+    std::set<std::string> modes;
+    for (const auto& [mode, list] : frozen.at("progressions").items()) modes.insert(mode);
+    for (const auto& [mode, list] : patterns.items()) modes.insert(mode);
+    for (const std::string& mode : modes) {
+        if (!music.at("modes").contains(mode)) out.push_back("progressions of " + mode + ": music.modes does not know the mode");
+        compare("progressions of " + mode, frozen.at("progressions").contains(mode) ? frozen.at("progressions").at(mode) : none, patterns.contains(mode) ? patterns.at(mode) : none);
+    }
+    for (const auto& [mode, list] : music.at("modes").items())
+        if (!patterns.contains(mode)) out.push_back("progressions of " + mode + ": the mode is in music.modes but has no list");
+    std::set<std::string> styles { "*" };
+    for (const Json& style : music.at("styles")) styles.insert(style.at("id").get<std::string>());
+    const auto knownStyles = [&](const std::string& what, const Json& entry) {
+        if (entry.contains("styles"))
+            for (const auto& [style, weight] : entry.at("styles").items())
+                if (!styles.count(style)) out.push_back(what + " " + nameOf(entry) + ": the style " + style + " in styles is not in music.styles");
+    };
+    for (const auto& [mode, list] : patterns.items()) for (const Json& entry : list) knownStyles("progressions of " + mode, entry);
+    for (const char* list : { "layouts", "endings", "spices" })
+        for (const Json& entry : blocks.at(list)) {
+            knownStyles(list, entry);
+            if (std::string(list) == "spices" && !knowsSpiceKind(entry.value("kind", std::string()))) out.push_back("spices " + nameOf(entry) + ": the core does not build the kind " + entry.value("kind", std::string("(none)")));
+        }
+    return out;
+}
 json changeOf(const btg::Session::Change& c) {
     return { { "events", c.events }, { "sound", c.sound }, { "voices", c.voices }, { "tempo", c.tempo }, { "mix", c.mix }, { "restart", c.restart }, { "inPlace", c.inPlace },
              { "profiles", c.profiles } };
@@ -1204,13 +1259,14 @@ int main(int argc, char** argv) {
                 session.apply(R"({"action":"setMeter","meter":"4/4"})"); // back: the style's bars again, with their split
                 if (Json::parse(session.track()).at("bars") != bars) backIn44 = false;
             }
-            // the displays (position): in variant 2 (its fourth bar F, E7 from beat 3) a countdown of n beats keeps the chord n - 1 beats and changes it on the n-th;
-            // in a split bar's second half the chord is its second one, the progression shows both ("F E7")
+            // the displays (position): in variant 2 (funk, A minor) with the code 15 (its fourth bar F, E7 from beat 3) a countdown of n beats keeps the chord n - 1 beats and
+            // changes it on the n-th; in a split bar's second half the chord is its second one, the progression shows both ("F E7")
             int countWrong = 0, secondHalf = 0;
             {
                 SequenceStorage storage;
                 btg::Session session(storage);
                 session.apply(R"({"action":"start","variant":2})");
+                session.apply(R"({"action":"enterProgressionCode","text":"15"})"); // what variant 2 rolled before the patterns that start elsewhere
                 std::vector<Json> at;
                 for (int beat = 0; beat < 200; ++beat) at.push_back(Json::parse(session.position(beat)));
                 for (int beat = 0; beat < 200; ++beat) {
@@ -1312,6 +1368,9 @@ int main(int argc, char** argv) {
         expect({ 1, 0, 0, 3 }, am, "Am Am|A7 Dm E");
         expect({ 3, 0, 4, 3 }, cmaj, "C|E7 Am F G C|E7 Am F F");
         expect({ 1, 0, 0, 4 }, cmaj, "C G Am F|Fm");
+        // blocks on a pattern that does not start at home (in A minor 20 is iv-bVI-i-bVII: the ending "home" doubles it and ends on the tonic, the sus2 sits on both; 18 is bVI-bVII-i-i: the layout "wide" holds each step two bars)
+        expect({ 20, 0, 5, 1 }, am, "Dm F Asus2 G Dm F Asus2 Asus2");
+        expect({ 18, 1, 0, 0 }, am, "F F G G Am Am Am Am");
         // blocks without effect, and meters without a half: the progression before them
         const auto same = [&](const std::vector<int>& code, const std::vector<int>& as, const Json& key, int beats) {
             if (bars(code, key, beats) != bars(as, key, beats)) fail(codeText(Json(code)) + " in " + keyText(key) + " with " + std::to_string(beats) + " beats is not " + codeText(Json(as)) + ": " + names(bars(code, key, beats)));
@@ -1360,12 +1419,32 @@ int main(int argc, char** argv) {
                                     } catch (const std::exception& error) { fail(what + " threw: " + error.what()); }
                                 }
         }
+        // The numbers of before the patterns that start elsewhere, as fixed bounds (not the lists' sizes, so the sum stays when the lists grow): one checksum over the chord names of every
+        // combination (a refused one counts as a marker). It guards what a shared number builds; it is never pinned again to make a change pass: a difference means a shared number changed its bars.
+        {
+            btg::test::Fnv sum;
+            int counted = 0;
+            for (const auto& [mode, patternCount] : std::vector<std::pair<const char*, int>> { { "minor", 17 }, { "major", 11 }, { "dorian", 6 }, { "phrygian", 4 }, { "lydian", 4 }, { "mixolydian", 4 } }) {
+                const Json key = Json::object({ { "root", "A" }, { "mode", mode } });
+                for (int p = 1; p <= patternCount; ++p)
+                    for (int l = 0; l <= 8; ++l)
+                        for (int e = 0; e <= 5; ++e)
+                            for (int s = 0; s <= 4; ++s)
+                                for (const int beats : { 4, 3, 2 })
+                                    for (const char* color : { "triads", "sevenths", "power" }) {
+                                        if (beats == 2 && color != std::string("triads")) continue;
+                                        ++counted;
+                                        try { sum.str(names(bars({ p, l, e, s }, key, beats, color))); } catch (const std::exception&) { sum.str("refused"); }
+                                    }
+            }
+            if (counted != 86940 || sum.hex() != "4bd121b7ec5a956f") fail("what the numbers of before the patterns that start elsewhere build changed: sum " + sum.hex() + " over " + std::to_string(counted) + " combinations");
+        }
         // the code
         const auto normal = [&](const Json& code, const Json& key, const Json& want) { if (normalizeCode(code, key) != want) fail("normalizeCode(" + code.dump() + ") is " + normalizeCode(code, key).dump() + ", not " + want.dump()); };
         normal(Json::array({ 7 }), am, Json::array({ 7, 0, 0, 0 }));
         normal(Json::array({ 7, 1 }), am, Json::array({ 7, 1, 0, 0 }));
         normal(Json::array({ 17, 8, 5, 4 }), am, Json::array({ 17, 8, 5, 4 }));
-        for (const Json& bad : { Json::array({ 0, 0, 0, 0 }), Json::array({ 18 }), Json::array({ 7, 9 }), Json::array({ 7, 0, 6 }), Json::array({ 7, 0, 0, 5 }), Json::array({ 7, 0, 0, 0, 0 }), Json::array(),
+        for (const Json& bad : { Json::array({ 0, 0, 0, 0 }), Json::array({ 25 }), Json::array({ 7, 9 }), Json::array({ 7, 0, 6 }), Json::array({ 7, 0, 0, 5 }), Json::array({ 7, 0, 0, 0, 0 }), Json::array(),
                                  Json::array({ 7, 0.5 }), Json::array({ -1 }), Json("7.1") }) {
             normal(bad, am, Json());
             try { barsFor(bad, am, Json(4), Json("triads")); fail("barsFor takes " + bad.dump()); } catch (const std::invalid_argument&) {}
@@ -1405,7 +1484,7 @@ int main(int argc, char** argv) {
         const auto entry = [](const Json& options, const char* list, const char* id) { for (const Json& o : options.at(list)) if (o.at("id") == id) return o; return Json(); };
         const auto applies = [&](const Json& options, const char* list, const char* id) { return entry(options, list, id).at("applies").get<bool>(); };
         const Json plain = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(4), Json("triads"));
-        if (plain.at("pattern").size() != 17 || plain.at("pattern").at(6).at("name") != "i-bVI-bVII-i" || plain.at("pattern").at(6).at("n") != 7) fail("the patterns of A minor: " + plain.at("pattern").dump());
+        if (plain.at("pattern").size() != 24 || plain.at("pattern").at(6).at("name") != "i-bVI-bVII-i" || plain.at("pattern").at(6).at("n") != 7) fail("the patterns of A minor: " + plain.at("pattern").dump());
         bool allLayouts = plain.at("layout").size() == 9;
         for (const Json& o : plain.at("layout")) allLayouts = allLayouts && o.at("applies") == true;
         if (!allLayouts) fail("the layouts of 7.0.0.0: " + plain.at("layout").dump());
@@ -1417,7 +1496,7 @@ int main(int argc, char** argv) {
             fail("secondaryDominant on 3.0.0.0 in C major: applies in 4/4, not in 3/4");
         if (const Json three = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(3), Json("triads")); applies(three, "layout", "fast") || !applies(three, "layout", "wide")) fail("the layouts in 3/4: " + three.at("layout").dump());
         const Json none = codeOptions(Json(), am, Json(4), Json("triads"));
-        bool noneApplies = none.at("pattern").size() == 17;
+        bool noneApplies = none.at("pattern").size() == 24;
         for (const char* list : { "layout", "ending", "spice" }) for (const Json& o : none.at(list)) noneApplies = noneApplies && o.at("applies") == false;
         if (!noneApplies) fail("codeOptions without a code: " + none.dump());
         std::printf("blocks: %d checks wrong (%d combinations of pattern, layout, ending, spice, meter and colour built)\n", blocksWrong, combinations);
@@ -2182,7 +2261,8 @@ int main(int argc, char** argv) {
             }
         });
         part("rollCode without keep", [&] {
-            // the codes of 200 rolls as rollCode gave them before `keep` (its keys, meters, colours, styles and richness spread over the rolls)
+            // the codes of 200 rolls as rollCode gave them before `keep` (its keys, meters, colours, styles and richness spread over the rolls); pinned again with the
+            // patterns that start elsewhere (the pool is larger; before them c2e839e312d8cff8)
             std::vector<Json> styles { Json() };
             for (const Json& s : musicTable().at("styles")) styles.push_back(s.at("id"));
             std::string codes;
@@ -2194,7 +2274,7 @@ int main(int argc, char** argv) {
                 if (rollCode(key, beats, color, roll, style, richness, Json::array({ nullptr, nullptr, nullptr, nullptr })) != code) fail("keep of four nulls is not keep null at roll " + std::to_string(roll));
                 codes += codeText(code) + ";";
             }
-            if (fnv(codes) != "c2e839e312d8cff8") fail("the 200 codes without keep are not those of before: " + fnv(codes));
+            if (fnv(codes) != "71e51ef119201505") fail("the 200 codes without keep are not those of before: " + fnv(codes));
         });
         part("all four held", [&] {
             auto r = fresh();
@@ -2740,8 +2820,11 @@ int main(int argc, char** argv) {
         int other = 0; // a variant whose colour of funk is not that of variant 5
         for (int v = 6; v < 400 && other == 0; ++v) if (Json(styleChordColor(Json("funk"), Json(v), true)) != five) other = v;
         const auto freePlaces = [&](Run& r, int progression) { for (const char* f : places) act(r, { { "action", "toggleHold" }, { "field", f }, { "progression", progression } }); };
-        const auto rolled = [&](const Run& r, size_t i, const Json& color) { // the entry's code as rollCode gives it from its roll in funk at 0.5, nothing held, and its bars
-            const Json e = entries(r).at(i), code = rollCode(am, Json(4), color, e.at("roll").get<double>(), Json("funk"), 0.5, Json());
+        // the entry's code as rollCode gives it from its roll in funk at 0.5, nothing held, against the codes of the entries before it (B is rolled to fit A), and its bars
+        const auto rolled = [&](const Run& r, size_t i, const Json& color) {
+            Json others = Json::array();
+            for (size_t k = 0; k < i; ++k) others.push_back(entries(r).at(k).at("code"));
+            const Json e = entries(r).at(i), code = rollCode(am, Json(4), color, e.at("roll").get<double>(), Json("funk"), 0.5, Json(), i ? others : Json());
             return e.at("code") == code && barsOf(r, i) == barsFor(code, am, Json(4), color);
         };
         part("a new variant leaves held chords and the colour", [&] {
@@ -3136,8 +3219,7 @@ int main(int argc, char** argv) {
             }
             std::printf("progression count: of %d pairs A and B %d start on the same chord; a draw without sameStart would give %.1f\n", pairs, same, plain);
             if (pairs < 400) fail("only " + std::to_string(pairs) + " variants of 2000 have two progressions");
-            // shortcut: every pattern of music.json starts on the tonic, so sameStart cannot lower the share yet (both are all pairs), upgrade: when a pattern starts elsewhere
-            if (plain < pairs - 1e-9 ? !(same < plain) : same != pairs) fail(std::to_string(same) + " pairs start on the same chord, a draw without sameStart gives " + std::to_string(plain));
+            if (!(same < plain)) fail(std::to_string(same) + " pairs start on the same chord, a draw without sameStart gives " + std::to_string(plain));
         });
         part("setProgressionCount", [&] {
             auto r = bridged(0);
@@ -3305,6 +3387,60 @@ int main(int argc, char** argv) {
         });
     }
     std::printf("progression count: %d checks wrong\n", progressionCountWrong);
+    // progression starts (docs/superpowers/specs/2026-12-09-muster-anfang-design.md sections 2 and 3): over the rolls 1 to 500 of each style but blues and each mode, A's pattern
+    // starts on the tonic (place 0) in 70 to 80 %, and B, rolled against A, starts on another place in at least 75 % and never has A's pattern; blues always starts at home. The
+    // patterns that start elsewhere are appended to each list: their numbers give the design's chords, and the number after the last is no code.
+    int progressionStartsWrong = 0;
+    try {
+        const auto fail = [&](const std::string& what) { std::printf("FAIL: progression starts: %s\n", what.c_str()); ++progressionStartsWrong; };
+        const auto firstPlace = [](const Json& pattern) { const Json& d = pattern.at("degrees").at(0); return d.is_array() ? d.at(0).get<int>() : d.get<int>(); };
+        for (const char* mode : { "minor", "major", "dorian", "phrygian", "lydian", "mixolydian" }) {
+            const Json key = Json::object({ { "root", "A" }, { "mode", mode } });
+            const Json& patterns = musicTable().at("progressions").at(mode);
+            std::string line;
+            for (const Json& s : musicTable().at("styles")) {
+                const std::string id = s.at("id").get<std::string>();
+                int home = 0, apart = 0;
+                for (int n = 1; n <= 500; ++n) {
+                    const Json a = rollCode(key, Json(4), Json("triads"), n, Json(id), 0.5, Json());
+                    const Json b = rollCode(key, Json(4), Json("triads"), n + 100000, Json(id), 0.5, Json(), Json::array({ a }));
+                    if (a.at(0) == b.at(0)) fail(std::string(mode) + ", " + id + ", roll " + std::to_string(n) + ": A and B have the pattern " + a.at(0).dump());
+                    const int startA = firstPlace(patterns.at(a.at(0).get<size_t>() - 1)), startB = firstPlace(patterns.at(b.at(0).get<size_t>() - 1));
+                    home += startA == 0;
+                    apart += startA != startB;
+                }
+                line += " " + id + " " + std::to_string(home * 100 / 500) + "/" + std::to_string(apart * 100 / 500);
+                const std::string at = std::string(mode) + ", " + id + ": ";
+                if (id == "blues") { if (home != 500) fail(at + "A starts at home in " + std::to_string(home) + " of 500"); continue; }
+                if (home < 350 || home > 400) fail(at + "A starts at home in " + std::to_string(home) + " of 500, not 70 to 80 %");
+                if (apart < 375) fail(at + "B starts elsewhere than A in " + std::to_string(apart) + " of 500, not at least 75 %");
+            }
+            std::printf("progression starts: %s (style home%%/apart%%):%s\n", mode, line.c_str());
+        }
+        // the new numbers and their chords (in A minor and C major and the modes on A or C, triads)
+        const auto names = [](const Json& code, const Json& key) {
+            std::string out;
+            for (const Json& bar : barsFor(code, key, Json(4), Json("triads"))) out += (out.empty() ? "" : " ") + chordName(bar.at("chord")).get<std::string>();
+            return out;
+        };
+        const auto keyOf = [](const char* root, const char* mode) { return Json::object({ { "root", root }, { "mode", mode } }); };
+        const std::vector<std::tuple<const char*, const char*, int, const char*>> chords = {
+            { "A", "minor", 18, "F G Am Am" }, { "A", "minor", 19, "F C G Am" }, { "A", "minor", 20, "Dm F Am G" }, { "A", "minor", 21, "G F E Am" },
+            { "A", "minor", 22, "F E Am Am" }, { "A", "minor", 23, "Dm E Am Am" }, { "A", "minor", 24, "C G Am F" },
+            { "C", "major", 12, "F C G Am" }, { "C", "major", 13, "Am F C G" }, { "C", "major", 14, "F G C C" }, { "C", "major", 15, "F C F G" },
+            { "C", "major", 16, "G F C C" }, { "C", "major", 17, "Dm G C C" },
+            { "A", "dorian", 7, "D Am D Am" }, { "A", "dorian", 8, "G D Am Am" }, { "A", "dorian", 9, "C D Am Am" },
+            { "A", "phrygian", 5, "Bb Am Bb Am" }, { "A", "phrygian", 6, "C Bb Am Am" },
+            { "C", "lydian", 5, "D C D C" }, { "C", "lydian", 6, "Bm D C C" },
+            { "C", "mixolydian", 5, "Bb F C C" }, { "C", "mixolydian", 6, "F C Bb F" } };
+        for (const auto& [root, mode, n, want] : chords) {
+            const std::string got = names(Json::array({ n }), keyOf(root, mode));
+            if (got != want) fail(std::to_string(n) + " in " + root + " " + mode + " gives " + got + ", not " + want);
+        }
+        for (const auto& [mode, n] : std::vector<std::pair<const char*, int>> { { "minor", 25 }, { "major", 18 }, { "dorian", 10 } })
+            if (!normalizeCode(Json::array({ n }), keyOf("A", mode)).is_null()) fail(std::to_string(n) + " in A " + mode + " is a code");
+    } catch (const std::exception& e) { std::printf("FAIL: the progression starts check threw: %s\n", e.what()); ++progressionStartsWrong; }
+    std::printf("progression starts: %d checks wrong\n", progressionStartsWrong);
     // outside chords (progressions from blocks): a track may hold a chord that is not of its key (an E7 in C major, an Fm in C major, an E in A dorian: the spices and endings of the
     // blocks). For each such progression, each of the nine styles and each meter: the session builds it, the band (buildSong) plays it without throwing, the bass in the half (or bar) of the
     // outside chord does what it does for an in-key chord of the same root (a rest of the bass there is no failure; it is counted), position() names every bar and the one with
@@ -4019,32 +4155,81 @@ int main(int argc, char** argv) {
     std::printf("generator tables: %d of %d checks wrong (the generator's own chord intervals, bass tones, meters, default grooves, modes, lead scales and tag effects against music.json)\n",
                 generatorWrong, generatorChecks);
     // Progression blocks: a progression's number (7.3.1.2) is places in these lists, shared between users, so they may only grow at their end. blocks-order.json (one folder above
-    // the frozen files) holds the ids and names as they were; each frozen list has to be the beginning of the list in music.json.
+    // the frozen files) holds the name and a checksum of every entry as it was; orderProblems (above) says what differs, and the cases below try it on changed copies.
     int blocksOrderWrong = 0, blocksOrderChecks = 0;
     try {
         const Json& music = musicTable();
         std::ifstream orderFile(std::filesystem::path(argv[1]) / ".." / "blocks-order.json");
         if (!orderFile) throw std::runtime_error("no blocks-order.json above " + std::string(argv[1]));
         const Json frozen = Json::parse(std::string(std::istreambuf_iterator<char>(orderFile), std::istreambuf_iterator<char>()));
-        const auto namesOf = [](const Json& list) { std::vector<std::string> out; for (const Json& entry : list) out.push_back(entry.is_string() ? entry.get<std::string>() : entry.at("name").get<std::string>()); return out; };
-        const auto compare = [&](const std::string& what, const std::vector<std::string>& was, const std::vector<std::string>& now) {
+        // each case: the real data, or a copy of it (or of the frozen file) changed in memory, never written; `findings` are the texts orderProblems gives
+        const auto check = [&](bool ok, const std::string& what, const std::vector<std::string>& findings) {
             ++blocksOrderChecks;
-            for (size_t i = 0; i < was.size(); ++i)
-                if (i >= now.size() || now[i] != was[i]) {
-                    std::printf("FAIL: %s was reordered or shortened at place %zu: frozen %s, now %s\n", what.c_str(), i, was[i].c_str(), i < now.size() ? now[i].c_str() : "(nothing)");
-                    ++blocksOrderWrong;
-                    return;
-                }
+            if (ok) return;
+            ++blocksOrderWrong;
+            std::printf("FAIL: blocks order: %s\n", what.c_str());
+            for (const std::string& finding : findings) std::printf("      %s\n", finding.c_str());
         };
-        const Json blocks = music.contains("blocks") ? music.at("blocks") : Json::object();
-        for (const char* list : { "layouts", "endings", "spices" }) {
-            std::vector<std::string> now;
-            if (blocks.contains(list)) for (const Json& entry : blocks.at(list)) now.push_back(entry.at("id").get<std::string>());
-            compare(list, namesOf(frozen.at(list)), now);
-        }
-        for (const auto& [mode, names] : frozen.at("progressions").items()) compare("progressions of " + mode, namesOf(names), music.at("progressions").contains(mode) ? namesOf(music.at("progressions").at(mode)) : std::vector<std::string> {});
+        const auto mentions = [](const std::vector<std::string>& findings, std::initializer_list<std::string> parts) {
+            for (const std::string& finding : findings) {
+                bool all = true;
+                for (const std::string& part : parts) all = all && finding.find(part) != std::string::npos;
+                if (all) return true;
+            }
+            return false;
+        };
+        const auto inData = [&](const std::function<void(Json&)>& change) { Json copy = music; change(copy); return orderProblems(frozen, copy); };
+        const auto inFrozen = [&](const std::function<void(Json&)>& change) { Json copy = frozen; change(copy); return orderProblems(copy, music); };
+        // the real files: nothing to report (an entry that is not frozen comes with the line to add)
+        const std::vector<std::string> real = orderProblems(frozen, music);
+        check(real.empty(), "the frozen file and the data differ", real);
+        // a pattern appended to the data, not to the frozen file: the list, the place and the line to add
+        const Json appended = { { "name", "appended" }, { "degrees", { 0, 1, 2, 3 } } };
+        std::string appendedSum = fnv32(appended.dump());
+        const auto appendedProblems = inData([&](Json& m) { m.at("progressions").at("minor").push_back(appended); });
+        const std::string appendedPlace = "place " + std::to_string(musicTable().at("progressions").at("minor").size() + 1); // after the last of the data's list
+        check(mentions(appendedProblems, { "progressions of minor", appendedPlace, "{ \"name\": \"appended\", \"sum\": \"" + appendedSum + "\" }" }), "a pattern that is not frozen is not named with its place and the line to add", appendedProblems);
+        // the same with a block: the line for a layout
+        const auto appendedLayout = inData([&](Json& m) { m.at("blocks").at("layouts").push_back({ { "id", "appended" }, { "steps", 4 }, { "bars", { { 0 } } } }); });
+        check(mentions(appendedLayout, { "layouts", "place 9", "{ \"name\": \"appended\", \"sum\": \"" }), "a layout that is not frozen is not named with its place and the line to add", appendedLayout);
+        // one frozen entry more than the data has
+        const auto frozenMore = inFrozen([&](Json& f) { f.at("progressions").at("major").push_back({ { "name", "never there" }, { "sum", "00000000" } }); });
+        check(mentions(frozenMore, { "progressions of major", "never there", "restore the entry", "never edited" }), "a frozen entry that the data lacks goes unnoticed or does not say to restore it", frozenMore);
+        // two patterns swapped in the data
+        const auto swapped = inData([&](Json& m) { std::swap(m.at("progressions").at("minor")[0], m.at("progressions").at("minor")[1]); });
+        check(mentions(swapped, { "progressions of minor", "place 1", "restore the entry", "never edited" }) && mentions(swapped, { "progressions of minor", "place 2", "restore the entry", "never edited" }), "two patterns swapped go unnoticed or do not say to restore them", swapped);
+        // degrees of a pattern changed: the sum, and the text says to restore the entry and gives no sum to paste; only its styles changed: nothing
+        const auto degrees = inData([&](Json& m) { m.at("progressions").at("minor")[1].at("degrees")[0] = 3; });
+        check(mentions(degrees, { "progressions of minor", "place 2", "sum", "restore the entry", "never edited" }) && !mentions(degrees, { "add to blocks-order.json" }), "changed degrees of a pattern go unnoticed or the text does not say to restore the entry", degrees);
+        const auto weights = inData([&](Json& m) { m.at("progressions").at("minor")[1].at("styles").at("dreamy") = 7; m.at("progressions").at("minor")[0]["styles"] = { { "*", 2 } }; });
+        check(weights.empty(), "a change of a pattern's styles is reported", weights);
+        const auto layoutField = inData([&](Json& m) { m.at("blocks").at("layouts")[0].at("steps") = 5; });
+        check(mentions(layoutField, { "layouts", "place 1", "sum", "never edited" }),"a changed field of a layout goes unnoticed", layoutField);
+        const auto endingField = inData([&](Json& m) { m.at("blocks").at("endings")[4].at("last")[0].at("degree") = 1; });
+        check(mentions(endingField, { "endings", "place 5", "sum", "never edited" }),"a changed field of an ending goes unnoticed", endingField);
+        const auto spiceField = inData([&](Json& m) { m.at("blocks").at("spices")[0].at("to") = "sus4"; });
+        check(mentions(spiceField, { "spices", "place 1", "sum", "never edited" }),"a changed field of a spice goes unnoticed", spiceField);
+        const auto blockWeights = inData([&](Json& m) { m.at("blocks").at("layouts")[0].at("styles").at("blues") = 0.5; });
+        check(blockWeights.empty(), "a change of a block's styles is reported", blockWeights);
+        // a style that music.styles does not know, in a pattern and in a block; "*" is allowed
+        const auto patternStyle = inData([&](Json& m) { m.at("progressions").at("minor")[1].at("styles")["nonesuch"] = 1; });
+        check(mentions(patternStyle, { "progressions of minor", "nonesuch" }), "an unknown style in a pattern goes unnoticed", patternStyle);
+        const auto blockStyle = inData([&](Json& m) { m.at("blocks").at("spices")[0].at("styles")["nonesuch"] = 1; });
+        check(mentions(blockStyle, { "spices", "nonesuch" }), "an unknown style in a block goes unnoticed", blockStyle);
+        const auto starStyle = inData([&](Json& m) { m.at("blocks").at("spices")[0].at("styles")["*"] = 0; });
+        check(starStyle.empty(), "the style \"*\" is reported", starStyle);
+        // a mode of progressions that music.modes does not know, and a mode of music.modes without a list
+        const auto strangeMode = inData([&](Json& m) { m.at("progressions")["nonesuch"] = Json::array(); });
+        check(mentions(strangeMode, { "nonesuch", "modes" }), "a list for a mode that music.modes lacks goes unnoticed", strangeMode);
+        const auto missingMode = inData([&](Json& m) { m.at("progressions").erase("lydian"); });
+        check(mentions(missingMode, { "lydian", "no list" }), "a mode without a list goes unnoticed", missingMode);
+        // a spice of a kind the core does not know
+        const auto strangeKind = inData([&](Json& m) { m.at("blocks").at("spices")[0].at("kind") = "nonesuch"; });
+        check(mentions(strangeKind, { "spices", "kind", "nonesuch" }), "a spice of a kind that the core does not know goes unnoticed", strangeKind);
+        // the checksum: FNV-1a, 32 bits (the published test values)
+        check(fnv32("") == "811c9dc5" && fnv32("a") == "e40c292c" && fnv32("foobar") == "bf9cf968", "fnv32 is not FNV-1a over 32 bits", {});
     } catch (const std::exception& error) { std::printf("FAIL: the check of the blocks' order threw: %s\n", error.what()); ++blocksOrderWrong; }
-    std::printf("blocks order: %d of %d lists wrong (the layouts, endings, spices and the progressions of each mode against blocks-order.json: the frozen list is the beginning of the list now)\n",
+    std::printf("blocks order: %d of %d checks wrong (the lists of blocks-order.json are equal to the beginning of the data's lists entry by entry, name and checksum; a style or spice kind that is not known, a mode without a list, and a list that is not frozen are named)\n",
                 blocksOrderWrong, blocksOrderChecks);
     // Task 32a: derived() after every step of every sequence (withoutDerived), and its time on the state of the sequences where its text is the longest
     double perCall = 0;
@@ -4667,7 +4852,7 @@ int main(int argc, char** argv) {
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
-                        || progressionListWrong || partProgressionsWrong || progressionCountWrong
+                        || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }

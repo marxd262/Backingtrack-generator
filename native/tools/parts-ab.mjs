@@ -4,7 +4,13 @@
 // from START_VARIANT up whose song has the wanted number of progressions and none that no part plays.
 // Each take goes through btg_session and btg_render of the build, the layers as the app plays them.
 //   node native/tools/parts-ab.mjs <folder with btg_session.exe and btg_render.exe> <out folder>
+//   node native/tools/parts-ab.mjs <folder with the programs> <out folder> --before <folder with the programs from before>
 //   node native/tools/parts-ab.mjs --self-test
+// With --before the pairs show where the chorus starts (the patterns that do not start on the tonic): per style the first variant whose song
+// of the old programs has two progressions that both sound. "vorher" is that song (B starts like A). "nachher" keeps its verse (the old codes
+// entered into the new programs) and takes as chorus the first roll of B's own dice whose B starts on another chord than A; how often the dice
+// does that by itself is what native/tools/progression-stats.mjs counts, not these pairs. Three more pairs (<style>-strophe) take the first
+// variant whose verse itself starts elsewhere with the new programs, against the same variant of the old ones.
 // Writes <name>-vorher.wav and <name>-nachher.wav, the page of native/tools/ab-page.mjs (with ab-open.cmd) and a LIESMICH.txt that names per
 // take the code, the form with the letter of the progression each part plays, and the chords of each progression.
 import assert from 'node:assert/strict';
@@ -15,7 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import de from '../app/ui/i18n/de.js';
 import { writeAbPage } from './ab-page.mjs';
-import { songOf } from './progression-stats.mjs';
+import { pitchClass, songOf } from './progression-stats.mjs';
 import { barsText } from './richness-ab.mjs';
 import { CASES } from './style-ab.mjs';
 
@@ -54,12 +60,46 @@ function variantOf(bin, work, song) {
   return variants.find((_, i) => { const s = songOf(json(records[(i + 1) * per - 1].state).track); return s.count === song.count && !s.silent; });
 }
 
-// The track of a take as the app plays it, and the session's state after its actions.
-function takeOf(bin, work, song, variant, one) {
-  const last = runSession(bin, work, stepsOf(song, variant, one)).filter((r) => r.track).at(-1); // the run's last record is its storage, not a step
+// The track of a run as the app plays it, and the session's state at that step: the last step that gave a track (the run's last record is its
+// storage, and an action that changes nothing gives none).
+function lastOf(records) {
+  const last = records.filter((r) => r.track).at(-1);
   const state = json(last.state), track = json(last.track);
   track.layers = state.track.layers; // track() has every layer on, the user's switches are the state's
   return { track, state };
+}
+
+// The take of a song's variant.
+const takeOf = (bin, work, song, variant, one) => lastOf(runSession(bin, work, stepsOf(song, variant, one)));
+
+// Does B start on another chord than A (two progressions that both sound)?
+export function startsElsewhere(track) {
+  const s = songOf(track);
+  return s.count === 2 && !s.silent && s.starts[1] !== s.starts[0];
+}
+
+const APART_ROLLS = 40; // how many rolls of B's dice are tried for a B that starts elsewhere
+
+// The old song's verse with a chorus of the new dice: the old codes entered (they hold everything), the four places of B let go, then B's own
+// dice: the first roll from the variant up whose B starts elsewhere than A. Undefined when none does (a blues: its forms start on the I).
+function apartTake(bin, work, song, variant, old) {
+  const entered = [...stepsOf(song, variant), A('enterProgressionCode', { text: codeText(old.state.progressions) })];
+  // the new programs must build the old song from its codes, or the pair would compare two verses
+  assert.deepEqual(lastOf(runSession(bin, work, entered)).state.track.bars, old.state.track.bars, `${song.name}: the old codes give other bars in the new programs`);
+  const free = ['pattern', 'layout', 'ending', 'spice'].map((field) => A('toggleHold', { field, progression: 1 }));
+  for (let roll = variant; roll < variant + APART_ROLLS; roll++) {
+    const take = lastOf(runSession(bin, work, [...entered, ...free, A('rollProgression', { roll, progression: 1 })]));
+    if (startsElsewhere(take.track)) return { ...take, roll };
+  }
+  return undefined;
+}
+
+// The first variant whose song has two progressions that both sound and a verse that does not start on the key's root.
+function awayVariant(bin, work, song) {
+  const variants = Array.from({ length: LAST_VARIANT - START_VARIANT + 1 }, (_, i) => START_VARIANT + i);
+  const per = stepsOf(song, 0).length, home = pitchClass(CASES[song.style].root);
+  const records = runSession(bin, work, variants.flatMap((variant) => stepsOf(song, variant)), false);
+  return variants.find((_, i) => { const s = songOf(json(records[(i + 1) * per - 1].state).track); return s.count === 2 && !s.silent && s.starts[0] !== home; });
 }
 
 // "7.3.1.2-4.0.2.0": the code of the song, a progression without a code as "*"
@@ -93,17 +133,59 @@ function selfTest() {
   assert.deepEqual(chordsText(track), ['A: Am F', 'B: Dm E']);
   assert.deepEqual(chordsText({ meter: ['4', '4'], bars: track.bars }), ['A: Am F Dm E']);
   assert.equal(formText({ bars: track.bars }), '');
+  // B starts elsewhere: two progressions that both sound, on different roots
+  const two = { ...track, form: { sections: [{ type: 'verse', bars: 8 }, { type: 'chorus', bars: 8, progression: 1 }] } };
+  assert.equal(startsElsewhere(two), true); // A on A, B on D
+  assert.equal(startsElsewhere({ ...two, bars: [bar('A', 'min'), bar('F', 'maj'), bar('A', 'min7'), bar('E', 'maj')] }), false); // both on A
+  assert.equal(startsElsewhere({ ...two, form: { sections: [{ type: 'verse', bars: 8 }] } }), false); // B is played by no part
+  assert.equal(startsElsewhere({ meter: ['4', '4'], bars: track.bars }), false); // one progression
   console.log('parts-ab self-test ok');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   if (args.includes('--self-test')) { selfTest(); process.exit(0); }
-  const [bin, outDir] = args;
-  if (!bin || !outDir) { console.error('usage: node native/tools/parts-ab.mjs <folder with the programs> <out folder>'); process.exit(2); }
+  const at = args.indexOf('--before'), before = at < 0 ? undefined : args[at + 1];
+  const [bin, outDir] = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--before');
+  if (!bin || !outDir || (at >= 0 && !before)) { console.error('usage: node native/tools/parts-ab.mjs <folder with the programs> <out folder> [--before <folder with the programs from before>]'); process.exit(2); }
   mkdirSync(outDir, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), 'parts-ab-'));
   const lines = [];
+  const say = (name, side, take, binOf) => {
+    render(binOf, take.track, join(outDir, `${name}-${side}.wav`));
+    lines.push(`  ${side.padEnd(8)} Zahl ${codeText(take.state.progressions)}`, `           Form: ${formText(take.track)}`, ...chordsText(take.track).map((c) => `           ${c}`));
+  };
+  if (before) {
+    try {
+      for (const style of Object.keys(CASES)) { // where the chorus starts: the old song, and its verse with a chorus of the new dice
+        const song = { name: style, style, count: 2, bars: 32 }, key = CASES[style], variant = variantOf(before, work, song), from = lines.length;
+        const old = variant === undefined ? undefined : takeOf(before, work, song, variant, false);
+        const now = old && apartTake(bin, work, song, variant, old);
+        if (!now) {
+          lines.push(`${style}: ${old ? `Variante ${variant}: In ${APART_ROLLS} Würfen des Würfels von B beginnt kein Refrain woanders als die Strophe (beim Blues beginnen die Zwölftaktformen auf der I).` : `In den Varianten ${START_VARIANT} bis ${LAST_VARIANT} hat kein Song der alten Programme zwei klingende Folgen.`} Kein Paar.`);
+        } else {
+          lines.push(`${style}: Variante ${variant}, ${key.root} ${key.scale}, ${old.track.bpm} bpm; im Nachher ist B der Wurf ${now.roll} seines Würfels`);
+          say(style, 'vorher', old, before);
+          say(style, 'nachher', now, bin);
+        }
+        console.log(lines.slice(from).join('\n'));
+      }
+      for (const style of ['dreamy', 'rock', 'funk']) { // a verse that itself starts elsewhere, against the same variant of the old programs
+        const song = { name: `${style}-strophe`, style, count: 2, bars: 32 }, key = CASES[style], variant = awayVariant(bin, work, song), from = lines.length;
+        if (variant === undefined) {
+          lines.push(`${song.name}: In den Varianten ${START_VARIANT} bis ${LAST_VARIANT} beginnt keine Strophe mit zwei klingenden Folgen woanders als zu Hause. Kein Paar.`);
+        } else {
+          lines.push(`${song.name}: Variante ${variant}, ${key.root} ${key.scale}; dieselbe Variante vorher und nachher (zwei verschiedene Songs)`);
+          say(song.name, 'vorher', takeOf(before, work, song, variant, false), before);
+          say(song.name, 'nachher', takeOf(bin, work, song, variant, false), bin);
+        }
+        console.log(lines.slice(from).join('\n'));
+      }
+    } finally { rmSync(work, { recursive: true, force: true }); }
+    writeFileSync(join(outDir, 'LIESMICH.txt'), `Wo der Refrain beginnt. Je Stil ein Song mit Liedform, zweimal mit derselben Strophe (Folge A): "Vorher" mit dem Refrain (Folge B) von bisher, der auf demselben Akkord beginnt wie die Strophe; "Nachher" mit einem Refrain des neuen Würfels, der woanders beginnt. Gezeigt ist der erste Wurf, bei dem das so ist; wie oft der Würfel das von selbst tut, steht in der Zählung, nicht hier.\nDie drei Paare "…-strophe" zeigen etwas anderes: eine Variante, deren Strophe selbst nicht zu Hause beginnt ("Nachher"), neben derselben Variante von bisher ("Vorher"); das sind zwei verschiedene Songs.\nJe Probe: die Zahl, dann die Form (Liedteil, Buchstabe seiner Folge, Takte), dann die Akkorde jeder Folge; [X Y] ist ein Takt mit zwei Akkorden, (n) ein Takt von n Schlägen.\n\n${lines.join('\n')}\n`);
+    writeAbPage(outDir);
+    process.exit(0);
+  }
   try {
     for (const song of SONGS) {
       const key = CASES[song.style], variant = variantOf(bin, work, song), from = lines.length;
@@ -114,10 +196,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         assert.equal(songOf(takes.vorher.track).count, 1);
         assert.equal(songOf(takes.nachher.track).count, song.count);
         lines.push(`${song.name}: Variante ${variant}, ${key.root} ${key.scale}, ${takes.nachher.track.bpm} bpm`);
-        for (const [side, take] of Object.entries(takes)) {
-          render(bin, take.track, join(outDir, `${song.name}-${side}.wav`));
-          lines.push(`  ${side.padEnd(8)} Zahl ${codeText(take.state.progressions)}`, `           Form: ${formText(take.track)}`, ...chordsText(take.track).map((c) => `           ${c}`));
-        }
+        for (const [side, take] of Object.entries(takes)) say(song.name, side, take, bin);
       }
       console.log(lines.slice(from).join('\n'));
     }
