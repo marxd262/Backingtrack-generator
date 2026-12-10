@@ -14,7 +14,7 @@ On Windows you need:
 - The WebView2 runtime, which shows the interface at run time.
 
 ```sh
-native\start.cmd        # builds what changed and starts the app
+native\start.cmd        # starts the app; builds first only when something changed since the last build
 native\run_tests.cmd    # builds, runs the build's tests (ctest), then the sound check against frozen figures (several minutes); not the two test lines below
 npm install
 npm run test:app        # the page tests: each test starts the built app itself, muted, on a storage folder of its own
