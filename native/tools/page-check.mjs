@@ -52,7 +52,7 @@ mkdirSync(out, { recursive: true });
 const PORT = 9336;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fnv = (text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
-const VARIANT = Number(process.argv[2] ?? process.env.BTG_UI_VARIANT ?? 5); // the variable as native/UEBERGABE.md names it, before Task 32d
+const VARIANT = Number(process.argv[2] ?? process.env.BTG_UI_VARIANT ?? 5); // the variable as docs/archiv/native/UEBERGABE-bis-2026-12-03.md names it, before Task 32d
 // what the app served before Task 32d and must not serve now: the web's page and modules, its fonts, the old own songs' page (asked for below: the
 // app answers each with an empty text, never from the network)
 const UNSERVED = ['/ui/index.html', '/core/music.js', '/audio/play.js', '/assets/fonts/barlow-400.woff2', '/native/track.html'];

@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++20 ohne JUCE im Kern (`native/core`), JUCE nur in `native/app`, Node 22 für die Messskripte, PowerShell, CMake/ctest über `native\build.ps1`.
 
-**Spec:** [Erkennung messen.md](../../../Erkennung%20messen.md), [native/DIAGNOSE.md](../../../native/DIAGNOSE.md), [native/VORSCHLAEGE.md](../../../native/VORSCHLAEGE.md) und die Entscheidungen des Nutzers vom 2026-11-17 (Nr. 6 zuerst, Nr. 5 ja, Nr. 4 ja mit Grenzen, dann Halbierungsregel, dann Nr. 1 bis 3).
+**Spec:** [Erkennung messen.md](../../native/ERKENNUNG_MESSEN.md), [native/DIAGNOSE.md](../../native/DIAGNOSE.md), [native/VORSCHLAEGE.md](../../native/VORSCHLAEGE.md) und die Entscheidungen des Nutzers vom 2026-11-17 (Nr. 6 zuerst, Nr. 5 ja, Nr. 4 ja mit Grenzen, dann Halbierungsregel, dann Nr. 1 bis 3).
 
 ## Global Constraints
 

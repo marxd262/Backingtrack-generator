@@ -1,6 +1,6 @@
 # Bericht: Akkord- und Takterkennung, Phase 0 bis 2
 
-Stand 2026-11-17, Branch `exp/analysis-agent`, nicht gepusht, `analysisVersion` `2026-11-17g`. Auftrag und Regeln stehen in [Erkennung messen.md](../Erkennung%20messen.md), jeder Versuch mit seinen Zahlen in [ERGEBNISSE.md](ERGEBNISSE.md). Dieser Bericht fasst zusammen, was der Lauf ergeben hat und was der Nutzer jetzt entscheiden muss.
+Stand 2026-11-17, Branch `exp/analysis-agent`, nicht gepusht, `analysisVersion` `2026-11-17g`. Auftrag und Regeln stehen in [ERKENNUNG_MESSEN.md](ERKENNUNG_MESSEN.md), jeder Versuch mit seinen Zahlen in [ERGEBNISSE.md](ERGEBNISSE.md). Dieser Bericht fasst zusammen, was der Lauf ergeben hat und was der Nutzer jetzt entscheiden muss.
 
 ## Nachtrag: Vorschlag Nr. 9 ist angenommen
 
@@ -69,7 +69,7 @@ Je Zelle: vor Phase 1 → nach Phase 1 → nach Phase 2. Eine Zahl allein heißt
 | `beats` innerhalb 50 ms | – | 99,0 | 98,9 | 98,7 | 94,5 |
 | `bars` | – | 98,6 | 90,9 → 92,9 → 92,9 | 99,0 | 85,9 |
 
-Phase 2 hat vier Tracks geändert: Before The Dawn, Back Door Blues, One Last Time und `hardrock-colours`; alle gewinnen, alle anderen 59 sind Zeile für Zeile gleich. Die echten Tracks einzeln und der Endstand an den Kopien stehen in [Erkennung messen.md](../Erkennung%20messen.md), „Endstand nach Phase 2“. Die fünf `==`-Zeilen des Endstands (Commit `4179a5b`, zweimal gemessen):
+Phase 2 hat vier Tracks geändert: Before The Dawn, Back Door Blues, One Last Time und `hardrock-colours`; alle gewinnen, alle anderen 59 sind Zeile für Zeile gleich. Die echten Tracks einzeln und der Endstand an den Kopien stehen in [ERKENNUNG_MESSEN.md](ERKENNUNG_MESSEN.md), „Endstand nach Phase 2“. Die fünf `==`-Zeilen des Endstands (Commit `4179a5b`, zweimal gemessen):
 
 ```
 == echt: 13 tracks | tempo 12/12 | meter 13/13 | key root 12/13, with mode 12/13 | scale 12/13 | chords root 95.2 %, maj/min 94.7 %, kind 76.2 % (triads 87.2 %, others 43.6 %) | changes on the one 80.6 % | timing +102 ms, apart 125 ms, within 93.1 %, 90 % under 250 ms, drift 9 ms/min, missed 0.5 % | tempo steady 15.4 % at most, 0.2 % off

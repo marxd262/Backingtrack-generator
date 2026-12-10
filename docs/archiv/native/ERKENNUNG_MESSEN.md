@@ -1,6 +1,6 @@
 # Akkord- und Takterkennung verbessern: Auftrag und Messung
 
-Diese Datei ist für einen Agenten, der die Akkorderkennung und die Takterkennung der nativen App verbessern soll. Sie beschreibt den Auftrag, womit und wie man misst, und woran man erkennt, ob eine Änderung die Erkennung besser gemacht hat. Stand der Zahlen: 2026-11-17, Branch `exp/analysis-agent`. **Alle drei Phasen sind abgeschlossen; der Schlussbericht ist [native/BERICHT.md](native/BERICHT.md).** Danach hat der Nutzer die Vorschläge Nr. 9 und Nr. 11 angenommen; was heute gilt, steht im Abschnitt „Stand nach den Vorschlägen Nr. 9 und 11“ (`analysisVersion` `2026-11-18a`). Der Abschnitt „Endstand nach Phase 2“ ist mit dem Commit `4179a5b` gemessen (`analysisVersion` `2026-11-17g`). Der Abschnitt „Ausgangsstand für Phase 2“ ist mit dem Commit `da62e4e` gemessen (gleich dem Stand nach Phase 1, `a622b53`, dazu nur eine Protokollzeile); „Ausgangsstand vor Phase 1“ ist mit `955b5e8` gemessen (nach dem gemeinsamen Dekodierweg, gleich dem Stand nach Phase 0). App und `btg_analyze` liefern für drei Tracks dasselbe JSON, vor und nach den Versuchen (siehe [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 1“).
+Diese Datei ist für einen Agenten, der die Akkorderkennung und die Takterkennung der nativen App verbessern soll. Sie beschreibt den Auftrag, womit und wie man misst, und woran man erkennt, ob eine Änderung die Erkennung besser gemacht hat. Stand der Zahlen: 2026-11-17, Branch `exp/analysis-agent`. **Alle drei Phasen sind abgeschlossen; der Schlussbericht ist [native/BERICHT.md](BERICHT.md).** Danach hat der Nutzer die Vorschläge Nr. 9 und Nr. 11 angenommen; was heute gilt, steht im Abschnitt „Stand nach den Vorschlägen Nr. 9 und 11“ (`analysisVersion` `2026-11-18a`). Der Abschnitt „Endstand nach Phase 2“ ist mit dem Commit `4179a5b` gemessen (`analysisVersion` `2026-11-17g`). Der Abschnitt „Ausgangsstand für Phase 2“ ist mit dem Commit `da62e4e` gemessen (gleich dem Stand nach Phase 1, `a622b53`, dazu nur eine Protokollzeile); „Ausgangsstand vor Phase 1“ ist mit `955b5e8` gemessen (nach dem gemeinsamen Dekodierweg, gleich dem Stand nach Phase 0). App und `btg_analyze` liefern für drei Tracks dasselbe JSON, vor und nach den Versuchen (siehe [native/ERGEBNISSE.md](ERGEBNISSE.md), „Phase 1“).
 
 ## Auftrag
 
@@ -13,9 +13,9 @@ Das Hauptziel des Nutzers ist die Akkorderkennung. Die Zeitlage kommt trotzdem z
 
 Ablauf:
 
-- **Phase 0, Diagnose und Messung erweitern:** eigene Sitzung. Der Nutzer prüft das Ergebnis, bevor Phase 1 beginnt. Nur in Phase 0 dürfen die Messwerkzeuge geändert werden. **Erledigt am 2026-11-17:** Ergebnis in [native/DIAGNOSE.md](native/DIAGNOSE.md), Vorschläge in [native/VORSCHLAEGE.md](native/VORSCHLAEGE.md).
-- **Phase 1, Zeitlage und Takte:** höchstens 12 Versuche, oder bis 6 Versuche in Folge verworfen wurden. **Erledigt am 2026-11-17** (Ergebnis in [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 1“; der Nutzer prüft, bevor Phase 2 beginnt), gearbeitet nach [docs/superpowers/plans/2026-11-17-analysis-phase1.md](docs/superpowers/plans/2026-11-17-analysis-phase1.md). Entscheidungen des Nutzers zu den Vorschlägen: Nr. 6 ja (ein Dekodierweg im Kern für App und `btg_analyze`), Nr. 5 ja, Nr. 4 ja (nur ein Achtel vor dem Schlag). Reihenfolge: Nr. 6, Nr. 5, Ausgangsstand neu, dann die Versuche Nr. 4, Halbierungsregel mit der 6-%-Toleranz, Nr. 1 bis 3. Am Ende von Phase 1 prüft der Nutzer, bevor Phase 2 beginnt.
-- **Phase 2, Akkorde:** **Erledigt am 2026-11-17** nach [docs/superpowers/plans/2026-11-17-analysis-phase2.md](docs/superpowers/plans/2026-11-17-analysis-phase2.md): 9 Versuche gemessen, einer behalten (ein Wechsel in der Taktmitte, den der Bass erst am Taktanfang macht, steht am Taktanfang). `kind` im Satz „echt“ stieg um 0,5 statt um den angestrebten Punkt; keine Regel für die Akkordart hat die Regeln erfüllt. Ergebnis in [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 2“, Entscheidungen für den Nutzer in [native/VORSCHLAEGE.md](native/VORSCHLAEGE.md) (Nr. 7 und 9 bis 12) und [native/LABEL-VERDACHT.md](native/LABEL-VERDACHT.md). Der Auftrag lautete: Höchstens 18 Versuche, oder bis 6 Versuche in Folge verworfen wurden. Vorweg, ohne Versuchszählung, die Robustheitsprüfung (alle Sätze in der anderen Abtastrate und als MP3; Ergebnis in [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Robustheitsprüfung“): Der Satz „echt“ bewegt sich dabei um höchstens 0,5 Punkte bei `root`, `kind`, `timing` und `tempo steady`, einzelne Tracks um mehr. Vorgaben des Nutzers für Phase 2:
+- **Phase 0, Diagnose und Messung erweitern:** eigene Sitzung. Der Nutzer prüft das Ergebnis, bevor Phase 1 beginnt. Nur in Phase 0 dürfen die Messwerkzeuge geändert werden. **Erledigt am 2026-11-17:** Ergebnis in [native/DIAGNOSE.md](DIAGNOSE.md), Vorschläge in [native/VORSCHLAEGE.md](VORSCHLAEGE.md).
+- **Phase 1, Zeitlage und Takte:** höchstens 12 Versuche, oder bis 6 Versuche in Folge verworfen wurden. **Erledigt am 2026-11-17** (Ergebnis in [native/ERGEBNISSE.md](ERGEBNISSE.md), „Phase 1“; der Nutzer prüft, bevor Phase 2 beginnt), gearbeitet nach [docs/superpowers/plans/2026-11-17-analysis-phase1.md](../superpowers/plans/2026-11-17-analysis-phase1.md). Entscheidungen des Nutzers zu den Vorschlägen: Nr. 6 ja (ein Dekodierweg im Kern für App und `btg_analyze`), Nr. 5 ja, Nr. 4 ja (nur ein Achtel vor dem Schlag). Reihenfolge: Nr. 6, Nr. 5, Ausgangsstand neu, dann die Versuche Nr. 4, Halbierungsregel mit der 6-%-Toleranz, Nr. 1 bis 3. Am Ende von Phase 1 prüft der Nutzer, bevor Phase 2 beginnt.
+- **Phase 2, Akkorde:** **Erledigt am 2026-11-17** nach [docs/superpowers/plans/2026-11-17-analysis-phase2.md](../superpowers/plans/2026-11-17-analysis-phase2.md): 9 Versuche gemessen, einer behalten (ein Wechsel in der Taktmitte, den der Bass erst am Taktanfang macht, steht am Taktanfang). `kind` im Satz „echt“ stieg um 0,5 statt um den angestrebten Punkt; keine Regel für die Akkordart hat die Regeln erfüllt. Ergebnis in [native/ERGEBNISSE.md](ERGEBNISSE.md), „Phase 2“, Entscheidungen für den Nutzer in [native/VORSCHLAEGE.md](VORSCHLAEGE.md) (Nr. 7 und 9 bis 12) und [native/LABEL-VERDACHT.md](LABEL-VERDACHT.md). Der Auftrag lautete: Höchstens 18 Versuche, oder bis 6 Versuche in Folge verworfen wurden. Vorweg, ohne Versuchszählung, die Robustheitsprüfung (alle Sätze in der anderen Abtastrate und als MP3; Ergebnis in [native/ERGEBNISSE.md](ERGEBNISSE.md), „Robustheitsprüfung“): Der Satz „echt“ bewegt sich dabei um höchstens 0,5 Punkte bei `root`, `kind`, `timing` und `tempo steady`, einzelne Tracks um mehr. Vorgaben des Nutzers für Phase 2:
   - Regeln für sus-Akkorde und Powerchords bleiben nur, wenn zusätzlich zu A oder B `others` in generiert-2 steigt und `triads` in keinem Satz fällt. Ein Gewinn, der im Satz „echt“ fast nur aus einem Track kommt, reicht allein nicht.
   - Grundton vor Akkordart, wenn das Budget knapp wird.
   - Ob ein Versuch bleibt, entscheiden nur die Zahlen von `analysis-score.mjs`. Hilfsskripte dienen der Diagnose; was sie tun, steht in `native/ERGEBNISSE.md` und im Bericht.
@@ -27,9 +27,9 @@ Gearbeitet wird auf einem eigenen Branch `exp/analysis-agent`, abgezweigt von `f
 
 ## Worum es geht
 
-Die App analysiert eine Audiodatei und meldet Tempo, Schläge, Takte, Taktart, Tonart und den Akkord zu jeder Stelle. Der ganze Algorithmus steht in [native/core/src/analysis.cpp](native/core/src/analysis.cpp) (C++20, ohne JUCE). Das Kommandozeilenprogramm `btg_analyze` ruft dieselbe Funktion auf wie die App und schreibt das Ergebnis als JSON.
+Die App analysiert eine Audiodatei und meldet Tempo, Schläge, Takte, Taktart, Tonart und den Akkord zu jeder Stelle. Der ganze Algorithmus steht in [native/core/src/analysis.cpp](../../../native/core/src/analysis.cpp) (C++20, ohne JUCE). Das Kommandozeilenprogramm `btg_analyze` ruft dieselbe Funktion auf wie die App und schreibt das Ergebnis als JSON.
 
-- **Takterkennung:** Schläge und Vorschläge für Taktanfänge kommen aus dem Modell Beat This! ([native/core/src/beat_model.cpp](native/core/src/beat_model.cpp)). `analysis.cpp` macht daraus Tempo, Taktart und die Taktanfänge und entscheidet, wann es dem Modell nicht folgt. Fehlt das Modell oder verliert es den Puls, sucht `analysis.cpp` die Schläge selbst.
+- **Takterkennung:** Schläge und Vorschläge für Taktanfänge kommen aus dem Modell Beat This! ([native/core/src/beat_model.cpp](../../../native/core/src/beat_model.cpp)). `analysis.cpp` macht daraus Tempo, Taktart und die Taktanfänge und entscheidet, wann es dem Modell nicht folgt. Fehlt das Modell oder verliert es den Puls, sucht `analysis.cpp` die Schläge selbst.
 - **Akkorderkennung:** Die Akkorde bestimmt `analysis.cpp` selbst, je Schlag. Sie hängt von den Takten ab: Der Bass zählt auf der Eins mehr als auf den übrigen Schlägen, und Akkordwechsel sind am Taktanfang und in der Taktmitte billiger als dazwischen.
 
 Wegen dieser Abhängigkeit werden immer beide gemessen, auch wenn nur eine geändert wurde. Gemessen wird, indem `btg_analyze` über beschriftete Testtracks läuft und ein Skript das Ergebnis mit den Labels vergleicht.
@@ -167,7 +167,7 @@ An den Kopien der Robustheitsprüfung steigt `kind` im Satz „echt“ ebenso: a
 
 ## Endstand nach Phase 2
 
-Gemessen am 2026-11-17 mit dem Commit `4179a5b`, zweimal, Ausgabe gleich. Gegenüber dem Ausgangsstand für Phase 2 ändern sich vier Tracks (Before The Dawn, Back Door Blues, One Last Time, `hardrock-colours`), alle anderen sind Zeile für Zeile gleich. Was sich geändert hat und warum, steht in [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 2“.
+Gemessen am 2026-11-17 mit dem Commit `4179a5b`, zweimal, Ausgabe gleich. Gegenüber dem Ausgangsstand für Phase 2 ändern sich vier Tracks (Before The Dawn, Back Door Blues, One Last Time, `hardrock-colours`), alle anderen sind Zeile für Zeile gleich. Was sich geändert hat und warum, steht in [native/ERGEBNISSE.md](ERGEBNISSE.md), „Phase 2“.
 
 | Satz | Tempo | Taktart | Tonart | `root` | `maj/min` | `kind` (`triads` / `others`) | auf der Eins |
 |---|---|---|---|---|---|---|---|
@@ -217,7 +217,7 @@ Der Endstand an den Kopien der Robustheitsprüfung (`root` / `maj/min` / `kind` 
 
 ## Ausgangsstand für Phase 2 (Stand nach Phase 1)
 
-Gemessen am 2026-11-17 mit dem Commit `da62e4e`, dreimal, Ausgabe gleich und Zeile für Zeile gleich dem Endstand von Phase 1 (`a622b53`). Was sich gegenüber dem Stand vor Phase 1 geändert hat und warum, steht in [native/ERGEBNISSE.md](native/ERGEBNISSE.md), „Phase 1“.
+Gemessen am 2026-11-17 mit dem Commit `da62e4e`, dreimal, Ausgabe gleich und Zeile für Zeile gleich dem Endstand von Phase 1 (`a622b53`). Was sich gegenüber dem Stand vor Phase 1 geändert hat und warum, steht in [native/ERGEBNISSE.md](ERGEBNISSE.md), „Phase 1“.
 
 | Satz | Tempo | Taktart | Tonart | `root` | `maj/min` | `kind` (`triads` / `others`) | auf der Eins |
 |---|---|---|---|---|---|---|---|
@@ -345,7 +345,7 @@ Der Satz „tempo“ einzeln (`within` 0,1 s / `tempo steady off` / `beats` ±50
 
 ## Phase 0: Diagnose des Versatzes und Messung erweitern
 
-**Erledigt am 2026-11-17.** Dieser Abschnitt ist der Auftrag, wie er gestellt war. Das Ergebnis steht in [native/DIAGNOSE.md](native/DIAGNOSE.md): Die Positionsanzeige der App läuft nicht nach (im Mittel 1 ms); der Versatz kommt aus der Analyse (ein Akkord je Schlag bei vorgezogenen Akkorden, Fehler beim Halbieren doppelt gezählter Abschnitte). Abweichungen von der Beschreibung unten: `timing` sucht den nächsten Wechsel auf denselben Grundton; `tempo steady` lässt Pausen aus und gilt auch für den Satz „tempo“ (gegen das Tempo der Label-Schläge). Neue Werkzeuge für die Diagnose: `beats-inspect.mjs`, `change-times.mjs`, `position-check.mjs`; Protokolle hinter `BTG_ANALYSIS_LOG` (Regeln für Schläge und Takte) und `BTG_POSITION_LOG` (Anzeige gegen Engine in der App).
+**Erledigt am 2026-11-17.** Dieser Abschnitt ist der Auftrag, wie er gestellt war. Das Ergebnis steht in [native/DIAGNOSE.md](DIAGNOSE.md): Die Positionsanzeige der App läuft nicht nach (im Mittel 1 ms); der Versatz kommt aus der Analyse (ein Akkord je Schlag bei vorgezogenen Akkorden, Fehler beim Halbieren doppelt gezählter Abschnitte). Abweichungen von der Beschreibung unten: `timing` sucht den nächsten Wechsel auf denselben Grundton; `tempo steady` lässt Pausen aus und gilt auch für den Satz „tempo“ (gegen das Tempo der Label-Schläge). Neue Werkzeuge für die Diagnose: `beats-inspect.mjs`, `change-times.mjs`, `position-check.mjs`; Protokolle hinter `BTG_ANALYSIS_LOG` (Regeln für Schläge und Takte) und `BTG_POSITION_LOG` (Anzeige gegen Engine in der App).
 
 ### Warum die heutige Messung den Versatz kaum sieht
 
@@ -457,11 +457,11 @@ Grenzen dieser Messung:
 - Sie setzt voraus, dass Akkorde auf der Eins wechseln. Ein Track, der wirklich in der Taktmitte wechselt, erreicht nie 100 %. Bei `9pH42-82Mz0` (75 %, Verteilung 78/0/26/0) ist das vermutlich so; geprüft ist es nicht.
 - Tracks mit `cycle`-Label und der Track ohne Akkorde haben keinen Wert. Im Satz „echt“ zählen deshalb nur 9 Tracks. Ein einzelner Track bewegt die Zahl des Satzes um bis zu 11 Punkte; allein „Late Night Groove“ (37 %) kostet 7.
 - Halbes und doppeltes Tempo ist eine Frage der Zählweise. Die Messung wertet es als falsch; in der App korrigiert es der Nutzer mit einem Klick („Tempo zählen ÷2 / ×2“). Eine falsche Taktart kann er nicht korrigieren.
-- Tempowechsel misst bis Phase 0 kein Satz, danach der Satz „tempo“. Dazu gibt es einen Test in [native/core/tests/test_analysis.cpp](native/core/tests/test_analysis.cpp) (90 auf 126 bpm).
+- Tempowechsel misst bis Phase 0 kein Satz, danach der Satz „tempo“. Dazu gibt es einen Test in [native/core/tests/test_analysis.cpp](../../../native/core/tests/test_analysis.cpp) (90 auf 126 bpm).
 
 ### Wo es heute hakt
 
-Die Tabelle ist der Stand vor Phase 1. Danach (Belege in [native/ERGEBNISSE.md](native/ERGEBNISSE.md)): Late Night Groove `timing` 92,0 % (vorgezogene Akkorde liegen jetzt auf dem Achtel; „auf der Eins“ bleibt bei 37 % und misst dort weiter die vorgezogenen Akkorde). Letting Go `tempo steady` 1,1 %, `timing` 92,5 %, die Abschnitte liegen auf den Vierteln. Offen: Before The Dawn und Back Door Blues melden einzelne Wechsel zwei Schläge zu früh (Akkordbewertung, Phase 2); `9pH42-82Mz0` hört an drei Stellen F, wo das Label C nennt; `step-80-62-hardrock` (Modell wird verworfen, eigene Schlagsuche meldet 122 bpm); `slower-80-66-dreamy` (Taktanfänge des Modells anfangs einen Schlag zu früh); `reggae-128-60` 6/8 statt 12/8; `hardrock-68-180` und `rock-34-160` unverändert.
+Die Tabelle ist der Stand vor Phase 1. Danach (Belege in [native/ERGEBNISSE.md](ERGEBNISSE.md)): Late Night Groove `timing` 92,0 % (vorgezogene Akkorde liegen jetzt auf dem Achtel; „auf der Eins“ bleibt bei 37 % und misst dort weiter die vorgezogenen Akkorde). Letting Go `tempo steady` 1,1 %, `timing` 92,5 %, die Abschnitte liegen auf den Vierteln. Offen: Before The Dawn und Back Door Blues melden einzelne Wechsel zwei Schläge zu früh (Akkordbewertung, Phase 2); `9pH42-82Mz0` hört an drei Stellen F, wo das Label C nennt; `step-80-62-hardrock` (Modell wird verworfen, eigene Schlagsuche meldet 122 bpm); `slower-80-66-dreamy` (Taktanfänge des Modells anfangs einen Schlag zu früh); `reggae-128-60` 6/8 statt 12/8; `hardrock-68-180` und `rock-34-160` unverändert.
 
 | Track | Satz | Befund |
 |---|---|---|
@@ -562,7 +562,7 @@ Wo am meisten fehlt:
 - Die Tonart wird in Einzelfällen als Paralleltonart gemeldet (`_pxC7v2NAAA`: B-Dur als g-Moll).
 - In generiert-2 werden 39 % der anderen Akkordarten erkannt, bei 93 % der Dreiklänge.
 
-Schon gemessen und verworfen (Einzelheiten in [native/ERGEBNISSE.md](native/ERGEBNISSE.md) und [native/UEBERGABE.md](native/UEBERGABE.md)):
+Schon gemessen und verworfen (Einzelheiten in [native/ERGEBNISSE.md](ERGEBNISSE.md) und [native/UEBERGABE.md](UEBERGABE-bis-2026-12-03.md)):
 
 - Bassgewicht 0,15 bis 0,8 und andere Wechselkosten: innerhalb eines Punkts.
 - Jeden Schlag mit ähnlich klingenden Stellen mitteln: bei jeder Schwelle schlechter (`maj/min` echt 92 auf 88 %).
@@ -587,7 +587,7 @@ Gilt für neue Abhängigkeiten, eine Änderung am Ausgabeformat oder an der Schn
 Aufhören nach 18 Versuchen in Phase 2 oder wenn in Phase 2 6 Versuche in Folge verworfen wurden. Dann:
 
 0. Den Endstand auch an den Kopien der Robustheitsprüfung messen, und ein Prüf-Subagent mit frischem Kontext prüft den Lauf wie in Phase 1; berechtigte Befunde beheben.
-1. `analysisVersion` in [native/app/PluginProcessor.cpp](native/app/PluginProcessor.cpp) einmal hochzählen.
+1. `analysisVersion` in [native/app/PluginProcessor.cpp](../../../native/app/PluginProcessor.cpp) einmal hochzählen.
 2. `native\build.ps1 -NoApp` laufen lassen.
 3. `native/BERICHT.md` schreiben: Diagnose des Versatzes und was daraus wurde, Ausgangs- und Endstand aller Sätze, was geholfen hat, was nicht, offene Ideen, Label-Verdachtsfälle, Vorschläge.
 
@@ -597,7 +597,7 @@ Die unangetasteten Tracks misst der Nutzer selbst.
 
 - Der Kern (`native/core`) bleibt C++20 ohne JUCE und muss unter Linux bauen. Keine neue Abhängigkeit ohne Zustimmung des Nutzers, nichts unter GPL, AGPL oder mit NC-Klausel.
 - Testtracks, Videos und Labels bleiben außerhalb des Repositorys. Labels und, ab Phase 1, `native/tools` werden nicht geändert.
-- Ändert sich das Ergebnis der Analyse, `analysisVersion` in [native/app/PluginProcessor.cpp](native/app/PluginProcessor.cpp) hochzählen, aber erst am Schluss einmal. Beim Prüfen in der App während des Laufs gemerkte Ergebnisse vorher löschen.
+- Ändert sich das Ergebnis der Analyse, `analysisVersion` in [native/app/PluginProcessor.cpp](../../../native/app/PluginProcessor.cpp) hochzählen, aber erst am Schluss einmal. Beim Prüfen in der App während des Laufs gemerkte Ergebnisse vorher löschen.
 - Korrektheit geht vor Rechenzeit. Die Analyse braucht heute 5 bis 11 s je Track; höchstens 22 s, sonst Vorschlag statt Umsetzung.
 - Jeden Versuch mit seinen Zahlen in `native/ERGEBNISSE.md` festhalten, auch den verworfenen.
 - Commits auf Englisch, ein Thema je Commit, nicht pushen, nichts nach `main` oder `feat/native-spike`.

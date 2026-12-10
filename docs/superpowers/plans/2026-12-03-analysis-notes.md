@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++20 ohne JUCE im Kern, ONNX Runtime 1.32.0 (schon eingebunden), Node 26 für Messskripte, ffmpeg, Python 3.12 mit Basic Pitch 0.4.0 nur außerhalb des Repos für die Referenzdaten (`C:\dev\samples-raw\tools\basicpitch-venv`).
 
-**Spec:** [Erkennung messen.md](../../../Erkennung%20messen.md) (Messen, Regeln „Akkorde: woran man erkennt, ob eine Änderung gut ist“ A/B und 2–6, Regeln für Takte und Zeitlage 1–7, Ablauf je Versuch), [native/ERGEBNISSE.md](../../../native/ERGEBNISSE.md) (Abschnitte „Powerchords mit Verzerrung“, „Stems, neu gemessen“, „Probe: Notenerkennung mit Basic Pitch“) und der Auftrag des Nutzers vom 2026-12-03: „plane das basic pitch vorhaben inkl test ob es über die breite spanne hilft“.
+**Spec:** [ERKENNUNG_MESSEN.md](../../archiv/native/ERKENNUNG_MESSEN.md) (Messen, Regeln „Akkorde: woran man erkennt, ob eine Änderung gut ist“ A/B und 2–6, Regeln für Takte und Zeitlage 1–7, Ablauf je Versuch), [ERGEBNISSE.md](../../archiv/native/ERGEBNISSE.md) (Abschnitte „Powerchords mit Verzerrung“, „Stems, neu gemessen“, „Probe: Notenerkennung mit Basic Pitch“) und der Auftrag des Nutzers vom 2026-12-03: „plane das basic pitch vorhaben inkl test ob es über die breite spanne hilft“.
 
 ## Global Constraints
 
@@ -16,7 +16,7 @@
 - Modell: Basic Pitch ICASSP 2022 `nmp.onnx`, 230 444 Byte, SHA-256 `2c3c1d144bfa61ad236e92e169c13535c880469a12a047d4e73451f2c059a0ec`, von `https://raw.githubusercontent.com/spotify/basic-pitch/dfb20ef559dff1792e11e022f3f0c7008c1dee6d/basic_pitch/saved_models/icassp_2022/nmp.onnx`. Code und Gewichte Apache-2.0 (Spotify AB). Nicht im Repo, geholt von `native/tools/get-models.mjs` nach `native/models`, wie `beat_this.onnx`.
 - Keine neue Bibliothek im Kern oder in der App. Python nur außerhalb des Repos, nur für Referenzdaten.
 - Fehlt das Modell oder scheitert es, analysiert der Kern wie heute (keine Noten); nichts bricht ab.
-- Labels werden nicht geändert; Verdacht kommt nach `native/LABEL-VERDACHT.md`. Die generierten Sätze werden nicht neu erzeugt.
+- Labels werden nicht geändert; Verdacht kommt nach `docs/archiv/native/LABEL-VERDACHT.md`. Die generierten Sätze werden nicht neu erzeugt.
 - Ob ein Versuch bleibt, entscheiden nur die Zahlen von `native/tools/analysis-score.mjs` nach den Regeln der Spec (A oder B, dazu 2–6; ein Versuch, der die Lage der Wechsel ändert, zusätzlich 1–7 für die Zeitlage). Gewinne auf `cycle`-Tracks zählen halb.
 - Gemessen wird immer: Wild (`C:\dev\samples-raw\analysis-wild`), echt (13), generiert, generiert-2, verstimmt, tempo. Wild ist ein eigener Satz und kein Teil von „echt“.
 - Budget: höchstens 30 Versuche, oder aufhören, wenn 6 in Folge verworfen sind. Ein Durchprobieren eines Knopfs mit höchstens 5 Werten ist ein Versuch.
@@ -103,7 +103,7 @@ Referenz ist Basic Pitch 0.4.0 mit seinen Defaults, Dateien `basic_pitch/inferen
 ### Task 4: Versuche: Noten-Chroma für Dur/Moll und Akkordart
 
 **Files:**
-- Modify: `native/core/src/analysis.cpp`, `native/ERGEBNISSE.md`
+- Modify: `native/core/src/analysis.cpp`, `docs/archiv/native/ERGEBNISSE.md`
 
 **Interfaces:**
 - Consumes: `notes` in `analyze` (Task 3)
@@ -114,13 +114,13 @@ Je Schlag ein Noten-Chroma: jede Note trägt `Überlappung in Sekunden × amplit
 - [ ] **Step 1: Ausgangsstand** mit `native\build.ps1 -NoApp -Tuning` messen; muss gleich Task 3 sein.
 - [ ] **Step 2: Versuch je Knopf** (je ein Versuch, Werte 0,25 / 0,5 / 0,75; `NOTES_ONSET` 0 / 1 / 2 mit dem besten der beiden anderen). Vorher als Hypothese notieren, welche Tracks gewinnen sollen (erwartet aus der Probe: Letting Go `Bbsus2`, `Gm11`, Losing Control `B5`, Wild).
 - [ ] **Step 3: Werten** nach A oder B und 2–6 der Spec; behalten: Default setzen, `analysisVersion` erst in Task 6; verworfen: Code zurück (`git restore native/core`), Eintrag bleibt.
-- [ ] **Step 4: Je Versuch Eintrag** in `native/ERGEBNISSE.md` (Hypothese, Werte, Zahlen vorher und nachher je Satz, Tracks mit Gewinn und Verlust, Entscheid).
+- [ ] **Step 4: Je Versuch Eintrag** in `docs/archiv/native/ERGEBNISSE.md` (Hypothese, Werte, Zahlen vorher und nachher je Satz, Tracks mit Gewinn und Verlust, Entscheid).
 - [ ] **Step 5: Commit** je behaltenem Versuch mit den `==`-Zeilen in der Nachricht, z. B. `feat(analysis): notes help to read major, minor and the chord kind`.
 
 ### Task 5: Versuche: kurze Akkorde durch neu angeschlagene Grundtöne
 
 **Files:**
-- Modify: `native/core/src/analysis.cpp`, `native/ERGEBNISSE.md`
+- Modify: `native/core/src/analysis.cpp`, `docs/archiv/native/ERGEBNISSE.md`
 
 **Interfaces:**
 - Consumes: Noten-Chroma je Schlag (Task 4, auch wenn Task 4 nichts behalten hat: die Berechnung bleibt dann nur für diesen Knopf)
@@ -136,12 +136,12 @@ Ein Wechsel in den Akkord `s` auf einem teuren Schlag `b` kostet `NOTES_LEAP` st
 ### Task 6: Test über die breite Spanne und Entscheid
 
 **Files:**
-- Modify: `native/app/PluginProcessor.cpp` (`analysisVersion`), `native/ERGEBNISSE.md`, `Erkennung messen.md` (Abschnitt „Stand … (gilt heute)“), `native/BERICHT.md` (neuer Abschnitt)
+- Modify: `native/app/PluginProcessor.cpp` (`analysisVersion`), `docs/archiv/native/ERGEBNISSE.md`, `docs/archiv/native/ERKENNUNG_MESSEN.md` (Abschnitt „Stand … (gilt heute)“), `docs/archiv/native/BERICHT.md` (neuer Abschnitt)
 
 - [ ] **Step 1: Robustheit**: Endstand an den Kopien unter `native/build/robust/rate` und `mp3` messen; der Satz „echt“ bewegt sich gegenüber dem Original um höchstens 0,5 Punkte bei `root`, `maj/min`, `kind`, `timing`.
 - [ ] **Step 2: Unangetastete Tracks, erst jetzt**: `node native/tools/analysis-score.mjs --held-out C:\dev\samples-raw\analysis-new` zweimal: einmal mit `BTG_NO_NOTE_MODEL=1` (Stand ohne Noten), einmal mit Noten. Keine Änderung am Code nach diesem Schritt.
 - [ ] **Step 3: Entscheid nach festen Regeln** (vorher festgelegt, nicht nach den Zahlen anpassen): Die Notenerkennung hilft über die breite Spanne, wenn auf den neuen Tracks (Mittel je Track) `kind` um mindestens 1 Punkt steigt, `root` und `maj/min` um höchstens 0,5 fallen, höchstens ein Track mehr als 3 Punkte `root` verliert, und die Gewinne aus mindestens der Hälfte der Tracks kommen. Trifft das nicht zu, bleibt das Modell aus der App (Task 7 entfällt), der Kern behält die Knöpfe auf „aus“, und der Bericht sagt, warum.
-- [ ] **Step 4: Abschluss**: `analysisVersion` auf das Tagesdatum mit Buchstaben hochzählen, `native\build.ps1 -NoApp` grün, Zahlen in `Erkennung messen.md` und `native/BERICHT.md`; Laufzeit für 10 Minuten Audio mit und ohne Noten nennen.
+- [ ] **Step 4: Abschluss**: `analysisVersion` auf das Tagesdatum mit Buchstaben hochzählen, `native\build.ps1 -NoApp` grün, Zahlen in `docs/archiv/native/ERKENNUNG_MESSEN.md` und `docs/archiv/native/BERICHT.md`; Laufzeit für 10 Minuten Audio mit und ohne Noten nennen.
 - [ ] **Step 5: Durchsicht** durch einen frischen Subagenten über den ganzen Zweig (Messung nachvollziehen, Regeln geprüft, keine Labels geändert); berechtigte Befunde beheben.
 - [ ] **Step 6: Commit** `docs(analysis): notes measured on new tracks`.
 

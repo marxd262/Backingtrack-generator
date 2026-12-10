@@ -371,7 +371,7 @@ Robustheit, mit dem Analyse-Werkzeug: Stille, Rauschen, ein einzelner Ton, 0,5 s
 
 ## Phase 1: Zeitlage und Takte (ab 2026-11-17)
 
-Auftrag und Regeln in [Erkennung messen.md](../Erkennung%20messen.md), Plan in [docs/superpowers/plans/2026-11-17-analysis-phase1.md](../docs/superpowers/plans/2026-11-17-analysis-phase1.md). Hauptmaße sind `timing` und `tempo steady`. Jeder Versuch steht hier mit seinen `==`-Zeilen, auch der verworfene.
+Auftrag und Regeln in [ERKENNUNG_MESSEN.md](ERKENNUNG_MESSEN.md), Plan in [docs/superpowers/plans/2026-11-17-analysis-phase1.md](../superpowers/plans/2026-11-17-analysis-phase1.md). Hauptmaße sind `timing` und `tempo steady`. Jeder Versuch steht hier mit seinen `==`-Zeilen, auch der verworfene.
 
 ### Grundlage: ein Dekodierweg, Zwischenspeicher, Ausgangsstand
 
@@ -677,7 +677,7 @@ Was er aus den zwei Dateien nicht prüfen konnte, und wie es steht: `native/tool
 
 ## Phase 2: Akkorde (ab 2026-11-17)
 
-Auftrag und Regeln in [Erkennung messen.md](../Erkennung%20messen.md), Plan in [docs/superpowers/plans/2026-11-17-analysis-phase2.md](../docs/superpowers/plans/2026-11-17-analysis-phase2.md). Hauptmaß ist `kind` im Satz „echt“ (Regeln A und B). Budget: höchstens 18 Versuche, oder bis 6 in Folge verworfen sind. Jeder Versuch steht hier mit seinen `==`-Zeilen, auch der verworfene. Ob ein Versuch bleibt, entscheiden nur die Zahlen von `analysis-score.mjs`.
+Auftrag und Regeln in [ERKENNUNG_MESSEN.md](ERKENNUNG_MESSEN.md), Plan in [docs/superpowers/plans/2026-11-17-analysis-phase2.md](../superpowers/plans/2026-11-17-analysis-phase2.md). Hauptmaß ist `kind` im Satz „echt“ (Regeln A und B). Budget: höchstens 18 Versuche, oder bis 6 in Folge verworfen sind. Jeder Versuch steht hier mit seinen `==`-Zeilen, auch der verworfene. Ob ein Versuch bleibt, entscheiden nur die Zahlen von `analysis-score.mjs`.
 
 Hilfsskripte dieses Laufs (nicht in Git, weil `native/tools` gesperrt ist; sie rechnen keine eigenen Trefferquoten):
 
@@ -754,7 +754,7 @@ Der Plan nannte drei Bedingungen: kein Track wechselt sein Urteil, der größte 
 
 ### Ausgangsstand für Phase 2
 
-Gemessen mit `da62e4e`, dreimal, Ausgabe gleich und gleich dem Endstand von Phase 1. Alle Zahlen je Track stehen in [Erkennung messen.md](../Erkennung%20messen.md), „Ausgangsstand für Phase 2“.
+Gemessen mit `da62e4e`, dreimal, Ausgabe gleich und gleich dem Endstand von Phase 1. Alle Zahlen je Track stehen in [ERKENNUNG_MESSEN.md](ERKENNUNG_MESSEN.md), „Ausgangsstand für Phase 2“.
 
 Was `--confusions` zeigt. Sekunden im Satz „echt“ bei richtigem Grundton: `dom7 → maj` 167, `min → min7` 148, `min9 → min` 116, `power → min` 83, `sus2 → min` 78, `maj → sus4` 54, `maj7 → maj` 54, `sus2 → maj` 51, `sus2 → add9` 28.
 

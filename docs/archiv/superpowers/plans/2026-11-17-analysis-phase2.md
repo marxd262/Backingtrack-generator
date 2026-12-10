@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++20 ohne JUCE im Kern (`native/core`), Node 22 für die Messskripte, PowerShell, CMake/ctest über `native\build.ps1`, ffmpeg 9.0.2 mit libmp3lame (vorhanden) für die Kopien.
 
-**Spec:** [Erkennung messen.md](../../../Erkennung%20messen.md), [native/ERGEBNISSE.md](../../../native/ERGEBNISSE.md) („Phase 1“), [native/DIAGNOSE.md](../../../native/DIAGNOSE.md), [native/VORSCHLAEGE.md](../../../native/VORSCHLAEGE.md) und der Auftrag des Nutzers vom 2026-11-17 zu Phase 2.
+**Spec:** [Erkennung messen.md](../../native/ERKENNUNG_MESSEN.md), [native/ERGEBNISSE.md](../../native/ERGEBNISSE.md) („Phase 1“), [native/DIAGNOSE.md](../../native/DIAGNOSE.md), [native/VORSCHLAEGE.md](../../native/VORSCHLAEGE.md) und der Auftrag des Nutzers vom 2026-11-17 zu Phase 2.
 
 ## Global Constraints
 

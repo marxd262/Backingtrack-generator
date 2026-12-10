@@ -2,7 +2,7 @@
 // Portiert aus tests/e2e/form-strip.spec.js: die App lädt ihre Seite; den Zustand liest der Test aus state() der Sitzung, wenn die Seite die
 // Antworten auf ihre Aktionen zeigt; eine Form, die die Web-App in ihren Zustand schrieb, bringt hier ein Profil mit dem Teil Songform, das die
 // Seite aufnimmt und lädt (ihre Tür); AudioContexts und Instrumentensätze zählt count-helpers.js; die Sprache wählt die Leiste der App.
-// Ausgelassen (die Sitzung hält nie eine Form, die keine ist: kein Weg führt sie zur Seite; native/UEBERGABE.md, Abschnitt „Oberflächen-Tests gegen
+// Ausgelassen (die Sitzung hält nie eine Form, die keine ist: kein Weg führt sie zur Seite; docs/archiv/native/UEBERGABE-bis-2026-12-03.md, Abschnitt „Oberflächen-Tests gegen
 // die App (Task 33)“, „Ausgelassene Tests“): „defekte Form im
 // Zustand …“ und „Neu würfeln bei defekter Form …“; von „Fokus: …“ der letzte Schritt, der die Einstellungen mit einer defekten Form verschwinden ließ.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';

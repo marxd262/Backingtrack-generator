@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++20 ohne JUCE im Kern (`native/core`), JUCE 9.0.5 nur in `native/app`, WebView2, Node 22 und Playwright für Referenz und Prüfläufe, CMake und ctest über `native\build.ps1`.
 
-**Spec:** [native/PLAN_NATIV.md](../../../native/PLAN_NATIV.md) (Abschnitt 1 und Phasen C bis E), [native/MACHBARKEIT_JUCE.md](../../../native/MACHBARKEIT_JUCE.md) (Abschnitte 2 und 3), [docs/interface.md](../../interface.md) (Vertrag des Generators), [docs/PACK_FORMAT.md](../../PACK_FORMAT.md), die Bestandsaufnahme unten und die Entscheidungen des Nutzers vom 2026-11-18 (Abschnitt „Entschieden“). Dieser Plan ersetzt die Zeilen C, D und E der Phasentabelle in `PLAN_NATIV.md`.
+**Spec:** [native/PLAN_NATIV.md](../../native/PLAN_NATIV.md) (Abschnitt 1 und Phasen C bis E), [native/MACHBARKEIT_JUCE.md](../../native/MACHBARKEIT_JUCE.md) (Abschnitte 2 und 3), [docs/interface.md](../../../interface.md) (Vertrag des Generators), [docs/PACK_FORMAT.md](../../../PACK_FORMAT.md), die Bestandsaufnahme unten und die Entscheidungen des Nutzers vom 2026-11-18 (Abschnitt „Entschieden“). Dieser Plan ersetzt die Zeilen C, D und E der Phasentabelle in `PLAN_NATIV.md`.
 
 **Wie dieser Plan gelesen wird:** Er umfasst neun Phasen. Jede endet mit etwas, das sich prüfen lässt, und bekommt einen eigenen Zweig. Phase 1 ist bis auf einzelne Schritte ausgearbeitet, weil sie vollständig durch den vorhandenen JavaScript-Code und die Gleichheitsprüfung bestimmt ist. Die Phasen 2 bis 9 nennen je Task Dateien, Schnittstellen und die Prüfung, an der der Task fertig ist; ihre Einzelschritte werden beim Start der Phase ausgeschrieben, weil sie von Messwerten der Phase davor abhängen.
 
