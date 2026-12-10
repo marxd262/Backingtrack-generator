@@ -4,7 +4,7 @@
 // das, was die Sitzung zuletzt sagte, gehören zum selben render(). Jeder Test stellt zuerst eine bekannte Folge her: Zahl 1 in a-Moll mit
 // Dreiklängen, Am Am Dm E, ohne Liedform (24 Takte), schnell (200 bpm: ein Takt 1,2 s).
 import { test, expect, answered, chooseLanguage, fromSession } from './fixture.js';
-import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord, oneProgression } from './chord-helpers.js';
 import { verseChorus } from './progression-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
@@ -135,7 +135,7 @@ test.describe('weniger Bewegung', () => {
 test('Zahl 16 (geteilte Takte): im zweiten Takt wechselt der klingende Akkord in der Taktmitte von Dm auf G, und der Balken beginnt neu', async ({ page }) => {
   test.setTimeout(90_000);
   await known(page, '16');
-  await expect(page.locator('#progression button')).toHaveText(['Am', 'Dm G', 'Am', 'Dm G']);
+  await expect(page.locator('#progression .chip')).toHaveText(['Am', 'Dm G', 'Am', 'Dm G']);
   await playGo(page).click();
   await expect.poll(async () => (await look(page)).idle, { timeout: BAR_TIMEOUT }).toBe(false);
   // in der Seite beobachtet (alle 12 ms): der Wechsel in der Taktmitte liegt zwischen zwei Blicken, die der Testprozess nicht sicher so dicht setzt.
@@ -177,9 +177,9 @@ test('lauter gleiche Akkorde (Am Am Am): kein nächster, der Balken leer, im Sta
   await page.locator('#mod-progression').scrollIntoViewIfNeeded();
   await toOneChord(page);
   for (let i = 0; i < 3; i++) await addChordByName(page, 'Am');
-  await page.locator('#progression button').first().click(); // der Akkord, der übrig blieb
+  await deleteChord(page, page.locator('#progression .chip').first()); // der Akkord, der übrig blieb
   await answered(page);
-  await expect(page.locator('#progression button')).toHaveText(['Am', 'Am', 'Am']);
+  await expect(page.locator('#progression .chip')).toHaveText(['Am', 'Am', 'Am']);
   await expect(page.locator('#play-now')).toHaveText('Am');
   await expect(page.locator('#play-next')).toHaveText('');
   expect((await look(page)).bar).toBe(0);
@@ -212,8 +212,8 @@ test('lange Namen: klingender und nächster berühren sich nicht und liegen im D
   await toOneChord(page);
   await addChordByName(page, first.name);
   await addChordByName(page, second.name);
-  await page.locator('#progression button').first().click();
-  await expect(page.locator('#progression button')).toHaveText([first.name, second.name]);
+  await deleteChord(page, page.locator('#progression .chip').first());
+  await expect(page.locator('#progression .chip')).toHaveText([first.name, second.name]);
   await answered(page);
   await expect(page.locator('#play-now')).toHaveText(first.name);
   await expect(page.locator('#play-next')).toHaveText(second.name);
@@ -516,6 +516,9 @@ for (const lang of ['de', 'en']) {
         await expect(page.locator('#play')).toHaveAttribute('data-mode', mode);
         for (const width of HEAD_WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
+          // erst nach dem nächsten Bild messen: die Seite kürzt die Zahl in einem ResizeObserver (progression-code.js), also einen Schritt nach der Größenänderung.
+          // Gemessen 2026-12-10: gleich nach setViewportSize stand die Kopfleiste in 3 von 14 Größen noch zweizeilig (102 px), 30 ms später in keiner
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
           out[`${mode} ${width}`] = await page.evaluate(() => ({
             head: document.querySelector('.play-head').getBoundingClientRect().height,
             scroll: [document.documentElement.scrollWidth - document.documentElement.clientWidth, document.documentElement.scrollHeight - innerHeight],

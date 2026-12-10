@@ -2,6 +2,7 @@
 // progression-editor.js, chord-color.js). Die Regeln stehen in der Sitzung (toggleHold, releaseHolds, die Würfel; native/PROTOKOLL.md Abschnitt 3);
 // gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt. Ausgang jedes Tests: Feintuning offen, Zahl 1 in a-Moll, Dreiklänge, nichts gehalten.
 import { test, expect, answered, chooseLanguage, fromSession } from './fixture.js';
+import { deleteChord } from './chord-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
 
@@ -20,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 const send = (page, action) => page.evaluate(async (a) => (await import('./session.js')).send(a), action);
 const lock = (page, field) => page.locator(`#mod-progression .hold[data-hold="${field}"]`);
 const select = (page, id) => page.locator(`#${id}-select`);
-const chips = (page) => page.locator('#progression button');
+const chips = (page) => page.locator('#progression .chip');
 const tip = (page) => page.locator('#hint-tip');
 const progression = async (page) => { await answered(page); return (await fromSession(page, 'state')).progressions[0]; };
 const bars = async (page) => { await answered(page); return (await fromSession(page, 'state')).track.bars; };
@@ -155,7 +156,7 @@ test('Startseite: „andere Folge“ mit allem gehalten und ein Wechsel der Skal
 test('ein entfernter Akkord hält die Akkorde; Aufteilung, Schluss und Würze sind gesperrt wie heute, das Muster nicht', async ({ page }) => {
   await start(page);
   await expect(chips(page)).toHaveCount(4);
-  await chips(page).first().click();
+  await deleteChord(page, chips(page).first());
   await answered(page);
   await expect(chips(page)).toHaveCount(3);
   expect(await pressed(page)).toEqual({ ...allOff, chords: 'true' });

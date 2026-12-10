@@ -4,7 +4,7 @@
 // rechnet der Kern der App (core.js); gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts zählt count-helpers.js;
 // die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, toOneChord, barName, barsOfA, plainProgression, oneProgression } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord, barName, barsOfA, plainProgression, oneProgression } from './chord-helpers.js';
 import { contexts, countContexts } from './count-helpers.js';
 import { core } from './core.js';
 
@@ -27,7 +27,7 @@ const colorSelect = (page) => page.locator('#color-select');
 const chooseColor = (page, id) => colorSelect(page).selectOption(id);
 // dieselbe Farbe noch einmal: eine Auswahl meldet keine Wahl, die schon steht; die Aktion (was der Chip einst auslöste) schickt der Test selbst
 const sendColor = (page, color) => page.evaluate(async (c) => (await import('./session.js')).send({ action: 'setChordColor', color: c }), color);
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const shown = async (page) => { await answered(page); return progression(page).allTextContents(); };
 const count = async (page) => { await answered(page); return progression(page).count(); };
@@ -135,7 +135,7 @@ test('Griffbrett nennt gefärbte Akkorde mit ihren Tönen', async ({ page }) => 
   await toOneChord(page);
   await addChordByName(page, 'Am');
   await addChordByName(page, 'E');
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await chooseColor(page, 'sevenths');
   expect(await shown(page)).toEqual(['Am7', 'E7']);
   await expect(page.locator('#fretboard-text')).toContainText('Am7');
@@ -155,7 +155,7 @@ test('Tastatur und beide Sprachen ohne rohe Schlüssel', async ({ page }) => {
   await chooseLanguage(page, 'en');
   expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove']);
   await expect(page.locator('label[for="color-select"]')).toHaveText('Chord colour');
-  for (const text of await page.locator('#chord-color option, #chord-color label, #add-chords button, #add-chords .sub-label').allTextContents()) {
+  for (const text of await page.locator('#chord-color option, #chord-color label').allTextContents()) {
     expect(RAW_KEY.test(text.trim()), text).toBe(false);
   }
 });

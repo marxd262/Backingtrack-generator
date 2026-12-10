@@ -408,9 +408,7 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
    (mit den 6 und 8 px der anderen Module scrollte das Modul bei jeder gewürfelten Folge von acht Takten in sich) */
 #mod-progression { gap: 4px; }
 /* Popover im Rack: über dem Knopf (unten ist kein Platz), links bündig mit ihm, scrollt in sich */
-#add-btn { anchor-name: --add; }
 #tags-btn { anchor-name: --tags; }
-#add-pop { position-anchor: --add; }
 #tags-pop { position-anchor: --tags; }
 .pop-rack { position-area: top span-right; margin: 60px 8px 8px; /* oben bleibt die Kopfleiste (mit den Sprachtasten) frei */ width: min(36rem, calc(100vw - 32px)); }
 #mod-mixer { flex: 0 1 auto; width: max-content; max-width: 100%; }
@@ -428,6 +426,9 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 /* Hinweise (hints.js): ein popover="manual" liegt in der obersten Ebene, auch über offenen Fenstern der App; der durchsichtige Rand überbrückt den Abstand zum Element, damit der Zeiger auf den Hinweis fahren kann */
 #hint-tip { position: fixed; inset: auto; margin: 0; width: max-content; max-width: 17rem; padding: 6px 9px; border: 0; overflow: visible; border-radius: 3px; background: var(--key); color: var(--key-ink); font-size: 12px; line-height: 1.35; box-shadow: 0 0 0 1px var(--ring), 0 6px 18px rgba(0, 0, 0, 0.25); }
 #hint-tip::before { content: ""; position: absolute; inset: -6px; }
+#hint-tip p { margin: 0; }
+#hint-tip p + p { margin-top: 6px; }
+#hint-tip.beside { max-width: 21rem; } /* neben der Liste der Akkordauswahl (hints.js): die drei Teile der Erklärung brauchen Platz */
 .inst-caption { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
 .inst-caption .lcd { padding: 1px 6px; font-size: 12px; }
 .inst-caption .voice-status:not(:empty) { margin-left: 0.6em; }
@@ -556,8 +557,6 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .lbl.off { color: var(--ink-soft); }
 .tempo-row input:disabled { opacity: 0.5; }
 .sub-label { margin: 8px 0 4px; color: var(--ink-soft); font-size: 12px; }
-#add-qualities .chips { margin-bottom: 4px; }
-#add-qualities .group { border-top-style: dashed; }
 
 #profiles-btn { anchor-name: --profiles; }
 /* Profil-Fenster: breit Baum links (15 bis 20 rem) und Feld rechts, schmal untereinander (Baum zuerst); der Baum scrollt für sich */
@@ -837,6 +836,12 @@ select {
 #progression, .prog-chips { display: contents; }
 .prog-grid .chip { min-width: 0; min-height: 44px; padding: 0 2px; font-size: 13px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 .prog-grid .add-btn { font-size: 18px; }
+/* ein geteilter Takt: im Feld zwei Klickflächen nebeneinander (.chip-half, eine je Hälfte, jede mit Name und Stufe darunter); das Feld behält seine Größe und seine Farbe */
+.prog-grid .chip.chip-split { flex-direction: row; align-items: stretch; padding: 0; overflow: hidden; }
+.chip-half { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 1px; border: 0; background: none; color: inherit; font: inherit; line-height: 1.15; overflow-wrap: anywhere; cursor: pointer; }
+.chip-half::after { content: attr(data-degree); font-size: 11px; }
+.chip-half + .chip-half { box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.35); }
+.chip-half:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 /* Buchstabe der Folge (nur bei mehreren): wählt die Folge, deren Bausteine rechts stehen; die gewählte dunkel mit Ring, die klingende mit Leuchte (Punkt) */
 .prog-letter { position: relative; flex: none; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1px var(--ring); color: var(--ink); font-family: var(--mono); font-size: 13px; cursor: pointer; }
 .prog-letter[aria-checked="true"] { background: var(--key); color: var(--key-ink); box-shadow: 0 0 0 2px var(--white), 0 0 0 3px var(--ring); }
@@ -845,6 +850,11 @@ select {
 /* eine Folge, die kein Liedteil spielt: ihre Akkorde gedämpft und gestrichelt (der Hinweis steht an der Zeile) */
 .prog-line.silent .chip[class*="role-"] { opacity: 0.55; outline: 1px dashed var(--ink-soft); outline-offset: -3px; }
 .prog-foot #chord-color { max-width: 15rem; }
+/* die Fußzeile: Akkordfarbe, Folgen, „▶“ (die gewählte Folge anhören) und der Schalter Band | Akkorde; reicht der Platz nicht, bricht sie um */
+.prog-foot { flex-wrap: wrap; }
+.prog-foot #chord-color { flex: 1 1 10rem; } /* sonst schrumpft die Akkordfarbe, statt dass die Fußzeile umbricht */
+.prog-hear { display: flex; align-items: flex-end; gap: 8px; }
+.tri-switch.tri-two { grid-template-columns: repeat(2, 3.6rem); }
 .hold:disabled { opacity: 0.4; cursor: default; }
 .hold:disabled:hover { box-shadow: none; }
 /* Schloss: eine kleine rastende Taste hinter dem Namen eines Felds, das ein Würfel ändern kann (hold.js). Frei: offener Bügel, blass. Gehalten: dunkle Taste mit
@@ -1047,6 +1057,7 @@ select {
   #play .code { min-height: var(--target); } /* die Zahl der Folge: im Rack der festen Bauhöhe 32 px (sonst scrollt das Modul), untereinander Fingergröße */
   #play .tri-switch { grid-template-columns: repeat(3, var(--target)); } /* der Schalter des Würfels: je Stellung Fingergröße (im Rack 42 × 34 px) */
   #play .tri-switch label { min-height: var(--target); }
+  #play .tri-switch.tri-two { grid-template-columns: repeat(2, 3.6rem); }
   #play :is(.mixer, .mix-master) { flex-wrap: wrap; }
   #play #mod-mixer { width: 100%; }
   #play .rack-instruments { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
@@ -1063,6 +1074,70 @@ select {
   #play #lanes { height: calc(var(--lanes, 6) * 44px); } /* Spurnamen in Fingerhöhe */
   #play .now-bars { flex: none; max-height: 12rem; } /* untereinander hat das Panel keine feste Höhe: die Takte nehmen so viel wie sie brauchen, bis 12 rem */
 }
+
+/* Die Liste zum Anfügen eines Akkords (chord-guide.js): dunkel wie die Displays, an ihrer Taste verankert (chord-guide.js setzt left und top), scrollt nur senkrecht;
+   der Fuß mit der Folge und den Tasten bleibt stehen. Die vier Farben der Gruppen stehen als Variablen: kommt an --lcd-ink, führt weiter --lcd-ink-2, Spannung Pink (für
+   Schrift auf dem dunklen Grund mit Weiß aufgehellt), von außerhalb --led-off mit gestricheltem Balken. Keine Gruppe ist nur an der Farbe zu erkennen: ihr Wort steht dabei. */
+#add-pop {
+  --g-home: var(--lcd-ink); --g-move: var(--lcd-ink-2); --g-tension: color-mix(in srgb, var(--pink) 72%, white); --g-outside: var(--led-off);
+  --soft: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd)); --line: color-mix(in srgb, var(--lcd-ink) 30%, var(--lcd));
+  position: fixed; inset: auto; margin: 0; width: min(25rem, calc(100vw - 32px)); max-height: calc(100dvh - 24px); overflow: hidden auto; overscroll-behavior: contain;
+  padding: 8px; border: 0; border-radius: 4px; background: var(--lcd); color: var(--lcd-ink); scrollbar-color: var(--lcd-ink) transparent;
+  box-shadow: inset 0 0 0 2px var(--black), 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+#add-pop :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.guide-title { margin: 2px 4px 0; font-size: 13px; font-weight: 500; }
+.guide-remove { flex: none; }
+.guide-here { grid-column: 3; font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.guide-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0 4px 4px; font-size: 12px; color: var(--soft); }
+.guide-leg { display: inline-flex; align-items: center; gap: 5px; cursor: help; }
+.guide-leg::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--g); }
+.g-outside.guide-leg::before { background: none; border: 2px dashed var(--g); }
+.guide-order { margin: 0 4px 6px; font-size: 12px; color: var(--soft); }
+.guide-divider { margin: 8px 4px 4px; padding-top: 6px; border-top: 1px dotted var(--line); font-size: 12px; color: var(--soft); }
+.g-home { --g: var(--g-home); } .g-move { --g: var(--g-move); } .g-tension { --g: var(--g-tension); } .g-outside { --g: var(--g-outside); }
+.guide-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px; margin-top: 2px; }
+.guide-row { display: grid; grid-template-columns: 4.4rem 3.2rem minmax(0, 1fr); align-items: center; gap: 6px; min-height: var(--target); padding: 0 8px; border: 0; border-left: 5px solid var(--g); border-radius: 2px; text-align: left; }
+.g-outside .guide-row { border-left-style: dashed; }
+.guide-row, .guide-more { background: color-mix(in srgb, var(--g) 14%, var(--lcd)); color: var(--g); }
+.guide-row:is(:hover, :focus-visible), .guide-more:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--g) 26%, var(--lcd)); }
+.guide-row[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -2px; }
+.guide-name { font-family: var(--mono); font-size: 15px; letter-spacing: 0.04em; }
+.guide-deg { font-family: var(--mono); font-size: 12px; opacity: 0.8; }
+.guide-word { font-size: 13px; overflow-wrap: anywhere; }
+.guide-more { min-width: var(--target); min-height: var(--target); padding: 0 8px; border: 0; border-radius: 2px; font-size: 12px; }
+.guide-kinds { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 6px 10px 10px; }
+.guide-kinds[hidden] { display: none; }
+.guide-kind { font-family: var(--mono); }
+/* eine Art mit einem Ton von außerhalb der Tonleiter: gestrichelt wie die Gruppe „von außerhalb“; die Art der Akkordfarbe des Songs trägt eine Raute, die gewählte einen rosa Ring */
+.guide-kind.guide-out { box-shadow: none; outline: 2px dashed var(--led-off); outline-offset: 1px; }
+.guide-kind[data-colour]::after { content: "◆"; margin-left: 5px; font-size: 9px; }
+/* was Strichelung und Raute bedeuten: eine eigene Zeile unter den Arten, das Zeichen vor dem Text (wie die Legende der Gruppen) */
+.guide-key { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--soft); }
+.guide-key span { display: inline-flex; align-items: center; gap: 5px; }
+.guide-key-out::before { content: ""; flex: none; width: 10px; height: 10px; border: 2px dashed var(--led-off); border-radius: 2px; }
+.guide-key-colour::before { content: "◆"; flex: none; font-size: 9px; }
+.guide-kind[aria-pressed="true"] { outline: 3px solid var(--pink); outline-offset: 1px; }
+.guide-foot { position: sticky; bottom: -8px; display: flex; flex-direction: column; gap: 6px; margin: 8px -8px -8px; padding: 8px 12px 10px; border-top: 1px dotted var(--line); background: var(--lcd); font-size: 13px;
+  box-shadow: inset 0 -2px 0 var(--black), inset 2px 0 0 var(--black), inset -2px 0 0 var(--black); }
+.guide-line { font-family: var(--mono); letter-spacing: 0.04em; overflow-wrap: anywhere; }
+.guide-line .guide-new { padding: 1px 5px; border-radius: 2px; box-shadow: inset 0 0 0 1px currentColor; }
+.guide-line .guide-on { background: var(--pink); color: var(--on-accent); box-shadow: none; padding: 1px 5px; border-radius: 2px; }
+.guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.guide-btn { min-height: var(--target); padding: 0 10px; border: 0; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; }
+.guide-btn:disabled { opacity: 0.5; cursor: default; }
+.guide-take:not(:disabled) { background: var(--lcd-ink); color: var(--lcd); box-shadow: none; }
+#add-pop .chip[aria-pressed] { color: var(--lcd-ink); }
+#add-pop .guide-kind[aria-pressed] { color: var(--key-ink); background: var(--key); box-shadow: 0 0 0 2px var(--white), 0 0 0 3px var(--ring); }
+#add-pop .guide-kind[aria-pressed]::before { content: none; }
+#add-pop .guide-kind.guide-out[aria-pressed] { box-shadow: none; }
+/* der Schalter Band | Akkorde: zwei Stellungen im Aussehen des Schalters „Würfel“, hier auf dem dunklen Grund */
+#add-pop .tri-switch.guide-two { grid-template-columns: repeat(2, 3.6rem); margin: 0 4px; }
+#add-pop .tri-switch label { min-height: var(--target); color: var(--soft); }
+#add-pop .tri-switch label:has(input:checked) { color: var(--lcd-ink); }
+#add-pop .tri-switch::before { box-shadow: 0 0 0 1px var(--line); }
+#add-pop .tri-switch label:has(input:focus-visible) { outline-color: currentColor; }
 
 /* Export als MP3 oder MP4 (export-dialog.js): ein kleiner Dialog wie die Popover, die Einstellungen in zwei Spalten, die Infozeile als Display */
 .export {

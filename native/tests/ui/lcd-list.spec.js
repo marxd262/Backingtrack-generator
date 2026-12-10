@@ -28,7 +28,7 @@ const open = async (page, kind) => {
   await select(page, kind).click();
   await expect(list(page, kind)).toBeVisible();
 };
-const progression = async (page) => ({ code: (await fromSession(page, 'state')).progressions[0].code, chips: await page.locator('#progression button').allTextContents() });
+const progression = async (page) => ({ code: (await fromSession(page, 'state')).progressions[0].code, chips: await page.locator('#progression .chip').allTextContents() });
 
 test('Klick auf das Display öffnet die Liste, ein Eintrag je Option, der gewählte ist ausgezeichnet und im Bild', async ({ page }) => {
   await open(page, 'layout');

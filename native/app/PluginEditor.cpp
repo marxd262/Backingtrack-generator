@@ -68,7 +68,9 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 // `action`, `playSession`, `sync`, `export`, `saveFile` and `exportTunables` are the session's (native/PROTOKOLL.md section 7): `sync`, `export`,
 // `saveFile` and `exportTunables` answer after the actions before them; `note` sounds with the voices and fine values the actions before it gave.
 // `fix` and `chordDisplays` are the own songs' page's corrections and displays: a display asked after an input shows what the input changed.
-const juce::StringArray queued { "stop", "seek", "cursor", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix", "chordDisplays" };
+// `chordGuide` and `preview` are the guided chord choice's: a list asked, a preview played after an action, are that action's.
+const juce::StringArray queued { "stop", "seek", "cursor", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix",
+                                 "chordDisplays", "chordGuide", "preview" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file,
 // the displays' answer, or the corrections' view (with `version`, the track it belongs to)
@@ -82,9 +84,15 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
     // An exception must not leave this job (the thread pool would end the process): every message's call is inside the try, and
     // what it says goes back as the failure (makeVoice and a convolver's constructor can throw).
     try {
+        // a preview whose clock reached its end: the engine's mutes are the state's again before anything sounds after it
+        if (! p.transport.playing()) p.endPreview();
         if (type == "stop") {
             if (const auto remembered = p.stopTransport()) answered (*remembered);
-        } else if (type == "action" || type == "playSession") {
+        } else if (type == "preview") { // a song that plays stops as with `stop` (with its answer), a preview that plays is replaced
+            if (const auto remembered = p.stopTransport()) answered (*remembered);
+            p.preview (message["json"].toString().toStdString(), (int) message["seq"]);
+        } else if (type == "chordGuide") done.text = p.guideNow (message["json"].toString().toStdString());
+        else if (type == "action" || type == "playSession") {
             const auto f = type == "action" ? p.act (message["json"].toString().toStdString(), answered) : p.playSession();
             done.failed = f.failed;
             done.status = f.status;
@@ -111,6 +119,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         else if (type == "cursor") p.setCursor ((double) message["beats"]); // the generator's page: where the play key starts, playing a jump
         else if (type == "loop") p.transport.setLoop ((double) message["start"], (double) message["end"]);
         else if (type == "playFile") {
+            p.endPreview();
             p.playsFile = true; // the page sets and clears the loop itself
             p.sessionPlays = false;
             if (message.hasProperty ("rate")) p.fileRate = juce::jlimit (0.25, 2.0, (double) message["rate"]);
@@ -406,11 +415,11 @@ private:
             emitCorrections (r.text, r.version, message["seq"]);
             return;
         }
-        if (type == "chordDisplays") {
+        if (type == "chordDisplays" || type == "chordGuide") {
             auto* reply = new juce::DynamicObject();
             reply->setProperty ("seq", message["seq"]);
             reply->setProperty ("json", utf8 (r.text));
-            emit ("chordDisplays", juce::var (reply));
+            emit (type.toRawUTF8(), juce::var (reply));
             return;
         }
         if (type == "export") {
@@ -570,10 +579,13 @@ private:
         }
         auto* state = new juce::DynamicObject();
         state->setProperty ("run", run);
-        state->setProperty ("playing", processor.transport.playing());
+        const bool playing = processor.transport.playing(); // read once: a preview ending between two reads would give `playing` without `preview`
+        state->setProperty ("playing", playing);
         state->setProperty ("standing", processor.transport.standing()); // the lead: playing, but the clock stands (the page must not run on)
         state->setProperty ("beats", processor.transport.beats());
         state->setProperty ("cursor", processor.cursor.load());
+        // while a preview plays: its seq (beats are then the place in the preview); the transport stops at its end by itself
+        if (const int preview = processor.previewing; preview != 0 && playing) state->setProperty ("preview", preview);
         state->setProperty ("bpm", processor.transport.bpm());
         auto* peaks = new juce::DynamicObject();
         for (int l = 0; l < layerNames.size(); ++l) peaks->setProperty (juce::Identifier (layerNames[l]), processor.engine.takePeak (l));

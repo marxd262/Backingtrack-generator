@@ -3,7 +3,7 @@
 // Dass lange Namen sich im Display nicht berühren, prüft now-display.spec.js.
 // Portiert aus tests/e2e/layout-stability.spec.js: die App lädt ihre Seite und spielt den Song der Sitzung.
 import { test, expect, answered, settled } from './fixture.js';
-import { addChordByName, toOneChord } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const PROGRESSION = ['Bbdim', 'E', 'Dbm', 'B'];
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('#go')).toHaveText(/\S/);
 });
 
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const shownChords = async (page) => (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim());
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const count = async (page) => { await answered(page); return progression(page).count(); };
@@ -25,7 +25,7 @@ const count = async (page) => { await answered(page); return progression(page).c
 async function setProgression(page, names) {
   await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(names);
 }
 

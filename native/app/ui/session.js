@@ -21,7 +21,7 @@ export const session = {
 };
 
 /** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'wave', 'voices', 'playing' (the transport started or
- *  stopped, or its lead ended), 'language' (with the language the app's strip chose). */
+ *  stopped, its lead ended, or a preview of the chord choice began or ended: engine.preview), 'language' (with the language the app's strip chose). */
 export const listen = (fn) => listeners.add(fn);
 const tell = (what, value) => { for (const fn of listeners) fn(what, value); };
 
@@ -162,7 +162,7 @@ on('engine', (m) => {
     starting.resolve(session.engine);
     starting = null;
   }
-  if (m.playing !== before.playing || m.standing !== before.standing) tell('playing');
+  if (m.playing !== before.playing || m.standing !== before.standing || m.preview !== before.preview) tell('playing');
 });
 on('language', (lang) => tell('language', lang));
 

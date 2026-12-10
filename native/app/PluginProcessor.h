@@ -97,6 +97,17 @@ public:
     std::atomic<double> cursor { 0.0 };
     void setCursor (double beats);         // the thread that runs the transport's messages
 
+    // The guided chord choice (PROTOKOLL.md section 7, messages `chordGuide` and `preview`).
+    std::string guideNow (const std::string& requestJson) const; // any thread: Session::chordGuide, empty for a request that is not valid
+    // Loader thread, after stopTransport: the engine gets the preview track (Session::previewTrack) with everything, muted by the preview track's
+    // layers instead of the state's, and the transport plays it once from 0 to its end. A request that is not valid, or a seq below 1: nothing.
+    void preview (const std::string& requestJson, int seq);
+    // Loader thread: a preview that was started stops (if it still plays), and the engine's mutes are the state's again. Nothing without one.
+    void endPreview();
+    // The seq of the preview the transport plays, 0 for none; written on the loader thread. The transport's playing() tells whether it still
+    // plays: its clock stops by itself at the preview's end.
+    std::atomic<int> previewing { 0 };
+
     // The corrections of the user's own songs (btg::Corrections, PROTOKOLL.md sections 4d and 7), under sessionLock. version: the track the view belongs to
     // (TrackState.version, given to the corrections before the page can see its analysis; 0: none yet).
     struct Corrected { std::string view; int version = 0; };
@@ -123,6 +134,7 @@ private:
     std::string lanesKey;                  // loader thread: laneKey of the track the newest lanes are built from
     std::optional<Lanes> lastLanes;        // under sessionLock
     bool barInLead = false;                // under sessionLock: the lead of a restart in place, where the web knows the bar at once (app.js 180)
+    juce::var previewLayers;               // loader thread: the layers of the preview started last, until endPreview (mix mutes by them); void: none
 
     void run() override;
 

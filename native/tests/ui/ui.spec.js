@@ -7,7 +7,7 @@
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { core } from './core.js';
-import { SYMBOLS, triadOf, barName, plainProgression } from './chord-helpers.js';
+import { SYMBOLS, triadOf, barName, plainProgression, listRoots } from './chord-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
 // allowedChords({ root, mode }) der Web-App (src/core/music.js 101) als Namen
@@ -210,7 +210,7 @@ test('Dorisch: Satz, Akkorde der dorischen Tonart (mit Dur-IV), Feintuning und E
   for (const c of await shownChords(page)) expect(namesIn('G', 'dorian')).toContain(triadOf(c));
   await page.keyboard.press('Escape');
   await page.locator('#tune-btn').click();
-  expect(await page.locator('#add-roots button').allTextContents()).toEqual(G_DORIAN_ROOTS);
+  expect(await listRoots(page)).toEqual([...G_DORIAN_ROOTS].sort()); // die Liste zum Anfügen bietet die Grundtöne der Tonart
   await chooseLanguage(page, 'en');
   await expect(sentence(page)).toContainText('G dorian');
   expect(await rawKeysIn(page)).toEqual([]);

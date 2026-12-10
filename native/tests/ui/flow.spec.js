@@ -5,7 +5,7 @@
 // Portiert aus tests/e2e/flow.spec.js: die App lädt ihre Seite; die Texte der Stile aus native/app/ui/i18n; gelesen wird, wenn die Seite die
 // Antworten auf ihre Aktionen zeigt; die Sprache wählt die Leiste der App (die eigenen Sprachtasten der Seite stehen dort verborgen).
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord, oneProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const playGo = (page) => page.locator('#play-go');
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const shownChords = async (page) => (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim());
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
@@ -50,7 +50,7 @@ async function openPlayPage(page) {
 async function setProgression(page, names) {
   await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(names);
 }
 
@@ -199,7 +199,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
         expect(await rawKeys(page), `Spielseite ${lang}`).toEqual([]);
         // das Rack ist weiter sichtbar und gefüllt
         await expect(page.locator('#rack')).toBeVisible();
-        await expect(page.locator('#rack #progression button')).toHaveCount(PROGRESSION.length);
+        await expect(page.locator('#rack #progression .chip')).toHaveCount(PROGRESSION.length);
       }
 
       // Wechsel auf der Startseite, während gespielt wird

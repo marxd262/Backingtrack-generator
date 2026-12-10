@@ -8,6 +8,7 @@
 #include "btg/analysis.h"
 #include "form_internal.h"
 #include "generator_internal.h"
+#include "guide.h"
 #include "harmony.h"
 #include "profiles.h"
 #include "sound_data.h"
@@ -551,6 +552,36 @@ bool addChord(Json& s, const Json& root, const Json& quality, size_t i) {
 // the field `progression` of an action: the index of one of the progressions; missing (or null) is 0
 bool isProgression(const Json& s, const Json& a) { const Json& p = field(a, "progression"); return p.is_null() || isInt(p, 0, static_cast<double>(countOf(s)) - 1); }
 size_t progressionIn(const Json& a) { const Json& p = field(a, "progression"); return p.is_null() ? 0 : static_cast<size_t>(numberOf(p)); }
+// wheel.js 9: the same chord on the wheel, by pitch class and quality
+bool sameChord(const Json& a, const Json& b) { return detail::noteToPcOf(a.at("root")) == detail::noteToPcOf(b.at("root")) && a.at("quality") == b.at("quality"); }
+// the chord an action or a request names (addChord, replaceChord, the preview's `chord`): its root and quality
+Json chordIn(const Json& a) { return Json::object({ { "root", a.at("root") }, { "quality", a.at("quality") } }); }
+// a chord valid at a place (replaceChord, the preview): a candidate of the guided chord choice in the key, or the chord that stands there (`here`, null where appended)
+bool offeredOrHere(const Json& key, const Json& chord, const Json& here) { return detail::guideOffers(key, chord) || (!here.is_null() && sameChord(chord, here)); }
+// the chord at a place of a progression's bars (replaceChord, chordGuide): bar `index` whole, or with `half` (0, 1) one half of a split bar; a split bar needs the half,
+// another has none. Null for a place that is none
+Json chordAt(const Json& bars, const Json& index, const Json& half) {
+    if (!isInt(index, 0, static_cast<double>(bars.size()) - 1)) return Json();
+    const Json& bar = bars.at(static_cast<size_t>(numberOf(index)));
+    if (!bar.contains("change")) return half.is_null() ? bar.at("chord") : Json();
+    return !isInt(half, 0, 1) ? Json() : numberOf(half) == 0 ? bar.at("chord") : bar.at("change").at("chord");
+}
+const Json& lastChordOf(const Json& bar) { return bar.contains("change") ? bar.at("change").at("chord") : bar.at("chord"); } // the second of a split bar
+// the place a request names (chordGuide, previewTrack): `progression`, `at` (null: appended; with `addHalf` into the last bar's second half, if it has one and is not
+// split), at a split bar `half`. False where there is no such place; `here` is the chord that stands there (null where appended)
+bool placeOf(const Json& s, const Json& r, Json& here) {
+    if (!r.is_object() || !isProgression(s, r)) return false;
+    const Json bars = barsList(s).at(progressionIn(r));
+    const Json &at = field(r, "at"), &half = field(r, "half"), &addHalf = field(r, "addHalf");
+    if (!addHalf.is_null() && !addHalf.is_boolean()) return false;
+    if (at.is_null()) {
+        const Json& last = bars.back();
+        here = Json();
+        return half.is_null() && !(addHalf == true && (last.contains("change") || halfOf(last.at("beats")) == 0));
+    }
+    here = chordAt(bars, at, half);
+    return !here.is_null() && addHalf != true;
+}
 
 // ---------- ui/mix-state.js: the mixer's memory (mix.json, the web's backingtrack.mix) ----------
 
@@ -811,29 +842,54 @@ const std::map<std::string, Handler>& handlers() {
                     const Json last = barsList(s).at(progressionIn(a)).back();
                     if (!half.is_boolean() || (half == true && (last.contains("change") || halfOf(last.at("beats")) == 0))) return false;
                 }
-                for (const Json& o : detail::chordOptions(s.at("track").at("key"))) if (o.at("root") == a.at("root") && oneOf(a.at("quality"), o.at("qualities"))) return true;
-                return false; },
+                // every candidate of the guided chord choice with each of its kinds, also from outside the key (design 2026-12-09-akkordauswahl, section 3)
+                return detail::guideOffers(s.at("track").at("key"), chordIn(a)); },
             [](Step& x) {
                 const size_t i = progressionIn(x.a);
                 if (field(x.a, "half") == true) {
                     std::vector<Json> list = barsList(x.s);
                     Json& last = list.at(i).back();
-                    last["change"] = Json::object({ { "at", halfOf(last.at("beats")) }, { "chord", Json::object({ { "root", x.a.at("root") }, { "quality", x.a.at("quality") } }) } });
+                    last["change"] = Json::object({ { "at", halfOf(last.at("beats")) }, { "chord", chordIn(x.a) } });
                     writeBars(x.s, list);
                     x.s["notice"] = nullptr;
                 } else if (!addChord(x.s, x.a.at("root"), x.a.at("quality"), i)) return;
                 x.s["progressions"][i]["held"]["chords"] = true; // a chord by hand holds the chords
                 x.restartIfPlaying(false);
             } } },
-        { "removeChord", { [](const Json& s, const Json& a) { // a split bar loses its second chord (also the only bar), another bar goes (not the only one)
+        // a chord at its place (design 2026-12-09-akkordauswahl, section 3): `index`, at a split bar `half` (0, 1); valid is what addChord takes and the chord that stands
+        // there (by pitch class and quality); the bar keeps its beats and its other half. The chord that stands there changes nothing (`same`: no hold, no restart)
+        { "replaceChord", { [](const Json& s, const Json& a) {
+                                if (!field(a, "root").is_string() || !field(a, "quality").is_string() || !isProgression(s, a)) return false;
+                                // the chord that stands there is valid, but changes nothing (`same`): the answer is the same as to an invalid one
+                                const Json here = chordAt(barsList(s).at(progressionIn(a)), field(a, "index"), field(a, "half"));
+                                return !here.is_null() && offeredOrHere(s.at("track").at("key"), chordIn(a), here); },
+                            [](Step& x) {
+                                const size_t i = progressionIn(x.a);
+                                std::vector<Json> list = barsList(x.s);
+                                Json& bar = list.at(i).at(static_cast<size_t>(numberOf(x.a.at("index"))));
+                                const Json chord = chordIn(x.a);
+                                if (field(x.a, "half") == 1) bar["change"]["chord"] = chord;
+                                else bar["chord"] = chord;
+                                writeBars(x.s, list);
+                                x.s["notice"] = nullptr;
+                                x.s["progressions"][i]["held"]["chords"] = true;
+                                x.restartIfPlaying(true); },
+                            [](const Json& s, const Json& a) {
+                                return sameChord(chordIn(a), chordAt(barsList(s).at(progressionIn(a)), a.at("index"), field(a, "half")));
+                            } } },
+        // a split bar loses its second chord (also the only bar), or with `half` (0, 1) that half and the other fills the bar; another bar goes (not the only one)
+        { "removeChord", { [](const Json& s, const Json& a) {
                                if (!isProgression(s, a)) return false;
                                const Json bars = barsList(s).at(progressionIn(a));
                                const size_t n = bars.size();
-                               return isInt(field(a, "index"), 0, static_cast<double>(n) - 1) && (n > 1 || bars.at(0).contains("change")); },
+                               const Json& half = field(a, "half");
+                               return isInt(field(a, "index"), 0, static_cast<double>(n) - 1) && (n > 1 || bars.at(0).contains("change"))
+                                   && (half.is_null() || !chordAt(bars, a.at("index"), half).is_null()); },
                            [](Step& x) {
                                const size_t i = progressionIn(x.a), at = static_cast<size_t>(numberOf(x.a.at("index")));
                                std::vector<Json> list = barsList(x.s);
                                Json& bars = list.at(i);
+                               if (field(x.a, "half") == 0) bars.at(at)["chord"] = bars.at(at).at("change").at("chord");
                                if (bars.at(at).contains("change")) bars.at(at).erase("change");
                                else bars.erase(bars.begin() + static_cast<std::ptrdiff_t>(at));
                                writeBars(x.s, list);
@@ -1502,8 +1558,6 @@ std::string grooveIdFor(const Json& t) {
     if (const Json* groove = detail::member(t, "groove"); groove != nullptr && groove->is_string()) typed.groove = groove->get<std::string>();
     return detail::grooveIdFor(typed);
 }
-// wheel.js 9: the same chord on the wheel, by pitch class and quality
-bool sameChord(const Json& a, const Json& b) { return detail::noteToPcOf(a.at("root")) == detail::noteToPcOf(b.at("root")) && a.at("quality") == b.at("quality"); }
 const Json* findChord(const Json& list, const Json& chord) { for (const Json& c : list) if (sameChord(c, chord)) return &c; return nullptr; }
 // wheel-geometry.js layoutWheel without its geometry: the 24 nodes { ring, index, chord } in its order, the outer ring by fifths from C (the key's diminished chord in place
 // of the major one on its root), then the inner ring of the relative minors
@@ -1870,6 +1924,106 @@ std::string Session::derived() const {
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
                                    { "form", std::move(form) }, { "tunables", std::move(tunables) },
                                    { "code", progressionCode(s) } }));
+    } catch (...) { return ""; }
+}
+
+// PROTOKOLL.md section 4, "Die geführte Akkordauswahl" (design 2026-12-09-akkordauswahl, section 2): the neighbours of the place, then detail::chordGuide
+std::string Session::chordGuide(const std::string& requestJson) const {
+    try {
+        const Json r = detail::parsedText(requestJson);
+        const Json& s = memory_->state;
+        Json before, after, current;
+        if (!placeOf(s, r, current)) return "";
+        const Json bars = barsList(s).at(progressionIn(r));
+        const size_t n = bars.size();
+        const Json& at = field(r, "at");
+        const Json& half = field(r, "half");
+        bool loop = false;
+        if (at.is_null()) { // append: after the last chord (with addHalf into the last bar's second half), before the first
+            const Json& last = bars.back();
+            before = field(r, "addHalf") == true ? last.at("chord") : lastChordOf(last);
+            after = bars.front().at("chord");
+            loop = true;
+        } else {
+            const size_t k = static_cast<size_t>(numberOf(at));
+            const bool split = bars.at(k).contains("change"), lastBar = k + 1 == n;
+            if (n > 1 || split) { // the only chord of the progression, not split, has no neighbours
+                before = half == 1 ? bars.at(k).at("chord") : lastChordOf(bars.at(k == 0 ? n - 1 : k - 1));
+                after = half == 0 ? bars.at(k).at("change").at("chord") : bars.at(lastBar ? 0 : k + 1).at("chord");
+                loop = lastBar && half != 0;
+            }
+        }
+        const auto nameOf = [](const Json& chord) { return chord.is_null() ? Json() : detail::chordName(chord); };
+        Json out = Json::object({ { "progression", progressionIn(r) }, { "at", at.is_null() ? Json() : Json(static_cast<int>(numberOf(at))) },
+                                  { "half", half.is_null() ? Json() : Json(static_cast<int>(numberOf(half))) }, { "before", nameOf(before) }, { "after", nameOf(after) }, { "loop", loop } });
+        const Json guide = detail::chordGuide(s.at("track").at("key"), before, after, loop, s.at("chordColor"), current);
+        for (auto it = guide.begin(); it != guide.end(); ++it) out[it.key()] = it.value();
+        return dump(out);
+    } catch (...) { return ""; }
+}
+
+// PROTOKOLL.md section 4, "Der Vorschau-Track" (design 2026-12-09-akkordauswahl, section 4): the song's track with the bars of the preview, its layers and a form of one part
+std::string Session::previewTrack(const std::string& requestJson) const {
+    try {
+        const Json r = detail::parsedText(requestJson);
+        const Json& s = memory_->state;
+        Json here;
+        if (!placeOf(s, r, here)) return "";
+        const Json &kind = field(r, "kind"), &given = field(r, "chord"), &band = field(r, "band");
+        if ((kind != "chord" && kind != "progression") || (!band.is_null() && !band.is_boolean())) return "";
+        const Json& song = s.at("track");
+        Json chord = here; // the chord asked for: a candidate of the key, or the one that stands at the place
+        if (!given.is_null()) {
+            if (!given.is_object() || !field(given, "root").is_string() || !field(given, "quality").is_string()) return "";
+            chord = chordIn(given);
+            if (!offeredOrHere(song.at("key"), chord, here)) return "";
+        }
+        const size_t i = progressionIn(r);
+        Json bars = barsList(s).at(i);
+        if (kind == "chord") { // one bar, also for a half or a candidate for "½ Takt"
+            if (chord.is_null()) return "";
+            bars = Json::array({ Json::object({ { "chord", chord }, { "beats", beatsOf(song) } }) });
+        } else if (!given.is_null()) { // the candidate at its place, as replaceChord and addChord put it (appended also beyond MAX_CHORDS: only for listening)
+            const Json& at = field(r, "at");
+            if (!at.is_null()) {
+                Json& bar = bars.at(static_cast<size_t>(numberOf(at)));
+                (field(r, "half") == 1 ? bar["change"]["chord"] : bar["chord"]) = chord;
+            } else if (field(r, "addHalf") == true) bars.back()["change"] = Json::object({ { "at", halfOf(bars.back().at("beats")) }, { "chord", chord } });
+            else bars.push_back(Json::object({ { "chord", chord }, { "beats", beatsOf(song) } }));
+        }
+        // the one part: a copy of the first part of the song's form that plays the progression and is a verse, chorus or bridge (type, level, density, attack); else the
+        // type of the progression's letter (music.json form.progressionOf the other way round). A single chord is a verse
+        const Json* f = formNow(s);
+        Json part = Json::object({ { "type", "verse" }, { "bars", bars.size() } });
+        if (kind == "progression") {
+            const Json& letters = music().at("form").at("progressionOf");
+            for (auto it = letters.begin(); it != letters.end(); ++it) if (numberOf(it.value()) == static_cast<double>(i)) part["type"] = it.key();
+            const Json* model = nullptr;
+            if (f != nullptr)
+                for (const Json& p : f->at("sections"))
+                    if (model == nullptr && playedBy(s, p) == i && oneOf(p.at("type"), std::vector<std::string> { "verse", "chorus", "bridge" })) model = &p;
+            if (model != nullptr) {
+                part["type"] = model->at("type");
+                for (const char* name : { "level", "density", "attack" }) if (model->contains(name)) part[name] = model->at(name);
+            }
+        }
+        part["transition"] = "none";
+        part["crash"] = false;
+        // the song's feel, else the defaults, without pauses in every preview: a pause can take the chord instrument out of a bar, also of the chord being heard
+        Json feel = f != nullptr && f->contains("feel") && f->at("feel").is_object() ? f->at("feel") : music().at("form").at("feelDefaults");
+        feel["pauses"] = 0;
+        const bool withBand = kind == "progression" && band == true;
+        Json layers = song.at("layers");
+        if (!withBand) for (auto it = layers.begin(); it != layers.end(); ++it) it.value() = it.key() == "chords";
+        layers["chords"] = true; // the chord instrument sounds also where its layer is off in the song
+        Json t = song;
+        t.erase("progressions");
+        t["bars"] = bars;
+        t["length"] = bars.size();
+        t["layers"] = layers;
+        t["form"] = Json::object({ { "sections", Json::array({ part }) }, { "feel", feel } });
+        if (kind == "chord") t["strum"] = true;
+        return dump(t);
     } catch (...) { return ""; }
 }
 

@@ -17,11 +17,14 @@ public:
     // (the lead is gone), a second play starts a new lead.
     // Threads: the fields of a play are written first, then `starts_` is counted up, then `playing_` is set (stopped: the audio thread
     // sees the new start before it sees the clock run). The audio thread detects a play by `starts_` changing and only then reads
-    // `startBeats_` and `lead_`; a seek is a separate field, cleared by play(), so a plain seek never carries a play's place.
-    void play(double startBeats, double bpm, double leadSeconds = 0.0) {
+    // `startBeats_`, `lead_` and `endBeats_`; a seek is a separate field, cleared by play(), so a plain seek never carries a play's place.
+    // endBeats > startBeats: the clock stops when it reaches endBeats (a preview plays once): the block is cut there, the clock stands there and playing() is false
+    // after it. A loop wins over an end; a play without one has none. The audio thread marks the play it ended (`ended_`), so a later play runs.
+    void play(double startBeats, double bpm, double leadSeconds = 0.0, double endBeats = 0.0) {
         bpm_ = bpm;
         startBeats_ = startBeats;
         lead_ = leadSeconds;
+        endBeats_ = endBeats;
         seek_ = none;
         beats_ = startBeats; // what beats() and standing() say until the audio thread has taken the play (the shell reports them)
         standing_ = leadSeconds > 0.0;
@@ -37,7 +40,7 @@ public:
         loopEnd_ = endBeats;
     }
 
-    bool playing() const { return playing_; }
+    bool playing() const { return playing_ && ended_ != starts_; }
     bool standing() const { return standing_; } // playing, but in the lead: the clock stands at the start place (as of the last block)
     double bpm() const { return bpm_; }
     double beats() const { return beats_; }
@@ -55,14 +58,16 @@ public:
     // Audio thread. Covers at most `frames`; call again for the rest when a loop end cuts the block.
     Block advance(int frames, double sampleRate) {
         const unsigned starts = starts_;
-        if (starts != seenStarts_) { // a new play: its place and its lead (written before the count, so they are the play's or a later one's)
+        if (starts != seenStarts_) { // a new play: its place, its lead and its end (written before the count, so they are the play's or a later one's)
             seenStarts_ = starts;
             beats_ = startBeats_.load();
             leadLeft_ = static_cast<long long>(std::llround(lead_ * sampleRate));
+            const double end = endBeats_;
+            endAt_ = end > beats_ ? end : std::numeric_limits<double>::infinity();
         }
         const double seek = seek_.exchange(none);
         double beats = seek == seek ? seek : beats_.load(); // NaN != NaN: no jump pending
-        if (!playing_) { // (a lead that is still left stays: the play that follows replaces it, and this one may only be early to run)
+        if (!playing_ || ended_ == starts) { // (a lead that is still left stays: the play that follows replaces it, and this one may only be early to run)
             beats_ = beats;
             standing_ = false;
             return { false, beats, 0.0, frames, starts };
@@ -81,8 +86,19 @@ public:
         if (looping && beats >= end) beats = start + std::fmod(beats - start, end - start);
         int count = frames;
         if (looping) count = std::min(frames, std::max(1, static_cast<int>(std::ceil((end - beats) / step - 1e-9))));
+        const double left = looping ? frames + 1.0 : std::ceil((endAt_ - beats) / step - 1e-9); // frames to the play's end
+        if (left <= 0) { // there already (a seek past it): stopped
+            ended_ = starts;
+            beats_ = beats;
+            return { false, beats, 0.0, frames, starts };
+        }
+        if (left <= frames) count = static_cast<int>(left);
         double next = beats + count * step;
         if (looping && next >= end) next = start + (next - end);
+        if (left <= frames) { // the last block: cut at the end, the clock stands there
+            next = endAt_;
+            ended_ = starts;
+        }
         beats_ = next;
         return { true, beats, step, count, starts };
     }
@@ -95,9 +111,11 @@ private:
     std::atomic<double> beats_ { 0.0 };
     std::atomic<double> seek_ { none };
     std::atomic<double> loopStart_ { 0.0 }, loopEnd_ { 0.0 };
-    std::atomic<double> lead_ { 0.0 }, startBeats_ { 0.0 }; // of the last play(): lead in s, start place in beats
+    std::atomic<double> lead_ { 0.0 }, startBeats_ { 0.0 }, endBeats_ { 0.0 }; // of the last play(): lead in s, start place and end in beats
+    std::atomic<unsigned> ended_ { 0 };  // the count of the play whose clock reached its end (written by the audio thread)
     unsigned seenStarts_ = 0;            // audio thread only: the count of the last play it took
     long long leadLeft_ = 0;             // audio thread only: frames of the lead still to stand
+    double endAt_ = std::numeric_limits<double>::infinity(); // audio thread only: the end of the play it took, infinity for none
 };
 
 } // namespace btg

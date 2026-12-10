@@ -84,6 +84,7 @@ struct Track {
     struct Voice { std::string id, variant; };
     std::map<std::string, Voice> voices;      // voices.<layer>: the rules ask which voice plays
     std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (lead, percussion)
+    bool strum = false;                       // a preview's one strike: the chords strike the whole chord on the one of every bar and hold it, nothing else
     bool hasForm = false;
     std::vector<Part> parts;
     double dynamics = 0.6, pauses = 0.4, randomness = 0.5; // form.feel

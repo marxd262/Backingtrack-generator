@@ -2,7 +2,7 @@
 // Die Regeln stehen in der Sitzung (rollProgression, setProgressionCode, enterProgressionCode, setRichness; native/PROTOKOLL.md Abschnitt 3);
 // gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt. Jeder Test stellt zuerst eine bekannte Folge her: 7 im Feld, in a-Moll.
 import { test, expect, answered, chooseLanguage, fromSession } from './fixture.js';
-import { addChordByName, openAddPop } from './chord-helpers.js';
+import { addChordByName, deleteChord } from './chord-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 
 // ein Schlüssel, der unübersetzt auf der Seite stünde: die Präfixe der Seite und die der Bausteine der Folge
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const field = (page) => page.locator('#progression-code');
-const chips = (page) => page.locator('#progression button');
+const chips = (page) => page.locator('#progression .chip');
 const sessionSend = (page, action) => page.evaluate(async (a) => (await import('./session.js')).send(a), action);
 const setup = async (page) => {
   await page.locator('#tune-btn').click();
@@ -203,14 +203,10 @@ test('lange Folge: 32 Akkorde sprengen die Seite nicht, das Display bleibt, der 
   test.setTimeout(90_000);
   await known(page);
   const { MAX_CHORDS } = await fromSession(page, 'tables');
-  await openAddPop(page);
-  const am = page.locator('#add-qualities button', { hasText: /^Am$/ });
   while ((await chips(page).count()) < MAX_CHORDS) {
-    await page.locator('#add-btn').scrollIntoViewIfNeeded(); // „+“ wandert mit der Folge in weitere Zeilen, das Fenster mit ihm
-    await am.click();
+    await addChordByName(page, 'Am'); // „+“ wandert mit der Folge in weitere Zeilen: der Klick darauf holt es ins Bild
     await answered(page);
   }
-  await page.locator('#add-pop').evaluate((el) => el.hidePopover());
   await expect(chips(page)).toHaveCount(MAX_CHORDS);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   const lcd = await page.locator('#now-lcd').boundingBox();
@@ -369,7 +365,7 @@ test('Startseite: "andere Folge" würfelt nur die Folge, die Zahl steht in der Z
 });
 
 // Akkord außerhalb der Tonart durch die Seite (Task 9): C-Dur mit der Zahl 3.0.0.3, Würze "Zwischendominante": C E7 | Am
-test('3.0.0.3 in C-Dur: der Chip des ersten Takts heißt "C E7", Display und Griffbrett zeigen ihn, "Los" spielt, ein Klick nimmt den E7 weg', async ({ page }) => {
+test('3.0.0.3 in C-Dur: das Feld des ersten Takts heißt "C E7", Display und Griffbrett zeigen ihn, "Los" spielt, Entf nimmt den E7 weg', async ({ page }) => {
   await setup(page);
   await sessionSend(page, { action: 'setScale', scale: 'major', from: 'play' });
   await sessionSend(page, { action: 'setRoot', root: 'C', from: 'play' });
@@ -387,7 +383,7 @@ test('3.0.0.3 in C-Dur: der Chip des ersten Takts heißt "C E7", Display und Gri
   await page.locator('#play-go').click();
   await expect.poll(async () => (await fromSession(page, 'engine')).playing, { timeout: 10_000 }).toBe(false);
 
-  await chips(page).first().click();
+  await deleteChord(page, chips(page).first().locator('.chip-half').last()); // die Taste Entf auf der zweiten Hälfte
   await answered(page);
   await expect(chips(page).first()).toHaveText('C');
 });

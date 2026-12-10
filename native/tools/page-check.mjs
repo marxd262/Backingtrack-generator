@@ -103,7 +103,7 @@ async function launch(folder, { prepare = null } = {}) {
   // what the shell sends and what the page sends, recorded from the start of the document (an init script runs before the page's modules)
   await page.addInitScript(() => {
     const backend = window.__JUCE__.backend;
-    window.got = { state: [], derived: [], tables: [], events: [], position: [], engine: [], voices: [], profiles: [] };
+    window.got = { state: [], derived: [], tables: [], events: [], position: [], engine: [], voices: [], profiles: [], chordGuide: [] };
     for (const name of Object.keys(window.got)) {
       backend.addEventListener(name, (m) => {
         const list = window.got[name];
@@ -466,7 +466,7 @@ try {
   // One operation of a control of the second group: exactly one action (or none: `sends` 0), its answer, then what the page shows against what the
   // session's texts say, compared after the display's next ticks (the position comes with them, not with the answer)
   const sentCount = () => page.evaluate(() => window.sent.filter((s) => s.type === 'action').length);
-  const texts = () => page.evaluate(() => Object.fromEntries(['state', 'derived', 'position', 'profiles'].map((n) => [n, window.got[n]?.at(-1) ? JSON.parse(window.got[n].at(-1).json) : null])));
+  const texts = () => page.evaluate(() => Object.fromEntries(['state', 'derived', 'position', 'profiles', 'chordGuide'].map((n) => [n, window.got[n]?.at(-1) ? JSON.parse(window.got[n].at(-1).json) : null])));
   async function operation(name, operate, shown, wanted, { sends = 1 } = {}) {
     const before = await sentCount();
     await operate();
@@ -483,40 +483,51 @@ try {
   }
   const click = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
 
-  // ---------- the progression (progression-editor.js): add with another root chosen, remove, fill up to tables().MAX_CHORDS; the next chord is refused and the notice shows ----------
+  // ---------- the progression (progression-editor.js, chord-guide.js): the list for adding a chord against the session's chordGuide answer, add from it, remove, fill up to
+  // tables().MAX_CHORDS; the next chord is refused and the notice shows ----------
   const progressionShown = () => page.evaluate(() => ({
-    chords: [...document.querySelectorAll('#progression button')].map((b) => [b.textContent, b.dataset.degree, b.className, b.disabled]),
+    // a field per bar: a split bar has two halves (.chip-half), each with its name and degree
+    chords: [...document.querySelectorAll('#progression .chip')].map((b) => [b.textContent, [...b.querySelectorAll('.chip-half')].map((h) => h.dataset.degree).join(' ') || b.dataset.degree, b.className.replace(' chip-split', '')]),
     notice: document.getElementById('tuning-message').textContent,
   }));
   // progression A is the one chosen on the page (the first row): its bars lie first in track.bars, track.progressions[0] says how many
   const lengthOfA = (state) => state.track.progressions?.[0].length ?? state.track.bars.length;
   const progressionWanted = ({ state, position }) => ({
-    chords: position.progressions[0].length === lengthOfA(state) ? position.progressions[0].map((p) => [p.name, p.degree, `chip role-${p.role}`, position.progressions[0].length === 1]) : 'the position is not the state\'s',
+    chords: position.progressions[0].length === lengthOfA(state) ? position.progressions[0].map((p) => [p.name, p.degree, `chip role-${p.role}`]) : 'the position is not the state\'s',
     notice: state.notice ? de[state.notice].replace('{max}', String(tables.MAX_CHORDS)) : '',
   });
-  const qualitiesShown = () => page.evaluate(() => ({
-    roots: [...document.querySelectorAll('#add-roots button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
-    qualities: [...document.querySelectorAll('#add-qualities button')].map((b) => [b.dataset.quality, b.textContent, b.disabled]),
+  // the list for adding a chord: "+" asks the session (chordGuide) and draws its answer; its rows are the answer's candidates in the answer's order, with name, degree and group
+  const listShown = () => page.evaluate(() => ({
+    title: document.querySelector('#add-pop .guide-title')?.textContent ?? null,
+    rows: [...document.querySelectorAll('#add-pop .guide-row')].map((r) => [r.querySelector('.guide-name').textContent, r.querySelector('.guide-deg').textContent, r.dataset.group]),
   }));
-  const qualitiesWanted = (index) => ({ derived }) => ({
-    roots: derived.chordOptions.map((o, i) => [o.root, String(i === index)]),
-    qualities: tables.CHORD_GROUPS.flatMap((g) => Object.keys(tables.CHORDS).filter((q) => tables.CHORDS[q].group === g))
-      .map((q) => [q, derived.chordOptions[index].names[q], !derived.chordOptions[index].qualities.includes(q)]),
-  });
-  await click('#add-btn');
-  await operation('progression root', () => click('#add-roots button:nth-child(2)'), qualitiesShown, qualitiesWanted(1), { sends: 0 });
-  await operation('progression add', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
-  await operation('progression remove', () => click('#progression button:nth-child(2)'), progressionShown, progressionWanted);
-  // (the play page has no wheel any more: adding a chord is the "+" above)
+  const listWanted = ({ chordGuide: answer }) => ({ title: de['guide.title.add'].replace('{chord}', answer.before), rows: [...answer.inKey, ...answer.outside].map((c) => [c.name, c.degree, c.group]) });
+  const openList = async () => {
+    await click('#add-btn');
+    await page.waitForFunction(() => document.querySelectorAll('#add-pop .guide-row').length > 0, null, { timeout: 5000 });
+  };
+  // a row chosen (it only listens: a `preview`, no action) and taken: one addChord, the list closes
+  const addFromList = async () => {
+    await openList();
+    await click('#add-pop .guide-row');
+    await click('#guide-take');
+  };
+  await openList();
+  await operation('progression list', async () => {}, listShown, listWanted, { sends: 0 });
   await page.evaluate(() => document.getElementById('add-pop').hidePopover());
-  await click('#add-btn');
-  for (let i = 0; i < tables.MAX_CHORDS && lengthOfA((await texts()).state) < tables.MAX_CHORDS; i++) await operation('progression fill', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
-  const [over] = await operation('progression over the limit', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
+  await operation('progression add', addFromList, progressionShown, progressionWanted);
+  // the Delete key on the second chord removes it (a click plays it, a double click changes it)
+  await operation('progression remove', async () => {
+    await page.evaluate(() => { const field = document.querySelector('#progression .chip:nth-child(2)'); (field.querySelector('button') ?? field).focus(); });
+    await page.keyboard.press('Delete');
+  }, progressionShown, progressionWanted);
+  // (the play page has no wheel any more: adding a chord is the "+" above)
+  for (let i = 0; i < tables.MAX_CHORDS && lengthOfA((await texts()).state) < tables.MAX_CHORDS; i++) await operation('progression fill', addFromList, progressionShown, progressionWanted);
+  const [over] = await operation('progression over the limit', addFromList, progressionShown, progressionWanted);
   const refused = await texts();
   result.controls['progression over the limit'].state = { bars: lengthOfA(refused.state), notice: refused.state.notice, refusals: refused.state.refusals };
   if (over?.action !== 'addChord' || over.progression !== 0 || lengthOfA(refused.state) !== tables.MAX_CHORDS || refused.state.notice !== 'ui.progressionFull' || !result.controls['progression over the limit'].shows.notice)
     problems.push(`(a) the chord over the limit: ${JSON.stringify(result.controls['progression over the limit'])}`);
-  await page.evaluate(() => document.getElementById('add-pop').hidePopover());
 
   // ---------- the form (form-panel.js, form-strip.js): template, roll, select a part, its level, density and transition, add, move, remove a part,
   // the level back to its default; every block, label and button against derived().form and state() ----------

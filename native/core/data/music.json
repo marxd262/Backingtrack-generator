@@ -3647,5 +3647,334 @@
       "G",
       "D"
     ]
+  },
+  "guide": {
+    "modes": {
+      "minor": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "tension",
+          "home",
+          "move",
+          "tension",
+          "move",
+          "move"
+        ],
+        "mark": -1,
+        "extra": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          }
+        ],
+        "outside": [
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "maj",
+            "group": "move",
+            "why": "dorianSixth"
+          },
+          {
+            "degree": 1,
+            "semis": 1,
+            "base": "maj",
+            "group": "tension",
+            "why": "flatTwo"
+          }
+        ]
+      },
+      "major": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "move",
+          "tension",
+          "home",
+          "tension"
+        ],
+        "mark": -1,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 6,
+            "semis": 10,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSeven"
+          },
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "min",
+            "group": "move",
+            "why": "minorFour"
+          },
+          {
+            "degree": 5,
+            "semis": 8,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSix"
+          },
+          {
+            "degree": 1,
+            "semis": 2,
+            "base": "maj",
+            "group": "tension",
+            "why": "secondary"
+          }
+        ]
+      },
+      "dorian": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "move",
+          "tension",
+          "tension",
+          "move"
+        ],
+        "mark": 3,
+        "markStep": 5,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          },
+          {
+            "degree": 5,
+            "semis": 8,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSixMinor"
+          }
+        ]
+      },
+      "phrygian": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "tension",
+          "home",
+          "move",
+          "tension",
+          "move",
+          "move"
+        ],
+        "mark": 1,
+        "markStep": 1,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 0,
+            "semis": 0,
+            "base": "maj",
+            "group": "home",
+            "why": "majorTonic"
+          },
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "min",
+            "group": "tension",
+            "why": "minorFive"
+          }
+        ]
+      },
+      "lydian": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "tension",
+          "tension",
+          "home",
+          "move"
+        ],
+        "mark": 1,
+        "markStep": 3,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "maj",
+            "group": "move",
+            "why": "plainFour"
+          },
+          {
+            "degree": 1,
+            "semis": 2,
+            "base": "min",
+            "group": "move",
+            "why": "plainTwo"
+          }
+        ]
+      },
+      "mixolydian": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "tension",
+          "move",
+          "tension",
+          "home",
+          "move"
+        ],
+        "mark": 6,
+        "markStep": 6,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          },
+          {
+            "degree": 2,
+            "semis": 3,
+            "base": "maj",
+            "group": "move",
+            "why": "flatThree"
+          }
+        ]
+      }
+    },
+    "motion": {
+      "fifthDown": 5,
+      "stepUp": 4,
+      "stepDown": 4,
+      "fifthUp": 3,
+      "thirdUp": 3,
+      "thirdDown": 3,
+      "sameRoot": 1,
+      "same": 0,
+      "tritone": 0
+    },
+    "flow": {
+      "tension>home": 3,
+      "move>tension": 1,
+      "home>move": 1,
+      "move>home": 1,
+      "tension>tension": -1
+    },
+    "diminished": -3,
+    "softTension": -0.5,
+    "toNext": 1,
+    "letters": {
+      "maj": [
+        0,
+        2,
+        4
+      ],
+      "min": [
+        0,
+        2,
+        4
+      ],
+      "dim": [
+        0,
+        2,
+        4
+      ],
+      "aug": [
+        0,
+        2,
+        4
+      ],
+      "sus2": [
+        0,
+        1,
+        4
+      ],
+      "sus4": [
+        0,
+        3,
+        4
+      ],
+      "power": [
+        0,
+        4
+      ],
+      "dom7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "maj7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "min7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "m7b5": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "dim7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "maj6": [
+        0,
+        2,
+        4,
+        5
+      ],
+      "min6": [
+        0,
+        2,
+        4,
+        5
+      ],
+      "add9": [
+        0,
+        2,
+        4,
+        1
+      ],
+      "dom9": [
+        0,
+        2,
+        4,
+        6,
+        1
+      ],
+      "min9": [
+        0,
+        2,
+        4,
+        6,
+        1
+      ]
+    }
   }
 }

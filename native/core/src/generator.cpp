@@ -149,6 +149,7 @@ Track parseTrack(const std::string& text) {
     t.jobs = { { "lead", "off" }, { "percussion", "mixed" } };
     if (j.contains("jobs") && j["jobs"].is_object())
         for (auto& [layer, job] : t.jobs) if (j["jobs"].contains(layer) && j["jobs"][layer].is_string()) job = j["jobs"][layer].get<std::string>();
+    t.strum = j.contains("strum") && j["strum"].is_boolean() && j["strum"].get<bool>();
     if (j.contains("form") && j["form"].is_object()) {
         const auto& form = j["form"];
         t.hasForm = true;
@@ -588,6 +589,14 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         e.dur = r6(std::min(dur, b.end - t));
         return e;
     };
+    if (track.strum) { // a preview's one strike: the whole chord on the one, as the mix strums it but without chance, held to the bar's end; draws nothing
+        for (size_t i = 0; i < first.size(); ++i) {
+            Event e = tone(0, b.start, first[i], 0.8, b.end - b.start);
+            e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(first.size()) };
+            events.push_back(e);
+        }
+        return;
+    }
     if (v.arp) {
         // arpPool: the chord tones in a cycle over the octaves, one octave up
         const auto notesOf = [&](const std::vector<int>& tones) {

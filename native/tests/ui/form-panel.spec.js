@@ -243,7 +243,7 @@ test('mit Form läuft die Akkordfolge in jedem Teil neu: Anzeige, aria-current u
         inLoop: Number(shown[1]) - 1,
         now: document.getElementById('play-now').textContent,
         next: document.getElementById('play-next').textContent,
-        aria: [...document.querySelectorAll('#progression button')].findIndex((b) => b.getAttribute('aria-current') === 'true'),
+        aria: [...document.querySelectorAll('#progression .chip')].findIndex((b) => b.getAttribute('aria-current') === 'true'),
       };
     });
     if (r) {

@@ -3,6 +3,7 @@
 // haben; render() rührt den Kasten nicht an, ein sichtbarer Hinweis bleibt also bei jedem Neuzeichnen stehen (solange das Element dasselbe bleibt).
 // Ein Element, das aufgeklappt ist (aria-expanded), ein aufgeklapptes enthält oder dessen Name es ist (label), zeigt keinen.
 // Ein Bedienelement ohne eigenen Hinweis zeigt mit dem Tastaturfokus den seines Namens, am Namen (ein label oder h4 bekommt nie den Fokus).
+// Ein Text mit Leerzeilen steht in Absätzen; ein Element in einem Behälter mit data-hint-beside zeigt ihn neben dem Behälter (rechts, sonst links), bis 21 rem breit.
 import { t } from './i18n/index.js';
 
 export const HINT_DELAY_MS = 500;
@@ -54,14 +55,20 @@ export function initHints() {
     target = el;
     changed.observe(el, { attributes: true, attributeFilter: ['data-i18n-hint', 'data-hint-text'] });
     gone.observe(el);
-    tip.textContent = text;
+    // eine Leerzeile im Text trennt Absätze; ein Element in einem Behälter mit data-hint-beside (die Liste der Akkordauswahl) lässt seine Zeilen frei: der Kasten steht neben
+    // dem Behälter, rechts, sonst links, und ist dort breiter
+    const box = el.closest('[data-hint-beside]');
+    tip.replaceChildren(...(text.includes('\n\n') ? text.split('\n\n').map((p) => Object.assign(document.createElement('p'), { textContent: p })) : [text]));
+    tip.classList.toggle('beside', Boolean(box));
     tip.style.left = tip.style.top = '0'; // der Umbruch hängt von der Breite bis zum rechten Rand ab, nicht vom Platz des letzten Hinweises
     tip.showPopover();
     const r = el.getBoundingClientRect();
     const w = tip.offsetWidth;
     const h = tip.offsetHeight;
-    tip.style.left = `${Math.max(MARGIN, Math.min(innerWidth - w - MARGIN, r.left))}px`;
-    tip.style.top = `${r.top - h - GAP < MARGIN ? r.bottom + GAP : r.top - h - GAP}px`;
+    const b = box?.getBoundingClientRect();
+    const side = !b ? null : b.right + GAP + w <= innerWidth - MARGIN ? b.right + GAP : b.left - GAP - w >= MARGIN ? b.left - GAP - w : null;
+    tip.style.left = `${side ?? Math.max(MARGIN, Math.min(innerWidth - w - MARGIN, r.left))}px`;
+    tip.style.top = `${side !== null ? Math.max(MARGIN, Math.min(innerHeight - h - MARGIN, r.top)) : r.top - h - GAP < MARGIN ? r.bottom + GAP : r.top - h - GAP}px`;
   };
   const hinted = (node) => node.closest?.('[data-i18n-hint], [data-hint-text]'); // das nächste Element mit einem der Attribute entscheidet
 

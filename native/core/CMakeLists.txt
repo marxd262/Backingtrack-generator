@@ -74,6 +74,7 @@ add_library(btg_core STATIC
     src/sound_data.cpp
     src/track.cpp
     src/harmony.cpp
+    src/guide.cpp
     src/form_roll.cpp
     src/form_edit.cpp
     src/timbre.cpp

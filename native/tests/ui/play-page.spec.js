@@ -4,7 +4,7 @@
 // now-display.spec.js; die Sprache wählt die Leiste der App, die eigenen Sprachtasten der
 // Seite stehen dort verborgen; Fokus/Einstellen merkt der Speicher der WebView (backingtrack.layout): ein Neuladen bleibt ein Neuladen.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, toOneChord, oneProgression } from './chord-helpers.js';
+import { addChordByName, listRoots, toOneChord, deleteChord, oneProgression } from './chord-helpers.js';
 import { openTags } from './style-helpers.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 
@@ -22,7 +22,7 @@ const play = (page) => page.locator('#play');
 const playGo = (page) => page.locator('#play-go');
 // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim()); };
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const count = async (page) => { await answered(page); return progression(page).count(); };
 const savedLayout = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('backingtrack.layout')));
 const modeSwitch = (page) => page.locator('#mode-switch');
@@ -127,7 +127,7 @@ test('Tonart im Modul Tonart: Folge ändert sich, Popover der Startseite zeigt d
   await side.selectOption('D');
   await answered(page); // das Select zeigt die Hand bis zur Antwort
   await expect(side).toHaveValue('D');
-  expect(await page.locator('#add-roots button').allTextContents()).toEqual(['D', 'E', 'F', 'G', 'A', 'Bb', 'C']);
+  expect(await listRoots(page)).toEqual(['D', 'E', 'F', 'G', 'A', 'Bb', 'C'].sort()); // die Liste zum Anfügen bietet die Grundtöne der neuen Tonart
   const chords = await shownChords(page);
   expect(await progression(page).allTextContents()).toEqual(chords);
   await page.locator('#scale-select').selectOption('majorPentatonic');
@@ -163,7 +163,7 @@ test('Feintuning-Funktionen arbeiten auf der Spielseite: Schlagworte, Länge, Ak
   const before = await shownChords(page);
   await addChordByName(page, 'C', '#rack');
   await expect.poll(() => shownChords(page)).toEqual([...before, 'C']);
-  await page.locator('#rack #progression button').last().click();
+  await deleteChord(page, page.locator('#rack #progression .chip').last());
   await expect.poll(() => shownChords(page)).toEqual(before);
   await addChordByName(page, 'F', '#rack');
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F']);
@@ -345,7 +345,7 @@ test('Tonart-Modul und Kopfleiste: Tonart, Skala, Teil; bei laufender Wiedergabe
   await page.locator('#tune-btn').click();
   await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(['Am', 'Am', 'Dm', 'E']);
   await page.locator('#tuning-tempo').fill('200'); // ein Takt 1,2 s
 
@@ -377,7 +377,7 @@ test('Takte unter dem Display: die Folge als Spans mit Rollen-Klassen, der spiel
   await page.locator('#tune-btn').click();
   await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(['Am', 'Am', 'Dm', 'E']);
   await page.locator('#tuning-tempo').fill('200');
   await expect(page.locator('#now-bars > span')).toHaveCount(4);

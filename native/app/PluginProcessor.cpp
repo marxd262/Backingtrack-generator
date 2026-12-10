@@ -47,6 +47,7 @@ namespace {
 
 juce::var parsed (const std::string& text) { return juce::JSON::parse (juce::String::fromUTF8 (text.data(), static_cast<int> (text.size()))); }
 const char* const layerIds[] = { "drums", "bass", "chords", "pad", "lead", "percussion" }; // order of btg::Engine::Layer
+constexpr double leadSeconds = 0.15; // the lead of every start of the generator (playFrom's shortcut), of a preview too
 
 // what stop() remembers in the web (app.js 154): the session at the bar that plays, at the time of the app's clock
 std::string remembered (int bar) {
@@ -116,6 +117,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
     }
     try {
         const bool playing = sessionPlays && transport.playing();
+        if (c.events || c.restart) endPreview(); // an action that asks for new events or a restart ends a preview (another one plays on, with its mutes)
         if (c.restart) {
             everything (t);
             f.status = engine.voiceStatus();
@@ -163,7 +165,8 @@ void BackingtrackProcessor::mix (const juce::var& state) {
         const juce::Identifier id (layerIds[l]);
         engine.setLevel (layer, static_cast<float> (levels[id]));
         engine.setPan (layer, static_cast<float> (state["pan"][id]));
-        engine.setMuted (layer, ! static_cast<bool> (state["track"]["layers"][id]));
+        // while a preview was started, its track's layers mute: the chord instrument sounds although its layer is off in the song
+        engine.setMuted (layer, ! static_cast<bool> ((previewLayers.isObject() ? previewLayers : state["track"]["layers"])[id]));
     }
 }
 
@@ -178,7 +181,7 @@ void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace) {
         barInLead = inPlace;
     }
     sessionPlays = true;
-    transport.play (beats, bpm, 0.15);
+    transport.play (beats, bpm, leadSeconds);
 }
 
 BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
@@ -189,6 +192,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
     }
     Followed f;
     try {
+        endPreview();
         everything (t);
         if (cursor >= engine.lengthBeats()) cursor = 0.0; // a cursor behind the end of a shorter song: from the start
         playFrom (cursor, static_cast<double> (parsed (t.track)["bpm"]), false);
@@ -210,7 +214,43 @@ std::optional<BackingtrackProcessor::Answer> BackingtrackProcessor::stopTranspor
     }
     transport.stop();
     sessionPlays = false;
+    endPreview();
     return answer;
+}
+
+void BackingtrackProcessor::preview (const std::string& request, int seq) {
+    if (seq < 1) return; // the engine's reports could not name it
+    Texts t;
+    {
+        const juce::ScopedLock lock (sessionLock);
+        t = { session.previewTrack (request), session.sound(), session.tuning(), session.state() };
+    }
+    if (t.track.empty()) return;
+    const juce::var track = parsed (t.track);
+    playsFile = false;
+    previewLayers = track["layers"]; // before everything: mix mutes by them
+    everything (t);
+    previewing = seq;
+    transport.setLoop (0.0, 0.0); // a loop would win over the end
+    transport.play (0.0, static_cast<double> (track["bpm"]), leadSeconds, engine.lengthBeats());
+}
+
+void BackingtrackProcessor::endPreview() {
+    if (! previewLayers.isObject()) return;
+    transport.stop(); // what it plays is the preview, or nothing: every other start ends the preview first
+    previewing = 0;
+    previewLayers = juce::var();
+    std::string state;
+    {
+        const juce::ScopedLock lock (sessionLock);
+        state = session.state();
+    }
+    mix (parsed (state));
+}
+
+std::string BackingtrackProcessor::guideNow (const std::string& request) const {
+    const juce::ScopedLock lock (sessionLock);
+    return session.chordGuide (request);
 }
 
 void BackingtrackProcessor::setCursor (double beats) {

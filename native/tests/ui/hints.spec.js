@@ -1,8 +1,8 @@
 // Hinweise der Spielseite (hints.js): nach einer halben Sekunde beim Überfahren, sofort mit dem Tastaturfokus, in einem eigenen Kasten statt
 // des Tooltips des Systems. Geprüft an der Taste „½ Takt“ im Fenster von „+“, am Namen der App in der Kopfleiste, am Schalter „Würfel“, an „+“ und an den
 // Namen im Modul „Folge“ (mit der Tastatur über das Bedienelement, das sie benennen).
-import { test, expect, chooseLanguage } from './fixture.js';
-import { openAddPop, oneProgression } from './chord-helpers.js';
+import { test, expect, answered, chooseLanguage } from './fixture.js';
+import { openAddPop, oneProgression, toOneChord } from './chord-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 
 test.use({ locale: 'de-DE' });
@@ -17,7 +17,15 @@ test.beforeEach(async ({ page }) => {
 const tip = (page) => page.locator('#hint-tip');
 const HALF = 'Der nächste Akkord füllt die zweite Hälfte des letzten Takts';
 const DICE = 'Wie viele Bausteine der Würfel dazunimmt und wie viele Folgen er dem Song gibt. Gehaltenes bleibt, wie es ist.';
-const hoverHalf = async (page) => { await openAddPop(page); await page.locator('#add-half').hover(); };
+// „½ Takt“ frei, nicht vom gewürfelten Song angenommen: ein ganzer Takt in 4/4 (gesperrt nennt die Taste den Grund statt ihres Hinweises)
+async function openHalfFree(page) {
+  await toOneChord(page);
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setMeter', meter: '4/4' }));
+  await answered(page);
+  await openAddPop(page);
+  await expect(page.locator('#add-half')).toBeEnabled();
+}
+const hoverHalf = async (page) => { await openHalfFree(page); await page.locator('#add-half').hover(); };
 /** Mit Tab bis in den Schalter „Würfel“ (der Fokus liegt auf einer Auswahl darin). */
 async function tabToDice(page) {
   for (let i = 0; i < 120 && !(await page.evaluate(() => document.activeElement?.closest('#richness') != null)); i++) await page.keyboard.press('Tab');
@@ -33,7 +41,7 @@ const timeHint = (page, selector) => page.evaluate((sel) => {
 const hintTimes = (page) => page.evaluate(() => window.__hintTimes);
 
 test('Überfahren: erst nach einer halben Sekunde der Text des Schlüssels; das Element hat kein title', async ({ page }) => {
-  await openAddPop(page);
+  await openHalfFree(page);
   await timeHint(page, '#add-half');
   await page.locator('#add-half').hover();
   await expect(tip(page)).toBeVisible();
@@ -177,14 +185,15 @@ test('Tastatur: Tab auf „Aufteilung“ zeigt sofort den Hinweis ihres Namens a
   await page.keyboard.press('Escape');
 });
 
-test('Tastatur: ein Chip der Folge zeigt den Hinweis von „Akkorde“, „+“ seinen eigenen; solange das Fenster von „+“ offen ist, keinen', async ({ page }) => {
+test('Tastatur: ein Akkord der Folge zeigt seinen eigenen Hinweis (die drei Wege), „+“ den von „Akkorde“; solange das Fenster von „+“ offen ist, keinen', async ({ page }) => {
   await oneProgression(page); // mit mehreren Folgen steht ein Buchstabe vor dem Schloss, die Chips sind dann Gruppen „Folge X“
   await page.locator('#scale-select').focus();
   await page.keyboard.press('Tab'); // das Schloss der Akkorde
   await page.keyboard.press('Tab');
   await expect(page.locator('#progression button').first()).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 300 });
-  await expect(tip(page)).toHaveText(de['hint.chords']);
+  await expect(tip(page)).toHaveText(de['hint.chord']);
+  await expect(page.locator('#progression button').first()).toHaveAttribute('aria-description', de['hint.chord']);
   await expect(page.locator('#progression')).toHaveAttribute('aria-description', de['hint.chords']);
   await page.locator('#progression button').last().focus();
   await page.keyboard.press('Tab');
@@ -195,8 +204,7 @@ test('Tastatur: ein Chip der Folge zeigt den Hinweis von „Akkorde“, „+“ 
   await page.keyboard.press('Enter');
   await expect(page.locator('#add-pop')).toBeVisible();
   await expect(page.locator('#add-btn')).toHaveAttribute('aria-expanded', 'true');
-  await expect(tip(page)).toBeHidden();
-  await page.locator('#add-btn').hover();
+  await page.locator('#add-btn').hover(); // die Liste hat den Fokus auf ihrer ersten Zeile (deren Erklärung kommt sofort); „+“ zeigt, solange sie offen ist, keinen Hinweis
   await page.waitForTimeout(900);
   await expect(tip(page)).toBeHidden();
 });

@@ -23,6 +23,7 @@ import { initRhythm } from './rhythm.js';
 import { initProgressionCode, letterOf } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
+import { initChordGuide } from './chord-guide.js';
 import { syncKnobs } from './knob.js';
 
 // Dekoratives 16tel-Bild je Stil, 1 = Schlag
@@ -65,7 +66,8 @@ try {
 } catch { /* Speicher gesperrt: nichts zu übernehmen */ }
 
 // --- Wiedergabe: die Hülle spielt den Song der Sitzung (playSession, stop); die Seite zeigt, wo er steht ---
-const playing = () => session.engine.playing;
+// eine Vorschau der Akkordauswahl (engine.preview) ist nicht der Song: er steht, Taste „Los“, Taktzeile und Anzeigen laufen nicht
+const playing = () => session.engine.playing && !session.engine.preview;
 // Die Web-App zeigt Takt und Akkord erst ab dem ersten Takt (state.current), nicht im Vorlauf eines Starts (die Uhr steht 0,15 s):
 // hadBar wird wahr, sobald die Uhr in dieser Wiedergabe läuft, und bleibt es über einen Neustart am Takt; ein Neustart ab Takt 1 (die letzte
 // Antwort hat restart ohne inPlace: restartIfPlaying ohne inPlace und Weitermachen setzen state.current auf null) zeigt im Vorlauf nichts
@@ -186,11 +188,13 @@ for (const [id, from] of [['tempo', 'start'], ['tuning-tempo', 'play']]) {
   });
 }
 
+// Das Layout merken; was beim Anhören einer Folge spielt (preview), ändert die Liste der Akkordauswahl (preview.js) im Speicher: es bleibt, wie er es hält
+const saveKeepingPreview = () => saveLayout(layoutStorage, { ...layout, preview: loadLayout(layoutStorage).preview });
 // Zustand der Spielseite (Fokus oder Einstellen) setzen und merken
 function setMode(mode) {
   if (layout.mode === mode) return;
   layout = { ...layout, mode };
-  saveLayout(layoutStorage, layout);
+  saveKeepingPreview();
 }
 
 // Seitenwechsel; die Wiedergabe läuft weiter. mode (optional) setzt den Zustand der Spielseite.
@@ -311,7 +315,7 @@ function build() {
     // Umschalter im Kopf des Griffbretts: gewählter Wert wird mit der Seite gemerkt
     choose(attr, value) {
       layout = { ...layout, [attr]: value };
-      saveLayout(layoutStorage, layout);
+      saveKeepingPreview();
       render();
     },
   });
@@ -327,10 +331,9 @@ function build() {
   const renderJobs = initJobs(); // ebenso: Aufgabe
   const renderAmps = initAmps(); // ebenso: der Amp unter der Stimme (Akkorde, Lead, Bass)
   const renderOrgan = initOrgan(); // ebenso: Leslie und Zerre der Orgel im Akkord-Modul
-  // Akkordart-Gruppen im Popover sind <details>: immer offen (keine Klappgruppen)
-  for (const el of document.querySelectorAll('#add-qualities details[data-group]')) el.open = true;
+  const renderGuide = initChordGuide(); // die Liste zum Anfügen eines Akkords (hinter "+" der Folge)
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderOrgan, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderOrgan, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
 }
 
 // --- Darstellung ---

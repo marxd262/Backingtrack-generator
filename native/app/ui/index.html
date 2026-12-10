@@ -313,13 +313,14 @@
               <h4 class="lbl" id="progression-title" data-i18n="ui.chords" data-i18n-hint="hint.chords"></h4>
               <!-- die Folgen untereinander: eine Zeile je Folge (progression-editor.js baut die weiteren) mit dem Buchstaben und dem Schloss der Akkorde vorn und acht Takten je Raster-Zeile.
                    Mit mehreren Folgen ist die Liste eine radiogroup der Buchstaben und jede Zeile hat eine Gruppe „Folge X“, mit einer ist #progression die eine benannte Gruppe.
-                   Akkorde der Folge (Klick entfernt), Farbe nach Rolle, darunter die Stufe; + steht als Feld hinter dem letzten der gewählten Folge und öffnet die Auswahl -->
+                   Akkorde der Folge (Klick: anhören, Doppelklick oder F2: ändern, Entf: entfernen; ein geteilter Takt hat zwei Klickflächen), Farbe nach Rolle, darunter die Stufe;
+                   + steht als Feld hinter dem letzten der gewählten Folge und öffnet die Liste zum Anfügen -->
               <div class="prog-list" id="progression-list">
                 <div class="prog-line" data-progression="0">
                   <div class="prog-head"><button type="button" class="hold" data-hold="chords" data-progression="0"></button></div>
                   <div class="prog-grid">
                     <div id="progression" role="group" aria-labelledby="progression-title"></div>
-                    <button type="button" class="chip add-btn" id="add-btn" popovertarget="add-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-pop" data-i18n-label="ui.addChord" data-i18n-hint="hint.chords">+</button>
+                    <button type="button" class="chip add-btn" id="add-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="add-pop" data-i18n-label="ui.addChord" data-i18n-hint="hint.chords">+</button>
                   </div>
                 </div>
               </div>
@@ -338,19 +339,21 @@
                     <label><input type="radio" name="count" value="3"><span>3</span></label>
                   </div>
                 </div>
-              </div>
-              <div class="pop pop-rack" id="add-pop" popover role="dialog" aria-labelledby="add-title">
-                <h4 class="pop-label" id="add-title" data-i18n="ui.addChord"></h4>
-                <!-- zweistufig: erst der Grundton, dann die Akkordart; Chips baut progression-editor.js -->
-                <div id="add-chords" role="group" aria-labelledby="add-title">
-                  <p class="sub-label" id="add-root-label" data-i18n="ui.addRoot"></p>
-                  <div class="chips" id="add-roots" role="group" aria-labelledby="add-root-label"></div>
-                  <p class="sub-label" id="add-quality-label" data-i18n="ui.addQuality"></p>
-                  <div id="add-qualities" role="group" aria-labelledby="add-quality-label"></div>
-                  <!-- an: der nächste Akkord füllt die zweite Hälfte des letzten Takts (ein geteilter Takt; Klick auf seinen Chip nimmt den zweiten wieder weg) -->
-                  <button type="button" class="chip" id="add-half" aria-pressed="false" data-i18n="ui.addHalf" data-i18n-hint="ui.addHalfHint"></button>
+                <!-- die gewählte Folge einmal anhören (progression-editor.js; bei mehreren Folgen mit ihrem Buchstaben wie der Würfel) und was dabei spielt: Band oder nur die Akkorde.
+                     Der Schalter zeigt dieselbe Stellung wie der in der Liste der Akkordauswahl (preview.js) -->
+                <div class="prog-hear">
+                  <button type="button" class="chip dice" id="play-progression" data-i18n-hint="hint.playProgression"><span id="play-icon">▶</span><b id="play-letter"></b></button>
+                  <div class="field tri-field">
+                    <span class="lbl" id="preview-title" data-i18n="ui.previewWhat" data-i18n-hint="guide.bandHint"></span>
+                    <div class="tri-switch tri-two" id="preview-band" role="radiogroup" aria-labelledby="preview-title" data-i18n-hint="guide.bandHint">
+                      <label><input type="radio" name="preview-band" value="band"><span data-i18n="guide.band"></span></label>
+                      <label><input type="radio" name="preview-band" value="chords"><span data-i18n="guide.chordsOnly"></span></label>
+                    </div>
+                  </div>
                 </div>
               </div>
+              <!-- die Liste zum Anfügen eines Akkords: chord-guide.js zeichnet sie, wenn die Sitzung geantwortet hat; der Hinweis an ihren Zeilen steht neben ihr (hints.js) -->
+              <div id="add-pop" popover role="dialog" aria-labelledby="guide-title" data-hint-beside></div>
             </div>
             <div class="prog-build">
               <div class="module-row">

@@ -234,7 +234,7 @@ test('eine Reihenhöhe wie im Eurorack: Startseite, Visualisierung und alle Rack
   // kein Rack-Modul muss in sich scrollen, auch die Folge nicht mit acht Takten (zwei Reihen Chips), wie der Würfel sie oft bringt
   await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1.1' }));
   await answered(page);
-  await expect(page.locator('#progression button')).toHaveCount(8);
+  await expect(page.locator('#progression .chip')).toHaveCount(8);
   const inner = await page.locator('#rack .module').evaluateAll((els) => els.map((el) => el.scrollHeight - el.clientHeight));
   expect(Math.max(...inner)).toBeLessThanOrEqual(0);
   // die Reihen liegen im Raster von Reihenhöhe plus 3 px Fuge
@@ -250,7 +250,7 @@ test('eine Reihenhöhe wie im Eurorack: Startseite, Visualisierung und alle Rack
 
 // Reihe „Lied“: „Tonart“ schmal (nur Tonart und Skala), „Folge“ breit mit zwei Spalten (links was klingt, rechts woraus es gebaut ist)
 const sendAction = (page, action) => page.evaluate(async (a) => (await import('./session.js')).send(a), action);
-const chipRows = (page) => page.locator('#progression button').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+const chipRows = (page) => page.locator('#progression .chip').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
 const insideRack = (page) => page.locator('#rack .module').evaluateAll((els) => els.map((el) => ({ id: el.id, y: el.scrollHeight - el.clientHeight, x: el.scrollWidth - el.clientWidth })).filter((m) => m.y > 0 || m.x > 0));
 
 test('Reihe „Lied“: Tonart, Folge, Rhythmus, Charakter in dieser Reihenfolge; „Tonart“ hält nur Tonart und Skala, „Folge“ zwei Spalten', async ({ page }) => {
@@ -332,13 +332,13 @@ for (const width of [1600, 1280]) {
     await expect(rack(page)).toBeVisible();
     await sendAction(page, { action: 'enterProgressionCode', text: '1.1' });
     await answered(page);
-    await expect(page.locator('#progression button')).toHaveCount(8);
+    await expect(page.locator('#progression .chip')).toHaveCount(8);
     expect(await insideRack(page), 'acht Takte').toEqual([]);
     await sendAction(page, { action: 'setStyle', style: 'blues', from: 'play' });
     await answered(page);
-    for (let i = (await page.locator('#progression button').count()); i < 12; i++) await sendAction(page, { action: 'addChord', root: 'A', quality: 'min' });
+    for (let i = (await page.locator('#progression .chip').count()); i < 12; i++) await sendAction(page, { action: 'addChord', root: 'A', quality: 'min' });
     await answered(page);
-    await expect(page.locator('#progression button')).toHaveCount(12);
+    await expect(page.locator('#progression .chip')).toHaveCount(12);
     expect(await insideRack(page), 'zwölf Takte (Blues)').toEqual([]);
   });
 }

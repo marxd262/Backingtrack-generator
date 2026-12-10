@@ -1,11 +1,13 @@
 #include "btg/engine.h"
 #include "btg/generator.h"
 #include "btg/pack.h"
+#include "btg/session.h"
 #include "btg/transport.h"
 
 #include "../src/compressor.h"
 #include "../src/convolver.h"
 #include "../src/echo.h"
+#include "../src/generator_internal.h"
 #include "../src/mod_fx.h"
 #include "../src/patch.h"
 #include "../src/sampler.h"
@@ -398,6 +400,59 @@ int main(int argc, char** argv) {
         CHECK(now.playing && now.beatsPerFrame > 0.0 && now.frames == 480 && now.starts == 1);
     }
 
+    // The end of the clock (a preview plays once and stops): play(0, 120, 0, end) in blocks of 512 at 48 kHz; the last block is cut at the end, after it the clock stands
+    // there and playing() is false. Without an end as before; a new play clears an old end; a loop wins over an end.
+    {
+        const auto toEnd = [&](btg::Transport& t, double end) { // frames until the clock stops; the last moving block; where it stands after
+            long total = 0;
+            btg::Transport::Block last {};
+            for (btg::Transport::Block b = t.advance(512, rate); b.playing && total < 100L * rate; b = t.advance(512, rate)) { total += b.frames; last = b; }
+            const double stood = t.beats();
+            CHECK(!t.playing() && !t.advance(512, rate).playing && t.beats() == stood && stood <= end);
+            return std::make_tuple(total, last, stood);
+        };
+        const double step = 120.0 / 60.0 / rate;
+        for (const double end : { 8.0, 8.5 }) { // 8 beats: 375 blocks of 512 exactly; 8.5: 204000 frames, the last block 224 of 512
+            btg::Transport t;
+            t.play(0.0, 120.0, 0.0, end);
+            CHECK(t.playing());
+            const auto [frames, last, stood] = toEnd(t, end);
+            const long all = std::lround(end / step);
+            CHECK(frames == all && last.frames == (all % 512 != 0 ? all % 512 : 512) && std::fabs(last.beats + last.frames * last.beatsPerFrame - end) < 1e-9 && stood == end);
+        }
+        btg::Transport lead; // with a lead: the lead stands first, then the clock runs to the end
+        lead.play(0.0, 120.0, 0.15, 4.0);
+        long standing = 0;
+        btg::Transport::Block b = lead.advance(512, rate);
+        while (b.lead) { standing += b.frames; b = lead.advance(512, rate); }
+        long moving = b.frames;
+        while (b.playing) { b = lead.advance(512, rate); if (b.playing) moving += b.frames; }
+        CHECK(standing == 7200 && moving == 96000 && lead.beats() == 4.0 && !lead.playing());
+        btg::Transport plain; // no end: runs past 8 as before
+        plain.play(0.0, 120.0);
+        for (int k = 0; k < 400; ++k) CHECK(plain.advance(512, rate).frames == 512);
+        CHECK(plain.playing() && plain.beats() > 8.0);
+        btg::Transport again; // a new play clears an old end (also one the audio thread has not taken yet), and plays again after an end
+        again.play(0.0, 120.0, 0.0, 2.0);
+        again.play(0.0, 120.0);
+        for (int k = 0; k < 400; ++k) again.advance(512, rate);
+        CHECK(again.playing() && again.beats() > 8.0);
+        again.play(0.0, 120.0, 0.0, 1.0);
+        toEnd(again, 1.0);
+        again.play(0.0, 120.0, 0.0, 2.0);
+        const auto [twice, lastTwice, stoodTwice] = toEnd(again, 2.0);
+        CHECK(twice == 48000 && stoodTwice == 2.0);
+        btg::Transport looped; // a loop wins over an end
+        looped.setLoop(0.0, 4.0);
+        looped.play(0.0, 120.0, 0.0, 2.0);
+        for (int k = 0; k < 400; ++k) CHECK(looped.advance(512, rate).playing);
+        CHECK(looped.playing() && looped.beats() < 4.0);
+        btg::Transport ended; // an end at or before the start is none
+        ended.play(4.0, 120.0, 0.0, 4.0);
+        for (int k = 0; k < 10; ++k) ended.advance(512, rate);
+        CHECK(ended.playing() && ended.beats() > 4.0);
+    }
+
     // A pack that points outside its audio file is refused.
     bool refused = false;
     const unsigned char pcm[8] = {};
@@ -581,6 +636,85 @@ int main(int argc, char** argv) {
     std::ifstream file(argv[1], std::ios::binary);
     const std::string track((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     CHECK(!track.empty());
+
+    // The one strike (design 2026-12-09-akkordauswahl, section 4): with `strum` the chord instrument strikes the whole chord on the one of the bar (every tone of chordVoicing)
+    // and holds it to the bar's end, nothing else; also where the articulation would add chucks or choke it (funk, reggae) or play it short (funk keys). One bar of Am in
+    // 4/4, the chords alone, from the fixture. The same track without the field (or with false) gives its pattern as before (the parity test holds the events of today).
+    {
+        using json = nlohmann::json;
+        struct Case { const char* name; const char* voice; const char* variant; json tags; };
+        const json funk = json::parse(track).at("tags");
+        json reggae = funk;
+        reggae["drums"] = { "halftime" };
+        reggae["rhythm"] = { "syncopated" };
+        for (const Case& c : { Case { "funk guitar", "sample", "funk", funk }, Case { "funk keys", "epiano", "rhodes", funk }, Case { "reggae guitar", "sample", "funk", reggae } }) {
+            json t = json::parse(track);
+            t.erase("form");
+            t["bars"] = json::array({ { { "chord", { { "root", "A" }, { "quality", "min" } } }, { "beats", 4 } } });
+            t["length"] = 1;
+            t["tags"] = c.tags;
+            t["voices"]["chords"] = { { "id", c.voice }, { "variant", c.variant } };
+            for (auto& [layer, on] : t["layers"].items()) on = layer == "chords";
+            btg::detail::Track parsed;
+            parsed.voices["chords"] = { c.voice, c.variant };
+            for (auto& [category, list] : c.tags.items()) parsed.tags.push_back({ category, list.get<std::vector<std::string>>() });
+            const size_t tones = btg::detail::chordVoicing(parsed, { "A", "min" }).size();
+            const double barEnd = 4 * 60.0 / t.at("bpm").get<double>();
+            const json plain = t;
+            t["strum"] = true;
+            size_t notes = 0;
+            bool only = true;
+            for (const btg::Event& e : btg::buildSong(t.dump()).events) {
+                if (e.layer.empty()) continue;
+                ++notes;
+                only = only && e.layer == "chords" && e.type == btg::Event::Type::note && e.beat == 0.0 && e.t < 0.02 && std::fabs(e.t + e.dur - barEnd) < 1e-6 && e.art.empty();
+            }
+            if (!(only && notes == tones && tones >= 3)) std::printf("strum, %s: %zu events (want %zu), each a note of the chords on beat 0 held to %.3f s: %s\n", c.name, notes, tones, barEnd, only ? "yes" : "no");
+            CHECK(only && notes == tones && tones >= 3);
+            json off = plain;
+            off["strum"] = false;
+            const std::vector<btg::Event> pattern = btg::buildSong(plain.dump()).events;
+            CHECK(btg::eventsJson(pattern) == btg::eventsJson(btg::buildSong(off.dump()).events)
+                  && std::any_of(pattern.begin(), pattern.end(), [](const btg::Event& e) { return e.layer == "chords" && e.beat.value_or(0) > 0; }));
+        }
+    }
+    // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
+    // events of the chords in every bar, in each of the nine styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
+    // part may pause a layer for a bar: the preview does neither)
+    {
+        struct Nothing : btg::Storage {
+            std::optional<std::string> read(const std::string&) override { return std::nullopt; }
+            bool write(const std::string&, const std::string&) override { return true; }
+        };
+        const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
+        CHECK(styles.size() == 9);
+        for (const auto& style : styles)
+            for (const bool form : { true, false }) {
+                Nothing storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":5})");
+                session.apply(R"({"action":"setStyle","from":"play","style":")" + style.at("id").get<std::string>() + R"("})");
+                session.apply(R"({"action":"setProgressionCount","count":1})");
+                if (!form) session.apply(R"({"action":"setFormTemplate","template":"off"})");
+                const auto has = [&](const char* tag) { // the word in the development's tags of the session's track
+                    const nlohmann::json tags = nlohmann::json::parse(session.track()).at("tags");
+                    return tags.contains("development") && std::find(tags.at("development").begin(), tags.at("development").end(), tag) != tags.at("development").end();
+                };
+                if (!has("buildsSlowly")) session.apply(R"({"action":"toggleTag","category":"development","tag":"buildsSlowly"})");
+                if (has("fullFromStart")) session.apply(R"({"action":"toggleTag","category":"development","tag":"fullFromStart"})"); // its opposite: one of the two would be drawn
+                while (nlohmann::json::parse(session.track()).at("bars").size() < 12) session.apply(R"({"action":"addChord","root":"A","quality":"min"})");
+                while (nlohmann::json::parse(session.track()).at("bars").size() > 12) session.apply(R"({"action":"removeChord","index":0})");
+                const std::string preview = session.previewTrack(R"({"kind":"progression","band":false})");
+                CHECK(!preview.empty());
+                if (preview.empty()) continue;
+                std::vector<bool> sounded(12, false);
+                for (const btg::Event& e : btg::buildSong(preview).events) if (e.layer == "chords" && e.bar >= 0 && e.bar < 12) sounded[static_cast<size_t>(e.bar)] = true;
+                const bool every = std::all_of(sounded.begin(), sounded.end(), [](bool b) { return b; });
+                if (!every) std::printf("chords alone, %s %s: a bar of the twelve without the chords\n", style.at("id").get<std::string>().c_str(), form ? "with a form" : "without a form");
+                CHECK(every && has("buildsSlowly") && !has("fullFromStart") && nlohmann::json::parse(preview).at("tags") == nlohmann::json::parse(session.track()).at("tags")
+                      && nlohmann::json::parse(preview).at("bars").size() == 12);
+            }
+    }
     // Printed, not asserted (Task 21): what prepare costs the first time at a rate, when it builds the basic waves (ruling 16), against a
     // second engine's prepare at that rate (the waves are kept). Before any other engine of this program is prepared.
     for (const double sr : { 48000.0, 96000.0 }) {

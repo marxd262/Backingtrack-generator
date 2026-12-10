@@ -65,8 +65,8 @@ export function initTuning({ page, current, layout, choose }) {
     }
     drawCanvases();
   }
-  // die Abspielstelle in Sekunden (zwischen den Meldungen weitergerechnet), im Stand null
-  const playing = () => session.engine.playing && !session.engine.standing;
+  // die Abspielstelle in Sekunden (zwischen den Meldungen weitergerechnet), im Stand null; eine Vorschau (engine.preview) ist nicht der Song
+  const playing = () => session.engine.playing && !session.engine.standing && !session.engine.preview;
   function playSeconds() {
     if (!playing() || !total()) return null;
     const e = session.engine;

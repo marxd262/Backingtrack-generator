@@ -26,6 +26,7 @@
 #include "../src/convolver.h"
 #include "../src/form_internal.h"
 #include "../src/generator_internal.h"
+#include "../src/guide.h"
 #include "../src/harmony.h"
 #include "../src/profiles.h"
 #include "../src/sound_data.h"
@@ -202,6 +203,54 @@ std::vector<std::string> orderProblems(const Json& frozen, const Json& music) {
         for (const Json& entry : blocks.at(list)) {
             knownStyles(list, entry);
             if (std::string(list) == "spices" && !knowsSpiceKind(entry.value("kind", std::string()))) out.push_back("spices " + nameOf(entry) + ": the core does not build the kind " + entry.value("kind", std::string("(none)")));
+        }
+    return out;
+}
+// The guided chord choice: chordGuide's answer as text, the canonical form of native/tools/guide-golden.mjs (described there), whose FNV-1a over 32 bits guide.json keeps.
+// pitches false: tones and chord names as the core writes them, for the checks by hand. A reason is key(name=value,...), its values sorted by name.
+std::string guideReason(const Json& reason, bool pitches) {
+    static const std::set<std::string> TONES { "fromRoot", "toRoot", "tone", "third", "fifth", "tonicNote", "root", "tones" }, NAMES { "from", "to", "name", "tonic", "target", "chord" };
+    const auto tone = [&](const Json& t) { return pitches ? std::to_string(noteToPcOf(t)) : t.get<std::string>(); };
+    std::string out = reason.at("key").get<std::string>();
+    if (!reason.contains("params")) return out;
+    std::map<std::string, std::string> values;
+    for (const auto& [name, v] : reason.at("params").items()) {
+        std::string& text = values[name];
+        if (v.is_object()) text = guideReason(v, pitches);
+        else if (TONES.count(name) && v.is_array()) for (const Json& t : v) text += (&t == &v.front() ? "" : " ") + tone(t);
+        else if (TONES.count(name)) text = tone(v);
+        else if (NAMES.count(name)) { // the pitch class of the root and the rest of the name: Am is 9m
+            const std::string s = v.get<std::string>();
+            const size_t cut = s.find_first_not_of("#b", 1);
+            text = pitches ? std::to_string(noteToPcOf(Json(s.substr(0, cut)))) + (cut == std::string::npos ? "" : s.substr(cut)) : s;
+        } else throw std::runtime_error("no canonical form for the value " + name);
+    }
+    out += '(';
+    for (const auto& [name, text] : values) out += (name == values.begin()->first ? "" : ",") + name + "=" + text;
+    return out + ')';
+}
+std::string guideReasons(const Json& reasons, bool pitches) { // joined by "+"
+    std::string out;
+    for (const Json& r : reasons) out += (out.empty() ? "" : "+") + guideReason(r, pitches);
+    return out;
+}
+std::string guideParagraphs(const Json& explain, bool pitches) { // joined by "/"
+    std::string out;
+    for (const Json& p : explain) out += (&p == &explain.front() ? "" : "/") + guideReasons(p, pitches);
+    return out;
+}
+std::string guideText(const Json& guide, bool kinds) {
+    const auto pcs = [](const Json& tones) { std::string out; for (const Json& t : tones) out += (out.empty() ? "" : " ") + std::to_string(noteToPcOf(t)); return out; };
+    std::string out;
+    for (const char* list : { "inKey", "outside" })
+        for (const Json& row : guide.at(list)) {
+            if (!out.empty()) out += '\n';
+            out += std::to_string(noteToPcOf(row.at("root"))) + " " + row.at("base").get<std::string>() + " " + row.at("group").get<std::string>() + " | " + guideReasons(row.at("words"), true)
+                 + " | " + guideParagraphs(row.at("explain"), true);
+            if (!kinds) continue;
+            out += " | ";
+            for (const Json& k : row.at("kinds"))
+                out += (&k == &row.at("kinds").front() ? "" : ";") + k.at("quality").get<std::string>() + ":" + pcs(k.at("tones")) + ":" + pcs(k.at("outside")) + ":" + guideParagraphs(k.at("explain"), true);
         }
     return out;
 }
@@ -4231,6 +4280,595 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of the blocks' order threw: %s\n", error.what()); ++blocksOrderWrong; }
     std::printf("blocks order: %d of %d checks wrong (the lists of blocks-order.json are equal to the beginning of the data's lists entry by entry, name and checksum; a style or spice kind that is not known, a mode without a list, and a list that is not frozen are named)\n",
                 blocksOrderWrong, blocksOrderChecks);
+    // The guided chord choice (docs/superpowers/specs/2026-12-09-akkordauswahl-design.md, "Die Regeln", "Prüfung"): chordGuide against the cases of guide.json (one folder
+    // above the frozen files, written from the annex by native/tools/guide-golden.mjs), then the values of the spec by hand.
+    int guideWrong = 0, guideChecks = 0;
+    size_t guideCases = 0;
+    try {
+        std::ifstream guideFile(std::filesystem::path(argv[1]) / ".." / "guide.json");
+        if (!guideFile) throw std::runtime_error("no guide.json above " + std::string(argv[1]));
+        const Json frozen = Json::parse(std::string(std::istreambuf_iterator<char>(guideFile), std::istreambuf_iterator<char>()));
+        for (const Json& c : frozen.at("cases")) {
+            const bool alone = c.at("before").is_null() && c.at("after").is_null();
+            const std::string text = guideText(chordGuide(c.at("key"), c.at("before"), c.at("after"), c.at("loop").get<bool>(), Json(), Json()), alone);
+            ++guideChecks;
+            if (fnv32(text) != c.at("sum").get<std::string>() && ++guideWrong <= 3)
+                std::printf("FAIL: guide: case %zu (%s) is not the annex's; node native/tools/guide-golden.mjs --show %zu gives its text, the core's is:\n%s\n", guideCases, c.dump().c_str(), guideCases, text.c_str());
+            ++guideCases;
+        }
+        const auto check = [&](bool ok, const std::string& what, const std::string& got) {
+            ++guideChecks;
+            if (!ok) { ++guideWrong; std::printf("FAIL: guide: %s, got %s\n", what.c_str(), got.c_str()); }
+        };
+        check(guideCases == 3780, "guide.json does not hold 3780 cases", std::to_string(guideCases)); // a short or empty file would pass the loop above
+        const auto chord = [](const char* root, const char* quality) { return Json::object({ { "root", root }, { "quality", quality } }); };
+        const auto key = [](const char* root, const char* mode) { return Json::object({ { "root", root }, { "mode", mode } }); };
+        const auto names = [](const Json& list) { std::string out; for (const Json& row : list) out += (out.empty() ? "" : " ") + row.at("name").get<std::string>(); return out; };
+        const auto row = [](const Json& guide, const std::string& name) {
+            for (const char* list : { "inKey", "outside" }) for (const Json& r : guide.at(list)) if (r.at("name") == name) return r;
+            throw std::runtime_error("no row " + name);
+        };
+        const auto order = [&](const Json& guide, const std::string& inKey, const std::string& outside, const std::string& what) {
+            check(names(guide.at("inKey")) == inKey && names(guide.at("outside")) == outside, what + ": the order is not " + inKey + " | " + outside, names(guide.at("inKey")) + " | " + names(guide.at("outside")));
+        };
+        const auto said = [&](const Json& reasons, const std::string& want, const std::string& what) { check(guideReasons(reasons, false) == want, what + " is not " + want, guideReasons(reasons, false)); };
+        const Json am = key("A", "minor"), F = chord("F", "maj"), Am = chord("A", "min"), none;
+        // A minor after F before Am, looping
+        const Json afterF = chordGuide(am, F, Am, true, none, none);
+        order(afterF, "E Em Am C G Dm F Bdim", "Bb D", "A minor after F");
+        const std::pair<const char*, const char*> WORDS[] { { "E", "guide.word.tension" }, { "Em", "guide.word.tension+guide.word.soft" }, { "Am", "guide.word.home" },
+            { "C", "guide.word.home+guide.word.brighter" }, { "G", "guide.word.move" }, { "Dm", "guide.word.move+guide.word.darker" }, { "F", "guide.word.stays" },
+            { "Bdim", "guide.word.awkward" }, { "Bb", "guide.word.borrowed.flatTwo" }, { "D", "guide.word.borrowed.dorianSixth" } };
+        for (const auto& [name, words] : WORDS) said(row(afterF, name).at("words"), words, std::string("the words of ") + name + " after F");
+        check(guideParagraphs(row(afterF, "E").at("explain"), false) == "guide.step.stepDown(from=F,stay=guide.stay.none,to=E)/guide.borrowed.lead(name=E,third=G#,tonic=Am,tonicNote=A)/guide.next.loop(tail=guide.tail.resolves,to=Am)",
+              "the explanation of E after F", guideParagraphs(row(afterF, "E").at("explain"), false));
+        check(guideParagraphs(row(afterF, "C").at("explain"), false) == "guide.step.fifthUp(from=F,fromRoot=F,to=C,toRoot=C)/guide.role.relatedBrighter(name=C,tones=C E,tonic=Am)/guide.next.loop(tail=guide.tail.third,to=Am)",
+              "the explanation of C after F", guideParagraphs(row(afterF, "C").at("explain"), false));
+        // after Am before Am; after E; alone
+        order(chordGuide(am, Am, Am, true, none, none), "Dm G E F Em C Bdim Am", "D Bb", "A minor after Am");
+        const Json afterE = chordGuide(am, chord("E", "maj"), none, true, none, none);
+        check(afterE.at("inKey")[0].at("name") == "Am", "Am is not first after E", names(afterE.at("inKey")));
+        said(afterE.at("inKey")[0].at("words"), "guide.word.resolves", "the words of Am after E");
+        said(afterE.at("inKey")[0].at("explain").back(), "guide.role.tonic(key=guide.keyName(mode=mode.minor,root=A),name=Am)+guide.role.resolved(from=E)", "the role of Am after E");
+        const Json alone = chordGuide(am, none, none, true, none, none);
+        order(alone, "Am C Dm E F G Em Bdim", "Bb D", "A minor alone");
+        check(row(alone, "Am").at("explain").size() == 1, "Am alone has not one paragraph", row(alone, "Am").at("explain").dump());
+        // C major after F before C, with its four from outside
+        const Json major = chordGuide(key("C", "major"), F, chord("C", "maj"), true, none, none);
+        order(major, "G Em C Am Dm F Bdim", "D Bb Ab Fm", "C major after F");
+        said(row(major, "G").at("explain")[1], "guide.role.tension(name=G,tonic=C)+guide.role.pullLead(tone=B,tonicNote=C)", "the role of G in C major");
+        said(row(major, "Fm").at("explain")[0], "guide.step.sameRoot(from=F,to=Fm)", "the step to Fm in C major");
+        said(row(major, "Fm").at("explain")[1], "guide.borrowed.minorFour(fifth=G,name=Fm,third=Ab)", "the role of Fm in C major");
+        // the marking step of the four modes
+        const Json dorian = chordGuide(key("D", "dorian"), chord("D", "min"), none, true, none, none);
+        check(dorian.at("inKey")[0].at("name") == "G", "G is not first in D dorian after Dm", names(dorian.at("inKey")));
+        said(row(dorian, "G").at("words"), "guide.word.move+guide.word.typical(adj=guide.adj.dorian)", "the words of G in D dorian");
+        said(row(dorian, "G").at("explain")[1], "guide.role.move(name=G,tonic=Dm)+guide.role.mark(mode=mode.dorian,tone=B)", "the role of G in D dorian");
+        said(row(chordGuide(key("E", "phrygian"), chord("E", "min"), none, true, none, none), "F").at("explain")[1],
+             "guide.role.tension(name=F,tonic=Em)+guide.role.pullRoot(tonicNote=E)+guide.role.markThis(mode=mode.phrygian)", "the role of F in E phrygian");
+        said(row(chordGuide(key("F", "lydian"), F, none, true, none, none), "G").at("explain")[1], "guide.role.move(name=G,tonic=F)+guide.role.mark(mode=mode.lydian,tone=B)", "the role of G in F lydian");
+        said(row(chordGuide(key("G", "mixolydian"), chord("G", "maj"), none, true, none, none), "F").at("explain")[1],
+             "guide.role.move(name=F,tonic=G)+guide.role.mark(mode=mode.mixolydian,tone=F)", "the role of F in G mixolydian");
+        // a neighbour with a kind counts as its base; one the key does not know as "move" from outside, named as it is
+        const Json afterFmaj7 = chordGuide(am, chord("F", "maj7"), Am, true, none, none);
+        order(afterFmaj7, "E Em Am C G Dm F Bdim", "Bb D", "A minor after Fmaj7");
+        said(row(afterFmaj7, "E").at("explain")[0], "guide.step.stepDown(from=Fmaj7,stay=guide.stay.none,to=E)", "the step from Fmaj7 to E");
+        const Json afterA7 = chordGuide(am, chord("A", "dom7"), none, true, none, none);
+        order(afterA7, "Dm C E G Em F Am Bdim", "Bb D", "A minor after A7");
+        said(row(afterA7, "Dm").at("explain")[0], "guide.step.fifthDown(from=A7,fromRoot=A,to=Dm,toRoot=D)", "the step from A7 to Dm");
+        said(row(afterA7, "Am").at("explain")[0], "guide.step.sameRoot(from=A7,to=Am)", "the step from A7 to Am");
+        // the kinds in A minor: which, the tones outside the scale, their reasons
+        const auto kinds = [](const Json& r) { std::string out; for (const Json& k : r.at("kinds")) out += (out.empty() ? "" : " ") + k.at("quality").get<std::string>(); return out; };
+        const auto kind = [](const Json& r, const std::string& quality) {
+            for (const Json& k : r.at("kinds")) if (k.at("quality") == quality) return k;
+            throw std::runtime_error("no kind " + quality + " on " + r.at("name").get<std::string>());
+        };
+        const auto outsideOf = [](const Json& k) { std::string out; for (const Json& t : k.at("outside")) out += (out.empty() ? "" : " ") + t.get<std::string>(); return out; };
+        const Json& E = row(alone, "E");
+        check(kinds(E) == "maj aug sus2 sus4 power dom7 maj7 maj6 add9 dom9", "the kinds of E", kinds(E));
+        std::string eOutside;
+        for (const Json& k : E.at("kinds")) eOutside += k.at("quality").get<std::string>() + "[" + outsideOf(k) + "] ";
+        check(eOutside == "maj[] aug[] sus2[F#] sus4[] power[] dom7[] maj7[D#] maj6[C#] add9[F#] dom9[F#] ", "the tones of E's kinds outside the scale", eOutside);
+        const Json e7 = kind(E, "dom7");
+        check(e7.at("name") == "E7" && e7.at("tones") == Json::array({ "E", "G#", "B", "D" }), "E7's name and tones", e7.dump());
+        said(e7.at("explain")[0], "guide.kind.head(kind=chord.dom7,name=E7,tones=E G# B D)+guide.sound.dom7", "the head of E7");
+        said(e7.at("explain")[1], "guide.fits.same(chord=E)", "the second paragraph of E7");
+        said(e7.at("explain")[2], "guide.fits.dominant(tonic=Am)", "the third paragraph of E7");
+        check(outsideOf(kind(row(alone, "F"), "dom7")) == "Eb", "F7's tone outside the scale", outsideOf(kind(row(alone, "F"), "dom7")));
+        said(kind(row(alone, "F"), "maj7").at("explain")[1], "guide.fits.all", "the second paragraph of Fmaj7");
+        check(outsideOf(kind(row(alone, "Am"), "min6")) == "F#", "Am6's tone outside the scale", outsideOf(kind(row(alone, "Am"), "min6")));
+        check(outsideOf(kind(row(alone, "Bdim"), "power")) == "F#", "B5's tone outside the scale", outsideOf(kind(row(alone, "Bdim"), "power")));
+        for (const char* list : { "inKey", "outside" })
+            for (const Json& r : alone.at(list))
+                for (const Json& k : r.at("kinds"))
+                    said(k.at("explain")[0], "guide.kind.head(kind=chord." + k.at("quality").get<std::string>() + ",name=" + k.at("name").get<std::string>() + ",tones=" + [&] {
+                        std::string t; for (const Json& n : k.at("tones")) t += (t.empty() ? "" : " ") + n.get<std::string>(); return t; }() + ")+guide.sound." + k.at("quality").get<std::string>(),
+                         "the head of " + k.at("name").get<std::string>());
+        // colour: the kind the song's chord colour gives the base; none without a colour
+        const Json sevenths = chordGuide(am, none, none, true, Json("sevenths"), none);
+        const auto coloured = [](const Json& r) { std::string out; for (const Json& k : r.at("kinds")) if (k.at("colour").get<bool>()) out += (out.empty() ? "" : " ") + k.at("quality").get<std::string>(); return out; };
+        for (const auto& [name, quality] : std::vector<std::pair<std::string, std::string>> { { "E", "dom7" }, { "F", "maj7" }, { "Am", "min7" }, { "Bdim", "m7b5" } })
+            check(coloured(row(sevenths, name)) == quality, "the coloured kind of " + name + " with sevenths is not " + quality, coloured(row(sevenths, name)));
+        std::string anyColour;
+        for (const char* list : { "inKey", "outside" }) for (const Json& r : alone.at(list)) anyColour += coloured(r);
+        check(anyColour.empty(), "a kind is coloured without a colour", anyColour);
+        // here and current
+        const auto here = [](const Json& guide) { std::string out; for (const char* list : { "inKey", "outside" }) for (const Json& r : guide.at(list)) if (r.at("here").get<bool>()) out += r.at("name").get<std::string>(); return out; };
+        const Json atFmaj7 = chordGuide(am, Am, Am, true, none, chord("F", "maj7"));
+        check(here(atFmaj7) == "F" && atFmaj7.at("current").is_null(), "the current Fmaj7 is not here at F, or comes as a row of its own", here(atFmaj7) + " " + atFmaj7.at("current").dump());
+        const Json atA7 = chordGuide(am, Am, Am, true, none, chord("A", "dom7"));
+        const Json unknown = Json::parse(R"({ "root": "A", "base": "maj", "name": "A7", "degree": "I", "group": "outside", "words": [{ "key": "guide.word.unknown" }],
+            "explain": [[{ "key": "guide.role.unknown", "params": { "name": "A7" } }]], "here": true, "kinds": [] })");
+        check(atA7.at("current") == unknown && here(atA7).empty(), "the current A7 is not the row of a chord the rules do not know, or another row is here", atA7.at("current").dump() + " " + here(atA7));
+        // a root or tone outside the scale whose letter would need a double accidental (Bbb) or be Cb takes the key's spelling: Db major's bVI, bVII and iv's third
+        const Json flat = chordGuide(key("Db", "major"), none, none, true, none, none);
+        order(flat, "Db Ebm Fm Gb Ab Bbm Cdim", "Eb Gbm A B", "Db major alone");
+        said(row(flat, "Gbm").at("explain")[0], "guide.borrowed.minorFour(fifth=Ab,name=Gbm,third=A)", "the role of Gbm in Db major");
+        // chords are compared by pitch class and base, not by name: a block's A# is the list's Bb
+        const Json atASharp = chordGuide(am, Am, Am, true, none, chord("A#", "maj"));
+        check(here(atASharp) == "Bb" && atASharp.at("current").is_null(), "the current A# is not here at Bb, or comes as a row of its own", here(atASharp) + " " + atASharp.at("current").dump());
+        // guideOffers in A minor
+        for (const Json& yes : { chord("E", "dom7"), chord("E", "min7"), chord("D", "maj"), chord("B", "power"), chord("Bb", "maj"), chord("A#", "maj") })
+            check(guideOffers(am, yes), "guideOffers does not offer " + yes.dump(), "false");
+        for (const Json& no : { chord("A", "dom7"), chord("F", "min"), chord("F", "min7"), chord("E", "nonesuch"), chord("H", "maj"), Json() })
+            check(!guideOffers(am, no), "guideOffers offers " + no.dump(), "true");
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the guide threw: %s\n", error.what()); ++guideWrong; }
+    std::printf("guide: %d of %d checks wrong (%zu frozen cases of guide.json: chordGuide's canonical text against the annex's; the values of the spec by hand)\n", guideWrong, guideChecks, guideCases);
+    // guide session (docs/superpowers/specs/2026-12-09-akkordauswahl-design.md, sections 2 and 3, "Prüfung", "Aktionen"): Session::chordGuide for a place of a
+    // progression (its neighbours, the loop, the chord at the place, the colour) and the actions replaceChord, removeChord with a half and addChord over guideOffers.
+    // Each check starts from a fresh session and start { variant: 5 } (A minor) with one progression. made() builds the chords it names by actions: the start's bars
+    // removed down to one (removeChord at 0), the chords added (addChord; "+" before a chord: with half, into the last bar's second half), then the start's bar removed.
+    int guideSessionWrong = 0, guideSessionChecks = 0, previewWrong = 0, previewChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what, const std::string& got) {
+            ++guideSessionChecks;
+            if (!ok) { ++guideSessionWrong; std::printf("FAIL: guide session: %s, got %s\n", what.c_str(), got.c_str()); }
+        };
+        struct Run { SequenceStorage storage; btg::Session session { storage }; };
+        const auto act = [](Run& r, const Json& a) { return r.session.apply(a.dump()); };
+        const auto state = [](const Run& r) { return Json::parse(r.session.state()); };
+        const auto bars = [](const Run& r) { return Json::parse(r.session.track()).at("bars"); };
+        const auto flagged = [](const btg::Session::Change& c) { return c.events || c.sound || c.voices || c.tempo || c.mix || c.restart || c.inPlace || c.profiles; };
+        const auto barNames = [&](const Run& r) { // "Am | F G | C": a split bar with both its chords
+            std::string out;
+            for (const Json& b : bars(r))
+                out += (out.empty() ? "" : " | ") + chordName(b.at("chord")).get<std::string>() + (b.contains("change") ? " " + chordName(b.at("change").at("chord")).get<std::string>() : "");
+            return out;
+        };
+        const auto removeFirst = [&](Run& r, size_t keep) { while (bars(r).size() > keep) act(r, { { "action", "removeChord" }, { "index", 0 } }); };
+        // "Am", "F", "E7", "+G" ...: root and quality
+        const auto chordOf = [](std::string name) {
+            const bool split = name.at(0) == '+';
+            if (split) name.erase(0, 1);
+            const size_t rootLength = name.size() > 1 && (name[1] == '#' || name[1] == 'b') ? 2 : 1;
+            const std::string rest = name.substr(rootLength);
+            return std::make_pair(Json::object({ { "root", name.substr(0, rootLength) }, { "quality", rest.empty() ? "maj" : rest == "m" ? "min" : rest == "7" ? "dom7" : rest } }), split);
+        };
+        const auto made = [&](const std::vector<std::string>& chords) {
+            auto r = std::make_unique<Run>();
+            r->session.apply(R"({"action":"start","variant":5})");
+            r->session.apply(R"({"action":"setProgressionCount","count":1})");
+            removeFirst(*r, 1);
+            size_t whole = 1; // the start's bar
+            for (const std::string& name : chords) {
+                const auto [chord, split] = chordOf(name);
+                Json a = { { "action", "addChord" }, { "root", chord.at("root") }, { "quality", chord.at("quality") } };
+                if (split) a["half"] = true;
+                else ++whole;
+                act(*r, a);
+            }
+            removeFirst(*r, whole - 1);
+            return r;
+        };
+        const auto guide = [](const Run& r, const Json& request) { const std::string text = r.session.chordGuide(request.dump()); return text.empty() ? Json() : Json::parse(text); };
+        const auto nameOrNull = [](const Json& g, const char* f) { return g.at(f).is_null() ? std::string("null") : g.at(f).get<std::string>(); };
+        // the neighbours of a place: before, after and the loop, with `at` and `half` as the answer gives them
+        const auto place = [&](const Run& r, const Json& request, const std::string& before, const std::string& after, bool loop, const std::string& what) {
+            const Json g = guide(r, request);
+            if (g.is_null()) { check(false, what + ": the answer is empty", "empty"); return g; }
+            const Json at = request.contains("at") ? request.at("at") : Json(), half = request.contains("half") ? request.at("half") : Json();
+            check(nameOrNull(g, "before") == before && nameOrNull(g, "after") == after && g.at("loop") == loop && g.at("at") == at && g.at("half") == half && g.at("progression") == 0,
+                  what + ": not before " + before + ", after " + after + ", loop " + std::to_string(loop) + ", at " + at.dump() + ", half " + half.dump(),
+                  "before " + nameOrNull(g, "before") + ", after " + nameOrNull(g, "after") + ", loop " + g.at("loop").dump() + ", at " + g.at("at").dump() + ", half " + g.at("half").dump()
+                      + ", progression " + g.at("progression").dump());
+            return g;
+        };
+        const auto here = [](const Json& g) { std::string out; for (const char* list : { "inKey", "outside" }) for (const Json& row : g.at(list)) if (row.at("here") == true) out += row.at("name").get<std::string>(); return out; };
+        const auto names = [](const Json& list) { std::string out; for (const Json& row : list) out += (out.empty() ? "" : " ") + row.at("name").get<std::string>(); return out; };
+        const auto empty = [&](const Run& r, const std::string& request, const std::string& what) { const std::string text = r.session.chordGuide(request); check(text.empty(), what + " is not refused", text.substr(0, 80)); };
+        const Json noFlags = changeOf(btg::Session::Change {});
+        // the neighbours in Am, F, C, G
+        {
+            auto r = made({ "Am", "F", "C", "G" });
+            check(barNames(*r) == "Am | F | C | G", "the progression is not Am | F | C | G", barNames(*r));
+            place(*r, Json::object(), "G", "Am", true, "{} (append)");
+            check(here(place(*r, { { "at", 0 } }, "G", "F", false, "{at: 0}")) == "Am", "at 0 the row Am is not here", "");
+            place(*r, { { "at", 3 } }, "C", "Am", true, "{at: 3}");
+            const Json at0 = guide(*r, { { "at", 0 } });
+            check(at0.at("current").is_null() && at0.at("inKey").size() == 8 && at0.at("outside").size() == 2, "at 0 the answer is not Task 1's lists", at0.at("current").dump());
+            // after setChordColor sevenths the F is Fmaj7: its row is here, and of its kinds only maj7 has the colour
+            act(*r, { { "action", "setChordColor" }, { "color", "sevenths" } });
+            const Json at1 = guide(*r, { { "at", 1 } });
+            std::string coloured;
+            for (const char* list : { "inKey", "outside" }) for (const Json& row : at1.at(list)) if (row.at("name") == "F") for (const Json& k : row.at("kinds")) if (k.at("colour") == true) coloured += k.at("quality").get<std::string>() + " ";
+            check(here(at1) == "F" && coloured == "maj7 ", "with sevenths at 1 the row F is not here with only maj7 coloured", here(at1) + ", coloured " + coloured);
+            // not valid: no progression 5, no bar 99 or -1, half 2, a half at a bar that is not split, no JSON, a half without a place, addHalf at a place
+            for (const char* request : { R"({"progression":5})", R"({"at":99})", R"({"at":-1})", R"({"at":0,"half":0})", R"({"at":0.5})", R"({"half":0})", R"({"at":0,"addHalf":true})", "no json", "[]" })
+                empty(*r, request, request);
+        }
+        // a split bar: Am | F G | C
+        {
+            auto r = made({ "Am", "F", "+G", "C" });
+            check(barNames(*r) == "Am | F G | C", "the progression is not Am | F G | C", barNames(*r));
+            check(here(place(*r, { { "at", 1 }, { "half", 0 } }, "Am", "G", false, "{at: 1, half: 0}")) == "F", "at 1, half 0 the row F is not here", "");
+            check(here(place(*r, { { "at", 1 }, { "half", 1 } }, "F", "C", false, "{at: 1, half: 1}")) == "G", "at 1, half 1 the row G is not here", "");
+            place(*r, { { "at", 2 } }, "G", "Am", true, "{at: 2} after the split bar");
+            empty(*r, R"({"at":1})", "{at: 1} without half at the split bar");
+            empty(*r, R"({"at":1,"half":2})", "{at: 1, half: 2}");
+            // addHalf: before is the last bar's chord; not with a split last bar, nor in 3/4 (no half)
+            place(*r, { { "addHalf", true } }, "C", "Am", true, "{addHalf: true}");
+            place(*r, { { "addHalf", false } }, "C", "Am", true, "{addHalf: false}");
+            act(*r, { { "action", "addChord" }, { "root", "E" }, { "quality", "maj" }, { "half", true } });
+            check(barNames(*r) == "Am | F G | C E", "the last bar is not split into C E", barNames(*r));
+            place(*r, Json::object(), "E", "Am", true, "{} after a split last bar");
+            place(*r, { { "at", 2 }, { "half", 1 } }, "C", "Am", true, "{at: 2, half: 1} at the last bar");
+            empty(*r, R"({"addHalf":true})", "{addHalf: true} with a split last bar");
+            auto waltz = made({ "Am", "F", "C", "G" });
+            act(*waltz, { { "action", "setMeter" }, { "meter", "3/4" } });
+            empty(*waltz, R"({"addHalf":true})", "{addHalf: true} in 3/4");
+        }
+        // one chord: no neighbours, the list in the order of the rules without a chord before
+        {
+            auto r = made({ "Am" });
+            const Json g = place(*r, { { "at", 0 } }, "null", "null", false, "{at: 0} at the only chord");
+            check(names(g.at("inKey")) == "Am C Dm E F G Em Bdim" && here(g) == "Am", "the list at the only chord is not Am C Dm E F G Em Bdim with Am here", names(g.at("inKey")) + ", here " + here(g));
+            place(*r, Json::object(), "Am", "Am", true, "{} at the only chord");
+        }
+        // replaceChord: the bar keeps its beats, the chords are held, the progression shows "*"; the same chord again changes nothing
+        {
+            auto r = made({ "Am", "F", "C", "G" });
+            act(*r, { { "action", "toggleHold" }, { "field", "chords" } });
+            check(state(*r).at("progressions").at(0).at("held").at("chords") == false, "the chords are still held", "");
+            const btg::Session::Change c = act(*r, { { "action", "replaceChord" }, { "index", 1 }, { "root", "E" }, { "quality", "dom7" } });
+            btg::Session::Change restart;
+            restart.restart = restart.inPlace = true;
+            const Json code = Json::parse(r->session.derived()).at("code").at("progressions").at(0);
+            check(barNames(*r) == "Am | E7 | C | G" && bars(*r).at(1).at("beats") == 4 && state(*r).at("progressions").at(0).at("held").at("chords") == true && code.at("text") == "*"
+                      && changeOf(c) == changeOf(restart),
+                  "replaceChord 1 E7: not Am | E7 | C | G of 4 beats, held, \"*\", restart in place", barNames(*r) + ", held " + state(*r).at("progressions").at(0).at("held").dump() + ", text "
+                      + code.at("text").dump() + ", flags " + changeOf(c).dump());
+            const std::string before = r->session.state(), track = r->session.track();
+            const btg::Session::Change again = act(*r, { { "action", "replaceChord" }, { "index", 1 }, { "root", "E" }, { "quality", "dom7" } });
+            check(changeOf(again) == noFlags && r->session.state() == before && r->session.track() == track, "replaceChord with the chord that stands there changes something", changeOf(again).dump());
+            // from outside the key: taken; a chord the rules do not know: refused
+            act(*r, { { "action", "replaceChord" }, { "index", 2 }, { "root", "D" }, { "quality", "maj" } });
+            check(barNames(*r) == "Am | E7 | D | G", "replaceChord 2 D (from outside) is not taken", barNames(*r));
+            const std::string known = r->session.state();
+            const btg::Session::Change refused = act(*r, { { "action", "replaceChord" }, { "index", 2 }, { "root", "A" }, { "quality", "dom7" } });
+            check(!flagged(refused) && r->session.state() == known, "replaceChord 2 A7 (no candidate) is taken", barNames(*r));
+            // not valid: no bar 4 or -1, no progression 1, a half at a bar that is not split, no root, a quality not in the register
+            for (const Json& a : { Json({ { "index", 4 } }), Json({ { "index", -1 } }), Json({ { "index", 0 }, { "progression", 1 } }), Json({ { "index", 0 }, { "half", 0 } }),
+                                   Json({ { "index", 0 }, { "root", nullptr } }), Json({ { "index", 0 }, { "quality", "nonesuch" } }) }) {
+                Json full = { { "action", "replaceChord" }, { "root", "C" }, { "quality", "maj" } };
+                for (auto it = a.begin(); it != a.end(); ++it) full[it.key()] = it.value();
+                check(!flagged(act(*r, full)) && r->session.state() == known, full.dump() + " is not refused", barNames(*r));
+            }
+        }
+        // a chord the rules do not know at the place: code 1.0.0.3 in A minor (pattern i-i-iv-V, spice secondaryDominant) puts A7 into the second half of the Am before Dm.
+        // replaceChord with that A7 there is valid and changes nothing; chordGuide there gives it as `current` with `here`
+        {
+            auto r = made({ "Am" });
+            act(*r, { { "action", "setProgressionCode" }, { "code", { 1, 0, 0, 3 } } });
+            const Json list = bars(*r);
+            size_t at = list.size();
+            for (size_t i = 0; i < list.size() && at == list.size(); ++i)
+                if (list[i].contains("change") && chordName(list[i].at("change").at("chord")) == "A7" && chordName(list[(i + 1) % list.size()].at("chord")).get<std::string>().rfind("Dm", 0) == 0) at = i;
+            check(at < list.size(), "code 1.0.0.3 has no A7 before Dm", barNames(*r));
+            if (at < list.size()) {
+                const std::string before = r->session.state(), track = r->session.track();
+                const btg::Session::Change c = act(*r, { { "action", "replaceChord" }, { "index", at }, { "half", 1 }, { "root", "A" }, { "quality", "dom7" } });
+                check(!flagged(c) && r->session.state() == before && r->session.track() == track, "replaceChord with the A7 that stands there changes something", changeOf(c).dump());
+                const Json g = guide(*r, { { "at", at }, { "half", 1 } });
+                check(!g.is_null() && g.at("current").is_object() && g.at("current").at("name") == "A7" && g.at("current").at("here") == true && here(g).empty(),
+                      "at the A7 the answer has no current A7 with here", g.is_null() ? "empty" : g.at("current").dump());
+                act(*r, { { "action", "replaceChord" }, { "index", at }, { "half", 1 }, { "root", "E" }, { "quality", "dom7" } });
+                const btg::Session::Change back = act(*r, { { "action", "replaceChord" }, { "index", at }, { "half", 1 }, { "root", "A" }, { "quality", "dom7" } });
+                check(!flagged(back), "the A7 replaced comes back by hand", barNames(*r));
+            }
+        }
+        // replaceChord at a split bar: the half named, the other stays; without half refused, a half at a bar that is not split refused
+        {
+            auto r = made({ "Am", "F", "+G", "C" });
+            act(*r, { { "action", "replaceChord" }, { "index", 1 }, { "half", 1 }, { "root", "E" }, { "quality", "maj" } });
+            check(barNames(*r) == "Am | F E | C", "replaceChord 1 half 1 E is not Am | F E | C", barNames(*r));
+            act(*r, { { "action", "replaceChord" }, { "index", 1 }, { "half", 0 }, { "root", "D" }, { "quality", "min" } });
+            check(barNames(*r) == "Am | Dm E | C" && bars(*r).at(1).at("change").at("at") == 2, "replaceChord 1 half 0 Dm is not Am | Dm E | C with the change at 2", barNames(*r));
+            const std::string known = r->session.state();
+            for (const char* a : { R"({"action":"replaceChord","index":1,"root":"C","quality":"maj"})", R"({"action":"replaceChord","index":0,"half":0,"root":"C","quality":"maj"})",
+                                   R"({"action":"replaceChord","index":1,"half":2,"root":"C","quality":"maj"})" })
+                check(!flagged(r->session.apply(a)) && r->session.state() == known, std::string(a) + " is not refused", barNames(*r));
+        }
+        // removeChord with a half: that half goes, the other fills the bar; without one as before (the second goes); at the only bar, split, each half alone
+        {
+            for (const auto& [half, want] : std::vector<std::pair<Json, std::string>> { { 0, "Am | G | C" }, { 1, "Am | F | C" }, { Json(), "Am | F | C" } }) {
+                auto r = made({ "Am", "F", "+G", "C" });
+                Json a = { { "action", "removeChord" }, { "index", 1 } };
+                if (!half.is_null()) a["half"] = half;
+                act(*r, a);
+                check(barNames(*r) == want && !bars(*r).at(1).contains("change") && state(*r).at("progressions").at(0).at("held").at("chords") == true, "removeChord 1 half " + half.dump() + " is not " + want, barNames(*r));
+            }
+            for (const auto& [half, want] : std::vector<std::pair<int, std::string>> { { 0, "F" }, { 1, "Am" } }) {
+                auto r = made({ "Am", "+F" });
+                act(*r, { { "action", "removeChord" }, { "index", 0 }, { "half", half } });
+                check(barNames(*r) == want, "removeChord 0 half " + std::to_string(half) + " at the only bar Am F is not " + want, barNames(*r));
+                const std::string known = r->session.state();
+                check(!flagged(act(*r, { { "action", "removeChord" }, { "index", 0 } })) && r->session.state() == known, "the only chord left is removed", barNames(*r));
+            }
+            auto r = made({ "Am", "F", "+G", "C" });
+            const std::string known = r->session.state();
+            for (const char* a : { R"({"action":"removeChord","index":0,"half":0})", R"({"action":"removeChord","index":1,"half":2})", R"({"action":"removeChord","index":1,"half":true})" })
+                check(!flagged(r->session.apply(a)) && r->session.state() == known, std::string(a) + " is not refused", barNames(*r));
+        }
+        // addChord takes every candidate of the rules with its kinds, also from outside the key (D in A minor, which chordOptions does not offer); not A7
+        {
+            auto r = made({ "Am" });
+            act(*r, { { "action", "addChord" }, { "root", "D" }, { "quality", "maj" } });
+            check(barNames(*r) == "Am | D", "addChord D is not taken", barNames(*r));
+            const std::string known = r->session.state();
+            check(!flagged(act(*r, { { "action", "addChord" }, { "root", "A" }, { "quality", "dom7" } })) && r->session.state() == known, "addChord A7 is taken", barNames(*r));
+        }
+        // the second progression (B, behind A in track.bars): chordGuide to append and at a place (also a half), replaceChord and removeChord with a half on B; asking
+        // changes nothing, and A stays as it is
+        {
+            Run r;
+            r.session.apply(R"({"action":"start","variant":5})");
+            act(r, { { "action", "setProgressionCount" }, { "count", 2 } });
+            const auto spanOf = [&](size_t i) {
+                const Json t = state(r).at("track");
+                const Json& p = t.at("progressions").at(i);
+                return Json(std::vector<Json>(t.at("bars").begin() + p.at("start").get<long>(), t.at("bars").begin() + p.at("start").get<long>() + p.at("length").get<long>()));
+            };
+            const auto namesB = [&] {
+                std::string out;
+                for (const Json& b : spanOf(1))
+                    out += (out.empty() ? "" : " | ") + chordName(b.at("chord")).get<std::string>() + (b.contains("change") ? " " + chordName(b.at("change").at("chord")).get<std::string>() : "");
+                return out;
+            };
+            // B made by actions: down to one whole bar, Am, then F, G into F's second half, C
+            for (int step = 0; step < 64 && !(spanOf(1).size() == 1 && !spanOf(1).at(0).contains("change")); ++step) act(r, { { "action", "removeChord" }, { "progression", 1 }, { "index", 0 } });
+            act(r, { { "action", "replaceChord" }, { "progression", 1 }, { "index", 0 }, { "root", "A" }, { "quality", "min" } });
+            act(r, { { "action", "addChord" }, { "progression", 1 }, { "root", "F" }, { "quality", "maj" } });
+            act(r, { { "action", "addChord" }, { "progression", 1 }, { "root", "G" }, { "quality", "maj" }, { "half", true } });
+            act(r, { { "action", "addChord" }, { "progression", 1 }, { "root", "C" }, { "quality", "maj" } });
+            const Json A = spanOf(0);
+            check(namesB() == "Am | F G | C" && state(r).at("track").at("progressions").at(1).at("start").get<long>() > 0, "B is not Am | F G | C behind A", namesB());
+            const std::string known = r.session.state();
+            const Json append = guide(r, { { "progression", 1 } }), half = guide(r, { { "progression", 1 }, { "at", 1 }, { "half", 1 } }), first = guide(r, { { "progression", 1 }, { "at", 0 } });
+            check(!append.is_null() && append.at("progression") == 1 && nameOrNull(append, "before") == "C" && nameOrNull(append, "after") == "Am" && append.at("loop") == true && here(append).empty(),
+                  "B {} (append): not before C, after Am, looping", append.is_null() ? "empty" : append.dump().substr(0, 200));
+            check(!half.is_null() && half.at("progression") == 1 && half.at("at") == 1 && half.at("half") == 1 && here(half) == "G" && nameOrNull(half, "before") == "F" && nameOrNull(half, "after") == "C",
+                  "B {at: 1, half: 1}: not G here between F and C", half.is_null() ? "empty" : half.dump().substr(0, 200));
+            check(!first.is_null() && first.at("progression") == 1 && here(first) == "Am", "B {at: 0}: the row Am is not here", first.is_null() ? "empty" : first.dump().substr(0, 200));
+            check(r.session.state() == known, "chordGuide on B changes the state", "");
+            act(r, { { "action", "toggleHold" }, { "field", "chords" }, { "progression", 1 } });
+            act(r, { { "action", "replaceChord" }, { "progression", 1 }, { "index", 2 }, { "root", "E" }, { "quality", "maj" } });
+            check(namesB() == "Am | F G | E" && spanOf(0) == A && state(r).at("progressions").at(1).at("held").at("chords") == true, "replaceChord on B 2 E: not Am | F G | E, held, A as it was",
+                  namesB() + ", held " + state(r).at("progressions").at(1).at("held").dump());
+            act(r, { { "action", "removeChord" }, { "progression", 1 }, { "index", 1 }, { "half", 0 } });
+            check(namesB() == "Am | G | E" && spanOf(0) == A, "removeChord on B 1 half 0: not Am | G | E, A as it was", namesB());
+        }
+        // preview track (design 2026-12-09-akkordauswahl, section 4, "Prüfung": Vorschau): Session::previewTrack per kind: its bars, its layers, `strum`, and the one part of its
+        // form (a copy of the first part of the song's form that plays the progression and is a verse, chorus or bridge; else the type of the progression's letter; never a
+        // transition or a crash). Asking changes nothing (state, track, profiles, the stored texts). Every preview track of the block is valid and builds, in each of the
+        // nine styles, with a form and without. Sessions as above (made); the form's checks with three progressions, so that B and C lie behind A in track.bars.
+        try {
+            const auto pcheck = [&](bool ok, const std::string& what, const std::string& got) {
+                ++previewChecks;
+                if (!ok) { ++previewWrong; std::printf("FAIL: preview track: %s, got %s\n", what.c_str(), got.c_str()); }
+            };
+            const auto preview = [&](Run& r, const Json& request) { // null where the answer is empty
+                const std::string before = r.session.state(), track = r.session.track(), profiles = r.session.profiles();
+                const auto files = r.storage.files;
+                const size_t writes = r.storage.log.size();
+                const std::string text = r.session.previewTrack(request.dump());
+                pcheck(r.session.state() == before && r.session.track() == track && r.session.profiles() == profiles && r.storage.files == files && r.storage.log.size() == writes,
+                       request.dump() + " changes the session", "");
+                return text.empty() ? Json() : Json::parse(text);
+            };
+            const auto namesOf = [&](const Json& t) {
+                if (t.is_null()) return std::string("empty");
+                std::string out;
+                for (const Json& b : t.at("bars"))
+                    out += (out.empty() ? "" : " | ") + chordName(b.at("chord")).get<std::string>() + (b.contains("change") ? " " + chordName(b.at("change").at("chord")).get<std::string>() : "");
+                return out;
+            };
+            const auto onlyChords = [](const Json& t) {
+                for (auto it = t.at("layers").begin(); it != t.at("layers").end(); ++it) if (it.value() != (it.key() == "chords")) return false;
+                return t.at("layers").size() == 6;
+            };
+            const auto partOf = [](const Json& t) { return t.at("form").at("sections").size() == 1 ? t.at("form").at("sections").at(0) : Json(); };
+            // the shape every preview has: the song's key, tempo and seed, no progressions, the length its bars, one part as long, without a transition or a crash
+            const auto shaped = [&](const Run& r, const Json& t, const std::string& what) {
+                const Json song = state(r).at("track"), part = partOf(t);
+                pcheck(t.at("key") == song.at("key") && t.at("bpm") == song.at("bpm") && t.at("seed") == song.at("seed") && t.at("tags") == song.at("tags") && t.at("voices") == song.at("voices")
+                           && !t.contains("progressions") && t.at("length") == t.at("bars").size() && part.is_object() && part.at("bars") == t.at("bars").size()
+                           && part.at("transition") == "none" && part.at("crash") == false,
+                       what + ": not the song's key, tempo, seed, tags and voices, no progressions, one part of its length without transition and crash", t.dump().substr(0, 400));
+            };
+            const auto empty = [&](Run& r, const Json& request) { const Json t = preview(r, request); pcheck(t.is_null(), request.dump() + " is not refused", namesOf(t)); };
+            const Json E7 = { { "root", "E" }, { "quality", "dom7" } }, A7 = { { "root", "A" }, { "quality", "dom7" } };
+            for (const bool withForm : { true, false }) {
+                const std::string form = withForm ? " (with a form)" : " (without a form)";
+                auto r = made({ "Am", "F", "C", "G" });
+                if (!withForm) act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+                pcheck(withForm == state(*r).at("track").contains("form") && barNames(*r) == "Am | F | C | G", "the session is not Am | F | C | G" + form, barNames(*r));
+                // one chord: the one asked for, else the one at the place; one bar, strum, the chords alone, a verse
+                Json t = preview(*r, { { "kind", "chord" }, { "chord", E7 } });
+                pcheck(namesOf(t) == "E7" && t.at("strum") == true && onlyChords(t) && t.at("length") == 1 && partOf(t).at("type") == "verse", "{kind: chord, chord: E7}" + form, t.dump().substr(0, 300));
+                shaped(*r, t, "{kind: chord, chord: E7}" + form);
+                t = preview(*r, { { "kind", "chord" }, { "at", 1 } });
+                pcheck(namesOf(t) == "F" && t.at("strum") == true && onlyChords(t), "{kind: chord, at: 1}" + form, namesOf(t));
+                // the progression with the band: the layers of the state (the pad switched off), no strum; with the chords: the chords alone
+                act(*r, { { "action", "toggleMute" }, { "layer", "pad" } });
+                t = preview(*r, { { "kind", "progression" }, { "band", true } });
+                pcheck(namesOf(t) == "Am | F | C | G" && t.at("layers") == state(*r).at("track").at("layers") && t.at("layers").at("pad") == false && t.at("layers").at("chords") == true
+                           && !t.contains("strum") && t.at("length") == 4,
+                       "{kind: progression, band: true}" + form, namesOf(t) + ", layers " + t.at("layers").dump());
+                shaped(*r, t, "{kind: progression, band: true}" + form);
+                t = preview(*r, { { "kind", "progression" }, { "band", false } });
+                pcheck(namesOf(t) == "Am | F | C | G" && onlyChords(t) && !t.contains("strum"), "{kind: progression, band: false}" + form, namesOf(t) + ", layers " + t.at("layers").dump());
+                // the band without the chords in the song: the chord instrument plays all the same (design section 4)
+                act(*r, { { "action", "toggleMute" }, { "layer", "chords" } });
+                t = preview(*r, { { "kind", "progression" }, { "band", true } });
+                pcheck(t.at("layers").at("chords") == true && t.at("layers").at("pad") == false && t.at("layers").at("drums") == state(*r).at("track").at("layers").at("drums"),
+                       "{kind: progression, band: true} with the chords muted" + form, t.at("layers").dump());
+                // a chord appended (beyond the limit too: only for listening), at its place, into the last bar's second half
+                t = preview(*r, { { "kind", "progression" }, { "chord", E7 } });
+                pcheck(namesOf(t) == "Am | F | C | G | E7" && t.at("length") == 5, "{kind: progression, chord: E7}" + form, namesOf(t));
+                shaped(*r, t, "{kind: progression, chord: E7}" + form);
+                t = preview(*r, { { "kind", "progression" }, { "chord", E7 }, { "at", 1 } });
+                pcheck(namesOf(t) == "Am | E7 | C | G" && t.at("length") == 4, "{kind: progression, chord: E7, at: 1}" + form, namesOf(t));
+                t = preview(*r, { { "kind", "progression" }, { "chord", E7 }, { "addHalf", true } });
+                pcheck(namesOf(t) == "Am | F | C | G E7" && t.at("bars").at(3).at("change").at("at") == 2 && t.at("length") == 4, "{kind: progression, chord: E7, addHalf: true}" + form, namesOf(t));
+                // not valid: no kind, a kind unknown, A7 (no candidate in A minor), a chord without place nor chord, the places chordGuide refuses
+                for (const Json& request : { Json::object(), Json({ { "kind", "nonesuch" }, { "at", 0 } }), Json({ { "kind", "chord" }, { "chord", A7 } }),
+                                             Json({ { "kind", "progression" }, { "chord", A7 }, { "at", 1 } }), Json({ { "kind", "chord" } }), Json({ { "kind", "chord" }, { "at", 99 } }),
+                                             Json({ { "kind", "chord" }, { "at", 0 }, { "half", 0 } }), Json({ { "kind", "progression" }, { "progression", 1 } }),
+                                             Json({ { "kind", "progression" }, { "half", 0 } }), Json({ { "kind", "progression" }, { "at", 0 }, { "addHalf", true } }),
+                                             Json({ { "kind", "progression" }, { "band", "yes" } }), Json({ { "kind", "chord" }, { "chord", "E7" } }), Json::array() })
+                    empty(*r, request);
+                pcheck(r->session.previewTrack("no json").empty(), "no json is not refused", "");
+            }
+            {
+                // a split bar: one half alone, a whole bar long, not split; the bar without its half is no place
+                auto r = made({ "Am", "F", "+G", "C" });
+                Json t = preview(*r, { { "kind", "chord" }, { "at", 1 }, { "half", 1 } });
+                pcheck(namesOf(t) == "G" && !t.at("bars").at(0).contains("change") && t.at("bars").at(0).at("beats") == 4, "{kind: chord, at: 1, half: 1} at F G", namesOf(t));
+                t = preview(*r, { { "kind", "progression" }, { "at", 1 }, { "half", 0 }, { "chord", E7 } });
+                pcheck(namesOf(t) == "Am | E7 G | C", "{kind: progression, at: 1, half: 0, chord: E7} at F G", namesOf(t));
+                empty(*r, { { "kind", "chord" }, { "at", 1 } });
+                act(*r, { { "action", "addChord" }, { "root", "E" }, { "quality", "maj" }, { "half", true } });
+                empty(*r, { { "kind", "progression" }, { "addHalf", true }, { "chord", E7 } }); // the last bar is split already
+            }
+            {
+                // a chord the rules do not know may be heard where it stands: the A7 of code 1.0.0.3 (see above)
+                auto r = made({ "Am" });
+                act(*r, { { "action", "setProgressionCode" }, { "code", { 1, 0, 0, 3 } } });
+                const Json list = bars(*r);
+                size_t at = list.size();
+                for (size_t i = 0; i < list.size() && at == list.size(); ++i) if (list[i].contains("change") && chordName(list[i].at("change").at("chord")) == "A7") at = i;
+                pcheck(at < list.size(), "code 1.0.0.3 has no A7", barNames(*r));
+                if (at < list.size()) {
+                    pcheck(namesOf(preview(*r, { { "kind", "chord" }, { "at", at }, { "half", 1 }, { "chord", A7 } })) == "A7", "{kind: chord, chord: A7} where it stands is refused", "");
+                    empty(*r, { { "kind", "chord" }, { "at", at }, { "half", 0 }, { "chord", A7 } });
+                }
+            }
+            {
+                // the form's one part: three progressions; the first chorus (B) with level, density and attack of its own
+                auto r = std::make_unique<Run>();
+                r->session.apply(R"({"action":"start","variant":5})");
+                act(*r, { { "action", "setProgressionCount" }, { "count", 3 } });
+                const auto sections = [&] { return state(*r).at("track").at("form").at("sections"); };
+                const auto partAt = [&](size_t i, const Json& fields) {
+                    act(*r, { { "action", "selectPart" }, { "index", i } });
+                    for (auto it = fields.begin(); it != fields.end(); ++it) act(*r, { { "action", "editPart" }, { "field", it.key() }, { "value", it.value() } });
+                };
+                const auto progressionBars = [&](size_t i) { // the span of progression i in track.bars
+                    const Json t = state(*r).at("track");
+                    const Json& span = t.at("progressions").at(i);
+                    return Json(std::vector<Json>(t.at("bars").begin() + span.at("start").get<long>(), t.at("bars").begin() + span.at("start").get<long>() + span.at("length").get<long>()));
+                };
+                size_t chorus = sections().size();
+                for (size_t i = 0; i < sections().size() && chorus == sections().size(); ++i) if (sections().at(i).at("type") == "chorus") chorus = i;
+                pcheck(chorus < sections().size() && state(*r).at("progressions").size() == 3, "the song of variant 5 has no chorus or not three progressions", sections().dump());
+                if (chorus < sections().size()) {
+                    partAt(chorus, { { "level", -6 }, { "density", 30 }, { "attack", "pick" } });
+                    const Json song = state(*r).at("track");
+                    pcheck(sections().at(chorus).at("progression") == 1, "the first chorus does not play B", sections().at(chorus).dump());
+                    Json t = preview(*r, { { "kind", "progression" }, { "progression", 1 }, { "band", true } });
+                    const Json part = partOf(t);
+                    // every preview has the song's feel without pauses: a pause would leave a bar without the chord instrument
+                    Json feel = song.at("form").at("feel");
+                    feel["pauses"] = 0;
+                    pcheck(part.at("type") == "chorus" && part.at("level") == -6 && part.at("density") == 0.3 && part.at("attack") == "pick" && t.at("bars") == progressionBars(1)
+                               && t.at("form").at("feel") == feel,
+                           "{progression: 1, band: true}: not the first chorus's type, level, density and attack, B's bars, the song's feel without pauses", t.dump().substr(0, 400));
+                    shaped(*r, t, "{progression: 1, band: true}");
+                    t = preview(*r, { { "kind", "progression" }, { "progression", 1 } });
+                    pcheck(t.at("form").at("feel") == feel && partOf(t).at("type") == "chorus", "{progression: 1}: not the song's feel without pauses", t.at("form").dump());
+                    // a place of B and of C, behind A in track.bars
+                    t = preview(*r, { { "kind", "chord" }, { "progression", 1 }, { "at", 0 } });
+                    pcheck(t.at("bars").at(0).at("chord") == progressionBars(1).at(0).at("chord"), "{kind: chord, progression: 1, at: 0} is not B's first chord", namesOf(t));
+                    t = preview(*r, { { "kind", "progression" }, { "progression", 2 }, { "at", 0 }, { "chord", E7 } });
+                    Json c = progressionBars(2);
+                    c[0]["chord"] = E7;
+                    pcheck(t.at("bars") == c, "{progression: 2, at: 0, chord: E7} is not C with E7 first", namesOf(t));
+                }
+                // the first part an intro: A's part is the first verse; no bridge in the song: C's part is a bridge without values of its own. The intro and the first verse
+                // that plays A have levels of their own: the part must carry the verse's (not the intro's, and not the bare verse of the letter's type)
+                partAt(0, { { "type", "intro" }, { "level", -9 } });
+                for (size_t i = 0; i < sections().size(); ++i) if (sections().at(i).at("type") == "bridge") partAt(i, { { "type", "verse" } });
+                size_t verse = sections().size();
+                for (size_t i = 1; i < sections().size() && verse == sections().size(); ++i)
+                    if (sections().at(i).at("type") == "verse" && (!sections().at(i).contains("progression") || sections().at(i).at("progression") == 0)) verse = i;
+                pcheck(verse < sections().size(), "the song of variant 5 has no verse of A behind its first part", sections().dump());
+                if (verse < sections().size()) partAt(verse, { { "level", -4 } });
+                Json t = preview(*r, { { "kind", "progression" }, { "progression", 0 } });
+                pcheck(sections().at(0).at("type") == "intro" && partOf(t).at("type") == "verse" && partOf(t).value("level", Json()) == -4, "{progression: 0} after an intro is not the first verse of A",
+                       t.at("form").dump());
+                t = preview(*r, { { "kind", "progression" }, { "progression", 2 } });
+                pcheck(partOf(t) == Json({ { "type", "bridge" }, { "bars", t.at("bars").size() }, { "transition", "none" }, { "crash", false } }), "{progression: 2} without a bridge in the song",
+                       t.at("form").dump());
+                // without a form: the type of the letter
+                act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+                t = preview(*r, { { "kind", "progression" }, { "progression", 0 } });
+                const Json b = preview(*r, { { "kind", "progression" }, { "progression", 1 } });
+                pcheck(!state(*r).at("track").contains("form") && partOf(t).at("type") == "verse" && partOf(b).at("type") == "chorus", "without a form A is not a verse or B not a chorus",
+                       t.at("form").dump() + " " + b.at("form").dump());
+            }
+            // every preview track of the block's kinds: valid and built, in each of the nine styles, with a form and without
+            const Json styles = Json::parse(btg::Session::tables()).at("STYLE_PRESETS");
+            pcheck(styles.size() == 9, "not nine styles", styles.dump());
+            for (const Json& style : styles)
+                for (const bool withForm : { true, false }) {
+                    auto r = made({ "Am", "F", "C", "G" });
+                    act(*r, { { "action", "setStyle" }, { "style", style.at("id") }, { "from", "play" } });
+                    if (!withForm) act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+                    for (const Json& request : { Json({ { "kind", "chord" }, { "chord", E7 } }), Json({ { "kind", "chord" }, { "at", 1 } }), Json({ { "kind", "progression" }, { "band", true } }),
+                                                 Json({ { "kind", "progression" } }), Json({ { "kind", "progression" }, { "chord", E7 } }), Json({ { "kind", "progression" }, { "chord", E7 }, { "at", 1 } }),
+                                                 Json({ { "kind", "progression" }, { "chord", E7 }, { "addHalf", true } }) }) {
+                        const Json t = preview(*r, request);
+                        const std::string what = request.dump() + " in " + style.at("id").get<std::string>() + (withForm ? " with a form" : " without a form");
+                        if (t.is_null()) { pcheck(false, what + " is empty", ""); continue; }
+                        const std::string errors = btg::validateTrack(t.dump());
+                        bool built = true;
+                        try { btg::buildSong(t.dump()); } catch (...) { built = false; }
+                        pcheck(errors == "[]" && built, what + ": not valid or not built", errors);
+                    }
+                }
+            // no bar of a preview of the progression is without the chord instrument's notes (no pauses in any preview, also with the band): a progression of 4 bars and one
+            // of 12, band on and off, in each of the nine styles, with a form and without
+            for (const std::vector<std::string>& chords : { std::vector<std::string> { "Am", "F", "C", "G" }, std::vector<std::string> { "Am", "F", "C", "G", "Dm", "E", "Am", "F", "C", "G", "Dm", "E" } })
+                for (const Json& style : styles)
+                    for (const bool withForm : { true, false }) {
+                        auto r = made(chords);
+                        act(*r, { { "action", "setStyle" }, { "style", style.at("id") }, { "from", "play" } });
+                        if (!withForm) act(*r, { { "action", "setFormTemplate" }, { "template", "off" } });
+                        for (const bool band : { true, false }) {
+                            const Json t = preview(*r, { { "kind", "progression" }, { "band", band } });
+                            const std::string what = std::to_string(chords.size()) + " bars, band " + (band ? "on" : "off") + " in " + style.at("id").get<std::string>() + (withForm ? " with a form" : " without a form");
+                            if (t.is_null()) { pcheck(false, what + " is empty", ""); continue; }
+                            std::set<int> heard;
+                            for (const btg::Event& e : btg::buildSong(t.dump()).events) if (e.type == btg::Event::Type::note && e.layer == "chords") heard.insert(e.bar);
+                            std::string silent;
+                            for (int bar = 0; bar < t.at("length").get<int>(); ++bar) if (!heard.contains(bar)) silent += (silent.empty() ? "" : " ") + std::to_string(bar);
+                            pcheck(silent.empty(), what + ": a bar without the chord instrument", "bars " + silent + ", feel " + t.at("form").at("feel").dump());
+                        }
+                    }
+        } catch (const std::exception& error) { std::printf("FAIL: the check of the preview track threw: %s\n", error.what()); ++previewWrong; }
+    } catch (const std::exception& error) { std::printf("FAIL: the check of the guide session threw: %s\n", error.what()); ++guideSessionWrong; }
+    std::printf("guide session: %d of %d checks wrong (Session::chordGuide for a place; replaceChord, removeChord with a half, addChord over guideOffers)\n", guideSessionWrong, guideSessionChecks);
+    std::printf("preview track: %d of %d checks wrong (Session::previewTrack per kind: bars, layers, strum, the form's one part; valid and built in the nine styles)\n", previewWrong, previewChecks);
     // Task 32a: derived() after every step of every sequence (withoutDerived), and its time on the state of the sequences where its text is the longest
     double perCall = 0;
     if (largest) {
@@ -4853,7 +5491,7 @@ int main(int argc, char** argv) {
     const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
-                        || outsideChordsWrong || structural;
+                        || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong
         if (failed) { std::printf("accept: something else than a frozen result is wrong: nothing written\n"); return 1; }
         size_t entries = 0, files = 0;

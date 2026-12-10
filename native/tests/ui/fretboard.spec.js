@@ -3,7 +3,7 @@
 // Griffbrett zeichnet mit der Lage, die die Sitzung nach der Antwort gibt); Beschriftung und Bundabstand merkt der Speicher der WebView
 // (backingtrack.layout), ein Neuladen bleibt ein Neuladen; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName, toOneChord } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord } from './chord-helpers.js';
 import { chooseStyle } from './style-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
@@ -19,7 +19,7 @@ const note = (page, string, fret) => page.locator(`#fretboard .fret-note[data-st
 const playGo = (page) => page.locator('#play-go');
 const position = (page) => page.locator('#play-position');
 const shownChords = async (page) => (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim());
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const count = async (page) => { await answered(page); return progression(page).count(); };
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -35,7 +35,7 @@ async function openPlayPage(page) {
 async function setProgression(page, names) {
   await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(names);
   await answered(page);
 }

@@ -29,7 +29,7 @@ const chooseGroove = (page, id) => page.locator('#groove-select').selectOption(i
 const grooveIds = (page) => page.locator('#groove-select option').evaluateAll((els) => els.map((el) => el.value));
 const complexity = (page) => page.locator('#complexity');
 const tempo = (page) => page.locator('#tuning-tempo');
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const pressedMeter = (page) => page.locator('#meter-chips [aria-pressed="true"]').getAttribute('data-meter');
 const pressedGroove = (page) => page.locator('#groove-select').inputValue();
 

@@ -3,7 +3,7 @@
 // (STYLE_PRESETS[].tags), als Werte; gelesen wird, wenn die Seite die Antworten auf ihre Aktionen zeigt; AudioContexts und
 // Instrumentensätze zählt count-helpers.js an den Meldungen der Hülle; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { addChordByName, openAddPop, triadOf, toOneChord, plainProgression, oneProgression } from './chord-helpers.js';
+import { addChordByName, listRoots, openAddPop, triadOf, toOneChord, deleteChord, plainProgression, oneProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle, openTags } from './style-helpers.js';
 import { contexts, countContexts, recordPositions, positionsSince, sets, shownBar, expectContinuous } from './count-helpers.js';
 
@@ -21,7 +21,7 @@ const playPage = (page) => page.locator('#play');
 const start = (page) => page.locator('#start');
 const playGo = (page) => page.locator('#play-go');
 const position = (page) => page.locator('#play-position');
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const count = async (page) => { await answered(page); return progression(page).count(); };
 const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim()); };
@@ -343,78 +343,88 @@ test('„+“: fügt Akkorde der Tonart an (das Rad gibt es auf der Spielseite n
   await expect.poll(() => shownChords(page)).toEqual([...before, 'F', 'Em', 'Bdim', 'E']);
 });
 
-test('Tastatur: Akkord-Knöpfe fügen an und entfernen, nie leer, höchstens MAX_CHORDS', async ({ page }) => {
+test('Tastatur: die Liste fügt an, Entf entfernt, nie leer, höchstens MAX_CHORDS', async ({ page }) => {
   test.setTimeout(90_000); // MAX_CHORDS Akkorde einzeln angefügt, je mit Antwort und Fokus
   await openPlayPage(page);
   await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
-  const add = page.locator('#add-qualities button'); // Akkordart-Chips; mit dem vorgewählten Grundton A ist Am der erste aktive
-  const roots = page.locator('#add-roots button');
-  await expect(roots).toHaveCount(7); // A-Moll: sieben Grundtöne, die Dur-Dominante E teilt sich den Chip mit Em
-  expect(await roots.allTextContents()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
-  // + öffnet die Auswahl als Popover; Tastaturbedienung der Folge schließt es nicht
+  expect(await listRoots(page)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']); // A-Moll: sieben Grundtöne, die Dur-Dominante E teilt sich den Grundton mit Em
+  // + öffnet die Liste als Popover (eine Aktion, die die Folge ändert, schließt sie: darum steht sie beim Entfernen zu)
   await expect(page.locator('#add-btn')).toHaveAccessibleName('Akkord hinzufügen');
   await expect(page.locator('#add-pop')).toBeHidden();
   const { MAX_CHORDS } = await fromSession(page, 'tables');
   await openAddPop(page);
   await expect(page.locator('#add-btn')).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.getByRole('heading', { name: 'Akkord hinzufügen' })).toBeVisible();
+  await expect(page.locator('#add-pop')).toHaveAccessibleName(/^Nächster Akkord nach /);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#add-pop')).toBeHidden();
 
-  // per Tastatur entfernen bis einer übrig ist; ein geteilter Chip („Am G“) verliert dabei erst seinen zweiten Akkord und bleibt
+  // per Taste Entf entfernen bis einer übrig ist; ein geteiltes Feld („Am G“) verliert dabei erst seine erste Hälfte und bleibt ein Takt
   for (;;) {
     const n = await count(page);
     const first = await progression(page).first().textContent();
     if (n <= 1 && !first.includes(' ')) break;
-    await progression(page).first().focus();
-    await page.keyboard.press('Enter');
-    if (first.includes(' ')) await expect(progression(page).first()).toHaveText(first.split(' ')[0]);
+    await deleteChord(page, progression(page).first());
+    if (first.includes(' ')) await expect(progression(page).first()).toHaveText(first.split(' ')[1]);
     else await expect(progression(page)).toHaveCount(n - 1);
   }
-  await expect(progression(page).first()).toBeDisabled();
+  // der einzige Akkord bleibt: Entf tut dort nichts, der Fokus bleibt auf ihm
   expect(await shownChords(page)).toHaveLength(1);
-  // der letzte Akkord ist gesperrt: Fokus darf nicht auf ihm oder auf body landen
+  await answered(page);
+  await page.keyboard.press('Delete');
+  await answered(page);
+  expect(await shownChords(page)).toHaveLength(1);
+  await expect(progression(page).first()).toBeFocused();
   expect(await focusState(page)).toEqual(usableFocus);
 
-  // per Tastatur anfügen bis MAX_CHORDS
-  await add.filter({ hasText: /^Am$/ }).focus();
-  for (let n = 2; n <= MAX_CHORDS; n++) {
+  // per Tastatur anfügen bis MAX_CHORDS: Enter auf „+“ öffnet die Liste, die Zeile Am wählen, „Übernehmen“; der Fokus kehrt zu „+“ zurück
+  const appendAm = async () => {
     await page.keyboard.press('Enter');
+    const am = page.locator('#add-pop .guide-row[data-root="A"][data-base="min"]');
+    await expect(am).toBeVisible();
+    await am.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#guide-take').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#add-pop')).toBeHidden();
+  };
+  await page.locator('#add-btn').focus();
+  for (let n = 2; n <= MAX_CHORDS; n++) {
+    await appendAm();
     await expect(progression(page)).toHaveCount(n);
     await answered(page); // der Fokus stünde auch vor der Antwort dort
-    await expect(add.filter({ hasText: /^Am$/ })).toBeFocused();
+    await expect(page.locator('#add-btn')).toBeFocused();
   }
   await expect(progression(page).first()).toBeEnabled();
   const message = page.locator('#tuning-message');
   await expect(message).toHaveAttribute('aria-live', 'polite');
   await expect(message).toHaveText('');
-  await page.keyboard.press('Enter');
+  await appendAm();
   await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
   await answered(page); // die volle Folge und der Fokus stünden auch vor der Antwort da
   await expect(progression(page)).toHaveCount(MAX_CHORDS);
-  await expect(add.filter({ hasText: /^Am$/ })).toBeFocused();
-  await page.locator('#add-pop').evaluate((el) => el.hidePopover());
-  await answered(page);
+  await expect(page.locator('#add-btn')).toBeFocused();
   await expect(progression(page)).toHaveCount(MAX_CHORDS);
   // Entfernen in der Mitte räumt die Meldung, Fokus bleibt an derselben Stelle (nächster Akkord)
   await progression(page).nth(3).focus();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Delete');
   await expect(progression(page)).toHaveCount(MAX_CHORDS - 1);
   await expect(message).toHaveText('');
   await answered(page); // der Fokus stünde auch vor der Antwort dort
   await expect(progression(page).nth(3)).toBeFocused();
   // Entfernen am Ende: Fokus auf den neuen letzten Akkord
   await progression(page).last().focus();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('Delete');
   await expect(progression(page)).toHaveCount(MAX_CHORDS - 2);
   await expect(progression(page).last()).toBeFocused();
   expect(await focusState(page)).toEqual(usableFocus);
-  await expect(progression(page).first()).toHaveAccessibleName(/entfernen/);
+  await expect(progression(page).first()).toHaveAccessibleName(/anhören$/); // ein Klick spielt an, er entfernt nicht mehr
 });
 
 test('Akkordfolge: Rollen als Klassen und römische Stufe darunter, gestoppt bei Takt 1 für Am Am Dm E', async ({ page }) => {
   await openPlayPage(page);
   await toOneChord(page);
   for (const name of ['Am', 'Am', 'Dm', 'E']) await addChordByName(page, name);
-  await progression(page).first().click(); // der übrig gebliebene Akkord der Ausgangsfolge
+  await deleteChord(page, progression(page).first()); // der übrig gebliebene Akkord der Ausgangsfolge
   await answered(page);
   expect(await progression(page).allTextContents()).toEqual(['Am', 'Am', 'Dm', 'E']);
   expect(await progression(page).evaluateAll((els) => els.map((el) => el.className.match(/role-\w+/)[0])))
@@ -422,25 +432,20 @@ test('Akkordfolge: Rollen als Klassen und römische Stufe darunter, gestoppt bei
   // Hold trägt den pinken Rand (nicht von der allgemeinen Chip-Regel überstimmt)
   expect(await progression(page).nth(1).evaluate((el) => getComputedStyle(el).boxShadow)).toContain('rgb(227, 70, 94)');
   expect(await progression(page).evaluateAll((els) => els.map((el) => el.dataset.degree))).toEqual(['i', 'i', 'iv', 'V']);
-  // Stufe steht nicht im Namen der Taste
-  await expect(progression(page).nth(2)).toHaveAccessibleName(/Dm.*entfernen/);
+  // der Name der Taste nennt Akkord und Stufe und dass der Klick anspielt
+  await expect(progression(page).nth(2)).toHaveAccessibleName('Dm, Stufe iv: anhören');
 });
 
 test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung meldet sich neu', async ({ page }) => {
   await openPlayPage(page);
-  const add = page.locator('#add-qualities button:not([disabled])'); // erster aktiver Chip: Am
   const { MAX_CHORDS } = await fromSession(page, 'tables');
-  await openAddPop(page);
-  while ((await count(page)) < MAX_CHORDS) {
-    await page.locator('#add-btn').scrollIntoViewIfNeeded(); // „+“ wandert mit der Folge in weitere Zeilen, das Fenster mit ihm
-    await add.first().click();
-  }
+  while ((await count(page)) < MAX_CHORDS) await addChordByName(page, 'Am'); // „+“ wandert mit der Folge in weitere Zeilen: der Klick darauf holt es ins Bild
   await playFast(page);
   const message = page.locator('#tuning-message');
-  await openAddPop(page);
-  await add.first().click();
+  await addChordByName(page, 'Am'); // die Folge ist voll: abgelehnt, und der Song läuft weiter
   await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
   await answered(page); // die Antwort ist gezeichnet: gezählt wird nur, was die Taktwechsel schreiben
+  await openAddPop(page); // die Liste bleibt über die Taktwechsel offen: auch sie schreibt dabei nichts neu
   await page.evaluate(() => {
     window.__region = 0;
     window.__controls = 0;
@@ -450,7 +455,7 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
     const quiet = new MutationObserver((list) => { window.__controls += list.length; });
     // die LED vor der Spur (Klasse "on") folgt den Ereignissen und wechselt, wo eine Schicht ein- oder aussteigt: Klasse ausgenommen
     quiet.observe(document.querySelector('#lane-buttons'), { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-muted', 'aria-label', 'disabled'] });
-    for (const id of ['#tags', '#length', '#add-chords', '#play-title', '#play-back',
+    for (const id of ['#tags', '#length', '#add-pop', '#play-title', '#play-back',
       '#play-variant', '#key-select', '#scale-select', '#mode-switch', '#mod-harmony-title', '#mod-progression .prog-build']) {
       quiet.observe(document.querySelector(id), { childList: true, characterData: true, subtree: true, attributes: true });
     }
@@ -458,10 +463,10 @@ test('Live-Region: Hinweis bleibt bei Taktwechseln still, zweite Ablehnung melde
   await expect(position(page)).toHaveText(/^Takt \d+ von 96$/, { timeout: BAR_TIMEOUT });
   const bar = Number((await position(page).textContent()).match(/\d+/)[0]);
   await expect(position(page)).toHaveText(`Takt ${bar + 2} von 96`, { timeout: BAR_TIMEOUT });
+  await expect(page.locator('#add-pop .guide-row').first(), 'die Liste war über die Taktwechsel offen').toBeVisible();
   expect(await page.evaluate(() => [window.__region, window.__controls])).toEqual([0, 0]);
   // zweite Ablehnung: Region ändert sich (leeren und neu setzen), Text bleibt die Meldung
-  await openAddPop(page);
-  await add.first().click();
+  await addChordByName(page, 'Am');
   await expect.poll(() => page.evaluate(() => window.__region)).toBeGreaterThan(0);
   await expect(message).toHaveText(new RegExp(String(MAX_CHORDS)));
   // Ablehnung startet die Wiedergabe nicht neu
@@ -511,9 +516,9 @@ test('eigene Folge übersteht Stilwahl und Variante; ein neuer Grundton verschie
   expect(after.progressions[0].held.chords).toBe(true);
   expect(await shownChords(page)).toHaveLength(7);
   await openPlayPage(page);
-  // Akkord-Knöpfe folgen der Tonart
+  // die Liste zum Anfügen folgt der Tonart
   await answered(page);
-  expect(await page.locator('#add-roots button').allTextContents()).toEqual(['D', 'E', 'F', 'G', 'A', 'Bb', 'C']);
+  expect(await listRoots(page)).toEqual(['D', 'E', 'F', 'G', 'A', 'Bb', 'C'].sort());
 });
 
 test('keine rohen Schlüssel in beiden Sprachen auf der Spielseite', async ({ page }) => {
@@ -541,10 +546,12 @@ test('360 px breit auf der Spielseite: kein waagerechtes Scrollen, Knöpfe minde
   await openPlayPage(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   const small = await page.evaluate(() => [...document.querySelectorAll('#play button, #play input, #play select')]
-    // kleine Klangknöpfe und Fader (28 px): Handy-Unterstützung folgt später (Spec, Nicht-Ziele); die Schlösser (.hold) sind 18 px mit einer Trefferfläche von 24 px (holds.spec.js)
+    // kleine Klangknöpfe und Fader (28 px): Handy-Unterstützung folgt später (Spec, Nicht-Ziele); die Schlösser (.hold) sind 18 px mit einer Trefferfläche von 24 px (holds.spec.js);
+    // die Hälften eines geteilten Takts (.chip-half) sind je ein halbes Feld breit (das Feld behält seine Größe, Entwurf Abschnitt 5): nur ihre Breite ist ausgenommen, ihre Höhe
+    // zählt (progression-edit.spec.js setzt einen geteilten Takt mit Aktionen und prüft beide Hälften)
     .filter((el) => el.checkVisibility() && !el.closest('.instrument, #mod-mixer') && !el.matches('.hold'))
-    .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect() }))
-    .filter(({ r }) => r.width < 44 || r.height < 44)
+    .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect(), half: el.matches('.chip-half') }))
+    .filter(({ r, half }) => (!half && r.width < 44) || r.height < 44)
     .map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
   expect(small).toEqual([]);
   const now = await page.locator('#mod-now').boundingBox();
@@ -565,7 +572,9 @@ test('360 px: die Spalten der Folge stehen untereinander, erst die Akkorde; die 
   // Trefferfläche von 24 px (holds.spec.js)
   const small = await page.evaluate(() => [...document.querySelectorAll('#mod-progression button, #mod-progression input, #mod-progression select')]
     .filter((el) => el.checkVisibility() && !el.matches('.hold'))
-    .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect() })).filter(({ r }) => r.width < 44 || r.height < 44).map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
+    // die Hälften eines geteilten Takts (.chip-half) sind je ein halbes Feld breit: nur ihre Breite ist ausgenommen
+    .map((el) => ({ el: el.id || el.textContent.trim(), r: el.getBoundingClientRect(), half: el.matches('.chip-half') })).filter(({ r, half }) => (!half && r.width < 44) || r.height < 44)
+    .map(({ el, r }) => `${el} ${Math.round(r.width)}x${Math.round(r.height)}`));
   expect(small).toEqual([]);
   const layout = page.locator('#layout-select');
   await layout.scrollIntoViewIfNeeded();

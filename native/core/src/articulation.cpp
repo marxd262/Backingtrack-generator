@@ -394,17 +394,19 @@ std::vector<Event> articulate(const std::vector<Event>& events, const Track& tra
               amount <= 0.5 ? 2 * amount : 1 + 6 * (amount - 0.5),   // ornamentFactor
               {}, {} };
     for (const Event& e : events) env.add(e);
-    // the order of the groups is the order of RULES in the JavaScript
+    // the order of the groups is the order of RULES in the JavaScript. A preview's one strike (track.strum) stays as struck: the chords' groups would add chucks, choke it
+    // or play it short
+    const bool chords = track.layer("chords") && !track.strum;
     if (track.layer("drums")) drumRules(env);
     if (track.layer("bass")) bassRules(env);
-    if (track.layer("chords")) keyRules(env);
+    if (chords) keyRules(env);
     if (track.layer("lead")) leadRules(env);
     if (track.layer("pad")) padRules(env);
-    if (track.layer("chords")) chordRules(env);
-    if (track.layer("chords")) keyRulesB(env);
+    if (chords) chordRules(env);
+    if (chords) keyRulesB(env);
     if (track.layer("drums")) drumRulesB(env);
     if (track.layer("bass")) bassRulesB(env);
-    if (track.layer("chords")) organRules(env, sections);
+    if (chords) organRules(env, sections);
     sortByTime(env.out);
     std::vector<Event> out;
     for (const Event* e : env.out) out.push_back(*e);

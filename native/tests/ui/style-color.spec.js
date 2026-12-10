@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
 
 const chooseColor = (page, id) => page.locator('#color-select').selectOption(id); // die Farbe ist eine Auswahl (#color-select)
 // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
-const shown = async (page) => { await answered(page); return page.locator('#progression button').allTextContents(); };
+const shown = async (page) => { await answered(page); return page.locator('#progression .chip').allTextContents(); };
 const seedOf = async (page) => { await answered(page); return Number(await page.locator('#variant').inputValue()); };
 const pressedColor = async (page) => { await answered(page); return page.locator('#color-select').inputValue(); };
 // die Farbe des Stils für den Seed (styleChordColor mit variety): der Stil in einer frischen Sitzung auf dem Seed, gewählt wie mit der Karte der
