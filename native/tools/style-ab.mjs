@@ -20,11 +20,11 @@ export const CASES = {
 };
 const A = (action, fields = {}) => JSON.stringify({ action, ...fields });
 
-// The track the app would play after these actions, from btg_session in `bin`.
-export function trackFor(bin, work, style, variant = 17) {
+// The track the app would play after these actions, from btg_session in `bin`; `extra`: more actions (texts as A gives them) after the fixed ones.
+export function trackFor(bin, work, style, variant = 17, extra = []) {
   const c = CASES[style];
   const steps = [A('start', { variant }), A('setStyle', { style, from: 'start' }), A('setRoot', { root: c.root, from: 'start' }), A('setScale', { scale: c.scale, from: 'start' }),
-    A('setFormTarget', { bars: 32 })];
+    A('setFormTarget', { bars: 32 }), ...extra];
   writeFileSync(join(work, `${style}.steps.json`), JSON.stringify(steps));
   const out = join(work, `${style}.out.json`);
   const ran = spawnSync(join(bin, 'btg_session.exe'), [join(work, `${style}.steps.json`), out], { encoding: 'utf8' });
@@ -33,7 +33,7 @@ export function trackFor(bin, work, style, variant = 17) {
   return typeof t === 'string' ? JSON.parse(t) : t;
 }
 
-function render(bin, track, wav) {
+export function render(bin, track, wav) {
   const file = wav.replace(/\.wav$/, '.track.json');
   writeFileSync(file, JSON.stringify(track));
   const ran = spawnSync(join(bin, 'btg_render.exe'), [file, PACKS, wav], { encoding: 'utf8' });

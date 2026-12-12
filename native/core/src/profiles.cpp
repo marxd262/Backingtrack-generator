@@ -821,7 +821,12 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     }
     if (voices != nullptr) {
         if (has(*voices, "voices")) merged(t, "voices", *member(*voices, "voices"));
-        if (has(*voices, "jobs")) merged(t, "jobs", *member(*voices, "jobs"));
+        if (has(*voices, "jobs")) {
+            // a profile from before the chords' shapes had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
+            Json jobs = spreadValue(*member(*voices, "jobs"));
+            if (jobs.is_object() && !jobs.contains("chords")) jobs["chords"] = "barre";
+            merged(t, "jobs", jobs);
+        }
     }
     if (layers != nullptr && has(*layers, "layers")) merged(t, "layers", *member(*layers, "layers"));
     if (mixer != nullptr && has(*mixer, "mix")) merged(s, "mix", *member(*mixer, "mix"));

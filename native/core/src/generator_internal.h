@@ -7,9 +7,11 @@
 #include "btg/generator.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -109,9 +111,12 @@ struct Bar { // src/core/timeline.js, barTimeline
     double shuffle = 0.0; // Params::shuffle, for at()
     Chord second;         // the bar's second chord from changeStep on (a half-bar chord); changeStep -1: none
     int changeStep = -1;
+    std::vector<int> tones, secondTones; // what the chords strike (voiceChords): for the bar's chord, and for its second chord from changeStep on
 };
 // the chord that sounds at a step of the bar
 inline const Chord& chordAt(const Bar& b, int step) { return b.changeStep >= 0 && step >= b.changeStep ? b.second : b.chord; }
+// the tones the chords strike at a step of the bar
+inline const std::vector<int>& tonesAt(const Bar& b, int step) { return b.changeStep >= 0 && step >= b.changeStep ? b.secondTones : b.tones; }
 // How far a grid step lies behind its place without groove (seconds): a shuffle puts the & of a 4/4 beat on 2/3 of it and the e and a on 1/3 and
 // 5/6 (the real blues tracks: the & at 0.63 to 0.66); otherwise `swing` moves the sixteenths between the eighths. at() and the rules' slotTime.
 inline double stepShift(const Bar& b, int step, double swing) {
@@ -166,6 +171,18 @@ std::vector<int> chordTones(const Chord& chord, int octave);
 // A guitar's chord as a barre shape, its strings from low to high: the E shape with the root on the low E string up to the 4th fret, else
 // the A shape; a kind without a shape: the root as bass, the chord's tones an octave above it.
 std::vector<int> guitarChord(const Chord& chord);
+// shapes.cpp, led chords (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): a shape is the fret per string (E A D G B e), -1 muted.
+// A shape is made on D, G, B and e; it passes when every rule of shapeRules passes (a new rule is a new entry there), and the next one is the
+// passing shape nearest to the one before (shapeWay; a tie: the lower frets, then the lower D). None of these draws a random number.
+using Shape = std::array<int, 6>;
+inline constexpr std::array<int, 6> OPEN_STRINGS { 40, 45, 50, 55, 59, 64 };
+struct ShapeRule { const char* name; bool (*passes)(const Shape&, const Chord&); };
+const std::vector<ShapeRule>& shapeRules();
+bool shapePasses(const Shape& shape, const Chord& chord);
+int shapeWay(const Shape& from, const Shape& to);                      // frets moved on D, G, B, plus twice those on e
+Shape startShape(const Chord& chord);                                  // D to e at the fret of the barre shape guitarChord gives
+std::optional<Shape> nextShape(const Shape& prev, const Chord& chord); // none: no shape passes (F5, F#5)
+std::vector<int> shapeTones(const Shape& shape, const Chord& chord, bool withRoot); // MIDI, low to high; withRoot: the root below on A, else E, within the span
 // The tones the chords' layer strikes: a guitar (a sampled one, as the articulation's rules know them) a barre shape, with the tag funky only
 // its four high strings; keys and synths the close voicing of chordTones from octave 3.
 bool guitarChords(const Track& track);
@@ -177,6 +194,13 @@ inline bool guitarVariant(const std::string& variant) {
     return false;
 }
 std::vector<int> chordVoicing(const Track& track, const Chord& chord);    // src/core/music.js: MIDI = 12 * (octave + 1) + pitch class + interval
+// Led chords: a sampled guitar, the chords' job "led", and a style whose comping sits on the high strings (Comping "high": funk, latin, ballad,
+// reggae, country). Elsewhere the job changes nothing.
+bool ledChords(const Track& track);
+// Sets every bar's tones and secondTones before the layers play. Not led: chordVoicing. Led: each chord's shape from the one before (a half-bar
+// chord's second from its first), from startShape at the start and after a bar of a part without the chords; a chord without a shape strikes
+// chordVoicing, and the next starts anew. The full strike adds the root below unless the tag funky keeps to the high strings.
+void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track);
 int noteToPc(const std::string& name);
 std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode); // pitch classes of diatonicChords(key)
 

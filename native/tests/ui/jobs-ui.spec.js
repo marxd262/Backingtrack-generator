@@ -1,12 +1,13 @@
-// Aufgaben (Jobs) in der Hauptoberfläche: je Schicht mit Aufgaben ein LCD-Select in ihrem Instrument-Modul (Lead: Job, Percussion: Part),
-// Wechsel live ohne Neustart, Percussion startet aus, beide Sprachen ohne rohe Schlüssel.
+// Aufgaben (Jobs) in der Hauptoberfläche: je Schicht mit Aufgaben ein LCD-Select in ihrem Instrument-Modul (Lead: Job, Percussion: Part);
+// die Griffe der Akkordspur stehen im Modul „Folge“ neben der Akkordfarbe, nur mit einer Gitarre. Wechsel live ohne Neustart, Percussion
+// startet aus, beide Sprachen ohne rohe Schlüssel.
 // Portiert aus tests/e2e/jobs-ui.spec.js: die App lädt ihre Seite; die AudioContexts zählt count-helpers.js an den Meldungen der Hülle; die
 // Sprache wählt die Leiste der App.
-import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
+import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { chooseStyle, openSetup } from './style-helpers.js';
 import { contexts, countContexts } from './count-helpers.js';
 
-const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|voice|variant|chord|groove|meter|job)\.[A-Za-z.]+$/;
+const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|voice|variant|chord|groove|meter|job|hint)\.[A-Za-z.]+$/;
 
 test.use({ locale: 'de-DE' });
 
@@ -20,6 +21,9 @@ test.beforeEach(async ({ page }) => {
 const module = (page, id) => page.locator(`.instrument[data-layer="${id}"]`);
 const job = (page, layer) => page.locator(`#job-${layer}`);
 const values = (page, layer) => job(page, layer).locator('option').evaluateAll((els) => els.map((e) => e.value));
+// eine Stimme der Akkordspur wählen und die Antwort abwarten
+const chordVoice = async (page, value) => { await page.locator('#voice-chords').selectOption(value); await answered(page); };
+const chordsJob = async (page) => { await answered(page); return (await fromSession(page, 'state')).track.jobs.chords; };
 
 test('Lead-Modul: Auswahl Job mit Standard "off", alle sechs Aufgaben; Percussion-Modul: Part mit Standard "mixed", alle sieben', async ({ page }) => {
   await expect(job(page, 'lead')).toHaveValue('off');
@@ -29,10 +33,37 @@ test('Lead-Modul: Auswahl Job mit Standard "off", alle sechs Aufgaben; Percussio
   await expect(page.locator('label[for="job-percussion"]')).toHaveText('Percussion-Part');
   expect(await values(page, 'percussion')).toEqual(['mixed', 'shaker', 'tambourine', 'congas', 'bongos', 'claves', 'cowbell']);
   // Schichten ohne Aufgaben bekommen keine Auswahl; Lead hat die Verzerrer, Percussion keine Knöpfe, aber den Hinweis
-  await expect(page.locator('select[id^="job-"]')).toHaveCount(2);
+  await expect(page.locator('select[id^="job-"]')).toHaveCount(3);
   await expect(module(page, 'lead').locator('input[type="range"]')).toHaveCount(5);
   await expect(module(page, 'percussion').locator('input[type="range"]')).toHaveCount(0);
   await expect(module(page, 'percussion')).toContainText('Raum des Schlagzeugs');
+});
+
+test('Folge: Griffe nur mit Gitarre; die Wahl bleibt im Song, auch wenn die Auswahl mit Tasten verschwindet', async ({ page }) => {
+  await chordVoice(page, 'sample/guitar');
+  await expect(page.locator('#mod-progression #job-chords')).toBeVisible();
+  await expect(job(page, 'chords')).toHaveValue('barre');
+  expect(await values(page, 'chords')).toEqual(['barre', 'led']);
+  await expect(page.locator('label[for="job-chords"]')).toHaveText('Griffe');
+  await expect(page.locator('label[for="job-chords"]')).toHaveAttribute('data-i18n-hint', 'hint.job.chords');
+  await job(page, 'chords').selectOption('led');
+  expect(await chordsJob(page)).toBe('led');
+  await chordVoice(page, 'sample/epiano');
+  await expect(job(page, 'chords')).toBeHidden();
+  expect(await chordsJob(page)).toBe('led');
+  await chordVoice(page, 'sample/guitar');
+  await expect(job(page, 'chords')).toBeVisible();
+  await expect(job(page, 'chords')).toHaveValue('led');
+});
+
+test('die Griffe stehen in der Fußzeile der Folge direkt nach der Akkordfarbe, nicht im Akkordmodul; ihr Display so hoch wie das der Akkordfarbe', async ({ page }) => {
+  await chordVoice(page, 'sample/guitar');
+  await expect(page.locator('#mod-progression .prog-foot > #chord-color + #job-slot-chords #job-chords')).toBeVisible();
+  await expect(module(page, 'chords').locator('#job-chords')).toHaveCount(0);
+  await expect(module(page, 'chords').locator('.inst-job')).toBeHidden();
+  const color = await page.locator('#chord-color .lcd-select').boundingBox();
+  const shapes = await page.locator('#job-slot-chords .lcd-select').boundingBox();
+  expect(shapes.height).toBe(color.height);
 });
 
 test('Percussion und Lead starten aus (ein Backingtrack trägt keine Melodie: die Besetzung des Stils); sechs Spurnamen', async ({ page }) => {
@@ -57,13 +88,20 @@ test('Aufgabe während der Wiedergabe wechseln: die Wiedergabe läuft weiter, ke
 
 test('ein Stilwechsel lässt die gewählten Aufgaben stehen', async ({ page }) => {
   await job(page, 'lead').selectOption('arpeggio');
+  await chordVoice(page, 'sample/guitar');
+  await job(page, 'chords').selectOption('led');
+  await answered(page);
   await chooseStyle(page, 'blues');
   await expect(job(page, 'lead')).toHaveValue('arpeggio');
+  expect(await chordsJob(page)).toBe('led');
 });
 
 test('Sprachwechsel: Aufgabennamen in Englisch ohne rohe Schlüssel, danach wieder Deutsch', async ({ page }) => {
+  await chordVoice(page, 'sample/guitar');
   await chooseLanguage(page, 'en');
   await expect(page.locator('label[for="job-lead"]')).toHaveText('Lead job');
+  await expect(page.locator('label[for="job-chords"]')).toHaveText('Shapes');
+  await expect(job(page, 'chords').locator('option[value="led"]')).toHaveText('led');
   await expect(job(page, 'percussion').locator('option[value="tambourine"]')).toHaveText('Tambourine');
   const texts = await page.locator('#rack-instruments').evaluate((el) => [...el.querySelectorAll('h3, label, option, p')].map((n) => n.textContent.trim()).filter(Boolean));
   for (const text of texts) expect(RAW_KEY.test(text), text).toBe(false);

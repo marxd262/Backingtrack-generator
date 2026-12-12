@@ -146,7 +146,7 @@ Track parseTrack(const std::string& text) {
     t.seed = static_cast<uint32_t>(static_cast<int64_t>(j.at("seed").get<double>())); // seed >>> 0
     for (const auto& [layer, voice] : j.at("voices").items()) t.voices[layer] = { voice.value("id", ""), voice.value("variant", "") };
     // completeJobs: the job given, else the first one of the layer
-    t.jobs = { { "lead", "off" }, { "percussion", "mixed" } };
+    t.jobs = { { "chords", "barre" }, { "lead", "off" }, { "percussion", "mixed" } };
     if (j.contains("jobs") && j["jobs"].is_object())
         for (auto& [layer, job] : t.jobs) if (j["jobs"].contains(layer) && j["jobs"][layer].is_string()) job = j["jobs"][layer].get<std::string>();
     t.strum = j.contains("strum") && j["strum"].is_boolean() && j["strum"].get<bool>();
@@ -575,8 +575,8 @@ ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, cons
 
 void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track) {
     // the tones of the chord that sounds at a step (a half-bar chord from its change on)
-    const std::vector<int> first = chordVoicing(track, b.chord), second = b.changeStep >= 0 ? chordVoicing(track, b.second) : first;
-    const auto tonesAt = [&](int step) -> const std::vector<int>& { return b.changeStep >= 0 && step >= b.changeStep ? second : first; };
+    const std::vector<int>& first = b.tones; // voiceChords
+    const std::vector<int>& second = b.secondTones;
     const auto tone = [&](int step, double t, int midi, double vel, double dur) {
         Event e;
         e.t = t;
@@ -609,7 +609,7 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         };
         const std::array<int, 4> notesFirst = notesOf(first), notesSecond = notesOf(second);
         const auto strum = [&](int step) { // mixed: the whole chord strummed, one beat long (on the one, and where a half-bar chord starts)
-            const std::vector<int>& tones = tonesAt(step);
+            const std::vector<int>& tones = tonesAt(b, step);
             const double t = at(b, step, rng, params.swing), vel = humanVel(0.8, rng);
             for (size_t i = 0; i < tones.size(); ++i) {
                 Event e = tone(step, t, tones[i], vel, b.sub * b.stepSec);
@@ -651,7 +651,7 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         Rng& draws = stab ? rng : own; // a driven eighth draws from the comping's own
         const double t = at(b, s, draws, params.swing);
         double vel = humanVel(driven ? 0.6 : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
-        const std::vector<int> tones = strike(s, tonesAt(s), vel);
+        const std::vector<int> tones = strike(s, tonesAt(b, s), vel);
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
             Event e = tone(s, t, tones[i], vel, s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len); // ends where a half-bar chord starts
@@ -949,6 +949,33 @@ std::vector<int> chordVoicing(const Track& track, const Chord& chord) {
     return shape;
 }
 
+bool ledChords(const Track& track) {
+    const auto job = track.jobs.find("chords");
+    if (job == track.jobs.end() || job->second != "led") return false;
+    const Comping comp = compingOf(track);
+    return comp.on && comp.part == "high";
+}
+
+void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track) {
+    const bool led = ledChords(track), withRoot = !track.tag("rhythm", "funky");
+    std::vector<bool> plays(bars.size(), false);
+    for (const Section& sec : sections)
+        for (int i = sec.start; i < sec.start + sec.bars && i < static_cast<int>(bars.size()); ++i) plays[static_cast<size_t>(i)] = sec.plays("chords");
+    std::optional<Shape> prev;
+    const auto voice = [&](const Chord& chord) {
+        if (!led) return chordVoicing(track, chord);
+        prev = nextShape(prev ? *prev : startShape(chord), chord);
+        return prev ? shapeTones(*prev, chord, withRoot) : chordVoicing(track, chord);
+    };
+    for (size_t i = 0; i < bars.size(); ++i) {
+        Bar& b = bars[i];
+        if (!plays[i]) prev.reset(); // a part without the chords: the next shape starts anew
+        b.tones = voice(b.chord);
+        b.secondTones = b.changeStep >= 0 ? voice(b.second) : b.tones;
+        if (!plays[i]) prev.reset();
+    }
+}
+
 } // namespace detail
 
 std::vector<Event> buildEvents(const std::string& trackJson) { return buildSong(trackJson).events; }
@@ -975,6 +1002,7 @@ Song buildSong(const std::string& trackJson) {
     const double amount = loose < 0.5 ? 3 * loose : 1.5 + 7 * (loose - 0.5);
     const double tight = loose < 0.5 ? 0.6 * loose : 0.3 + 1.4 * (loose - 0.5);
     for (Bar& b : bars) { b.jitterScale = tight; b.shuffle = params.shuffle; }
+    voiceChords(bars, sections, track);
 
     std::vector<Event> events;
     for (const Bar& b : bars) {

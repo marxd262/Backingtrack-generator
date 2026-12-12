@@ -1376,6 +1376,152 @@ int main(int argc, char** argv) {
         } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
     }
     std::printf("style: %d of 17 checks wrong\n", styleWrong);
+    // Shapes of the rhythm guitar (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): generated on D, G, B, e from rules, each
+    // the nearest to the shape before. "xx2210" is the fret per string from the low E, x muted.
+    int shapesWrong = 0;
+    try {
+        const auto shape = [](const char* text) {
+            Shape s {};
+            for (size_t i = 0; i < 6; ++i) s[i] = text[i] == 'x' ? -1 : text[i] >= 'a' ? text[i] - 'a' + 10 : text[i] - '0';
+            return s;
+        };
+        const auto text = [](const Shape& s) {
+            std::string out;
+            for (const int f : s) out += f < 0 ? 'x' : static_cast<char>(f < 10 ? '0' + f : 'a' + f - 10);
+            return out;
+        };
+        const auto led = [&](const std::vector<Chord>& chords) {
+            std::vector<std::string> out;
+            std::optional<Shape> prev;
+            for (const Chord& c : chords) {
+                prev = nextShape(prev ? *prev : startShape(c), c);
+                out.push_back(prev ? text(*prev) : "none");
+                if (!prev) break;
+            }
+            return out;
+        };
+        const auto join = [](const std::vector<std::string>& list) { std::string out; for (const std::string& s : list) out += (out.empty() ? "" : " ") + s; return out; };
+        // 1 and 2: the design's two progressions
+        const std::vector<std::string> one = led({ { "A", "min" }, { "F", "maj" }, { "C", "maj" }, { "G", "maj" } });
+        if (one != std::vector<std::string> { "xx2210", "xx3211", "xx2010", "xx0003" }) { std::printf("FAIL: shapes: Am F C G led as %s\n", join(one).c_str()); ++shapesWrong; }
+        const std::vector<std::string> two = led({ { "E", "min7" }, { "A", "dom7" }, { "D", "maj7" }, { "B", "m7b5" } });
+        if (two != std::vector<std::string> { "xx0000", "xx2020", "xx0222", "xx0231" }) { std::printf("FAIL: shapes: Em7 A7 Dmaj7 Bm7b5 led as %s\n", join(two).c_str()); ++shapesWrong; }
+        // 3: every quality on every root from every position: a shape that passes and leaves E and A muted; none only for F5 and F#5
+        int wrongShapes = 0;
+        static const char* const ROOTS[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        for (const char* quality : { "maj", "min", "dim", "aug", "sus2", "sus4", "power", "dom7", "maj7", "min7", "m7b5", "dim7", "maj6", "min6", "add9", "dom9", "min9" })
+            for (const char* root : ROOTS)
+                for (int p = 0; p <= 9; ++p) {
+                    const Chord chord { root, quality };
+                    const std::optional<Shape> s = nextShape(Shape { -1, -1, p, p, p, p }, chord);
+                    const bool none = std::string(quality) == "power" && (std::string(root) == "F" || std::string(root) == "F#");
+                    const bool ok = s ? !none && shapePasses(*s, chord) && (*s)[0] == -1 && (*s)[1] == -1 : none;
+                    if (!ok && ++wrongShapes <= 5) std::printf("FAIL: shapes: %s%s from fret %d gives %s\n", root, quality, p, s ? text(*s).c_str() : "none");
+                }
+        if (wrongShapes) ++shapesWrong;
+        // 4: the way: frets moved on D, G, B and twice those on e
+        if (shapeWay(shape("xx2210"), shape("xx3211")) != 3) { std::printf("FAIL: shapes: the way from xx2210 to xx3211 is %d, not 3\n", shapeWay(shape("xx2210"), shape("xx3211"))); ++shapesWrong; }
+        // 5: the rules, one shape each
+        const Chord c { "C", "maj" };
+        const bool rules = shapePasses(shape("xx2010"), c) && !shapePasses(shape("xxx010"), c) && !shapePasses(shape("xx2011"), c) && !shapePasses(shape("xx2018"), c)
+                           && !shapePasses(Shape { -1, -1, 14, 12, 13, 12 }, c) && !shapePasses(shape("xx2010"), Chord { "C", "dom7" });
+        if (!rules) { std::printf("FAIL: shapes: a rule lets through what it should not, or refuses xx2010 for C\n"); ++shapesWrong; }
+        // 6: the full strike: the root on the A string, else on the E string, else none
+        const bool tones = shapeTones(shape("xx2010"), c, true) == std::vector<int> { 48, 52, 55, 60, 64 } && shapeTones(shape("xx0003"), { "G", "maj" }, true) == std::vector<int> { 43, 50, 55, 59, 67 }
+                           && shapeTones(shape("xx3211"), { "F", "maj" }, true) == std::vector<int> { 41, 53, 57, 60, 65 } && shapeTones(shape("xx0222"), { "D", "maj7" }, true) == std::vector<int> { 50, 57, 61, 66 }
+                           && shapeTones(shape("xx2010"), c, false) == std::vector<int> { 52, 55, 60, 64 };
+        if (!tones) { std::printf("FAIL: shapes: the tones of a shape are not the strings' (with the root below where it lies within the span)\n"); ++shapesWrong; }
+    } catch (const std::exception& e) { std::printf("FAIL: the shapes check threw: %s\n", e.what()); ++shapesWrong; }
+    std::printf("shapes: %d of 6 checks wrong\n", shapesWrong);
+    // Led chords in the song: the chords' job "barre" (the default, as before) or "led"; led, a guitar that comps on the high strings strikes in every
+    // bar the tones of one shape, made from the bar's before (shapes above). Elsewhere "led" changes nothing.
+    int ledWrong = 0;
+    try {
+        std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+        const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+        // 1: a track from before has the default
+        if (Json::parse(btg::normalizeTrack(funk.dump())).at("jobs").value("chords", "") != "barre") { std::printf("FAIL: led: a track without jobs.chords does not get \"barre\"\n"); ++ledWrong; }
+        // the three tag sets replace the track's tags; the chords play the guitar
+        const auto trackOf = [&](const char* style, const char* job, const char* variant = "guitar") {
+            Json t = funk;
+            t["layers"]["chords"] = true;
+            t["voices"]["chords"] = Json::object({ { "id", "sample" }, { "variant", variant } });
+            t["jobs"]["chords"] = job;
+            Json tags = Json::object();
+            for (const char* category : { "drums", "bass", "synths", "rhythm", "mood", "development", "drumSound", "bassSound", "chordSound", "padSound" }) tags[category] = Json::array();
+            if (std::string(style) == "funk") tags["rhythm"] = Json::array({ "funky" });
+            else tags["rhythm"] = Json::array({ "straight" });
+            if (std::string(style) == "ballad") tags["drums"] = Json::array({ "halftime" });
+            t["tags"] = tags;
+            return t;
+        };
+        const auto events = [](const Json& t) { return btg::buildEvents(btg::normalizeTrack(t.dump())); };
+        const auto same = [](const std::vector<btg::Event>& a, const std::vector<btg::Event>& b) {
+            if (a.size() != b.size()) return false;
+            for (size_t i = 0; i < a.size(); ++i)
+                if (a[i].layer != b[i].layer || a[i].t != b[i].t || a[i].midi != b[i].midi || a[i].vel != b[i].vel || a[i].dur != b[i].dur || a[i].art != b[i].art) return false;
+            return true;
+        };
+        // 2: led changes what the guitar strikes in funk and in a ballad
+        if (same(events(trackOf("funk", "led")), events(trackOf("funk", "barre")))) { std::printf("FAIL: led: funk sounds the same led and barre\n"); ++ledWrong; }
+        if (same(events(trackOf("ballad", "led")), events(trackOf("ballad", "barre")))) { std::printf("FAIL: led: a ballad sounds the same led and barre\n"); ++ledWrong; }
+        // 3: without effect in rock and with keys
+        if (!same(events(trackOf("rock", "led")), events(trackOf("rock", "barre")))) { std::printf("FAIL: led: rock sounds other led than barre\n"); ++ledWrong; }
+        if (!same(events(trackOf("funk", "led", "epiano")), events(trackOf("funk", "barre", "epiano")))) { std::printf("FAIL: led: keys sound other led than barre\n"); ++ledWrong; }
+        // 4 to 6: replay the chord events: every note of the chords from a chord event on (to the next in its bar) is a tone of that chord's shape. The shape
+        // comes from the one before; none at the start and after a bar without a note of the chords; a chord without a shape strikes chordVoicing
+        // and the next starts anew.
+        const auto oneShape = [&](const Json& t, bool withRoot, const char* name) {
+            const std::vector<btg::Event> all = events(t);
+            Track parsed; // what chordVoicing reads: the chords' voice and the tag funky
+            parsed.voices["chords"] = { t.at("voices").at("chords").at("id").get<std::string>(), t.at("voices").at("chords").at("variant").get<std::string>() };
+            parsed.tags = { { "rhythm", t.at("tags").at("rhythm").get<std::vector<std::string>>() } };
+            struct At { int bar; double beat; Chord chord; };
+            std::vector<At> chords;
+            std::set<int> sounding;
+            for (const btg::Event& e : all) {
+                if (e.type == btg::Event::Type::chord) chords.push_back({ e.bar, *e.beat, { e.chordRoot, e.chordQuality } });
+                if (e.type == btg::Event::Type::note && e.layer == "chords") sounding.insert(e.bar);
+            }
+            std::optional<Shape> prev;
+            int outside = 0, checked = 0;
+            for (size_t k = 0; k < chords.size(); ++k) {
+                const At& at = chords[k];
+                const std::optional<Shape> shape = nextShape(prev ? *prev : startShape(at.chord), at.chord);
+                const std::vector<int> allowed = shape ? shapeTones(*shape, at.chord, withRoot) : chordVoicing(parsed, at.chord);
+                prev = shape;
+                const double until = k + 1 < chords.size() && chords[k + 1].bar == at.bar ? chords[k + 1].beat : 1e9;
+                for (const btg::Event& e : all)
+                    if (e.type == btg::Event::Type::note && e.layer == "chords" && e.bar == at.bar && *e.beat >= at.beat - 1e-9 && *e.beat < until - 1e-9) {
+                        ++checked;
+                        if (std::find(allowed.begin(), allowed.end(), e.midi) == allowed.end() && ++outside <= 3)
+                            std::printf("FAIL: led: %s: bar %d beat %.2f strikes %d, not of the shape of %s%s\n", name, e.bar, *e.beat, e.midi, at.chord.root.c_str(), at.chord.quality.c_str());
+                    }
+                if (!sounding.count(at.bar) && (k + 1 == chords.size() || chords[k + 1].bar != at.bar)) prev.reset();
+            }
+            if (outside || checked == 0) { std::printf("FAIL: led: %s: %d of %d tones outside their shape\n", name, outside, checked); ++ledWrong; }
+        };
+        oneShape(trackOf("funk", "led"), false, "funk");
+        oneShape(trackOf("ballad", "led"), true, "ballad");
+        Json power = trackOf("ballad", "led");
+        power["bars"][1]["chord"] = Json::object({ { "root", "F" }, { "quality", "power" } });
+        oneShape(power, true, "ballad with F5");
+        Json half = trackOf("ballad", "led");
+        half["bars"][0]["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", "G" }, { "quality", "maj" } }) } });
+        oneShape(half, true, "ballad with a half-bar chord");
+        // 7 and 8: a profile from before the shapes (its jobs without chords) loads "barre" over a song that leads; one that names them brings its own
+        std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
+        const Json frozen = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>()));
+        Json session = frozen.at("cases").at(2).at("in").at("session");
+        session["track"]["jobs"]["chords"] = "led";
+        const Json before = Json::object({ { "voices", Json::object({ { "jobs", Json::object({ { "lead", "off" }, { "percussion", "mixed" } }) } }) } });
+        const std::string loaded = applyParts(session, before).at("session").at("track").at("jobs").value("chords", "");
+        if (loaded != "barre") { std::printf("FAIL: led: a profile without jobs.chords leaves the song at \"%s\", not \"barre\"\n", loaded.c_str()); ++ledWrong; }
+        session["track"]["jobs"]["chords"] = "barre";
+        const Json named = Json::object({ { "voices", Json::object({ { "jobs", Json::object({ { "chords", "led" }, { "lead", "off" }, { "percussion", "mixed" } }) } }) } });
+        if (applyParts(session, named).at("session").at("track").at("jobs").value("chords", "") != "led") { std::printf("FAIL: led: a profile with jobs.chords \"led\" does not bring it\n"); ++ledWrong; }
+    } catch (const std::exception& e) { std::printf("FAIL: the led check threw: %s\n", e.what()); ++ledWrong; }
+    std::printf("led: %d of 10 checks wrong\n", ledWrong);
     // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md): a pattern, a layout, an ending and a spice, named by a code of four numbers
     int blocksWrong = 0;
     try {
@@ -5488,7 +5634,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

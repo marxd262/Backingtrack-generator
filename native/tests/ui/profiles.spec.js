@@ -1605,6 +1605,30 @@ test('Dateien von früher (Version 1 mit track, Version 2 mit 9 Teilen) lassen s
   await expect(tempo(page)).toHaveText('88 bpm');
 });
 
+test('Die Griffe der Akkordspur reisen mit dem Profil; ein Profil von früher ohne sie lädt „Barré“', async ({ page }) => {
+  const chordsJob = async () => { await answered(page); return (await fromSession(page, 'state')).track.jobs.chords; };
+  // Gitarre und Griffe im Rack wählen (das Fenster geht dafür zu und danach wieder auf)
+  const choose = async (job) => {
+    await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+    await acted(page, page.locator('#voice-chords').selectOption('sample/guitar'));
+    await acted(page, page.locator('#job-chords').selectOption(job));
+    await openWindow(page);
+  };
+  await choose('led');
+  await saveSession(page, 'Geführt');
+  await choose('barre');
+  await load(page, 'Geführt');
+  expect(await chordsJob()).toBe('led');
+  // Version 1, ihr Track ohne jobs.chords
+  await acted(page, item(page, 'Aktuelle Sitzung').click());
+  const bars = [['A', 'min'], ['D', 'min']].map(([root, quality]) => ({ chord: { root, quality }, beats: 4 }));
+  const v1 = { format: 'backingtrack-profile', version: 1, track: { key: { root: 'A', mode: 'minor' }, bpm: 88, bars, tags: {}, timbre: {}, seed: 3, variety: true, meter: [4, 4], length: 24, layers: {}, voices: {}, jobs: { lead: 'fills' } }, scale: 'minorPentatonic', style: 'funk', chordColor: 'triads', chordColorFromStyle: true, mix: { master: 0.7 } };
+  await page.locator('#profile-text').fill(JSON.stringify(v1));
+  await acted(page, page.locator('#profile-import-text').click());
+  await load(page, 'Importiert');
+  expect(await chordsJob()).toBe('barre');
+});
+
 test('Export und Import eines Profils mit Songform: Rundlauf; „Alles sichern“ enthält den Teil', async ({ page }) => {
   await lockFirstAndSetDynamics(page, 75);
   const saved = await sessionForm(page);

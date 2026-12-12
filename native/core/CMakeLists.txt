@@ -42,6 +42,7 @@ endforeach()
 
 add_library(btg_core STATIC
     src/generator.cpp
+    src/shapes.cpp
     src/articulation.cpp
     src/articulation_harmony.cpp
     src/organ.cpp

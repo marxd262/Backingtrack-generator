@@ -119,7 +119,10 @@
     },
     "chords": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "barre",
+        "led"
+      ]
     },
     "pad": {
       "defaultOn": true,

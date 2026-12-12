@@ -1894,6 +1894,10 @@ std::string Session::derived() const {
         for (const char* knob : { "complexity", "loose", "ornaments" }) { const Json* v = detail::member(t, knob); rhythm[knob] = v != nullptr && !v->is_null() ? *v : Json(0.5); }
         const Json* formFeel = detail::member(t, "form") != nullptr ? detail::member(t.at("form"), "feel") : nullptr; // track.form?.feel
         const Json drive = detail::presetDrive(voices.at("chords").at("variant"));
+        Json usesJob = Json::object(); // jobs-panel.js: per layer with jobs whether the choice shows; the chords' shapes only with a sampled guitar
+        for (auto it = music().at("layers").begin(); it != music().at("layers").end(); ++it)
+            if (!it.value().at("jobs").empty())
+                usesJob[it.key()] = it.key() != "chords" || (voices.at("chords").at("id") == "sample" && detail::guitarVariant(voices.at("chords").at("variant").get<std::string>()));
         // JSON.stringify's text: its numbers as JavaScript writes them (a whole double as 1, not 1.0: the blocks, presetDrive, the knobs)
         Json progression = Json::array();
         for (const Json& b : t.at("bars")) progression.push_back(b.at("chord"));
@@ -1918,7 +1922,7 @@ std::string Session::derived() const {
             tunables.push_back(Json::object({ { "key", key }, { "values", std::move(values) } }));
         }
         return detail::stringify(Json::object({ { "chordOptions", std::move(options) }, { "wheel", wheelOf(t.at("key"), progression) }, { "tagEffect", std::move(effects) }, { "voices", std::move(voices) },
-                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "timbre", detail::resolveTrackTimbre(t) },
+                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "usesJob", std::move(usesJob) }, { "timbre", detail::resolveTrackTimbre(t) },
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
