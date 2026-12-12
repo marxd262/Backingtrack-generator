@@ -31,6 +31,9 @@ export function initTimbrePanel() {
       const input = el('input', { type: 'range', id: `timbre-${group}-${field}`, min: '0', max: '100', step: '1' });
       const label = el('label', { htmlFor: input.id, className: 'lbl' });
       label.dataset.i18n = `timbre.${group}.${field}`;
+      // Erklärtext: der des Knopfs dieser Gruppe, sonst der gemeinsame (die Effekte heißen in jedem Instrument gleich)
+      const hint = [`hint.timbre.${group}.${field}`, `hint.timbre.${field}`].find((key) => t(key) !== key);
+      if (hint) label.dataset.i18nHint = hint;
       cell.append(input, label);
       host.append(cell); // erst einhängen, dann der Knopf: die Liste der Knöpfe wirft Entfernte hinaus
       createKnob(input, { size, origin: fields[field] === 0.5 ? 'center' : 'start' });

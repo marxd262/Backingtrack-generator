@@ -132,15 +132,15 @@ export function createFretboard(container, { strings, frets: FRETS }) {
 // steht als Text daneben. Die Texte setzt die Seite über data-i18n.
 const LEGEND = [['scale', 'ui.legendScale'], ['current', 'ui.legendCurrent'], ['current root', 'ui.legendRoot'], ['current third', 'ui.legendThird'], ['current seventh', 'ui.legendSeventh'], ['next', 'ui.legendNext'], ['both', 'ui.legendBoth'], ['outside', 'ui.legendOutside']];
 const MODULE = `
-  <h3 class="module-title" id="mod-fretboard-title" data-i18n="mod.fretboard"></h3>
+  <h3 class="module-title" id="mod-fretboard-title" data-i18n="mod.fretboard" data-i18n-hint="hint.fretboard"></h3>
   <div class="module-head">
     <div class="chips" role="group" data-i18n-label="ui.labelsGroup">
-      <button type="button" class="chip" id="labels-names" data-labels="names" data-i18n="ui.labelNames"></button>
-      <button type="button" class="chip" id="labels-degrees" data-labels="degrees" data-i18n="ui.labelDegrees"></button>
+      <button type="button" class="chip" id="labels-names" data-labels="names" data-i18n="ui.labelNames" data-i18n-hint="hint.labelNames"></button>
+      <button type="button" class="chip" id="labels-degrees" data-labels="degrees" data-i18n="ui.labelDegrees" data-i18n-hint="hint.labelDegrees"></button>
     </div>
     <div class="chips" role="group" data-i18n-label="ui.fretsGroup">
-      <button type="button" class="chip" id="frets-real" data-frets="real" data-i18n="ui.fretsReal"></button>
-      <button type="button" class="chip" id="frets-even" data-frets="even" data-i18n="ui.fretsEven"></button>
+      <button type="button" class="chip" id="frets-real" data-frets="real" data-i18n="ui.fretsReal" data-i18n-hint="hint.fretsReal"></button>
+      <button type="button" class="chip" id="frets-even" data-frets="even" data-i18n="ui.fretsEven" data-i18n-hint="hint.fretsEven"></button>
     </div>
   </div>
   <div class="fretboard-scroll" id="fretboard" tabindex="0" role="region" data-i18n-label="mod.fretboard"></div>

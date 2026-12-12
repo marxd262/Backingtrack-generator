@@ -56,7 +56,7 @@
     </div>
 
     <p class="variant">
-      <label for="variant" data-i18n="ui.variant"></label>
+      <label for="variant" data-i18n="ui.variant" data-i18n-hint="hint.variant"></label>
       <input type="number" id="variant" min="1" max="9999" step="1" inputmode="numeric">
       <span id="start-code-wrap" hidden>· <span data-i18n="mod.progression"></span> <b class="code-text" id="start-code"></b></span>
       · <span data-i18n="ui.chords"></span>: <span id="chords"></span>
@@ -120,7 +120,7 @@
       <!-- Name der App: führt zur Startseite, die Wiedergabe läuft weiter -->
       <button type="button" class="brand" id="play-back" data-i18n="ui.title" data-i18n-hint="ui.toStart"></button>
       <!-- Name kommt aus "Einstellen" (an = Rack sichtbar); "Fokus" und die Schiene sind nur Bild -->
-      <button type="button" class="mode-switch" id="mode-switch" role="switch" aria-checked="false">
+      <button type="button" class="mode-switch" id="mode-switch" role="switch" aria-checked="false" data-i18n-hint="hint.modeSwitch">
         <span class="mode-off" aria-hidden="true" data-i18n="ui.modeFocus"></span><span class="mode-track" aria-hidden="true"></span><span class="mode-on" data-i18n="ui.modeSetup"></span>
       </button>
       <button type="button" class="chip" id="profiles-btn" popovertarget="profiles-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="profiles-pop" data-i18n="ui.profiles"></button>
@@ -163,38 +163,38 @@
       </div>
       <div class="shelf viz-bottom">
         <section class="module" id="mod-song" aria-labelledby="mod-song-title">
-          <h3 class="module-title" id="mod-song-title" data-i18n="mod.song"></h3>
+          <h3 class="module-title" id="mod-song-title" data-i18n="mod.song" data-i18n-hint="hint.song"></h3>
           <div class="song-wrap">
             <!-- links: ganzes Lied (nur im Zustand Einstellen): Anzeigen oben, Knöpfe darunter, hinter der Punktlinie die Tasten -->
             <div class="form-song" id="form-song" role="group" aria-labelledby="form-song-title">
-              <h4 class="label" id="form-song-title" data-i18n="group.form"></h4>
+              <h4 class="label" id="form-song-title" data-i18n="group.form" data-i18n-hint="hint.formWhole"></h4>
               <div class="field">
-                <label class="lbl" for="form-template" data-i18n="ui.formTemplate"></label>
+                <label class="lbl" for="form-template" data-i18n="ui.formTemplate" data-i18n-hint="hint.formTemplate"></label>
                 <select id="form-template"></select>
               </div>
               <div class="field">
-                <label class="lbl" for="length" id="length-label"></label>
+                <label class="lbl" for="length" id="length-label" data-i18n-hint="hint.formLength"></label>
                 <select id="length"></select>
               </div>
               <div class="knob-grid">
                 <div class="knob-cell">
                   <input type="range" id="form-structure" min="0" max="100" step="1">
-                  <label class="lbl" id="form-structure-label" for="form-structure" data-i18n="form.feel.structure"></label>
+                  <label class="lbl" id="form-structure-label" for="form-structure" data-i18n="form.feel.structure" data-i18n-hint="hint.formStructure"></label>
                   <output class="lcd" id="form-structure-out" for="form-structure"></output>
                 </div>
                 <div class="knob-cell">
                   <input type="range" id="form-dynamics" min="0" max="100" step="1">
-                  <label class="lbl" id="form-dynamics-label" for="form-dynamics" data-i18n="form.feel.dynamics"></label>
+                  <label class="lbl" id="form-dynamics-label" for="form-dynamics" data-i18n="form.feel.dynamics" data-i18n-hint="hint.formDynamics"></label>
                   <output class="lcd" id="form-dynamics-out" for="form-dynamics"></output>
                 </div>
                 <div class="knob-cell">
                   <input type="range" id="form-pauses" min="0" max="100" step="1">
-                  <label class="lbl" id="form-pauses-label" for="form-pauses" data-i18n="form.feel.pauses"></label>
+                  <label class="lbl" id="form-pauses-label" for="form-pauses" data-i18n="form.feel.pauses" data-i18n-hint="hint.formPauses"></label>
                   <output class="lcd" id="form-pauses-out" for="form-pauses"></output>
                 </div>
                 <div class="knob-cell">
                   <input type="range" id="form-randomness" min="0" max="100" step="1">
-                  <label class="lbl" id="form-randomness-label" for="form-randomness" data-i18n="form.feel.randomness"></label>
+                  <label class="lbl" id="form-randomness-label" for="form-randomness" data-i18n="form.feel.randomness" data-i18n-hint="hint.formRandomness"></label>
                   <output class="lcd" id="form-randomness-out" for="form-randomness"></output>
                 </div>
               </div>
@@ -202,7 +202,7 @@
               <div class="form-bar" id="form-bar" hidden>
                 <div class="dots"></div>
                 <div class="btn-row">
-                  <span class="push-cell"><button type="button" class="push" id="form-roll" aria-labelledby="form-roll-label">&#x2684;</button><span class="lbl" id="form-roll-label" data-i18n="form.roll"></span></span>
+                  <span class="push-cell"><button type="button" class="push" id="form-roll" aria-labelledby="form-roll-label">&#x2684;</button><span class="lbl" id="form-roll-label" data-i18n="form.roll" data-i18n-hint="hint.formRoll"></span></span>
                   <span class="push-cell"><button type="button" class="push" id="form-add" aria-labelledby="form-add-label" aria-describedby="form-note">+</button><span class="lbl" id="form-add-label" data-i18n="form.add"></span></span>
                 </div>
               </div>
@@ -213,7 +213,7 @@
               <p class="sub-label form-hint" id="form-hint" hidden></p>
               <div class="form-strip" id="form-strip" role="listbox" aria-orientation="horizontal" data-i18n-label="form.strip" hidden></div>
               <!-- Wellenform des Songs (wave.js; die Hülle rendert sie im Hintergrund ab dem Cursor); Klick, Ziehen, Pfeiltasten setzen den Cursor -->
-              <span class="lbl wave-label" id="wave-label" data-i18n="ui.wave"></span>
+              <span class="lbl wave-label" id="wave-label" data-i18n="ui.wave" data-i18n-hint="hint.wave"></span>
               <canvas id="wave" role="slider" tabindex="0" aria-labelledby="wave-label" aria-valuemin="1"></canvas>
               <div class="lane-buttons" id="lane-buttons" role="group" data-i18n-label="ui.layers"></div>
               <canvas id="lanes" role="img" data-i18n-label="ui.lanesLabel"></canvas>
@@ -224,11 +224,11 @@
               <div class="insp-cols">
                 <div class="insp-displays">
                   <div class="field">
-                    <label class="lbl" for="part-type" data-i18n="form.insp.type"></label>
+                    <label class="lbl" for="part-type" data-i18n="form.insp.type" data-i18n-hint="hint.partType"></label>
                     <select id="part-type"></select>
                   </div>
                   <div class="field">
-                    <span class="lbl" id="part-len-label" data-i18n="form.insp.length"></span>
+                    <span class="lbl" id="part-len-label" data-i18n="form.insp.length" data-i18n-hint="hint.partLength"></span>
                     <div class="lcd-select" role="group" aria-labelledby="part-len-label">
                       <button type="button" class="lcd-btn" id="part-shorter" data-i18n-label="form.insp.shorter" aria-describedby="form-note">&minus;</button>
                       <output class="lcd-out" id="part-len-out" for="part-shorter part-longer"></output>
@@ -236,11 +236,11 @@
                     </div>
                   </div>
                   <div class="field">
-                    <label class="lbl" for="part-transition" data-i18n="form.insp.transition"></label>
+                    <label class="lbl" for="part-transition" data-i18n="form.insp.transition" data-i18n-hint="hint.partTransition"></label>
                     <select id="part-transition"></select>
                   </div>
                   <div class="field">
-                    <label class="lbl" for="part-attack" data-i18n="form.insp.attack"></label>
+                    <label class="lbl" for="part-attack" data-i18n="form.insp.attack" data-i18n-hint="hint.partAttack"></label>
                     <select id="part-attack"></select>
                   </div>
                   <!-- die Folge, die der Teil spielt (form-strip.js); der Hinweis hängt am Feld, damit ihn auch die gesperrte Auswahl bei einer Folge trägt -->
@@ -256,7 +256,7 @@
                         <input type="range" id="part-level" min="-24" max="0" step="1" data-reset="part-level-reset">
                         <button type="button" class="push" id="part-level-reset" data-i18n-label="form.insp.resetLevel">&#x21BA;</button>
                       </div>
-                      <label class="lbl" for="part-level" data-i18n="form.insp.level"></label>
+                      <label class="lbl" for="part-level" data-i18n="form.insp.level" data-i18n-hint="hint.partLevel"></label>
                       <output class="lcd" id="part-level-out" for="part-level" aria-live="off"></output>
                     </div>
                     <div class="knob-cell">
@@ -264,7 +264,7 @@
                         <input type="range" id="part-density" min="-100" max="100" step="1" data-reset="part-density-reset">
                         <button type="button" class="push" id="part-density-reset" data-i18n-label="form.insp.resetDensity">&#x21BA;</button>
                       </div>
-                      <label class="lbl" for="part-density" data-i18n="form.insp.density"></label>
+                      <label class="lbl" for="part-density" data-i18n="form.insp.density" data-i18n-hint="hint.partDensity"></label>
                       <output class="lcd" id="part-density-out" for="part-density" aria-live="off"></output>
                     </div>
                   </div>
@@ -274,8 +274,8 @@
                     <span class="push-cell"><span class="pair-btns"><button type="button" class="push" id="part-copy" data-i18n-label="form.insp.copy" aria-describedby="form-note">&#x29C9;</button><button type="button" class="push" id="part-delete" data-i18n-label="form.insp.delete" aria-describedby="form-note">&times;</button></span><span class="lbl" data-i18n="form.insp.copyDelete"></span></span>
                   </div>
                   <div class="btn-row">
-                    <button type="button" class="chip" id="part-crash" aria-pressed="false" data-i18n="form.insp.crash"></button>
-                    <button type="button" class="chip" id="part-lock" aria-pressed="false" aria-describedby="part-lock-hint" data-i18n="form.insp.lock"></button>
+                    <button type="button" class="chip" id="part-crash" aria-pressed="false" data-i18n="form.insp.crash" data-i18n-hint="hint.partCrash"></button>
+                    <button type="button" class="chip" id="part-lock" aria-pressed="false" aria-describedby="part-lock-hint" data-i18n="form.insp.lock" data-i18n-hint="hint.partLock"></button>
                   </div>
                 </div>
               </div>
@@ -407,40 +407,40 @@
           <div class="knob-line">
             <div class="knob-cell">
               <input type="range" id="tuning-tempo" min="40" max="200" step="1">
-              <label class="lbl" for="tuning-tempo" data-i18n="ui.tempo"></label>
+              <label class="lbl" for="tuning-tempo" data-i18n="ui.tempo" data-i18n-hint="hint.tempo"></label>
               <output class="lcd" id="tuning-tempo-out" for="tuning-tempo"></output>
             </div>
             <div class="knob-cell">
               <input type="range" id="complexity" min="0" max="100" step="1">
-              <label class="lbl" for="complexity" data-i18n="ui.complexity"></label>
+              <label class="lbl" for="complexity" data-i18n="ui.complexity" data-i18n-hint="hint.complexity"></label>
               <output class="lcd" id="complexity-out" for="complexity"></output>
             </div>
             <div class="knob-cell">
               <input type="range" id="loose" min="0" max="100" step="1">
-              <label class="lbl" for="loose" data-i18n="ui.loose"></label>
+              <label class="lbl" for="loose" data-i18n="ui.loose" data-i18n-hint="hint.loose"></label>
               <output class="lcd" id="loose-out" for="loose"></output>
             </div>
             <div class="knob-cell">
               <input type="range" id="ornaments" min="0" max="100" step="1">
-              <label class="lbl" for="ornaments" data-i18n="ui.ornaments"></label>
+              <label class="lbl" for="ornaments" data-i18n="ui.ornaments" data-i18n-hint="hint.ornaments"></label>
               <output class="lcd" id="ornaments-out" for="ornaments"></output>
             </div>
           </div>
-          <h4 class="lbl" id="meter-title" data-i18n="ui.meter"></h4>
+          <h4 class="lbl" id="meter-title" data-i18n="ui.meter" data-i18n-hint="hint.meter"></h4>
           <div class="chips" id="meter-chips" role="group" aria-labelledby="meter-title"></div>
           <div class="field">
-            <label class="lbl" for="groove-select" data-i18n="ui.groove"></label>
+            <label class="lbl" for="groove-select" data-i18n="ui.groove" data-i18n-hint="hint.groove"></label>
             <select id="groove-select"></select>
           </div>
         </section>
         <section class="module" id="mod-character" aria-labelledby="mod-character-title">
-          <h3 class="module-title" id="mod-character-title" data-i18n="mod.character"></h3>
+          <h3 class="module-title" id="mod-character-title" data-i18n="mod.character" data-i18n-hint="hint.character"></h3>
           <div class="field">
-            <label class="lbl" for="style-select" data-i18n="ui.style"></label>
+            <label class="lbl" for="style-select" data-i18n="ui.style" data-i18n-hint="hint.style"></label>
             <select id="style-select"></select>
           </div>
           <ul class="char-words" id="char-words" data-i18n-label="ui.tags"></ul>
-          <button type="button" class="chip" id="tags-btn" popovertarget="tags-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="tags-pop" data-i18n="ui.tagsPick"></button>
+          <button type="button" class="chip" id="tags-btn" popovertarget="tags-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="tags-pop" data-i18n="ui.tagsPick" data-i18n-hint="hint.tags"></button>
           <div class="pop pop-rack" id="tags-pop" popover role="dialog" aria-labelledby="tags-title">
             <h4 class="pop-label" id="tags-title" data-i18n="ui.tags"></h4>
             <!-- Legende der Kennbuchstaben und Anzeige: was das überfahrene oder fokussierte Wort bewegt und wann (tags-ui.js) -->
@@ -457,7 +457,7 @@
           <div class="mixer" id="mixer"></div>
         </section>
         <section class="module" id="mod-master" aria-labelledby="mod-master-title">
-          <h3 class="module-title" id="mod-master-title" data-i18n="mod.master"></h3>
+          <h3 class="module-title" id="mod-master-title" data-i18n="mod.master" data-i18n-hint="hint.master"></h3>
           <!-- Schalter "Alle Samples" (baut mixer.js), darunter der Gesamtklang (Helligkeit, Echo, Hall, Panorama, Raum): Knöpfe baut timbre-panel.js -->
           <div class="master-voices" id="master-voices"></div>
           <div class="mixer-master" id="mixer-master" role="group" data-i18n-label="group.master"></div>

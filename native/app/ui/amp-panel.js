@@ -19,6 +19,7 @@ export function initAmps() {
   for (const [layer, presets] of Object.entries(AMPS)) {
     const module = document.querySelector(`.instrument[data-layer="${layer}"]`);
     const chip = el('button', { type: 'button', className: 'lcd alt amp-chip', id: `amp-chip-${layer}` });
+    chip.dataset.i18nHint = 'hint.amp';
     const pop = el('div', { className: 'pop amp-pop', id: `amp-pop-${layer}`, popover: 'auto' });
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-labelledby', chip.id);

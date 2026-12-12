@@ -203,6 +203,16 @@ std::vector<std::string> orderProblems(const Json& frozen, const Json& music) {
         for (const Json& entry : blocks.at(list)) {
             knownStyles(list, entry);
             if (std::string(list) == "spices" && !knowsSpiceKind(entry.value("kind", std::string()))) out.push_back("spices " + nameOf(entry) + ": the core does not build the kind " + entry.value("kind", std::string("(none)")));
+            // modes and chord qualities named inside an entry: an unknown one would leave the block out in silence
+            const auto knownMode = [&](const std::string& mode) { if (!music.at("modes").contains(mode)) out.push_back(std::string(list) + " " + nameOf(entry) + ": the mode " + mode + " is not in music.modes"); };
+            if (entry.contains("byMode")) for (const auto& [mode, value] : entry.at("byMode").items()) knownMode(mode);
+            if (entry.contains("modes")) for (const Json& mode : entry.at("modes")) knownMode(mode.is_string() ? mode.get<std::string>() : mode.dump());
+            const auto knownQuality = [&](const char* field, const Json* value) {
+                if (value != nullptr && !(value->is_string() && music.at("chords").contains(value->get<std::string>())))
+                    out.push_back(std::string(list) + " " + nameOf(entry) + ": the chord quality " + (value->is_string() ? value->get<std::string>() : value->dump()) + " in " + field + " is not in music.chords");
+            };
+            for (const char* field : { "to", "quality", "target" }) knownQuality(field, entry.contains(field) ? &entry.at(field) : nullptr);
+            if (entry.contains("add") && entry.at("add").contains("quality")) knownQuality("add.quality", &entry.at("add").at("quality"));
         }
     return out;
 }
@@ -4421,10 +4431,23 @@ int main(int argc, char** argv) {
         // a spice of a kind the core does not know
         const auto strangeKind = inData([&](Json& m) { m.at("blocks").at("spices")[0].at("kind") = "nonesuch"; });
         check(mentions(strangeKind, { "spices", "kind", "nonesuch" }), "a spice of a kind that the core does not know goes unnoticed", strangeKind);
+        // a mode that music.modes does not know, named inside an entry: an ending's byMode, a spice's modes (a typo would leave the block out in silence)
+        const auto endingMode = inData([&](Json& m) { m.at("blocks").at("endings")[0].at("byMode")["nonesuch"] = m.at("blocks").at("endings")[0].at("byMode").at("minor"); });
+        check(mentions(endingMode, { "endings", "turnV", "mode", "nonesuch" }), "an unknown mode in an ending's byMode goes unnoticed", endingMode);
+        const auto spiceMode = inData([&](Json& m) { m.at("blocks").at("spices")[1].at("modes").push_back("nonesuch"); });
+        check(mentions(spiceMode, { "spices", "majorSevenSix", "mode", "nonesuch" }), "an unknown mode in a spice's modes goes unnoticed", spiceMode);
+        // a chord quality that music.chords does not know, named by a spice: to, quality, target, add.quality
+        for (const auto& [place, field] : std::vector<std::pair<int, std::string>> { { 0, "to" }, { 2, "quality" }, { 2, "target" }, { 3, "add.quality" } }) {
+            const auto strangeQuality = inData([&](Json& m) {
+                Json& spice = m.at("blocks").at("spices")[static_cast<size_t>(place)];
+                if (field == "add.quality") spice.at("add").at("quality") = "nonesuch"; else spice.at(field) = "nonesuch";
+            });
+            check(mentions(strangeQuality, { "spices", "quality", "nonesuch" }), "an unknown chord quality in a spice's " + field + " goes unnoticed", strangeQuality);
+        }
         // the checksum: FNV-1a, 32 bits (the published test values)
         check(fnv32("") == "811c9dc5" && fnv32("a") == "e40c292c" && fnv32("foobar") == "bf9cf968", "fnv32 is not FNV-1a over 32 bits", {});
     } catch (const std::exception& error) { std::printf("FAIL: the check of the blocks' order threw: %s\n", error.what()); ++blocksOrderWrong; }
-    std::printf("blocks order: %d of %d checks wrong (the lists of blocks-order.json are equal to the beginning of the data's lists entry by entry, name and checksum; a style or spice kind that is not known, a mode without a list, and a list that is not frozen are named)\n",
+    std::printf("blocks order: %d of %d checks wrong (the lists of blocks-order.json are equal to the beginning of the data's lists entry by entry, name and checksum; a style, spice kind, mode or chord quality that is not known, also inside an entry, a mode without a list, and a list that is not frozen are named)\n",
                 blocksOrderWrong, blocksOrderChecks);
     // The guided chord choice (docs/superpowers/specs/2026-12-09-akkordauswahl-design.md, "Die Regeln", "Prüfung"): chordGuide against the cases of guide.json (one folder
     // above the frozen files, written from the annex by native/tools/guide-golden.mjs), then the values of the spec by hand.

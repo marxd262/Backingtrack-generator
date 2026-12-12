@@ -218,6 +218,29 @@ test('ein Mausklick in das Feld der Zahl zeigt seinen Hinweis nicht sofort (ein 
   expect(open === null || open - over >= 495, JSON.stringify({ over, open })).toBe(true);
 });
 
+// Begriffe, die Vorwissen brauchen, erklären sich beim Überfahren (Wunsch des Nutzers, 2026-12-07). Ausgenommen ist, was sich selbst erklärt: die Namen der Instrumente
+// und der Kanäle im Mixer, Werte, Zurücksetzen, „Teil hinzufügen“, Schieben, Kopieren und Löschen, und die Titel, deren Begriffe darunter schon erklärt sind.
+const SELF_EXPLAINING = ['.instrument h3', '#mod-mixer label.lbl', 'output.lbl', '.knob-cell:has(.timbre-reset) .lbl', '#form-add-label', '.push-cell:has(.pair-btns) .lbl', '#form-insp-title',
+  '#mod-key-title', '#mod-harmony-title', '#mod-now-title', '#mod-progression-title', '#mod-rhythm-title', '#mod-mixer-title'];
+const NAMED_CONTROLS = ['#labels-names', '#labels-degrees', '#frets-real', '#frets-even', '#tags-btn', '#all-voices', '#part-crash', '#part-lock', '#mode-switch', '.amp-chip'];
+test('jeder Begriff der Einstellen-Seite hat einen Erklärtext, in beiden Sprachen', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const missing = await page.evaluate(({ skip, named }) => {
+    const shown = (n) => n.checkVisibility() && n.getBoundingClientRect().width > 0;
+    const terms = [...document.querySelectorAll('#play :is(.lbl, h3.module-title, h4)')].filter((n) => shown(n) && !skip.some((s) => n.matches(s)));
+    const controls = named.flatMap((s) => [...document.querySelectorAll(s)]).filter(shown);
+    return [...terms, ...controls].filter((n) => !n.closest('[data-i18n-hint]')).map((n) => `${n.id || n.className} „${n.textContent.trim()}“`);
+  }, { skip: SELF_EXPLAINING, named: NAMED_CONTROLS });
+  expect(missing).toEqual([]);
+  // jeder Schlüssel eines Hinweises hat einen Text in beiden Sprachen
+  const keys = await page.locator('[data-i18n-hint]').evaluateAll((els) => [...new Set(els.map((el) => el.dataset.i18nHint))]);
+  const en = (await import('../../app/ui/i18n/en.js')).default;
+  for (const key of keys) expect(typeof de[key] === 'string' && typeof en[key] === 'string', key).toBe(true);
+  // auch die Variante auf der Startseite
+  await page.reload();
+  await expect(page.locator('label[for="variant"]')).toHaveAttribute('data-i18n-hint', /\S/);
+});
+
 test('jedes Wort mit Hinweis ist punktiert unterstrichen, auch „Folge“ in der Kopfleiste', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect(page.locator('#play-code-label')).toBeVisible();
