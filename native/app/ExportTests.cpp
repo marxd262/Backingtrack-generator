@@ -100,7 +100,7 @@ void writer (const juce::File& folder) {
             expect (std::abs (r.seconds - 1.0) < 0.1, "the mp4 is 1 s long, not " + juce::String (r.seconds));
         }
     }
-    {   // by quality: three seconds of pictures that mostly stand (the export's) take far less than at the fixed rate (the song: a quarter)
+    {   // by quality: three seconds of pictures that mostly stand (the export's) take less than at the fixed rate (the song: a quarter)
         juce::int64 sizes[2] {};
         for (const int quality : { 0, 70 }) {
             const auto file = folder.getChildFile ("still-" + juce::String (quality) + ".mp4");
@@ -124,7 +124,8 @@ void writer (const juce::File& folder) {
             w.reset();
             sizes[quality > 0 ? 1 : 0] = file.getSize();
         }
-        expect (sizes[1] > 0 && sizes[1] * 2 < sizes[0], "by quality, pictures that mostly stand take under half of the fixed rate's file: " + juce::String (sizes[1]) + " against " + juce::String (sizes[0]) + " bytes");
+        // How much smaller depends on the encoder: an NVIDIA one gives 46 %, Windows' software one (CI, no GPU) 64 %; an ignored quality gives equal files
+        expect (sizes[1] > 0 && sizes[1] < sizes[0], "by quality, pictures that mostly stand take less than the fixed rate's file: " + juce::String (sizes[1]) + " against " + juce::String (sizes[0]) + " bytes");
     }
     {   // a picture of another size is refused
         juce::String error;
