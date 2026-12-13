@@ -261,3 +261,46 @@ test('Verzierungen: Knopf im Modul Rhythmus, Standard 50 %, steht im Track, wirk
   await chooseLanguage(page, 'en');
   await expect(page.locator('label[for="ornaments"]')).toHaveText('Ornaments');
 });
+
+// Fülle: der fünfte Knopf dieser Art steht im Modul „Folge“ neben den Griffen (Platz und Sichtbarkeit: jobs-ui.spec.js)
+test('Fülle: Standard 50 %, steht im Track, wirkt live ohne Neustart; 0 % spielt Einzeltöne, 100 % nur ganze Griffe', async ({ page }) => {
+  await chooseStyle(page, 'country'); // schlägt an, mit der Gitarre auf den hohen Saiten
+  await page.locator('#voice-chords').selectOption('sample/guitar');
+  await page.locator('#ornaments').fill('0'); // die Anschläge, wie der Generator sie spielt
+  await answered(page);
+  const knob = page.locator('#fullness');
+  await expect(knob).toHaveValue('50');
+  const track = async () => (await fromSession(page, 'state')).track;
+  expect((await track()).fullness).toBeUndefined(); // Standard: nicht gesetzt (0,5)
+  // Töne je Anschlag der Akkordspur im Verlauf, den die Hülle der Seite schickt
+  const sizes = async () => {
+    await settled(page);
+    const strokes = new Map();
+    for (const e of (await fromSession(page, 'lanes')).events) if (e.layer === 'chords' && e.type === 'note') strokes.set(e.t, (strokes.get(e.t) ?? 0) + 1);
+    return [...strokes.values()];
+  };
+  expect(await sizes()).not.toContain(1);
+
+  await page.locator('#tuning-tempo').fill('200');
+  await page.locator('#play-go').click();
+  await expect(page.locator('#play-position')).toHaveText(/^Takt 1 von/, { timeout: 15_000 });
+  const before = { sets: await sets(page), contexts: await contexts(page) };
+  await knob.fill('0');
+  await answered(page); // die Hand zeigt 0 % bis zur Antwort
+  await expect(page.locator('#fullness-cell')).toHaveAttribute('data-hint', '0 %');
+  await expect(knob).toHaveAttribute('aria-valuetext', '0 %');
+  expect((await track()).fullness).toBe(0);
+  expect(await sizes()).toContain(1);
+  await expect(page.locator('#play-position')).toHaveText(/^Takt [2-9] von/, { timeout: 15_000 });
+  expect({ sets: await sets(page), contexts: await contexts(page) }).toEqual(before); // kein Neustart
+  await page.locator('#play-go').click();
+  await knob.fill('100');
+  await answered(page);
+  expect(Math.min(...await sizes())).toBeGreaterThanOrEqual(4);
+  // Doppelklick stellt 50 % wieder her
+  await page.locator('.knob:has(#fullness)').dblclick();
+  await answered(page);
+  await expect(knob).toHaveValue('50');
+  await chooseLanguage(page, 'en');
+  await expect(page.locator('label[for="fullness"]')).toHaveText('Fullness');
+});

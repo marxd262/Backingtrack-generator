@@ -299,7 +299,7 @@ std::vector<Candidate> replaceCandidates(const json& s, size_t k) {
     const auto at = [](const json& o, const std::string& key) { return o.is_object() && o.contains(key) ? o.at(key) : json(); };
     static const std::vector<std::string> channels { "drums", "bass", "chords", "pad", "lead", "percussion", "master" };
     static const std::vector<std::string> layers { "drums", "bass", "chords", "pad", "lead", "percussion" };
-    static const std::vector<std::string> knobs { "complexity", "loose", "ornaments" }, feels { "structure", "dynamics", "pauses", "randomness" };
+    static const std::vector<std::string> knobs { "complexity", "loose", "ornaments", "fullness" }, feels { "structure", "dynamics", "pauses", "randomness" };
     static const std::vector<std::string> paths = [] { std::vector<std::string> out; Timbre timbre; forEachField(timbre, [&](const char* g, const char* f, double&) { out.push_back(std::string(g) + "." + f); }); return out; }();
     const std::string ch = channels[k % channels.size()], layer = layers[k % layers.size()], knob = knobs[k % knobs.size()], feel = feels[k % feels.size()];
     const auto timbreAt = [&](size_t i) {
@@ -1532,6 +1532,141 @@ int main(int argc, char** argv) {
         if (applyParts(session, named).at("session").at("track").at("jobs").value("chords", "") != "led") { std::printf("FAIL: led: a profile with jobs.chords \"led\" does not bring it\n"); ++ledWrong; }
     } catch (const std::exception& e) { std::printf("FAIL: the led check threw: %s\n", e.what()); ++ledWrong; }
     std::printf("led: %d of 10 checks wrong\n", ledWrong);
+    // The fullness of the strummed guitar (docs/superpowers/specs/2026-12-12-akkordfuelle-design.md): how many strings a stroke takes. 0.5 or missing: as
+    // the style has it; to the left single tones and hardly a whole shape but on the one; to the right whole shapes. Only the strings change, not the strokes.
+    int fullnessWrong = 0, fullnessChecks = 0;
+    try {
+        std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+        const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+        const auto check = [&](bool ok, const std::string& what) { ++fullnessChecks; if (!ok) { std::printf("FAIL: fullness: %s\n", what.c_str()); ++fullnessWrong; } };
+        const auto trackOf = [&](const char* style, double fullness, int seed = 3, const char* variant = "guitar") { // fullness below 0: the field is missing
+            Json t = funk;
+            t["seed"] = seed;
+            t["ornaments"] = 0; // the articulations leave the strokes as the generator strikes them, but for funk's chucks (below)
+            t["layers"]["chords"] = true;
+            t["voices"]["chords"] = Json::object({ { "id", "sample" }, { "variant", variant } });
+            t["jobs"]["chords"] = "barre";
+            for (auto& [category, list] : t["tags"].items()) list = Json::array();
+            const std::string s = style;
+            t["tags"]["rhythm"] = Json::array({ s == "funk" ? "funky" : "straight" });
+            if (s == "ballad") t["tags"]["drums"] = Json::array({ "halftime" });
+            if (s == "rock") t["tags"]["drums"] = Json::array({ "driving" }); // with the driven eighths
+            if (fullness >= 0) t["fullness"] = fullness;
+            return t;
+        };
+        const auto events = [](const Json& t) { return btg::buildEvents(btg::normalizeTrack(t.dump())); };
+        const auto same = [](const std::vector<btg::Event>& a, const std::vector<btg::Event>& b) {
+            return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const btg::Event& x, const btg::Event& y) {
+                return x.layer == y.layer && x.name == y.name && x.t == y.t && x.midi == y.midi && x.vel == y.vel && x.dur == y.dur && x.art == y.art; });
+        };
+        struct Stroke { int bar; double beat; std::vector<int> tones; }; // the notes of the chords with one time; a chuck (a muted stroke, always all strings) is none
+        const auto strokes = [&](const Json& t) {
+            std::map<double, Stroke> out;
+            for (const btg::Event& e : events(t))
+                if (e.type == btg::Event::Type::note && e.layer == "chords" && e.art != "chuck") { Stroke& s = out[e.t]; s.bar = e.bar; s.beat = *e.beat; s.tones.push_back(e.midi); }
+            std::vector<Stroke> list;
+            for (auto& [time, s] : out) { std::sort(s.tones.begin(), s.tones.end()); list.push_back(s); }
+            return list;
+        };
+        const auto whole = [](const Stroke& s) { return s.tones.size() >= 4; }; // funk's shape has four strings, the others' five or six
+        // 1: a number from 0 to 1
+        check(btg::validateTrack(trackOf("funk", 1.5).dump()).find("badFullness") != std::string::npos, "1.5 is not refused with badFullness");
+        check(btg::validateTrack(trackOf("funk", 0.3).dump()) == "[]" && Json::parse(btg::normalizeTrack(trackOf("funk", 0.3).dump())).value("fullness", -1.0) == 0.3, "0.3 is refused or lost");
+        // 2: the middle is the sound of before
+        for (const char* style : { "funk", "rock", "ballad" }) check(same(events(trackOf(style, -1)), events(trackOf(style, 0.5))), std::string(style) + ": 0.5 sounds other than without the field");
+        // 3: every other layer and the places of the strokes stay
+        for (const char* style : { "funk", "rock", "ballad" })
+            for (const double k : { 0.0, 0.2, 1.0 }) {
+                const auto parts = [&](const Json& t) {
+                    std::pair<std::vector<btg::Event>, std::set<double>> out;
+                    for (const btg::Event& e : events(t)) if (e.layer == "chords") out.second.insert(e.t); else out.first.push_back(e);
+                    return out;
+                };
+                const auto before = parts(trackOf(style, 0.5)), after = parts(trackOf(style, k));
+                check(same(before.first, after.first) && before.second == after.second, std::string(style) + ": another layer or a stroke's time moves with the fullness");
+            }
+        // 4: how often a stroke takes the whole shape or a single tone, over 40 songs: on the one 0.85 (right of the middle more), else funk's 0.15
+        const double wantOne[] { 0.85, 0.85, 0.85, 0.925, 1 }, wantElse[] { 0, 0.075, 0.15, 0.575, 1 }, wantSingle[] { 0.6, 0.3, 0, 0, 0 };
+        for (int i = 0; i < 5; ++i) {
+            int ones = 0, onesWhole = 0, others = 0, othersWhole = 0, parts = 0, singles = 0;
+            for (int seed = 1; seed <= 40; ++seed)
+                for (const Stroke& s : strokes(trackOf("funk", i / 4.0, seed))) {
+                    ++(s.beat == 0 ? ones : others);
+                    if (whole(s)) ++(s.beat == 0 ? onesWhole : othersWhole);
+                    else { ++parts; if (s.tones.size() == 1) ++singles; }
+                }
+            const auto near = [](int n, int of, double want) { return of == 0 || std::abs(static_cast<double>(n) / of - want) < (want == 0 || want == 1 ? 1e-9 : 0.06); };
+            check(ones > 200 && others > 1000 && near(onesWhole, ones, wantOne[i]) && near(othersWhole, others, wantElse[i]) && near(singles, parts, wantSingle[i]),
+                  "funk at " + std::to_string(i * 25) + " %: whole " + std::to_string(onesWhole) + " of " + std::to_string(ones) + " on the one, " + std::to_string(othersWhole) + " of "
+                      + std::to_string(others) + " elsewhere, single " + std::to_string(singles) + " of " + std::to_string(parts));
+        }
+        // 5: which single tone: funk one of the shape's two highest, rock the root
+        for (const char* job : { "barre", "led" }) {
+            Json none = trackOf("funk", 0), full = trackOf("funk", 1);
+            none["jobs"]["chords"] = full["jobs"]["chords"] = job;
+            std::map<int, std::vector<int>> shape; // per bar, from the whole strokes
+            for (const Stroke& s : strokes(full)) shape[s.bar] = s.tones;
+            int wrong = 0, singles = 0;
+            for (const Stroke& s : strokes(none))
+                if (s.tones.size() == 1) { ++singles; const std::vector<int>& tones = shape[s.bar]; if (tones.size() < 2 || s.tones[0] < tones[tones.size() - 2] || s.tones[0] > tones.back()) ++wrong; }
+            check(singles > 0 && wrong == 0, std::string("funk, ") + job + ": " + std::to_string(wrong) + " of " + std::to_string(singles) + " single tones are none of the shape's two highest");
+        }
+        {
+            const int roots[] { 4, 2, 0, 2 }; // E D C D
+            int wrong = 0, singles = 0;
+            for (const Stroke& s : strokes(trackOf("rock", 0))) if (s.tones.size() == 1) { ++singles; if (s.tones[0] % 12 != roots[s.bar % 4]) ++wrong; }
+            check(singles > 0 && wrong == 0, "rock: " + std::to_string(wrong) + " of " + std::to_string(singles) + " single tones are not the root");
+        }
+        // 6: a half-bar chord starts like the one, its single tones are its own
+        {
+            int starts = 0, elsewhere = 0, foreign = 0, singles = 0;
+            for (int seed = 1; seed <= 20; ++seed) {
+                Json t = trackOf("ballad", 0, seed);
+                t["bars"][0]["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", "G" }, { "quality", "maj" } }) } });
+                for (const Stroke& s : strokes(t)) {
+                    const bool split = s.bar % 4 == 0, start = split && s.beat == 2;
+                    if (whole(s)) { if (start) ++starts; else if (s.beat != 0) ++elsewhere; }
+                    if (split && s.beat >= 2 && s.tones.size() == 1) { ++singles; const int pc = s.tones[0] % 12; if (pc != 7 && pc != 11 && pc != 2) ++foreign; }
+                }
+            }
+            check(starts > 0 && elsewhere == 0 && singles > 0 && foreign == 0, "half-bar chord: " + std::to_string(starts) + " whole starts, " + std::to_string(elsewhere) + " whole elsewhere, "
+                      + std::to_string(foreign) + " of " + std::to_string(singles) + " single tones foreign to it");
+        }
+        // 7: without effect with keys and in a picked pattern
+        for (const double k : { 0.0, 1.0 }) {
+            check(same(events(trackOf("funk", k, 3, "epiano")), events(trackOf("funk", 0.5, 3, "epiano"))), "keys sound other");
+            Json picked = trackOf("funk", k), middle = trackOf("funk", 0.5);
+            picked["tags"]["synths"] = middle["tags"]["synths"] = Json::array({ "arpeggio" });
+            check(same(events(picked), events(middle)), "a picked pattern sounds other");
+        }
+        // 8: the knob of the session
+        {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            session.apply(R"({"action":"start","variant":3})");
+            const auto shown = [&] { return Json::parse(session.derived()).at("rhythm").value("fullness", -1.0); };
+            const double before = shown();
+            const std::string key = btg::Session::replaceKey(R"({"action":"setRhythmKnob","knob":"fullness","value":20})"), lanesBefore = btg::laneKey(session.track());
+            session.apply(R"({"action":"setRhythmKnob","knob":"fullness","value":20})");
+            check(before == 0.5 && shown() == 0.2 && Json::parse(session.state()).at("track").value("fullness", -1.0) == 0.2 && key == "setRhythmKnob/fullness",
+                  "setRhythmKnob: derived " + std::to_string(before) + ", then " + std::to_string(shown()) + ", replaceKey \"" + key + "\"");
+            check(btg::laneKey(session.track()) != lanesBefore, "the lanes do not notice the knob");
+        }
+        // 9: a profile's rhythm part: a number sets it, null takes it out, a part without it (from before) leaves it; a wrong one is left out
+        {
+            std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
+            Json session = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
+            const auto after = [&](const Json& rhythm) { return applyParts(session, Json::object({ { "rhythm", rhythm } })).at("session").at("track").value("fullness", -1.0); };
+            const Json missing = captureParts(session, Json()).at("rhythm");
+            session["track"]["fullness"] = 0.3;
+            check(after(Json::object({ { "fullness", 0.2 } })) == 0.2 && after(Json::object({ { "fullness", nullptr } })) == -1 && after(Json::object({ { "complexity", 0.5 } })) == 0.3,
+                  "a profile's fullness is not applied like the other knobs'");
+            check(missing.contains("fullness") && missing.at("fullness").is_null() && captureParts(session, Json()).at("rhythm").value("fullness", -1.0) == 0.3, "captureParts does not write the fullness");
+            const auto kept = [](double v) { return sanitizeParts(Json::object({ { "rhythm", Json::object({ { "fullness", v }, { "loose", 0.5 } }) } })).dump().find("fullness") != std::string::npos; };
+            check(kept(0.2) && !kept(2), "sanitizeParts does not hold the fullness to 0 to 1");
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: the fullness check threw: %s\n", e.what()); ++fullnessWrong; }
+    std::printf("fullness: %d of %d checks wrong\n", fullnessWrong, fullnessChecks);
     // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md): a pattern, a layout, an ending and a spice, named by a code of four numbers
     int blocksWrong = 0;
     try {
@@ -5657,7 +5792,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

@@ -78,7 +78,7 @@ struct Track {
     int length = 0;
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter
-    std::optional<double> complexity, loose, ornaments;
+    std::optional<double> complexity, loose, ornaments, fullness;
     bool variety = false;
     std::vector<std::pair<std::string, std::vector<std::string>>> tags; // in the order given: it decides the order of sums
     std::map<std::string, bool> layers;

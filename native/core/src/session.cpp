@@ -977,7 +977,7 @@ const std::map<std::string, Handler>& handlers() {
                         [](Step& x) { if (setMeter(x.s, x.a.at("meter"))) x.restartIfPlaying(true); } } },
         { "setGroove", { [](const Json& s, const Json& a) { return oneOf(field(a, "groove"), groovesFor(meterKey(s.at("track").at("meter")))); },
                          [](Step& x) { x.t()["groove"] = x.a.at("groove"); x.applyLive(true); } } },
-        { "setRhythmKnob", { [](const Json&, const Json& a) { return oneOf(field(a, "knob"), std::vector<std::string> { "complexity", "loose", "ornaments" }) && isInt(field(a, "value"), 0, 100); },
+        { "setRhythmKnob", { [](const Json&, const Json& a) { return oneOf(field(a, "knob"), std::vector<std::string> { "complexity", "loose", "ornaments", "fullness" }) && isInt(field(a, "value"), 0, 100); },
                              [](Step& x) { x.t()[x.a.at("knob").get<std::string>()] = num(numberOf(x.a.at("value")) / 100); x.applyLive(true); } } },
         { "setFormTemplate", { [](const Json&, const Json& a) {
                 std::vector<std::string> choices { "auto" };
@@ -1724,7 +1724,7 @@ std::string Session::replaceKey(const std::string& actionJson) {
         }
         if (name == "setRhythmKnob") { // rhythm.js 36-49: track[knob] = value / 100
             const Json& knob = field(a, "knob");
-            return oneOf(knob, std::vector<std::string> { "complexity", "loose", "ornaments" }) && isInt(value, 0, 100) ? "setRhythmKnob/" + knob.get<std::string>() : "";
+            return oneOf(knob, std::vector<std::string> { "complexity", "loose", "ornaments", "fullness" }) && isInt(value, 0, 100) ? "setRhythmKnob/" + knob.get<std::string>() : "";
         }
         if (name == "setTunable") { // one fine value of the audition, set whole (its table's min and max hold it)
             const Json& key = field(a, "key");
@@ -1891,7 +1891,7 @@ std::string Session::derived() const {
             form = Json::object({ { "blocks", std::move(blocks) }, { "parts", std::move(parts) } });
         }
         Json rhythm = Json::object(); // rhythm.js 66: a knob shows 50 % while its field is missing
-        for (const char* knob : { "complexity", "loose", "ornaments" }) { const Json* v = detail::member(t, knob); rhythm[knob] = v != nullptr && !v->is_null() ? *v : Json(0.5); }
+        for (const char* knob : { "complexity", "loose", "ornaments", "fullness" }) { const Json* v = detail::member(t, knob); rhythm[knob] = v != nullptr && !v->is_null() ? *v : Json(0.5); }
         const Json* formFeel = detail::member(t, "form") != nullptr ? detail::member(t.at("form"), "feel") : nullptr; // track.form?.feel
         const Json drive = detail::presetDrive(voices.at("chords").at("variant"));
         Json usesJob = Json::object(); // jobs-panel.js: per layer with jobs whether the choice shows; the chords' shapes only with a sampled guitar

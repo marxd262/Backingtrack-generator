@@ -402,6 +402,7 @@ Json validateTrackValue(const Json& track) {
     number01("complexity", "badComplexity");
     number01("loose", "badLoose");
     number01("ornaments", "badOrnaments");
+    number01("fullness", "badFullness");
     checkVoices(own(t, "voices"), add);
     checkJobs(own(t, "jobs"), add);
     Val form = own(t, "form");

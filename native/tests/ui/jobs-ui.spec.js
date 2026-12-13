@@ -66,6 +66,38 @@ test('die Griffe stehen in der Fußzeile der Folge direkt nach der Akkordfarbe, 
   expect(shapes.height).toBe(color.height);
 });
 
+// Fülle (wie viele Saiten ein Anschlag der Gitarre nimmt): ein Drehknopf direkt hinter den Griffen, mit derselben Bedingung
+test('Folge: die Fülle steht direkt hinter den Griffen, nur mit Gitarre; bei 360, 1280 und 1600 px ganz zu sehen und nicht höher als die Griffe', async ({ page }) => {
+  const cell = page.locator('#mod-progression .prog-foot > #job-slot-chords + #fullness-cell');
+  await chordVoice(page, 'sample/epiano');
+  await expect(page.locator('#fullness-cell')).toBeHidden();
+  await chordVoice(page, 'sample/guitar');
+  await expect(cell).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Fülle' })).toHaveCount(1);
+  // Akkordfarbe und Griffe behalten die Breite, die sie ohne die Fülle hätten (sonst sind ihre Namen abgeschnitten); englisch ist der Name des Knopfs breiter
+  const widths = async () => Promise.all(['#chord-color', '#job-slot-chords'].map(async (s) => (await page.locator(s).boundingBox()).width));
+  for (const lang of ['en', 'de']) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await chooseLanguage(page, lang);
+    for (const width of [1280, 1440, 1600, 1620, 1680, 1707, 1920, 2560]) {
+      await page.setViewportSize({ width, height: 900 });
+      const withKnob = await widths();
+      await page.locator('#fullness-cell').evaluate((el) => { el.style.display = 'none'; });
+      const without = await widths();
+      await page.locator('#fullness-cell').evaluate((el) => { el.style.display = ''; });
+      expect.soft(withKnob, `${lang}, ${width} px`).toEqual(without);
+    }
+  }
+  for (const width of [360, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = await cell.boundingBox(), foot = await page.locator('#mod-progression .prog-foot').boundingBox();
+    expect(box.x, `${width} px`).toBeGreaterThanOrEqual(foot.x);
+    expect(box.x + box.width, `${width} px`).toBeLessThanOrEqual(foot.x + foot.width + 0.5);
+    expect(box.height, `${width} px`).toBeLessThanOrEqual((await page.locator('#job-slot-chords').boundingBox()).height + 0.5);
+    expect(await page.locator('label[for="fullness"]').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `${width} px: Name abgeschnitten`).toBe(true);
+  }
+});
+
 test('Percussion und Lead starten aus (ein Backingtrack trägt keine Melodie: die Besetzung des Stils); sechs Spurnamen', async ({ page }) => {
   await expect(page.locator('#lane-buttons [data-layer]')).toHaveCount(6);
   await expect(page.locator('#lane-buttons [data-layer="percussion"]')).toHaveAttribute('data-muted', 'true');

@@ -54,7 +54,7 @@ std::string eventsJson(const std::vector<Event>& events) {
 std::string laneKey(const std::string& trackJson) {
     const detail::Json track = detail::parsedText(trackJson);
     detail::Json key = detail::Json::array();
-    for (const char* field : { "key", "bars", "tags", "seed", "length", "meter", "groove", "complexity", "loose", "ornaments", "form", "jobs", "voices", "variety" }) {
+    for (const char* field : { "key", "bars", "tags", "seed", "length", "meter", "groove", "complexity", "loose", "ornaments", "fullness", "form", "jobs", "voices", "variety" }) {
         const detail::Json* v = detail::member(track, field);
         key.push_back(v != nullptr ? *v : detail::Json()); // JSON.stringify writes undefined in a list as null
     }

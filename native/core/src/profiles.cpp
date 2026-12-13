@@ -376,7 +376,7 @@ private:
     }
     void rhythm(const Json& f, Json& out) {
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
-        for (const char* name : { "complexity", "loose", "ornaments" })
+        for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
@@ -699,7 +699,7 @@ Json captureParts(const Json& session, const Json& ids) {
             put(part, "bpm", member(t, "bpm")); put(part, "meter", member(t, "meter")); // bpm counts the pulse of this meter (applyParts converts)
         } else if (id == "rhythm") {
             putOrNull(part, "groove", member(t, "groove")); putOrNull(part, "complexity", member(t, "complexity")); putOrNull(part, "loose", member(t, "loose"));
-            putOrNull(part, "ornaments", member(t, "ornaments")); put(part, "length", member(t, "length"));
+            putOrNull(part, "ornaments", member(t, "ornaments")); putOrNull(part, "fullness", member(t, "fullness")); put(part, "length", member(t, "length"));
         } else if (id == "style") {
             put(part, "style", member(session, "style")); put(part, "tags", member(t, "tags"));
         } else if (id == "sound") {
@@ -797,7 +797,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         } else t["bpm"] = bpm;
     }
     if (r != nullptr) {
-        for (const char* k : { "groove", "complexity", "loose", "ornaments" })
+        for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
             if (has(*r, k)) { if (member(*r, k)->is_null()) t.erase(k); else t[k] = *member(*r, k); }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
     }

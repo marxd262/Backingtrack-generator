@@ -140,6 +140,7 @@ Track parseTrack(const std::string& text) {
     t.complexity = number(j, "complexity");
     t.loose = number(j, "loose");
     t.ornaments = number(j, "ornaments");
+    t.fullness = number(j, "fullness");
     t.variety = j.contains("variety") && j["variety"].is_boolean() && j["variety"].get<bool>();
     for (const auto& [category, list] : j.at("tags").items()) t.tags.push_back({ category, list.get<std::vector<std::string>>() });
     for (const auto& [id, on] : j.at("layers").items()) t.layers[id] = on.is_boolean() && on.get<bool>();
@@ -633,10 +634,17 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     // the comping's own draws, so that the song's other choices stay as they were (where the chords play, the next section's pattern)
     Rng own = rng.fork("comping:" + std::to_string(b.index));
     // the strings a guitar's stroke takes (Comping); a stroke of a part a little softer
+    // The track's fullness: 0.5 as the style has it; above, more strokes take the whole shape (1: all); below, fewer do (0: none but on the one and
+    // where a half-bar chord starts), and up to 60 % of the others are a single tone. Those draw from a fork of their own: `own` times the driven eighths.
+    const double fullness = track.fullness.value_or(0.5), right = std::max(0.0, 2 * fullness - 1), left = std::max(0.0, 1 - 2 * fullness);
+    Rng lone = rng.fork("fullness:" + std::to_string(b.index));
     const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
-        if (!comp.on || shape.size() < 3 || own.next() < (s == 0 || s == b.changeStep ? 0.85 : comp.full)) return shape;
+        const bool one = s == 0 || s == b.changeStep;
+        const double styled = one ? 0.85 : comp.full * (1 - left);
+        if (!comp.on || shape.size() < 3 || own.next() < styled + (1 - styled) * right) return shape;
         vel = roundVel(vel * 0.85);
         const int root = shape.front();
+        if (left > 0 && lone.next() < 0.6 * left) return { comp.part == "high" ? shape[shape.size() - (lone.next() < 0.5 ? 1 : 2)] : root };
         if (comp.part == "chug") return { root };
         if (comp.part == "low") return { root, root + 7 };
         if (comp.part == "boogie") return { root, root + (s % b.sub ? 9 : 7) };

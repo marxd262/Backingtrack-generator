@@ -246,6 +246,23 @@ test('„Nur Rhythmus“ in 4/4 gespeichert, in 6/8 geladen: das Tempo wird umge
   await expect(page.locator('#meter-chips [aria-pressed="true"]')).toHaveAttribute('data-meter', '6/8');
 });
 
+test('Die Fülle der Rhythmusgitarre gehört zum Teil Rhythmus: gespeichert bei 20 %, nach dem Zurückdrehen stellt Laden 20 % wieder her', async ({ page }) => {
+  const fullness = page.locator('#fullness');
+  await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+  if (!(await page.locator('#rack').isVisible())) await page.locator('#mode-switch').click(); // Zustand Einstellen
+  await acted(page, page.locator('#voice-chords').selectOption('sample/guitar'));
+  await acted(page, fullness.fill('20'));
+  await openWindow(page);
+  await page.locator('#profile-save-parts').evaluate((el) => { el.open = true; });
+  await presetParts(page, 'Nur Rhythmus');
+  await saveSession(page, 'Dünn');
+  await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+  await acted(page, fullness.fill('50'));
+  await openWindow(page);
+  await load(page, 'Dünn');
+  await expect(fullness).toHaveValue('20');
+});
+
 test('Werksprofil laden: Stil, Tempo und Kurzbeschreibung wie früher der Stil-Chip', async ({ page }) => {
   await load(page, 'Reggae');
   await expect(tempo(page)).toHaveText('76 bpm');

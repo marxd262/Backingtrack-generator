@@ -1,4 +1,5 @@
-// Bedienung des Moduls "Rhythmus" im Rack: Tempo (großer Knopf), Komplexität, Lockerheit, Verzierungen, Taktart (LED-Tasten) und Groove der Taktart (LCD-Auswahl).
+// Bedienung des Moduls "Rhythmus" im Rack: Tempo (großer Knopf), Komplexität, Lockerheit, Verzierungen, Taktart (LED-Tasten) und Groove der Taktart (LCD-Auswahl);
+// dazu die Fülle der Rhythmusgitarre, deren Knopf im Modul "Folge" hinter den Griffen steht.
 // Die Regeln stehen in der Sitzung (setMeter, setGroove, setRhythmKnob); das Tempo schickt app.js (setTempo).
 import { t } from './i18n/index.js';
 import { session, send, holds } from './session.js';
@@ -26,7 +27,7 @@ export function initRhythm() {
   grooveSelect.addEventListener('change', () => send({ action: 'setGroove', groove: grooveSelect.value }, grooveSelect));
   // Komplexität, Lockerheit (Mikrotiming) und Verzierungen (Artikulations-Schicht: Slides, Dead Notes, Flams ...; 0 = keine): jeder Schritt eine
   // Aktion; einen Schritt, dem schon der nächste desselben Knopfs folgt, lässt die Hülle aus
-  const sliders = ['complexity', 'loose', 'ornaments'].map((knob) => {
+  const sliders = ['complexity', 'loose', 'ornaments', 'fullness'].map((knob) => {
     const slider = $(knob);
     createKnob(slider, { origin: 'center', kind: 'teal' });
     slider.addEventListener('input', () => {
@@ -40,7 +41,8 @@ export function initRhythm() {
     const percent = holds(slider) ? slider.value : String(Math.round(session.derived.rhythm[field] * 100));
     if (slider.value !== percent) slider.value = percent;
     const shown = t('ui.percent', { n: percent });
-    setText($(`${field}-out`), shown);
+    if (field === 'fullness') setAttr(slider.closest('.knob-cell'), 'data-hint', shown); // wie die kleinen Knöpfe der Instrumente: der Wert beim Überfahren und Bedienen
+    else setText($(`${field}-out`), shown);
     setAttr(slider, 'aria-valuetext', shown);
   }
 
@@ -59,5 +61,6 @@ export function initRhythm() {
     const current = session.derived.groove;
     if (!holds(grooveSelect) && grooveSelect.value !== current) grooveSelect.value = current;
     for (const [field, slider] of sliders) show(field, slider);
+    $('fullness-cell').hidden = !session.derived.usesJob.chords; // wie die Griffe: nur mit einer Gitarre auf der Akkordspur
   };
 }
