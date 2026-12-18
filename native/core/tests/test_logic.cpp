@@ -1532,7 +1532,7 @@ int main(int argc, char** argv) {
         if (applyParts(session, named).at("session").at("track").at("jobs").value("chords", "") != "led") { std::printf("FAIL: led: a profile with jobs.chords \"led\" does not bring it\n"); ++ledWrong; }
     } catch (const std::exception& e) { std::printf("FAIL: the led check threw: %s\n", e.what()); ++ledWrong; }
     std::printf("led: %d of 10 checks wrong\n", ledWrong);
-    // The fullness of the strummed guitar (docs/superpowers/specs/2026-12-12-akkordfuelle-design.md): how many strings a stroke takes. 0.5 or missing: as
+    // The fullness of the struck chords (docs/superpowers/specs/2026-12-12-akkordfuelle-design.md, 2026-12-13-fuelle-startwert-design.md): how many tones a stroke takes. 0.5 or missing: as
     // the style has it; to the left single tones and hardly a whole shape but on the one; to the right whole shapes. Only the strings change, not the strokes.
     int fullnessWrong = 0, fullnessChecks = 0;
     try {
@@ -1632,12 +1632,69 @@ int main(int argc, char** argv) {
             check(starts > 0 && elsewhere == 0 && singles > 0 && foreign == 0, "half-bar chord: " + std::to_string(starts) + " whole starts, " + std::to_string(elsewhere) + " whole elsewhere, "
                       + std::to_string(foreign) + " of " + std::to_string(singles) + " single tones foreign to it");
         }
-        // 7: without effect with keys and in a picked pattern
-        for (const double k : { 0.0, 1.0 }) {
-            check(same(events(trackOf("funk", k, 3, "epiano")), events(trackOf("funk", 0.5, 3, "epiano"))), "keys sound other");
-            Json picked = trackOf("funk", k), middle = trackOf("funk", 0.5);
-            picked["tags"]["synths"] = middle["tags"]["synths"] = Json::array({ "arpeggio" });
-            check(same(events(picked), events(middle)), "a picked pattern sounds other");
+        // 7: without effect in a picked pattern
+        for (const double k : { 0.0, 1.0 })
+            for (const char* variant : { "guitar", "epiano" }) {
+                Json picked = trackOf("funk", k, 3, variant), middle = trackOf("funk", 0.5, 3, variant);
+                picked["tags"]["synths"] = middle["tags"]["synths"] = Json::array({ "arpeggio" });
+                check(same(events(picked), events(middle)), std::string(variant) + ": a picked pattern sounds other");
+            }
+        // 7b: every other voice of the chords (keys, organ, synths): the middle is the whole chord; to the left the third and the highest tone or a single
+        // one, but on the one the whole chord; to the right more strokes with a tone doubled an octave up, at the end all
+        for (const auto& [id, variant] : std::vector<std::pair<std::string, std::string>> { { "sample", "epiano" }, { "sample", "wurli" }, { "sample", "cp80" }, { "epiano", "rhodes" }, { "organ", "jazz" }, { "synth", "classic" }, { "string", "electric" } }) {
+            const auto keysOf = [&](double k, int seed) { Json t = trackOf("funk", k, seed); t["voices"]["chords"] = Json::object({ { "id", id }, { "variant", variant } }); return t; };
+            const double wantFull[] { 0, 0.5, 1, 1, 1 }, wantOne[] { 0.6, 0.3, 0, 0, 0 }, wantMore[] { 0, 0, 0, 0.5, 1 };
+            for (int i = 0; i < 5; ++i) {
+                int strokesAll = 0, more = 0, others = 0, full = 0, parts = 0, singles = 0, wrong = 0;
+                for (int seed = 1; seed <= 30; ++seed) {
+                    const std::vector<Stroke> middle = strokes(keysOf(0.5, seed)), now = strokes(keysOf(i / 4.0, seed));
+                    if (middle.size() != now.size()) { ++wrong; continue; }
+                    for (size_t n = 0; n < now.size(); ++n) {
+                        const std::vector<int>&chord = middle[n].tones, &tones = now[n].tones;
+                        ++strokesAll;
+                        if (tones.size() > chord.size()) { // the whole chord and above it one of its tones, no semitone over its highest
+                            ++more;
+                            if (tones.size() != chord.size() + 1 || !std::equal(chord.begin(), chord.end(), tones.begin()) || tones.back() < chord.back() + 2 || std::find(chord.begin(), chord.end(), tones.back() - 12) == chord.end()) ++wrong;
+                        } else if (!std::includes(chord.begin(), chord.end(), tones.begin(), tones.end())) ++wrong;
+                        if (middle[n].beat == 0) { if (tones.size() < chord.size()) ++wrong; continue; }
+                        ++others;
+                        if (tones.size() >= chord.size()) ++full;
+                        else { ++parts; if (tones.size() == 1) ++singles; else if (tones != std::vector<int> { chord[1], chord.back() }) ++wrong; }
+                    }
+                }
+                const auto near = [](int n, int of, double want) { return of == 0 || std::abs(static_cast<double>(n) / of - want) < (want == 0 || want == 1 ? 1e-9 : 0.06); };
+                check(wrong == 0 && others > 500 && near(full, others, wantFull[i]) && near(singles, parts, wantOne[i]) && near(more, strokesAll, wantMore[i]),
+                      id + "/" + variant + " at " + std::to_string(i * 25) + " %: " + std::to_string(wrong) + " wrong, whole " + std::to_string(full) + " of " + std::to_string(others) + " off the one, single " + std::to_string(singles)
+                          + " of " + std::to_string(parts) + ", doubled " + std::to_string(more) + " of " + std::to_string(strokesAll));
+            }
+        }
+        // a power chord has two tones: to the left one of them, to the right the root doubled
+        {
+            Json t = trackOf("funk", 0, 3, "epiano");
+            for (Json& bar : t["bars"]) bar["chord"] = Json::object({ { "root", "E" }, { "quality", "power" } });
+            int single = 0, two = 0, wrong = 0;
+            for (const Stroke& s : strokes(t)) if (s.beat != 0) { ++(s.tones.size() == 1 ? single : two); }
+            t["fullness"] = 1;
+            for (const Stroke& s : strokes(t)) if (s.tones.size() != 3 || s.tones[2] != s.tones[0] + 12) ++wrong;
+            check(single > 0 && two == 0 && wrong == 0, "power chord on keys: " + std::to_string(two) + " of " + std::to_string(single + two) + " strokes off the one are whole, " + std::to_string(wrong) + " not doubled");
+        }
+        // 7c: derived().usesFullness: whether a part strikes its chords, with any voice
+        {
+            SequenceStorage storage;
+            btg::Session session(storage);
+            const auto act = [&](const Json& a) { session.apply(a.dump()); };
+            const auto uses = [&] { const Json d = Json::parse(session.derived()); return d.contains("usesFullness") && d.at("usesFullness") == true; };
+            act({ { "action", "start" }, { "variant", 17 } });
+            for (const auto& [style, want] : std::vector<std::pair<std::string, bool>> { { "funk", true }, { "dreamy", true }, { "psych", false } }) {
+                act({ { "action", "setStyle" }, { "style", style }, { "from", "start" } });
+                check(uses() == want, style + ": usesFullness is not " + (want ? "true" : "false"));
+            }
+            const Json form = Json::parse(session.state()).at("track").value("form", Json());
+            check(form.is_object(), "psych has no form");
+            for (const auto& [attack, want] : std::vector<std::pair<std::string, bool>> { { "strum", true }, { "mix", false }, { "pick", false } }) {
+                act({ { "action", "editPart" }, { "field", "attack" }, { "value", attack } });
+                check(uses() == want, "a part with the attack " + attack + " in a picked song: usesFullness is not " + (want ? "true" : "false"));
+            }
         }
         // 8: the knob of the session
         {
@@ -1648,22 +1705,53 @@ int main(int argc, char** argv) {
             const double before = shown();
             const std::string key = btg::Session::replaceKey(R"({"action":"setRhythmKnob","knob":"fullness","value":20})"), lanesBefore = btg::laneKey(session.track());
             session.apply(R"({"action":"setRhythmKnob","knob":"fullness","value":20})");
-            check(before == 0.5 && shown() == 0.2 && Json::parse(session.state()).at("track").value("fullness", -1.0) == 0.2 && key == "setRhythmKnob/fullness",
+            check(before == 0.15 && shown() == 0.2 && Json::parse(session.state()).at("track").value("fullness", -1.0) == 0.2 && key == "setRhythmKnob/fullness",
                   "setRhythmKnob: derived " + std::to_string(before) + ", then " + std::to_string(shown()) + ", replaceKey \"" + key + "\"");
             check(btg::laneKey(session.track()) != lanesBefore, "the lanes do not notice the knob");
         }
-        // 9: a profile's rhythm part: a number sets it, null takes it out, a part without it (from before) leaves it; a wrong one is left out
+        // 9: a profile's rhythm part: a number sets it, null takes it out, so does a part without it (from before the knob: it played the middle); a wrong one is left out
         {
             std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
             Json session = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
             const auto after = [&](const Json& rhythm) { return applyParts(session, Json::object({ { "rhythm", rhythm } })).at("session").at("track").value("fullness", -1.0); };
             const Json missing = captureParts(session, Json()).at("rhythm");
             session["track"]["fullness"] = 0.3;
-            check(after(Json::object({ { "fullness", 0.2 } })) == 0.2 && after(Json::object({ { "fullness", nullptr } })) == -1 && after(Json::object({ { "complexity", 0.5 } })) == 0.3,
-                  "a profile's fullness is not applied like the other knobs'");
+            check(after(Json::object({ { "fullness", 0.2 } })) == 0.2 && after(Json::object({ { "fullness", nullptr } })) == -1 && after(Json::object({ { "complexity", 0.5 } })) == -1 &&
+                  applyParts(session, Json::object({ { "tempo", Json::object({ { "bpm", 90 } }) } })).at("session").at("track").value("fullness", -1.0) == 0.3,
+                  "a profile's fullness: a rhythm part must set, clear or (without the field) clear it, another part leave it");
             check(missing.contains("fullness") && missing.at("fullness").is_null() && captureParts(session, Json()).at("rhythm").value("fullness", -1.0) == 0.3, "captureParts does not write the fullness");
             const auto kept = [](double v) { return sanitizeParts(Json::object({ { "rhythm", Json::object({ { "fullness", v }, { "loose", 0.5 } }) } })).dump().find("fullness") != std::string::npos; };
             check(kept(0.2) && !kept(2), "sanitizeParts does not hold the fullness to 0 to 1");
+        }
+        // 10: the style's start value (design 2026-12-13-fuelle-startwert): a chosen style, a factory profile, its copy and the surprise bring it, over a value by hand
+        {
+            const std::map<std::string, double> starts { { "funk", 0.15 }, { "blues", 0.15 }, { "rock", 0.15 }, { "country", 0.3 } }; // the others: the middle, no field
+            SequenceStorage storage;
+            btg::Session session(storage);
+            const auto act = [&](const Json& a) { session.apply(a.dump()); };
+            const auto field = [&] { return Json::parse(session.state()).at("track").value("fullness", -1.0); };
+            const auto startOf = [&](const std::string& style) { const auto at = starts.find(style); return at == starts.end() ? -1.0 : at->second; };
+            act({ { "action", "start" }, { "variant", 3 } });
+            check(field() == 0.15, "the first song (funk) starts at " + std::to_string(field()));
+            const Json styles = Json::parse(btg::Session::tables()).at("STYLE_PRESETS");
+            check(styles.size() == 9, "not the nine styles");
+            for (const Json& p : styles) {
+                const std::string id = p.at("id");
+                act({ { "action", "setRhythmKnob" }, { "knob", "fullness" }, { "value", 80 } });
+                act({ { "action", "setStyle" }, { "style", id }, { "from", "start" } });
+                check(field() == startOf(id), id + " starts at " + std::to_string(field()));
+                check(factoryParts(id).value("rhythm", Json::object()).value("fullness", -2.0) == (startOf(id) < 0 ? 0.5 : startOf(id)), id + ": the copy of the factory profile has no start value");
+            }
+            SequenceStorage fresh;
+            btg::Session dice(fresh);
+            dice.apply(R"({"action":"start","variant":3})");
+            bool follows = true;
+            for (int i = 0; i < 18; ++i) {
+                dice.apply(Json({ { "action", "surprise" }, { "variant", 5 + i }, { "style", (i + 0.5) / 18 }, { "tempo", 0.5 }, { "scale", 0.5 }, { "root", 0.5 } }).dump());
+                const Json now = Json::parse(dice.state());
+                follows = follows && now.at("track").value("fullness", -1.0) == startOf(now.at("style"));
+            }
+            check(follows, "the surprise does not bring the rolled style's start value");
         }
     } catch (const std::exception& e) { std::printf("FAIL: the fullness check threw: %s\n", e.what()); ++fullnessWrong; }
     std::printf("fullness: %d of %d checks wrong\n", fullnessWrong, fullnessChecks);

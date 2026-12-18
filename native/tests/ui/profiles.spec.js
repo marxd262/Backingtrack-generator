@@ -281,12 +281,13 @@ test('Werksprofil: Kopie in „Meine Profile“, gleichnamig mit „ (2)“; Aus
   await acted(page, item(page, 'Blues-Shuffle').first().click());
   await acted(page, page.locator('#profile-factory-copy').click());
   await expect(items(page).filter({ hasText: 'Blues-Shuffle' })).toHaveText(['Blues-Shuffle', 'Blues-Shuffle', 'Blues-Shuffle (2)']);
-  expect(await storedParts(page, 'Blues-Shuffle')).toEqual(['tempo', 'style', 'sound', 'voices']);
+  expect(await storedParts(page, 'Blues-Shuffle')).toEqual(['tempo', 'style', 'sound', 'voices', 'rhythm']);
   await acted(page, item(page, 'Blues-Shuffle').first().click()); // Austausch des Werksprofils
   const file = await copied(page);
   expect(file.format).toBe('backingtrack-profile');
   expect(file.parts.style.style).toBe('blues');
   expect(file.parts.tempo.bpm).toBe(88);
+  expect(file.parts.rhythm).toEqual({ fullness: 0.15 }); // der Startwert der Fülle, sonst nichts aus dem Teil
   // die Klangregler leer, die Amps des Stils (music.json styles[].amps: Blues Crunch, Bass Warm), die Knöpfe in der Mitte
   expect(file.parts.sound).toEqual({
     timbre: {},
@@ -898,16 +899,16 @@ test('Import in einen Ordner: ein einzelnes Profil wird dort aufgenommen und gew
   expect(paket.items[1].parts).toEqual({ tempo: { bpm: 90 } });
 });
 
-test('Werksprofil kopieren: „Funk-Rock“, beim zweiten Mal „Funk-Rock (2)“, mit den Teilen Tempo, Stil, Klangregler, Stimmen', async ({ page }) => {
+test('Werksprofil kopieren: „Funk-Rock“, beim zweiten Mal „Funk-Rock (2)“, mit den Teilen Tempo, Stil, Klangregler, Stimmen, Rhythmus', async ({ page }) => {
   await acted(page, item(page, 'Funk-Rock').click());
   await acted(page, page.locator('#profile-factory-copy').click());
   await acted(page, item(page, 'Funk-Rock').first().click());
   await acted(page, page.locator('#profile-factory-copy').click());
   await expect(items(page).filter({ hasText: 'Funk-Rock' })).toHaveText(['Funk-Rock', 'Funk-Rock', 'Funk-Rock (2)']);
-  expect(await storedParts(page, 'Funk-Rock (2)')).toEqual(['tempo', 'style', 'sound', 'voices']);
+  expect(await storedParts(page, 'Funk-Rock (2)')).toEqual(['tempo', 'style', 'sound', 'voices', 'rhythm']);
   await expect(item(page, 'Funk-Rock (2)')).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, 'Funk-Rock (2)')).toBeFocused();
-  await expect(info(page)).toHaveText('Inhalt: Tempo, Stil & Schlagworte, Klangregler, Stimmen & Aufgaben');
+  await expect(info(page)).toHaveText('Inhalt: Tempo, Rhythmus & Länge, Stil & Schlagworte, Klangregler, Stimmen & Aufgaben');
   await expect(page.locator('#profile-overwrite')).toBeVisible();
 });
 

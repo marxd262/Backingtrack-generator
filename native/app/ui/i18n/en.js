@@ -430,7 +430,7 @@ export default {
   'hint.complexity': 'How much the band plays: right more hits, more bass movement and more syncopation, left simpler.',
   'hint.loose': 'How exactly the band plays in time. Far left every note sits on the grid, further right it plays looser, like people do.',
   'hint.ornaments': 'How often playing details such as slides, muted notes, bends and vibrato occur. Far left none.',
-  'hint.fullness': 'How many strings the guitar hits per stroke. In the middle as the style has it, to the left more often single tones, to the right more often the whole shape. On the one the shape mostly stays whole. Works on strummed patterns only, not on picked ones.',
+  'hint.fullness': 'How many tones a stroke of the chords has: to the left more often single tones, to the right more often the whole shape; keys and synths double a tone in the octave there. On the one the chord mostly stays whole. The style sets the start value. Works on strummed patterns only, not on picked ones.',
   'hint.meter': 'How many beats a bar has. 6/8 and 12/8 count in groups of three. The tempo is converted so the song stays as fast.',
   'hint.groove': 'The basic pattern of drums, bass and chords in this meter, such as straight or Latin.',
   'hint.character': 'Style and tag words: how the song sounds and how the band plays.',

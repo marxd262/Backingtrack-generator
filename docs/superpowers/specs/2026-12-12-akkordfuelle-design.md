@@ -1,5 +1,7 @@
 # Entwurf: Regler „Fülle“ für die Rhythmusgitarre
 
+**Seit 2026-12-14 wirkt der Regler auf jede Stimme der Akkordspur**, nicht nur auf Gitarren: [Startwert je Stil](2026-12-13-fuelle-startwert-design.md), Abschnitt „Alle Stimmen der Akkordspur“.
+
 Stand 2026-12-12. Ergebnis des Entwurfsgesprächs vom 2026-12-12. **Vom Nutzer freigegeben am 2026-12-12** („passt, schreib den plan“). Der Umsetzungsplan steht in [2026-12-12-akkordfuelle.md](../plans/2026-12-12-akkordfuelle.md). Gebaut am 2026-12-13; was beim Bau anders wurde: Der Zufall der Einzeltöne hat einen eigenen Zweig (sonst verschöben sich die getriebenen Achtel im Rock), und der Knopf zeigt seinen Wert beim Überfahren und Drehen statt in einer festen Anzeige (sonst bräuchte die Fußzeile eine dritte Zeile). Stand und Offenes: `native/UEBERGABE.md`, Abschnitt „Fülle der Rhythmusgitarre“. Zweig `feat/chord-fullness` ab `develop` `43e421c`.
 
 Wörter: **Anschlag** = ein Schlag der Rhythmusgitarre in einem angeschlagenen Muster. **Voller Anschlag** = alle Saiten des Griffs. **Teilanschlag** = zwei bis drei Saiten des Griffs (heute `Comping` in `native/core/src/generator.cpp`). **Einzelton** = ein Ton des Griffs allein (neu).
@@ -102,7 +104,7 @@ FOLGE
 3. **Höchstens 60 % Einzeltöne ganz links.** Die echten Tracks haben 57 bis 69 % Einzeltöne bei 6 bis 16 % vollen Anschlägen; mehr würde zur Melodie. Kosten: eine Zahl.
 4. **Gespeichert im Profilteil `rhythm`, gesendet mit `setRhythmKnob`,** obwohl der Regler im Modul „Folge“ steht: Es ist wie die anderen drei ein Regler, wie die Band spielt, und so braucht es keine neue Aktion. Folge: Ein Profil „nur Rhythmus“ bringt die Fülle mit. Kosten: Feld in einen anderen Teil umziehen.
 5. **Sichtbar unter derselben Bedingung wie „Griffe“,** auch bei gezupften Mustern, wo er nichts bewirkt; der Erklärtext sagt es. Kosten: eine Bedingung mehr in `derived()`.
-6. **Der Würfel und die Stile ändern die Fülle nie.** So halten sie es schon mit den anderen drei Reglern. Kosten: eine Regel beim Würfeln.
+6. (Seit 2026-12-13 überholt: [Startwert je Stil](2026-12-13-fuelle-startwert-design.md).) **Der Würfel und die Stile ändern die Fülle nie.** So halten sie es schon mit den anderen drei Reglern. Kosten: eine Regel beim Würfeln.
 7. **Die Eins bleibt links voll** (0,85 wie heute), nur die Anschläge dazwischen werden dünner. So hatte ich dem Nutzer den Klang beschrieben („Der volle Griff auf der Eins fällt mehr auf, weil er seltener kommt“), und so spielen die echten Tracks. Ganz links ist die Eins damit der einzige volle Anschlag, nicht „nie voll“. Kosten: eine Bedingung in `strike` und die Prüfung der Enden.
 
 ## Prüfungen, die der Bau braucht

@@ -135,6 +135,9 @@ struct Resolved { // src/core/form-types.js, resolveSection
     std::string attack; // strum, pick, mix; empty: as the style has it (the tag arpeggio picks)
 };
 
+// Whether the chords of a part strike their pattern (and the fullness counts) or pick it; `arp`: the song has the tag arpeggio.
+inline bool strikes(const std::string& attack, bool arp) { return attack.empty() ? !arp : attack == "strum"; }
+
 struct Section {
     int start = 0, bars = 0;
     std::map<std::string, bool> layers; // which layers play in it

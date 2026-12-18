@@ -66,11 +66,15 @@ test('die Griffe stehen in der Fußzeile der Folge direkt nach der Akkordfarbe, 
   expect(shapes.height).toBe(color.height);
 });
 
-// Fülle (wie viele Saiten ein Anschlag der Gitarre nimmt): ein Drehknopf direkt hinter den Griffen, mit derselben Bedingung
-test('Folge: die Fülle steht direkt hinter den Griffen, nur mit Gitarre; bei 360, 1280 und 1600 px ganz zu sehen und nicht höher als die Griffe', async ({ page }) => {
+// Fülle (wie viele Töne ein Anschlag der Akkorde hat): ein Drehknopf direkt hinter den Griffen, mit jeder Stimme
+test('Folge: die Fülle steht direkt hinter den Griffen, ohne Gitarre hinter der Akkordfarbe; bei 360, 1280 und 1600 px ganz zu sehen und nicht höher als die Griffe', async ({ page }) => {
   const cell = page.locator('#mod-progression .prog-foot > #job-slot-chords + #fullness-cell');
-  await chordVoice(page, 'sample/epiano');
-  await expect(page.locator('#fullness-cell')).toBeHidden();
+  for (const voice of ['sample/epiano', 'organ/jazz', 'synth/classic']) {
+    await chordVoice(page, voice);
+    await expect(page.locator('#job-slot-chords')).toBeHidden();
+    await expect(cell).toBeVisible();
+    await expect(page.locator('#fullness')).toBeEnabled();
+  }
   await chordVoice(page, 'sample/guitar');
   await expect(cell).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Fülle' })).toHaveCount(1);

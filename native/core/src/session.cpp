@@ -467,6 +467,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     t["timbre"] = Json::object();
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
     s["amps"] = detail::styleAmps(id); // the style's amps, as it sets its voices
+    if (p.contains("fullness")) t["fullness"] = p.at("fullness"); else t.erase("fullness"); // the knob's start value; without one the middle
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
     if (progression) restyleProgressions(s); // after the form: the count reads it
 }
@@ -620,6 +621,7 @@ Json startState(double variant) {
     Json track = Json::object({ { "key", Json::object({ { "root", "A" }, { "mode", "minor" } }) }, { "bpm", funk.at("bpm") }, { "bars", Json::array() }, { "tags", funk.at("tags") },
                                 { "voices", detail::completeVoices(funk.at("voices")) }, { "timbre", Json::object() }, { "layers", layers }, { "jobs", detail::completeJobs(Json()) },
                                 { "seed", num(variant) }, { "variety", true }, { "length", 96 }, { "meter", Json::array({ 4, 4 }) } });
+    if (funk.contains("fullness")) track["fullness"] = funk.at("fullness");
     Json mix = Json::object(), pan = Json::object(); // loadMix and loadPan of an empty storage: DEFAULT_MIX (all 1), DEFAULT_PAN (the fine values mix/pan)
     for (const std::string& name : mixNames()) mix[name] = 1;
     for (const std::string& layer : layerIds()) pan[layer] = num(detail::soundData().tunables.at("mix/pan").at(layer).value);
@@ -1868,6 +1870,9 @@ std::string Session::derived() const {
         Json uses = Json::object(); // timbre-panel.js 108, voices-panel.js 105: per knob of DEFAULT_TIMBRE
         detail::Timbre knobs;
         detail::forEachField(knobs, [&](const char* group, const char* name, double&) { const std::string path = std::string(group) + "." + name; uses[path] = detail::usesCompleteTimbreField(voices, Json(path)); });
+        const Json* synths = detail::member(t.at("tags"), "synths");
+        const bool arp = synths != nullptr && std::find(synths->begin(), synths->end(), "arpeggio") != synths->end();
+        bool usesFullness = f == nullptr && detail::strikes("", arp); // the knob fullness: whether any part strikes its chords (every type plays them)
         Json form; // form-strip.js 233-245, form-ui.js: the strip and the inspector stand only with a valid form; per part what the inspector shows of it
         if (f != nullptr) {
             const Json& feel = detail::orNull(detail::member(*f, "feel"));
@@ -1877,6 +1882,7 @@ std::string Session::derived() const {
             for (size_t i = 0; i < sections.size(); ++i) {
                 const Json& part = sections[i];
                 const detail::Resolved r = detail::resolvePart(part, feel); // the inspector reads its transition and crash (form-strip.js 185, 196-197)
+                usesFullness = usesFullness || detail::strikes(r.attack, arp);
                 parts.push_back(Json::object({ { "transition", r.transition }, { "crash", r.crash }, { "attack", r.attack.empty() ? "auto" : r.attack }, { "levelValue", num(detail::levelValue(part, feel)) },
                                                { "densityValue", num(detail::densityValue(part, feel)) }, { "levelLabel", detail::levelLabel(part, feel) },
                                                { "densityLabel", detail::densityLabel(part, feel) }, { "limits", detail::limits(*f, Json(i)) },
@@ -1922,7 +1928,7 @@ std::string Session::derived() const {
             tunables.push_back(Json::object({ { "key", key }, { "values", std::move(values) } }));
         }
         return detail::stringify(Json::object({ { "chordOptions", std::move(options) }, { "wheel", wheelOf(t.at("key"), progression) }, { "tagEffect", std::move(effects) }, { "voices", std::move(voices) },
-                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "usesJob", std::move(usesJob) }, { "timbre", detail::resolveTrackTimbre(t) },
+                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "usesJob", std::move(usesJob) }, { "usesFullness", usesFullness }, { "timbre", detail::resolveTrackTimbre(t) },
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered

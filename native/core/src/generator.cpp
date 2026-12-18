@@ -553,22 +553,21 @@ struct ChordPattern { // one of the two is set
 // their strokes in the realism study, the generator 32 to 45 %): on the one and where a half-bar chord starts mostly, else a part of it.
 // part: "high" two or three high strings (funk, country, reggae, ballad), "low" root and fifth (rock), "boogie" root and fifth on the beat,
 // root and sixth between (shuffle, slow blues), "chug" the root alone (power chords: metal). drive: straight eighths (rock with the tag driving).
-struct Comping { bool on = false; double full = 1.0; std::string part = "high"; bool drive = false; };
+struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
     const std::string profile = profileOf(track);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
-    if (profile == "funk") return { true, 0.15, "high", false };
-    if (profile == "rock") return { true, 0.2, power ? "chug" : "low", track.tag("drums", "driving") };
-    if (profile == "shuffle" || profile == "slowBlues") return { true, 0.2, "boogie", false };
-    return { true, 0.4, "high", false };
+    if (profile == "funk") return { 0.15, "high", false };
+    if (profile == "rock") return { 0.2, power ? "chug" : "low", track.tag("drums", "driving") };
+    if (profile == "shuffle" || profile == "slowBlues") return { 0.2, "boogie", false };
+    return { 0.4, "high", false };
 }
 
 // `attack`: the part's way (strum, pick, mix); empty: as the style has it (the tag arpeggio picks)
 ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, const std::string& attack) {
     ChordPattern v;
-    const bool pick = attack.empty() ? params.arp : attack != "strum";
-    if (pick) v.arp = rng.pick(pool(g.arps, g.extraArps, params));
+    if (!strikes(attack, params.arp)) v.arp = rng.pick(pool(g.arps, g.extraArps, params));
     else v.stabs = rng.pick(pool(g.stabs, g.extraStabs, params));
     v.mix = attack == "mix";
     return v;
@@ -633,18 +632,26 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     const Comping comp = compingOf(track);
     // the comping's own draws, so that the song's other choices stay as they were (where the chords play, the next section's pattern)
     Rng own = rng.fork("comping:" + std::to_string(b.index));
-    // the strings a guitar's stroke takes (Comping); a stroke of a part a little softer
+    // the tones a stroke takes (Comping); a stroke of a part a little softer
     // The track's fullness: 0.5 as the style has it; above, more strokes take the whole shape (1: all); below, fewer do (0: none but on the one and
     // where a half-bar chord starts), and up to 60 % of the others are a single tone. Those draw from a fork of their own: `own` times the driven eighths.
+    // Keys, organ and synths strike the whole chord at 0.5; below, more strokes off the one take a part or a single tone; above, more double a tone.
+    const bool keys = comp.part == "keys";
     const double fullness = track.fullness.value_or(0.5), right = std::max(0.0, 2 * fullness - 1), left = std::max(0.0, 1 - 2 * fullness);
     Rng lone = rng.fork("fullness:" + std::to_string(b.index));
     const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
         const bool one = s == 0 || s == b.changeStep;
-        const double styled = one ? 0.85 : comp.full * (1 - left);
-        if (!comp.on || shape.size() < 3 || own.next() < styled + (1 - styled) * right) return shape;
+        const double styled = one ? (keys ? 1 : 0.85) : comp.full * (1 - left);
+        if ((!keys && shape.size() < 3) || own.next() < styled + (1 - styled) * right) {
+            if (!keys || own.next() >= right) return shape;
+            std::vector<int> doubled = shape; // the lowest tone whose octave lies above the chord, no semitone over its highest
+            doubled.push_back(*std::find_if(shape.begin(), shape.end(), [&](int m) { return m + 12 > shape.back() + 1; }) + 12);
+            return doubled;
+        }
         vel = roundVel(vel * 0.85);
         const int root = shape.front();
-        if (left > 0 && lone.next() < 0.6 * left) return { comp.part == "high" ? shape[shape.size() - (lone.next() < 0.5 ? 1 : 2)] : root };
+        if (left > 0 && (lone.next() < 0.6 * left || shape.size() < 3)) return { comp.part == "high" || keys ? shape[shape.size() - (lone.next() < 0.5 ? 1 : 2)] : root };
+        if (keys) return { shape[1], shape.back() }; // the third with the seventh, in a triad with the fifth
         if (comp.part == "chug") return { root };
         if (comp.part == "low") return { root, root + 7 };
         if (comp.part == "boogie") return { root, root + (s % b.sub ? 9 : 7) };
@@ -960,8 +967,7 @@ std::vector<int> chordVoicing(const Track& track, const Chord& chord) {
 bool ledChords(const Track& track) {
     const auto job = track.jobs.find("chords");
     if (job == track.jobs.end() || job->second != "led") return false;
-    const Comping comp = compingOf(track);
-    return comp.on && comp.part == "high";
+    return compingOf(track).part == "high";
 }
 
 void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track) {

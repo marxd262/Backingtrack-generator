@@ -466,20 +466,50 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben: Der Hinweistext nennt Roc
 **Anlass:** Die Realismus-Messung zeigt bei der Gitarre 36 bis 39 % volle Anschläge (Groove, Blues, Rock), echte Tracks haben 13 bis 16 %, dafür rund 60 % Einzeltöne. Der Nutzer: „mach die menge an akkorden einen drehregler“, „ja, mit Einzeltönen links“, und der Platz: im Modul „Folge“ neben „Griffe“. **Entwurf:** `docs/superpowers/specs/2026-12-12-akkordfuelle-design.md` (von ihm freigegeben, mit meinen sieben Setzungen und ihren Kosten). **Plan:** `docs/superpowers/plans/2026-12-12-akkordfuelle.md`.
 
 **Was gebaut ist:**
-- **Generator** (`playChords`, `strike`): Das Track-Feld `fullness` (0 bis 1, fehlend 0,5) ändert, wie viele Saiten ein Anschlag nimmt, nie wann die Gitarre anschlägt. 0,5 ist bitgleich wie vorher. Rechts wächst der Anteil ganzer Griffe bis „jeder“. Links fällt er bis „nur auf der Eins und am Anfang eines Halbtakt-Akkords“ (dort bleibt er bei 85 %), und bis zu 60 % der übrigen Anschläge sind ein Einzelton: einer der zwei höchsten Töne des Griffs (Barré oder geführt), im Rock und Blues der Grundton. Ohne Wirkung bei Tasten, Synths, gezupften Mustern und der Vorschau.
+- **Generator** (`playChords`, `strike`): Das Track-Feld `fullness` (0 bis 1, fehlend 0,5) ändert, wie viele Saiten ein Anschlag nimmt, nie wann die Gitarre anschlägt. 0,5 ist bitgleich wie vorher. Rechts wächst der Anteil ganzer Griffe bis „jeder“. Links fällt er bis „nur auf der Eins und am Anfang eines Halbtakt-Akkords“ (dort bleibt er bei 85 %), und bis zu 60 % der übrigen Anschläge sind ein Einzelton: einer der zwei höchsten Töne des Griffs (Barré oder geführt), im Rock und Blues der Grundton. Ohne Wirkung bei gezupften Mustern und der Vorschau (Tasten und Synths: übernächster Abschnitt).
 - **Der Zufall der Einzeltöne hat einen eigenen Zweig** (`fullness:<Takt>`): Der Zweig der Begleitung bestimmt auch die Zeiten der getriebenen Achtel im Rock; mehr Ziehungen dort hätten Anschläge verschoben.
 - **Sitzung, Profile, Verlauf:** ein vierter Knopf von `setRhythmKnob`, im Profilteil „Rhythmus“, in `laneKey`. Ein Profil ohne das Feld lässt den Wert des Songs stehen, `null` nimmt ihn weg, wie bei den drei anderen.
-- **Seite:** Knopf `#fullness` (44 px, die Mindestgröße am Handy) hinter den Griffen in der Fußzeile von „Folge“ (`rhythm.js`), sichtbar unter derselben Bedingung. Der Wert erscheint beim Überfahren und Drehen, wie bei den Knöpfen der Instrumente; mit einer festen Anzeige bräuchte die Fußzeile bei 1600 px eine dritte Zeile. Er nimmt Akkordfarbe und Griffen nie Platz weg (sonst wären ihre Namen abgeschnitten): Wo neben ihnen noch Platz ist (etwa bei 1280 und 360 px), steht er daneben, sonst (1600 bis 1920 px) am Anfang der Zeile darunter.
+- **Seite:** Knopf `#fullness` (44 px, die Mindestgröße am Handy) hinter den Griffen in der Fußzeile von „Folge“ (`rhythm.js`), seit 2026-12-14 immer sichtbar. Der Wert erscheint beim Überfahren und Drehen, wie bei den Knöpfen der Instrumente; mit einer festen Anzeige bräuchte die Fußzeile bei 1600 px eine dritte Zeile. Er nimmt Akkordfarbe und Griffen nie Platz weg (sonst wären ihre Namen abgeschnitten): Wo neben ihnen noch Platz ist (etwa bei 1280 und 360 px), steht er daneben, sonst (1600 bis 1920 px) am Anfang der Zeile darunter.
 - **Hörpaare:** `node native/tools/fullness-ab.mjs <Zielordner>` (Funk, Country, Rock, Blues; je 50 % gegen 0 % und gegen 100 %). Die Gesamtlautstärke ändert sich dabei um höchstens 0,4 LU.
 
 **Nach dem Zusammenführen (2026-12-13, auf Wort des Nutzers: „ja, in dev“):** per Squash in `develop`; Arbeitsbaum und Zweig sind entfernt, die Hörpaare liegen im Hauptordner. Sein Hörurteil steht noch aus.
 
 **Offen, für das Urteil des Nutzers:**
 - **Nach Gehör:** die acht Paare in `C:\dev\git\backingtrack-generator\.superpowers\fullness-ab` (`ab-open.cmd`); danach löschen. Dabei auch, ob ein Einzelton leiser sein soll (er ist so laut wie ein Teilanschlag).
-- **Ein altes Profil lässt die Fülle stehen,** die der Song gerade hat, klingt dann also anders als beim Speichern, wenn sie verstellt ist. So steht es im Entwurf, und so halten es die drei anderen Regler.
+- ~~Ein altes Profil lässt die Fülle stehen.~~ Geändert mit dem Startwert je Stil: ein Teil `rhythm` ohne das Feld lädt die Mitte (nächster Abschnitt).
 - **Wortlaut** von Name und Erklärtext.
 - **Powerchords als Akkordfarbe in Funk, Country, Reggae und Ballade:** Auch ganz links trifft etwa ein Fünftel der dünneren Anschläge alle drei Saiten, weil der Teilanschlag dieser Stile drei Saiten nimmt und ein Powerchord nicht mehr hat. Kosten: eine Bedingung in `strike`.
 - **Ohne eigene Prüfung** (aus der Schlussdurchsicht, gelesen und richtig): die linke Seite im Shuffle und Blues und im Rock mit Powerchords; dass die anderen Spuren stehen bleiben, ist nur ohne Verzierungen geprüft.
-- **Die Realismus-Messung** mit dem Regler links ist nicht gelaufen (Analyse-Umgebung außerhalb des Repos).
+- ~~Die Realismus-Messung mit dem Regler links.~~ Gelaufen am 2026-12-13, nächster Abschnitt.
 
 **Geprüft** am letzten Stand des Codes: `native\build.ps1` mit ctest 11 von 11 (der Block „fullness“ 0 von 32 falsch; vorher rot), `npm test` 55 von 55, die ganze Oberflächen-Suite 584 von 584 (13,1 min), `ui-check.mjs` ohne Befund. Klangvergleich 16 Dateien, jede Abweichung 0 (danach änderte sich nur die Seite). **Eingefroren:** kein Ereignis bewegt (`parity` ohne `--accept`); in der Logik nur Prüfsummen von `captureParts`, `laneKey`, `loadTree`, `parseFile`, `saveLast` und `session`, an Stichproben jeder Funktion gegen den Bau davor verglichen: neu ist nur der Schlüssel `fullness` (0,5 oder `null`). **Durchsicht:** ein frischer Prüfer über den ganzen Zweig, nichts Kritisches, ein wichtiger Punkt (der Knopf nahm der Akkordfarbe über 1600 px bis zu 24 px weg), behoben mit einem Test über acht Breiten in beiden Sprachen.
+
+## Startwert der Fülle je Stil (2026-12-13, Branch `feat/fullness-start`)
+
+**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare liegen im Hauptordner, sein Urteil steht aus.
+
+**Anlass:** Der Nutzer: „mach mit dem startwert je stil weiter“, nach der Messung „ja, bau die startwerte so ein“. **Entwurf** mit Messwerten und Regeln: `docs/superpowers/specs/2026-12-13-fuelle-startwert-design.md`.
+
+**Was gebaut ist:** `music.json` hat je Stil wahlweise `fullness` (Funk, Blues, Rock 0,15; Country 0,3; die anderen ohne Feld, also die Mitte). `applyStyle` setzt oder entfernt `track.fullness`, der Anfangszustand (Funk) hat es auch. `factoryParts` bringt es im Teil `rhythm` mit. `applyParts` nimmt das Feld weg, wenn ein Teil `rhythm` keines hat (gespeichert vor dem Regler). Der Erklärtext sagt jetzt, dass der Stil den Startwert setzt. `fullness-ab.mjs` stellt „vorher“ ausdrücklich auf 50 %.
+
+**Messen:** `sh C:/dev/samples-raw/study-generator/realism/sweep-fullness.sh 50 30 15 0` (Programme in `bin-fullness`, Ergebnisse in `out-fullness-*`; `make.mjs` nimmt dafür `FULLNESS` und `STYLES_ONLY`).
+
+**Offen, für das Urteil des Nutzers:**
+- **Nach Gehör:** vier Paare, heute gegen Startwert, in `C:\dev\git\backingtrack-generator\.superpowers\fullness-start` (`ab-open.cmd`); danach löschen.
+- **Country und Reggae** sind Einschätzungen, für beide gibt es keine echten Tracks zum Vergleich.
+- **Auch bei 0 % bleiben in Funk, Blues und Rock 24 bis 28 % volle Akkorde** (echt 13 bis 16 %). Den Grund habe ich nicht untersucht (denkbar: die volle Eins, nachklingende Töne in der Erkennung, im Funk die gedämpften Schläge über alle Saiten).
+
+**Geprüft:** `native\build.ps1` mit ctest 11 von 11 (der Block „fullness“ 0 von 53 falsch; vorher rot), `npm test` 55 von 55, die ganze Oberflächen-Suite 585 von 585 (14,3 min), `ui-check.mjs` ohne Befund. **Gegen den Bau davor:** 360 Songs (neun Stile, je 40 Varianten) sind in Ereignissen und Zustand gleich mit dem alten Bau, wenn dort der Regler von Hand auf dem Startwert steht. **Eingefroren:** `parity` ohne `--accept` (1143 Tracks bitgleich); in der Logik `factoryParts` (9 Fälle, der neue Teil `rhythm`) und `session` (alle 293, weil jede mit Funk beginnt), nur Prüfsummen und abgeleitete Werte. Den Klangvergleich habe ich nicht laufen lassen (die Klangerzeugung ist unberührt), und kein zweiter Prüfer hat den Zweig gelesen.
+
+## Fülle für alle Stimmen der Akkordspur (2026-12-14, Branch `feat/fullness-start`)
+
+**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare liegen im Hauptordner, sein Urteil steht aus.
+
+**Anlass:** „bei dreamy fehlt der drehregler“, dann „bau das also für alle instrumente ein wo es möglich ist“. **Regeln:** der Abschnitt „Alle Stimmen der Akkordspur“ in `docs/superpowers/specs/2026-12-13-fuelle-startwert-design.md`.
+
+**Was gebaut ist:** `compingOf` gibt jeder Stimme, die keine gesampelte Gitarre ist, die Begleitung `keys`; `strike` macht daraus links Teile und Einzeltöne, rechts einen verdoppelten Ton. `derived().usesFullness` sagt, ob ein Teil anschlägt (`strikes` in `generator_internal.h`, dieselbe Regel wie im Generator); danach graut `rhythm.js` den Knopf aus, statt ihn zu verstecken. `fullness-ab.mjs` hat zwei Paare mehr (Ballade mit E-Piano, Reggae mit Orgel) und nimmt Stile als Argumente.
+
+**Offen, für das Urteil des Nutzers:** vier Paare in `C:\dev\git\backingtrack-generator\.superpowers\fullness-keys` (`ab-open.cmd`), danach löschen. Die Tasten haben keine gemessenen Vorbilder: 60 % Einzeltöne ganz links und die Oktave rechts sind meine Wahl. Die ganze Band wird nach links um 0,9 bis 1,0 LU leiser, nach rechts um 0,3 bis 0,7 LU lauter.
+
+**Geprüft:** `native\build.ps1` mit ctest 11 von 11 (der Block „fullness“ 0 von 96 falsch; vorher 32 rot), `npm test` 55 von 55, die ganze Oberflächen-Suite 586 von 586 (14,3 min), `ui-check.mjs` ohne Befund. **Gegen den Bau davor** (neun Stile, je 8 Varianten): mit Gitarre bei fünf Stellungen und mit CP-80, Orgel und Synth bei 50 % gleiche Ereignisse; bei 0 und 100 % ändern sich alle Songs außer den gezupften. **Eingefroren:** `parity` ohne `--accept`; in der Logik nur `derived` der 293 Folgen von `session` (das neue Feld). Kein Klangvergleich, kein zweiter Prüfer.
+

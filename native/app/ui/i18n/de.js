@@ -430,7 +430,7 @@ export default {
   'hint.complexity': 'Wie viel die Band spielt: rechts mehr Schläge, mehr Bewegung im Bass und mehr Synkopen, links schlichter.',
   'hint.loose': 'Wie genau die Band im Takt spielt. Ganz links sitzt jeder Ton auf dem Raster, weiter rechts spielt sie lockerer, wie Menschen.',
   'hint.ornaments': 'Wie oft Spielweisen wie Slides, gedämpfte Töne, Bendings und Vibrato vorkommen. Ganz links keine.',
-  'hint.fullness': 'Wie viele Saiten die Gitarre je Anschlag trifft. In der Mitte wie der Stil, nach links öfter einzelne Töne, nach rechts öfter der ganze Griff. Auf der Eins bleibt der Griff meist voll. Wirkt nur bei angeschlagenen Mustern, nicht bei gezupften.',
+  'hint.fullness': 'Wie viele Töne ein Anschlag der Akkorde hat: nach links öfter einzelne Töne, nach rechts öfter der volle Griff; Tasten und Synthesizer verdoppeln dort einen Ton in der Oktave. Auf der Eins bleibt der Akkord meist voll. Den Startwert setzt der Stil. Wirkt nur bei angeschlagenen Mustern, nicht bei gezupften.',
   'hint.meter': 'Wie viele Schläge ein Takt hat. 6/8 und 12/8 zählen in Dreiergruppen. Das Tempo wird so umgerechnet, dass der Song gleich schnell bleibt.',
   'hint.groove': 'Das Grundmuster von Schlagzeug, Bass und Akkorden in dieser Taktart, etwa gerade oder Latin.',
   'hint.character': 'Stil und Schlagworte: wie der Song klingt und wie die Band spielt.',

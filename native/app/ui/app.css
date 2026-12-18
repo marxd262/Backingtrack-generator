@@ -856,7 +856,7 @@ select {
 .prog-foot #fullness-cell { flex: none; width: auto; margin-top: -5px; } /* die Fülle dahinter: ohne Anzeige, sonst bräuchte die Fußzeile bei 1600 px eine dritte Zeile; 5 px in den Zeilenabstand, so wird ihre Zeile nicht höher */
 /* Akkordfarbe und Griffe beanspruchen zusammen eine ganze Zeile (bis zu ihrer größten Breite): so nimmt ihnen die Fülle nie Platz (ihre Namen wären abgeschnitten),
    sie steht neben ihnen, wo noch Platz ist, sonst am Anfang der nächsten Zeile */
-.prog-foot:has(#fullness-cell:not([hidden])) :is(#chord-color, #job-slot-chords) { flex-basis: max(10rem, calc(50% - 4px)); }
+.prog-foot :is(#chord-color, #job-slot-chords) { flex-basis: max(10rem, calc(50% - 4px)); }
 .prog-hear { display: flex; align-items: flex-end; gap: 8px; }
 .tri-switch.tri-two { grid-template-columns: repeat(2, 3.6rem); }
 .hold:disabled { opacity: 0.4; cursor: default; }

@@ -2972,6 +2972,7 @@
     {
       "id": "funk",
       "bpm": 100,
+      "fullness": 0.15,
       "tags": {
         "drums": [
           "driving",
@@ -3148,6 +3149,7 @@
     {
       "id": "blues",
       "bpm": 88,
+      "fullness": 0.15,
       "tags": {
         "drums": [
           "loose"
@@ -3203,6 +3205,7 @@
     {
       "id": "rock",
       "bpm": 124,
+      "fullness": 0.15,
       "tags": {
         "drums": [
           "driving",
@@ -3380,6 +3383,7 @@
     {
       "id": "country",
       "bpm": 112,
+      "fullness": 0.3,
       "tags": {
         "drums": [
           "dry"

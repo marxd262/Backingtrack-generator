@@ -263,15 +263,43 @@ test('Verzierungen: Knopf im Modul Rhythmus, Standard 50 %, steht im Track, wirk
 });
 
 // Fülle: der fünfte Knopf dieser Art steht im Modul „Folge“ neben den Griffen (Platz und Sichtbarkeit: jobs-ui.spec.js)
-test('Fülle: Standard 50 %, steht im Track, wirkt live ohne Neustart; 0 % spielt Einzeltöne, 100 % nur ganze Griffe', async ({ page }) => {
+test('Fülle: der gewählte Stil setzt seinen Startwert, auch über eine eigene Einstellung', async ({ page }) => {
+  const knob = page.locator('#fullness');
+  for (const [style, value] of [['country', '30'], ['reggae', '50'], ['rock', '15']]) {
+    await chooseStyle(page, style);
+    await answered(page);
+    await expect(knob).toHaveValue(value);
+    await expect(page.locator('#fullness-cell')).toHaveAttribute('data-hint', `${value} %`);
+    await knob.fill('80');
+    await answered(page);
+  }
+});
+
+test('Fülle: gilt auch für das E-Piano der Ballade; mit gezupften Akkorden ist sie ausgegraut, bis ein Teil sie anschlägt', async ({ page }) => {
+  const knob = page.locator('#fullness'), cell = page.locator('#fullness-cell');
+  await chooseStyle(page, 'dreamy');
+  await expect(cell).toBeVisible();
+  await expect(knob).toBeEnabled();
+  await expect(cell).toHaveAttribute('data-hint', '50 %');
+  await chooseStyle(page, 'psych');
+  await expect(cell).toBeVisible();
+  await expect(knob).toBeDisabled();
+  await expect(cell).toHaveAttribute('data-hint', 'ohne Wirkung');
+  await page.locator('#part-attack').selectOption('strum'); // Akkorde: anschlagen, im gewählten Teil
+  await expect(knob).toBeEnabled();
+  await expect(cell).toHaveAttribute('data-hint', '50 %');
+});
+
+test('Fülle: steht im Track, wirkt live ohne Neustart; 0 % spielt Einzeltöne, 100 % nur ganze Griffe', async ({ page }) => {
   await chooseStyle(page, 'country'); // schlägt an, mit der Gitarre auf den hohen Saiten
   await page.locator('#voice-chords').selectOption('sample/guitar');
   await page.locator('#ornaments').fill('0'); // die Anschläge, wie der Generator sie spielt
   await answered(page);
   const knob = page.locator('#fullness');
-  await expect(knob).toHaveValue('50');
+  await knob.fill('50'); // über dem Startwert von Country
+  await answered(page);
   const track = async () => (await fromSession(page, 'state')).track;
-  expect((await track()).fullness).toBeUndefined(); // Standard: nicht gesetzt (0,5)
+  expect((await track()).fullness).toBe(0.5);
   // Töne je Anschlag der Akkordspur im Verlauf, den die Hülle der Seite schickt
   const sizes = async () => {
     await settled(page);

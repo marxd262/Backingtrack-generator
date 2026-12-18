@@ -799,6 +799,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     if (r != nullptr) {
         for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
             if (has(*r, k)) { if (member(*r, k)->is_null()) t.erase(k); else t[k] = *member(*r, k); }
+        if (!has(*r, "fullness")) t.erase("fullness"); // saved before the knob: the guitar played its middle
         if (has(*r, "length")) t["length"] = *member(*r, "length");
     }
     if (style != nullptr) {
@@ -1000,7 +1001,8 @@ Json factoryParts(const std::string& styleId) {
         return Json::object({ { "tempo", Json::object({ { "bpm", p.at("bpm") }, { "meter", Json::array({ 4, 4 }) } }) },
                               { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") } }) },
                               { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId) } }) },
-                              { "voices", Json::object({ { "voices", p.at("voices") } }) } });
+                              { "voices", Json::object({ { "voices", p.at("voices") } }) },
+                              { "rhythm", Json::object({ { "fullness", p.value("fullness", Json(0.5)) } }) } });
     }
     throw std::invalid_argument("factoryParts: no such style");
 }
