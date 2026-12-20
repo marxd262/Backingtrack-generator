@@ -38,8 +38,8 @@ std::vector<int> leadScale(const Track& track) {
 
 // The tones of a bar within the range: chord tones and scale tones. A scale tone that is no chord tone and lies a
 // semitone next to one is left out, so that long tones do not rub.
-Tones tonesOf(const Bar& b, const std::vector<int>& scale) {
-    std::vector<int> chord = chordTones(b.chord, 0);
+Tones tonesOf(const Chord& c, const std::vector<int>& scale) {
+    std::vector<int> chord = chordTones(c, 0);
     for (int& m : chord) m %= 12;
     const auto has = [](const std::vector<int>& list, int pc) { return std::find(list.begin(), list.end(), pc) != list.end(); };
     std::vector<int> ok = chord;
@@ -52,6 +52,7 @@ Tones tonesOf(const Bar& b, const std::vector<int>& scale) {
     }
     return tones;
 }
+Tones tonesOf(const Bar& b, const std::vector<int>& scale) { return tonesOf(b.chord, scale); }
 
 // A line by steps over the tones from the one near `from`: mostly neighbours, seldom a leap over one, it turns at the edge
 std::vector<int> walk(const std::vector<int>& pool, double from, int n, Rng& rng) {
@@ -192,21 +193,22 @@ void callResponse(std::vector<Event>& events, const Bar& b, LeadState& v, Rng& r
 // root, then above it fifth, sixth, seventh, sixth. Sixth and seventh come from the key's scale, in the blues (shuffle)
 // always the major sixth and the minor seventh. MIDI 45 to 67, below the rest of the lead.
 void riff(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& params, const Track& track) {
-    const std::vector<int> tones = chordTones(b.chord, 0);
-    const int pc = tones[0] % 12, low = 45 + ((pc - 9 + 12) % 12); // the root between A2 and G#3
     const std::vector<int> scale = modePcs(track.keyRoot, track.keyMode);
     const std::string profile = profileOf(track);
     const bool blues = profile == "shuffle" || profile == "slowBlues";
-    const auto has = [&](int semi) { return blues || std::find(scale.begin(), scale.end(), (pc + semi) % 12) != scale.end(); };
-    const int sixth = has(9) ? 9 : 8;
-    int fifth = 7;
-    for (const int m : tones) {
-        const int d = m - tones[0];
-        if (d >= 6 && d <= 8) { fifth = d; break; }
-    }
-    const int upper[4] = { fifth, sixth, has(10) ? 10 : 11, sixth };
     std::vector<int> steps, midis;
     for (int beat = 0; beat < b.beats; ++beat) {
+        // the chord of the beat: a half-bar chord's from where it starts
+        const std::vector<int> tones = chordTones(chordAt(b, beat * b.sub), 0);
+        const int pc = tones[0] % 12, low = 45 + ((pc - 9 + 12) % 12); // the root between A2 and G#3
+        const auto has = [&](int semi) { return blues || std::find(scale.begin(), scale.end(), (pc + semi) % 12) != scale.end(); };
+        const int sixth = has(9) ? 9 : 8;
+        int fifth = 7;
+        for (const int m : tones) {
+            const int d = m - tones[0];
+            if (d >= 6 && d <= 8) { fifth = d; break; }
+        }
+        const int upper[4] = { fifth, sixth, has(10) ? 10 : 11, sixth };
         steps.push_back(beat * b.sub);
         steps.push_back(beat * b.sub + 2);
         midis.push_back(low);
@@ -230,11 +232,22 @@ void playLead(std::vector<Event>& events, const Bar& b, LeadState& v, Rng& rng, 
     const std::string job = found != track.jobs.end() ? found->second : std::string();
     if (job != "fills" && job != "arpeggio" && job != "melody" && job != "callResponse" && job != "riff") return;
     const std::vector<int> scale = leadScale(track);
+    const size_t before = events.size();
     if (job == "fills") fills(events, b, v, rng, params, fill, scale);
     else if (job == "arpeggio") arpeggio(events, b, v, rng, params, arpStep, scale);
     else if (job == "melody") melody(events, b, v, rng, params, scale);
     else if (job == "callResponse") callResponse(events, b, v, rng, params, scale);
-    else riff(events, b, rng, params, track);
+    else { riff(events, b, rng, params, track); return; } // it builds each beat on its own chord
+    // a half-bar chord: the tones from its start that are none of its tones (the arpeggio: of its chord tones) take the nearest that is
+    if (b.changeStep < 0) return;
+    const Tones second = tonesOf(b.second, scale);
+    const std::vector<int>& pool = job == "arpeggio" ? second.chord : second.all;
+    for (size_t k = before; k < events.size(); ++k) {
+        Event& e = events[k];
+        if (e.layer != "lead" || !e.beat || *e.beat * b.sub < b.changeStep - 1e-9 || pool.empty()) continue;
+        if (std::find(pool.begin(), pool.end(), e.midi) == pool.end()) e.midi = nearest(pool, e.midi);
+    }
+    if (events.size() > before && events.back().layer == "lead") v.last = events.back().midi;
 }
 
 } // namespace btg::detail

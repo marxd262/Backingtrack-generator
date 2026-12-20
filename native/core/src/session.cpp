@@ -307,7 +307,8 @@ void rollBars(Json& s, double roll, size_t i) {
     const Json& t = trackOf(s);
     Json others = Json::array();
     for (size_t k = 0; k < i; ++k) others.push_back(progressionOf(s, k).at("code"));
-    entry["code"] = detail::rollCode(t.at("key"), beatsOf(t), s.at("chordColor"), roll, s.at("style"), numberOf(s.at("richness")), keep, others);
+    // under the style's colour, not the one that stands: the same variant is the same song, whichever colour stood when it was rolled (his choice 2026-12-20)
+    entry["code"] = detail::rollCode(t.at("key"), beatsOf(t), styleColor(s), roll, s.at("style"), numberOf(s.at("richness")), keep, others);
     entry["roll"] = num(roll);
     if (i < countOf(s)) s["progressions"][i] = std::move(entry);
     else s["progressions"].push_back(std::move(entry));
@@ -1811,6 +1812,7 @@ struct Session::Memory {
     Json tuned = Json::object(); // the audition's fine values { key: { name: value } } (PROTOKOLL.md section 3): beside the state, so nothing that is stored reads them
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
+    std::string namKeep;  // the text of a damaged nam.json, while it is not kept yet (nam.damaged.json)
     std::string view;     // what profiles() gives
     Json nams = Json::array();    // the NAM profiles' origins: the entries of nam.json { id, origin? } (older ones also have name, kind, arch: not read)
     Json library = Json::array(); // the shell's collection: setNamLibrary's entries { path, id, name, group, arch, playable } (PROTOKOLL.md section 3)
@@ -1848,10 +1850,12 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
         } catch (...) { m.tree = detail::newTree(); m.storage["profiles"] = "unreadable"; }
         try { // the NAM profiles' list; a text that is no list counts as none
             const std::optional<std::string> nams = storage_.read("nam.json");
-            const Json list = nams ? detail::parsedText(*nams) : Json::array();
+            Json list = Json::array();
+            if (nams) try { list = detail::parsedText(*nams); } catch (...) { list = Json(); }
             // { profiles, settings }; before: the list of profiles alone. A damaged one keeps its sound parts: objects with a text id (their object origin,
             // their known tags) and valid settings
             const Json* profiles = list.is_array() ? &list : list.is_object() ? detail::member(list, "profiles") : nullptr;
+            if (nams && (profiles == nullptr || !profiles->is_array())) m.namKeep = *nams; // kept before the first write over it
             if (profiles != nullptr && profiles->is_array())
                 for (const Json& e : *profiles)
                     if (e.is_object() && detail::namIdText(detail::orNull(detail::member(e, "id")))) {
@@ -2007,6 +2011,10 @@ Session::Change Session::apply(const std::string& actionJson) {
                 if (!written(storage_, problem == "damaged" ? DAMAGED_NAME : NEWER_NAME, m.keep)) return notStored();
                 m.storage["profiles"] = problem.get<std::string>() + "Kept";
                 m.keep.clear();
+            }
+            if (name == "nam.json" && !m.namKeep.empty()) {
+                if (!written(storage_, "nam.damaged.json", m.namKeep)) return {};
+                m.namKeep.clear();
             }
             const bool held = written(storage_, name, text);
             if (name.rfind("nam", 0) == 0) { if (!held) return {}; continue; } // a NAM profile or nam.json: all or nothing (the profile's text first, then the list)

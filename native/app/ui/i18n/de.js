@@ -593,7 +593,7 @@ export default {
   'ui.job.percussion': 'Percussion-Part',
   'job.chords.barre': 'Barré',
   'job.chords.led': 'geführt',
-  'hint.job.chords': 'Barré: jeder Akkord mit seinem festen Barré-Griff. Geführt: Jeder Griff entsteht aus dem vorigen, gemeinsame Töne bleiben liegen. Das wirkt, wo die Gitarre auf den hohen Saiten begleitet, etwa in Funk, Reggae und Country. Wo sie Grundton und Quinte spielt, wie im Rock und im Blues, ändert sich nichts.',
+  'hint.job.chords': 'Barré: jeder Akkord mit seinem festen Barré-Griff. Geführt: Jeder Griff entsteht aus dem vorigen, gemeinsame Töne bleiben liegen. Das wirkt, wo die Gitarre auf den hohen Saiten begleitet, etwa in Funk, Reggae und Country. Wo sie Grundton und Quinte spielt, wie im Rock, Hardrock, Pop-Punk, psychedelischen Indie und im Blues, ändert sich nichts.',
   'job.lead.off': 'Aus',
   'job.lead.fills': 'Fills',
   'job.lead.arpeggio': 'Arpeggio',

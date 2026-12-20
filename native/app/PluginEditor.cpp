@@ -95,6 +95,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         } else if (type == "probe") { // a NAM profile's sound sample (the manager): as a preview
             if (const auto remembered = p.stopTransport()) answered (*remembered);
             p.probe (message["json"].toString().toStdString(), (int) message["seq"]);
+            done.text = p.previewing.load() == (int) message["seq"] ? "true" : "false"; // the page's card waits for it to play or not
         } else if (type == "chordGuide") done.text = p.guideNow (message["json"].toString().toStdString());
         else if (type == "action" || type == "playSession") {
             const auto f = type == "action" ? p.act (message["json"].toString().toStdString(), answered) : p.playSession();
@@ -462,6 +463,13 @@ private:
         }
         if (type == "exportTunables") {
             emitText ("exportTunables", r.text);
+            return;
+        }
+        if (type == "probe") {
+            auto* reply = new juce::DynamicObject();
+            reply->setProperty ("seq", message["seq"]);
+            reply->setProperty ("started", r.text == "true");
+            emit ("probe", juce::var (reply));
             return;
         }
         if (type.startsWith ("nam")) { // every message on the collection gets one namLibrary, in order (nam-library.js waits for it)

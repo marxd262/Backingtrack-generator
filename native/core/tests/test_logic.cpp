@@ -1386,7 +1386,87 @@ int main(int argc, char** argv) {
             }
         } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
     }
-    std::printf("style: %d of 17 checks wrong\n", styleWrong);
+    // The lead follows a half-bar chord (known since 2026-12-04, fixed 2026-12-20): every bar of the funk track gets a second chord a tritone off its own
+    // from beat 3; no lead tone from there rubs against it (a semitone off one of its tones without being one), for every lead job and ten seeds; the
+    // riff's root tones there are the second chord's root.
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            const Json base = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            const char* roots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            int rubs = 0, heard = 0, riffWrong = 0, riffHeard = 0;
+            for (const char* job : { "fills", "arpeggio", "melody", "callResponse", "riff" })
+                for (int seed = 1; seed <= 10; ++seed) {
+                    Json track = base;
+                    track["layers"]["lead"] = true;
+                    track["jobs"]["lead"] = job;
+                    track["seed"] = seed;
+                    std::map<int, std::pair<int, bool>> second; // chord index -> its second chord's root (pitch class) and whether it is minor
+                    for (size_t i = 0; i < track["bars"].size(); ++i) {
+                        const Json& c = track["bars"][i]["chord"];
+                        const int r = (btg::detail::noteToPc(c.at("root").get<std::string>()) + 6) % 12;
+                        track["bars"][i]["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", roots[r] }, { "quality", "maj" } }) } });
+                    }
+                    const std::vector<btg::Event> events = btg::buildEvents(btg::normalizeTrack(track.dump()));
+                    std::map<int, int> rootOf; // bar -> the second chord's root, from its chord event
+                    for (const btg::Event& e : events) if (e.type == btg::Event::Type::chord && *e.beat > 0) rootOf[e.bar] = btg::detail::noteToPc(e.chordRoot);
+                    for (const btg::Event& e : events) {
+                        if (e.type != btg::Event::Type::note || e.layer != "lead" || *e.beat < 2 - 1e-6 || !rootOf.count(e.bar)) continue;
+                        const int r = rootOf[e.bar], pc = e.midi % 12;
+                        const int tones[3] = { r, (r + 4) % 12, (r + 7) % 12 };
+                        const bool member = pc == tones[0] || pc == tones[1] || pc == tones[2];
+                        const auto semi = [&](int t) { const int d = (pc - t + 12) % 12; return d == 1 || d == 11; };
+                        if (std::string(job) == "riff") {
+                            if (std::fabs(*e.beat - std::round(*e.beat)) < 1e-6) { ++riffHeard; if (pc != r) ++riffWrong; } // the root on each beat
+                            continue;
+                        }
+                        ++heard;
+                        if (!member && (semi(tones[0]) || semi(tones[1]) || semi(tones[2]))) ++rubs;
+                    }
+                }
+            std::printf("lead over half-bar chords: %d of %d tones rub against the second chord; riff roots wrong %d of %d\n", rubs, heard, riffWrong, riffHeard);
+            if (heard == 0 || rubs > 0 || riffHeard == 0 || riffWrong > 0) { std::printf("FAIL: the lead does not follow a half-bar chord\n"); ++styleWrong; }
+        } catch (const std::exception& e) { std::printf("FAIL: the lead half-bar check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    // The bass plays a chord's root where it starts (known since 2026-12-04, fixed 2026-12-20): every bar of the funk track, as funk, rock, dark rock,
+    // shuffle and latin, gets a second chord a tritone off its own from beat 3; on the one and on beat 3 the bass sounds the root of the chord there.
+    {
+        try {
+            std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+            const Json base = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+            const char* roots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            int wrongOne = 0, ones = 0, wrongChange = 0, changes = 0;
+            for (int kind = 0; kind < 5; ++kind)
+                for (int seed = 1; seed <= 10; ++seed) {
+                    Json track = base;
+                    track["seed"] = seed;
+                    if (kind >= 1) track["tags"]["rhythm"] = Json::array();
+                    if (kind == 2) track["tags"]["mood"] = Json::array({ "dark" });
+                    if (kind == 3) track["groove"] = "shuffle";
+                    if (kind == 4) track["groove"] = "latin";
+                    for (size_t i = 0; i < track["bars"].size(); ++i) {
+                        const Json& c = track["bars"][i]["chord"];
+                        const int r = (btg::detail::noteToPc(c.at("root").get<std::string>()) + 6) % 12;
+                        track["bars"][i]["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", roots[r] }, { "quality", "maj" } }) } });
+                    }
+                    const std::vector<btg::Event> events = btg::buildEvents(btg::normalizeTrack(track.dump()));
+                    std::map<std::pair<int, bool>, int> rootOf; // (bar, second chord) -> root, from the chord events
+                    for (const btg::Event& e : events) if (e.type == btg::Event::Type::chord) rootOf[{ e.bar, *e.beat > 0 }] = btg::detail::noteToPc(e.chordRoot);
+                    for (const btg::Event& e : events) {
+                        if (e.type != btg::Event::Type::note || e.layer != "bass") continue;
+                        const bool one = std::fabs(*e.beat) < 1e-6, change = std::fabs(*e.beat - 2) < 1e-6;
+                        if (!one && !change) continue;
+                        const auto found = rootOf.find({ e.bar, change });
+                        if (found == rootOf.end()) continue;
+                        const bool wrong = e.midi % 12 != found->second;
+                        if (one) { ++ones; wrongOne += wrong; } else { ++changes; wrongChange += wrong; }
+                    }
+                }
+            std::printf("bass roots: on the one %d of %d wrong, where a half-bar chord starts %d of %d wrong\n", wrongOne, ones, wrongChange, changes);
+            if (ones == 0 || changes == 0 || wrongOne > 0 || wrongChange > 0) { std::printf("FAIL: the bass does not start a chord on its root\n"); ++styleWrong; }
+        } catch (const std::exception& e) { std::printf("FAIL: the bass root check threw: %s\n", e.what()); ++styleWrong; }
+    }
+    std::printf("style: %d of 19 checks wrong\n", styleWrong);
     // Shapes of the rhythm guitar (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): generated on D, G, B, e from rules, each
     // the nearest to the shape before. "xx2210" is the fret per string from the low E, x muted.
     int shapesWrong = 0;
@@ -1882,6 +1962,36 @@ int main(int argc, char** argv) {
         btg::Session fromDamaged(damaged);
         fromDamaged.apply(R"({"action":"start","variant":1})");
         check(!fromDamaged.derived().empty() && Json::parse(fromDamaged.derived()).at("namSettings").value("quality", "") == "lite", "a damaged nam.json breaks derived() or its settings");
+        // the dice roll a variant under the style's colour: the same variant with the same colour is the same song, whichever colour stood when it was
+        // rolled (start variant 3091, sevenths, next variant gave Asus2 on the one where variant 3092 with sevenths gives Am7; the user's choice 2026-12-20)
+        {
+            int differ = 0;
+            for (int variant = 3080; variant < 3120; ++variant) {
+                SequenceStorage one, two;
+                btg::Session stepped(one), direct(two);
+                stepped.apply(Json({ { "action", "start" }, { "variant", variant } }).dump());
+                stepped.apply(R"({"action":"setChordColor","color":"sevenths"})");
+                stepped.apply(R"({"action":"stepVariant","dir":1})");
+                const Json a = Json::parse(stepped.state()).at("track");
+                direct.apply(Json({ { "action", "start" }, { "variant", a.at("seed") } }).dump());
+                direct.apply(R"({"action":"setChordColor","color":"sevenths"})");
+                if (Json::parse(direct.state()).at("track").at("bars") != a.at("bars")) ++differ;
+            }
+            check(differ == 0, "a variant rolled under another colour is another song: " + std::to_string(differ) + " of 40");
+        }
+        // a damaged nam.json is kept as nam.damaged.json before the first write over it, once (as profiles.json is)
+        for (const char* text : { R"({"profiles": [{"id": "5", "tags": ["warm"]}, )", R"({"profiles": 5, "settings": {"quality": 3}})" }) {
+            SequenceStorage cut;
+            cut.files["nam.json"] = text;
+            btg::Session fromCut(cut);
+            fromCut.apply(R"({"action":"start","variant":1})");
+            fromCut.apply(R"({"action":"setNamSettings","quality":"full"})");
+            check(cut.files.count("nam.damaged.json") && cut.files.at("nam.damaged.json") == text, "a damaged nam.json is written over without being kept");
+            check(Json::parse(cut.files.at("nam.json")).at("settings").value("quality", "") == "full", "the settings are not stored over a damaged nam.json");
+            cut.files["nam.damaged.json"] = "first";
+            fromCut.apply(R"({"action":"setNamSettings","quality":"lite"})");
+            check(cut.files.at("nam.damaged.json") == "first", "a damaged nam.json is kept again at the next write");
+        }
         // the A2 quality per layer has three states: Full, Lite, or not set (the settings' default); the default follows at once (Review Focus 5)
         {
             const auto full = [&](const char* layer) { const Json t = Json::parse(session.tuning()); const Json* a = btg::detail::member(t, std::string("amp/") + layer); return a != nullptr && a->value("full", 0.0) == 1; };

@@ -593,7 +593,7 @@ export default {
   'ui.job.percussion': 'Percussion part',
   'job.chords.barre': 'Barre',
   'job.chords.led': 'led',
-  'hint.job.chords': 'Barre: every chord with its fixed barre shape. Led: each shape grows out of the one before, shared notes stay where they are. This works where the guitar comps on the high strings, as in funk, reggae and country. Where it plays root and fifth, as in rock and blues, nothing changes.',
+  'hint.job.chords': 'Barre: every chord with its fixed barre shape. Led: each shape grows out of the one before, shared notes stay where they are. This works where the guitar comps on the high strings, as in funk, reggae and country. Where it plays root and fifth, as in rock, hard rock, pop punk, psychedelic indie and blues, nothing changes.',
   'job.lead.off': 'Off',
   'job.lead.fills': 'Fills',
   'job.lead.arpeggio': 'Arpeggio',

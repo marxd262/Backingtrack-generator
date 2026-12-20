@@ -1,4 +1,5 @@
 #include "NamLibrary.h"
+#include "Storage.h"
 
 #include <btg/engine.h>
 
@@ -119,6 +120,7 @@ juce::String NamLibrary::fileName (const juce::String& name) {
     out = out.substring (0, 120);
     while (out.endsWithChar ('.') || out.endsWithChar (' ')) out = out.dropLastCharacters (1);
     out = out.trimStart();
+    if (FileStorage::deviceName (out)) return "_" + out; // con.nam: Windows before 11 opens the device
     return out.isEmpty() ? juce::String ("NAM") : out;
 }
 
@@ -144,7 +146,8 @@ juce::Result NamLibrary::rename (const juce::String& path, const juce::String& n
     const NamEntry* e = entryAt (path);
     if (e == nullptr) return juce::Result::fail ("missing");
     const auto from = e->file, to = freeFile (from.getParentDirectory(), fileName (name), from);
-    if (to != from && ! from.moveFileTo (to)) return failedOn (from);
+    // compared as text: File's == ignores case on Windows, so a rename in case only would do nothing
+    if (to.getFullPathName() != from.getFullPathName() && ! from.moveFileTo (to)) return failedOn (from);
     scan();
     return juce::Result::ok();
 }

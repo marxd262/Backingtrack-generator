@@ -63,6 +63,7 @@ void changes() {
     // names: what Windows does not take becomes "_"
     const auto umlaut = juce::String::fromUTF8 ("\xc3\x9cmlaut: A/B?");
     check (NamLibrary::fileName (umlaut) == juce::String::fromUTF8 ("\xc3\x9cmlaut_ A_B_"), "a name with forbidden characters: " + NamLibrary::fileName (umlaut));
+    check (NamLibrary::fileName ("CON") == "_CON" && NamLibrary::fileName ("com1") == "_com1" && NamLibrary::fileName ("Console") == "Console", "a device name as a file name");
     check (NamLibrary::fileName (" . ") == "NAM" && NamLibrary::fileName ("x. ") == "x" && NamLibrary::fileName (juce::String::repeatedString ("a", 300)).length() == 120, "empty, trailing and long names");
     check (library.add (model ("A2.nam"), juce::String::fromUTF8 ("\xc3\x9cmlaut: A/B?"), "", id, existed).wasOk() && ! existed, "add writes a new profile");
     check (folder.getChildFile (juce::String::fromUTF8 ("\xc3\x9cmlaut_ A_B_.nam")).existsAsFile() && id == btg::Engine::namModelId (model ("A2.nam")), "added under its file name, with its id");
@@ -74,6 +75,9 @@ void changes() {
     check (library.add ("{", "kaputt", "", id, existed).getErrorMessage() == "notModel" && ! folder.getChildFile ("kaputt.nam").exists(), "a text that is no model is written");
     // rename, move, remove, a new group
     check (library.rename ("x.nam", "y").wasOk() && folder.getChildFile ("y.nam").existsAsFile() && ! folder.getChildFile ("x.nam").exists(), "rename");
+    check (library.rename ("y.nam", "Y").wasOk() && folder.getChildFile ("Y.nam").getLinkedTarget().getFileName() == "Y.nam"
+               && juce::RangedDirectoryIterator (folder, false, "Y.nam")->getFile().getFileName() == "Y.nam", "a rename in case only does nothing");
+    check (library.rename ("Y.nam", "y").wasOk(), "a rename back in case only");
     check (library.rename ("y.nam", "x (2)").wasOk() && folder.getChildFile ("x (2) (2).nam").existsAsFile(), "a rename onto a taken name gets (2)");
     check (library.addGroup ("Neu").wasOk() && folder.getChildFile ("Neu").isDirectory() && library.groups().contains ("Neu"), "a new group");
     check (library.addGroup ("Neu").getErrorMessage() == "exists", "a group of a taken name");

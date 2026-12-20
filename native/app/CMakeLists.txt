@@ -99,7 +99,7 @@ add_test(NAME storage COMMAND btg_storage_tests)
 
 # The NAM collection on its own (NamLibrary.h): reading, names, changes, a held file, the move-in of the old profiles. The models are NAM's examples.
 juce_add_console_app(btg_namlib_tests PRODUCT_NAME "btg_namlib_tests")
-target_sources(btg_namlib_tests PRIVATE NamLibraryTests.cpp NamLibrary.cpp)
+target_sources(btg_namlib_tests PRIVATE NamLibraryTests.cpp NamLibrary.cpp Storage.cpp)
 target_compile_definitions(btg_namlib_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 BTG_NAM_EXAMPLES="${FETCHCONTENT_BASE_DIR}/nam-src/example_models")
 target_link_libraries(btg_namlib_tests
     PRIVATE

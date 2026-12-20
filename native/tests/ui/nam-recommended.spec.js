@@ -19,6 +19,13 @@ async function openRecommended(page) {
   await expect(page.locator('#nam-panel-rec')).toBeVisible();
 }
 
+test('eine Karte, deren Bild nicht lädt, zeigt das Amp-Zeichen', async ({ page }) => {
+  // ein Bild, das sich nicht lesen lässt (ein abgebrochener Abruf zählte als Fehler der Tests); gilt vor der Umleitung der Tests auf ein leeres Bild
+  await page.route('https://assets.tone3000.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/jpeg', body: 'kein Bild' }));
+  await openRecommended(page);
+  await expect(card(page, '69174').locator('.nam-pic svg')).toHaveCount(1);
+});
+
 test('Reiter und Karten: Filter nach Klang mit Anzahl, Pedal, Tags, Link zu TONE3000', async ({ page }) => {
   await openRecommended(page);
   await expect(manager(page).locator('[role=tab]')).toHaveText(['Bibliothek', 'Empfohlen', 'Hinzufügen', 'Einstellungen']);

@@ -150,6 +150,20 @@ test('Tags: „+ Tag“ setzt und nimmt sie; die Probe ist wählbar und bleibt; 
   await expect(manager(again).locator('#nam-probe')).toHaveValue('riff');
 });
 
+test('eine Probe, die nicht startet, gibt die Karte wieder frei', async ({ page, app }) => {
+  prepare(app);
+  await openManager(page, 'Wavenet');
+  // die Hülle bekommt eine Probe für ein Profil, das sie nicht kennt: so, als ließe sie sich nicht starten
+  await page.evaluate(() => {
+    const backend = window.__JUCE__.backend, emit = backend.emitEvent.bind(backend);
+    backend.emitEvent = (name, m) => emit(name, m?.type === 'probe' ? { ...m, json: JSON.stringify({ id: 'unbekannt', probe: 'mix' }) } : m);
+  });
+  await card(page, 'Wavenet').locator('.nam-play').click();
+  await expect(card(page, 'Wavenet').locator('.nam-play')).toHaveAttribute('aria-pressed', 'false');
+  await expect(card(page, 'Wavenet').locator('.nam-play')).toHaveText('▶ Anhören');
+  expect((await fromSession(page, 'engine')).playing).toBe(false);
+});
+
 test('Tastatur: im Tag-Auswahl und am „…“ bleibt der Fokus beim Bedienelement', async ({ page, app }) => {
   prepare(app);
   await openManager(page, 'Wavenet');
@@ -223,6 +237,19 @@ test('Einstellungen: Ordner, Qualität, automatische Wahl mit Beispiel; im Amp-F
   await openManager(page);
   await page.locator('#nam-tab-set').click();
   await expect(manager(page).locator('.nam-auto-example')).toContainText('A2');
+});
+
+test('die Beispielzeile nennt nur Schichten, die durch einen Amp spielen', async ({ page }) => {
+  await act(page, { action: 'setVoice', layer: 'chords', id: 'organ', variant: 'jazz' });
+  await act(page, { action: 'setVoice', layer: 'bass', id: 'sample', variant: 'finger' });
+  await act(page, { action: 'setAmp', layer: 'bass', preset: 'off' });
+  await act(page, { action: 'setVoice', layer: 'lead', id: 'sample', variant: 'guitar' });
+  await act(page, { action: 'setAmp', layer: 'lead', preset: 'crunch' });
+  await openManager(page);
+  await page.locator('#nam-tab-set').click();
+  await expect(manager(page).locator('.nam-auto-example')).toContainText('Lead: Crunch');
+  await expect(manager(page).locator('.nam-auto-example')).not.toContainText('Akkorde');
+  await expect(manager(page).locator('.nam-auto-example')).not.toContainText('Bass');
 });
 
 test('Meldungen: fehlender Ordner, gesperrte Datei; englisch ohne rohe Schlüssel', async ({ app }) => {

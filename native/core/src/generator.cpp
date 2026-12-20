@@ -534,7 +534,8 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         e.beat = static_cast<double>(steps[k].step) / b.sub;
         e.type = Event::Type::note;
         e.layer = "bass";
-        e.midi = degree(steps[k].degree, steps[k].step);
+        e.midi = degree(steps[k].degree, steps[k].step); // drawn always, so a half-bar chord leaves the song's other draws as they were
+        if (steps[k].step == b.changeStep && (e.midi - inRange(b.second.root)) % 12 != 0) e.midi = inRange(b.second.root); // a chord starts on its root
         e.vel = humanVel(0.95, rng);
         // one voice: a note ends at the latest where the next one really starts
         const double dur = std::min(steps[k].len * b.stepSec, (k + 1 < times.size() ? times[k + 1] : b.end) - times[k]);

@@ -23,6 +23,14 @@ const AMP_LAYERS = ['chords', 'lead', 'bass'];
 const GROUP_OF = { clean: 'Clean', warm: 'Warm', chime: 'Chime', crunch: 'Crunch', drive: 'Drive', highgain: 'High Gain', fuzz: 'Fuzz', basswarm: 'Bass Warm', bassgrowl: 'Bass Growl', bassdrive: 'Bass Drive' };
 // das Amp-Symbol einer Karte ohne Bild
 const AMP_ICON = '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><rect x="6" y="14" width="52" height="40" rx="4"/><circle cx="20" cy="27" r="4"/><circle cx="32" cy="27" r="4"/><circle cx="44" cy="27" r="4"/><path d="M12 40h40M12 46h40"/></svg>';
+// das Bild einer Karte; ohne Bild oder wenn es nicht lädt: das Amp-Zeichen
+function picture(pic, url) {
+  if (!url) { pic.insertAdjacentHTML('afterbegin', AMP_ICON); return; }
+  pic.style.backgroundImage = `url("${url.replace(/"/g, '%22')}")`;
+  const img = new Image();
+  img.onerror = () => { pic.style.backgroundImage = ''; pic.insertAdjacentHTML('afterbegin', AMP_ICON); };
+  img.src = url;
+}
 let openIt = () => {};
 
 /** Den Manager öffnen (der Knopf der Kopfleiste, „Verwalten …“). */
@@ -155,6 +163,8 @@ export function initNamManager() {
   // ein Klick neben ein offenes Menü schließt es
   dialog.addEventListener('click', (e) => { if (menuFor && !e.target.closest('.nam-card-menu, .nam-more')) { menuFor = null; render(); } });
   // die Probe ist zu Ende, wenn die Engine sie spielte und nun steht (die Meldungen vor ihrem Start sagen noch „steht“)
+  // eine Probe, die nicht startet (die Hülle sagt es gleich): die Karte wird wieder frei
+  on('probe', (m) => { if (playing && m.seq === probeSeq && !m.started) { playing = null; render(); } });
   on('engine', (m) => {
     if (!playing) return;
     if (m.playing) heard = true;
@@ -230,8 +240,7 @@ export function initNamManager() {
     art.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/nam-path', e.path); ev.dataTransfer.effectAllowed = 'move'; });
     const pic = el('div', { className: 'nam-pic' });
     const fromT3k = e.origin?.source === 'tone3000';
-    if (e.origin?.image) pic.style.backgroundImage = `url("${e.origin.image.replace(/"/g, '%22')}")`;
-    else pic.innerHTML = AMP_ICON;
+    picture(pic, e.origin?.image);
     if (fromT3k) pic.append(el('img', { src: T3K, alt: 'TONE3000', className: 'amp-t3k-mark' }));
     if (e.arch === 'SlimmableContainer') pic.append(el('span', { className: 'nam-a2', textContent: 'A2' }));
     const more = el('button', { type: 'button', className: 'nam-more', textContent: '…' });
@@ -369,8 +378,7 @@ export function initNamManager() {
     const art = el('article', { className: 'nam-card nam-rec-card' });
     art.dataset.tone = r.toneId;
     const pic = el('div', { className: 'nam-pic' });
-    if (r.image) pic.style.backgroundImage = `url("${r.image.replace(/"/g, '%22')}")`;
-    else pic.innerHTML = AMP_ICON;
+    picture(pic, r.image);
     pic.append(el('img', { src: T3K, alt: 'TONE3000', className: 'amp-t3k-mark' }));
     art.append(pic);
     const body = el('div', { className: 'nam-body' });
@@ -442,9 +450,10 @@ export function initNamManager() {
     setText(folderPath, namLibrary.folder);
     for (const [size, { radio }] of Object.entries(qualityInputs)) radio.checked = s.quality === size;
     auto.checked = s.auto !== false;
-    // was jetzt spielt: je Schicht mit Amp das gewählte Profil oder Preset
-    const amps = session.state?.amps ?? {};
-    const parts = AMP_LAYERS.filter((l) => amps[l]).map((l) => {
+    // was jetzt spielt: je Schicht, deren Stimme durch einen Amp spielt und deren Amp nicht aus ist, das gewählte Profil oder Preset
+    const amps = session.state?.amps ?? {}, voices = session.derived?.voices ?? {}, through = session.tables?.AMP_VOICES ?? {};
+    const plays = (l) => amps[l] && (amps[l].nam || amps[l].preset !== 'off') && voices[l] && through[l]?.includes(`${l}/${voices[l].id}/${voices[l].variant}`);
+    const parts = AMP_LAYERS.filter(plays).map((l) => {
       const a = amps[l], name = a.nam ? (entries().find((e) => e.id === a.nam)?.name ?? a.namName) : t(`amp.preset.${a.preset}`);
       return `${t(`layer.${l}`)}: ${name}${a.auto && a.nam ? ` (${t('nam.autoShort')})` : ''}`;
     });
