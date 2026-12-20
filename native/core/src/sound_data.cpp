@@ -56,6 +56,12 @@ const SoundData& soundData() {
                 out.amps.push_back(std::move(e));
             }
             out.ampVoices = amps->at("voices").get<std::map<std::string, std::set<std::string>>>();
+            if (amps->contains("input")) out.ampInput = amps->at("input").get<std::map<std::string, double>>();
+            out.namTags = amps->value("tags", std::vector<std::string>());
+            out.namBassTags = amps->value("bassTags", std::set<std::string>());
+            out.presetTags = amps->value("presetTags", std::map<std::string, std::string>());
+            out.namProbes = amps->value("probes", json::object()).dump();
+            out.namRecommended = amps->value("recommended", json::array()).dump();
         }
         return out;
     }();

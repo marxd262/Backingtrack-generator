@@ -64,6 +64,16 @@ public:
     // the text of the file that "Als Datei" gives for the row `key` of the profile window (PROTOKOLL.md section 3); `name` is the file's name for the session, a factory
     // profile and "mine"; empty for a key without a row and for an empty folder
     std::string exportFile(const std::string& key, const std::string& name) const;
+    // the id (decimal) of a playable profile of the collection whose origin is the TONE3000 tone `toneId`, empty when there is none (the shell then downloads it)
+    std::string namWithTone(const std::string& toneId) const;
+    // the sound tags (a JSON list) for a new profile: from TONE3000's tag names (`namesJson`, a list of texts) and its title or file name
+    static std::string namTagsOf(const std::string& namesJson, const std::string& title);
+    // The sound sample of a NAM profile (the manager's "Anhören"): `requestJson` { id, probe? } (probe: an id of sound.json amps.probes; missing or of the other
+    // kind: the settings' one, else "mix"). The kind: bass when the profile's tags are all bass tags, else guitar. `track`: a fixed song (the sample's style,
+    // key, chords, parts, voices) on its layers only; `tuning`: the session's with the profile on those layers (no preset, neutral knobs, mix 1, the settings'
+    // quality). Both empty for an id that is no playable profile of the collection.
+    struct Probe { std::string track, tuning, sound, state; }; // sound: the timbre for Engine::setSound; state: the levels and places for the mixer
+    Probe probe(const std::string& requestJson) const;
     // the audition's export (PROTOKOLL.md section 3): exactly the fine values set and other than their table's, in the form and order of sound.json's
     // tunables ({ key: { name: { min, max, step, value } } }, the value the new one), JSON.stringify(…, null, 2); "{}" when there is none
     std::string tunablesFile() const;

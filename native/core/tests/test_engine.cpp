@@ -1,4 +1,5 @@
 #include "btg/engine.h"
+#include "../src/nam_amp.h"
 #include "btg/generator.h"
 #include "btg/pack.h"
 #include "btg/session.h"
@@ -1696,6 +1697,159 @@ int main(int argc, char** argv) {
         CHECK(std::fabs(dry.first / plain.first - 1) < 0.01);
         CHECK(std::fabs(20 * std::log10(hotter.first / driven.first)) < 3.0);
         CHECK(synthAmp.first == synthPlain.first && none.first == plain.first);
+    }
+
+    // NAM models as a layer's amp (nam_amp.h; the tuning's amp/<layer> "nam": the model's id, Engine::setNamModel): with the model given, the bass
+    // plays through it (another sound, finite, about as loud as dry: its measured level), also without a preset, and at 44.1 kHz about as loud as at
+    // 48; without the model the preset (or nothing) plays as if "nam" were not there; mix 0 is the dry bass; a text that is no model is refused.
+    {
+        std::ifstream file(std::filesystem::path(BTG_NAM_EXAMPLES) / "A2.nam", std::ios::binary);
+        const std::string a2((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const uint64_t id = btg::detail::namModelId(a2);
+        const std::string idText = std::to_string(id);
+        const auto& amps = btg::detail::soundData().amps;
+        const std::string drive = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; }) - amps.begin());
+        const auto withNam = [&](const std::string& tuning, bool give, int sampleRate = rate) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setVoices(finger);
+            engine.setTuning(tuning);
+            engine.setMuted(btg::Engine::drums, true);
+            engine.setLimiter(false);
+            engine.prepare(sampleRate);
+            if (give) CHECK(engine.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            return render(engine, t, 5.0, 480, sampleRate).rms;
+        };
+        const std::string preset = R"({"amp/bass":{"preset":)" + drive + "}}";
+        const std::string both = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + "}}";
+        const std::string namOnly = R"({"amp/bass":{"nam":)" + idText + "}}";
+        const std::string namDry = R"({"amp/bass":{"nam":)" + idText + R"(,"mix":0}})";
+        const double viaPreset = withNam(preset, false), viaNam = withNam(both, true), withoutModel = withNam(both, false);
+        const double namAlone = withNam(namOnly, true), noneAlone = withNam(namOnly, false), namDryRms = withNam(namDry, true), at44 = withNam(namOnly, true, 44100);
+        std::printf("nam: bass dry %.4f, bassdrive %.4f, A2 %.4f (without the model %.4f), A2 without a preset %.4f (without the model %.4f), mix 0 %.4f, at 44.1 kHz %.4f\n",
+                    plain.first, viaPreset, viaNam, withoutModel, namAlone, noneAlone, namDryRms, at44);
+        CHECK(std::isfinite(viaNam) && viaNam > 0.001 && std::fabs(viaNam / viaPreset - 1) > 0.01);
+        CHECK(std::fabs(20 * std::log10(viaNam / plain.first)) < 4.0);
+        CHECK(withoutModel == viaPreset && noneAlone == plain.first);
+        CHECK(namAlone == viaNam);
+        CHECK(std::fabs(namDryRms / plain.first - 1) < 0.01);
+        CHECK(std::fabs(20 * std::log10(at44 / namAlone)) < 1.0);
+        btg::Engine engine;
+        CHECK(!engine.setNamModel(1, "{"));
+        // the ids a tuning names (what the shell hands setNamModel): every layer's, once each; a key that is no amp, a missing or negative id and
+        // text that is no JSON name none; ids beyond 2^32 stay whole
+        CHECK(btg::Engine::namModelsOf(R"({"amp/chords":{"preset":4,"nam":7087324012772},"amp/lead":{"preset":0},"amp/bass":{"nam":54004751336790,"mix":0.5},"x":{"nam":5}})")
+              == (std::vector<uint64_t> { 54004751336790ULL, 7087324012772ULL }));
+        CHECK(btg::Engine::namModelsOf(R"({"amp/chords":{"nam":12},"amp/lead":{"nam":12},"amp/bass":{"nam":-1}})") == std::vector<uint64_t> { 12 });
+        CHECK(btg::Engine::namModelsOf("{").empty() && btg::Engine::namModelsOf("[]").empty() && btg::Engine::namModelsOf(R"({"amp/chords":{"nam":"7"}})").empty());
+        // switched while playing (NAM -> preset -> NAM): no click. The largest step between two frames near each switch is no larger than the largest
+        // step anywhere else in the bass of the same run (a hard cut between two different waveforms makes one).
+        {
+            btg::Engine played;
+            played.setPackSource(source);
+            played.setSound(DRY);
+            played.setTrack(track);
+            played.setVoices(finger);
+            played.setTuning(namOnly);
+            played.setMuted(btg::Engine::drums, true);
+            played.setLimiter(false);
+            played.prepare(rate);
+            CHECK(played.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, played.bpm());
+            Result r = render(played, t, 2.0, 480);
+            const size_t first = r.left.size();
+            played.setTuning(preset);
+            Result b = render(played, t, 2.0, 480);
+            const size_t second = first + b.left.size();
+            played.setTuning(namOnly);
+            Result c = render(played, t, 2.0, 480);
+            for (const Result* part : { &b, &c }) r.left.insert(r.left.end(), part->left.begin(), part->left.end());
+            const auto step = [&](size_t i) { return static_cast<double>(std::fabs(r.left[i] - r.left[i - 1])); };
+            const size_t near = static_cast<size_t>(0.25 * rate); // the switch lands in the next block; a fade lasts a few hundred ms at most
+            double atSwitch = 0, elsewhere = 0;
+            for (size_t i = 1; i < r.left.size(); ++i) {
+                const bool close = (i >= first && i < first + near) || (i >= second && i < second + near);
+                (close ? atSwitch : elsewhere) = std::max(close ? atSwitch : elsewhere, step(i));
+            }
+            std::printf("nam switched while playing: largest step at a switch %.4f, elsewhere %.4f\n", atSwitch, elsewhere);
+            CHECK(atSwitch <= elsewhere * 1.05);
+        }
+        // switched while playing, the switch is heard: from the preset to the model (the preset stays beside it, as the app keeps it), and a knob
+        // turned on the model (gain, then the treble). Each run plays 2 s as before, then 2 s after the change; the second half differs from the
+        // run that kept the old values, by more than 1 dB somewhere in its rms per 0.1 s.
+        {
+            const auto playThen = [&](const std::string& before, const std::string& after) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                CHECK(played.setNamModel(id, a2));
+                played.setTuning(before);
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 2.0, 480);
+                played.setTuning(after);
+                return render(played, t, 2.0, 480).left;
+            };
+            const auto apart = [&](const std::vector<float>& x, const std::vector<float>& y) {
+                double most = 0;
+                const size_t piece = static_cast<size_t>(0.1 * rate);
+                for (size_t at = static_cast<size_t>(0.5 * rate); at + piece <= std::min(x.size(), y.size()); at += piece) {
+                    double sx = 1e-12, sy = 1e-12;
+                    for (size_t i = at; i < at + piece; ++i) { sx += static_cast<double>(x[i]) * x[i]; sy += static_cast<double>(y[i]) * y[i]; }
+                    most = std::max(most, std::fabs(10 * std::log10(sx / sy)));
+                }
+                return most;
+            };
+            const std::string hot = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + R"(,"gain":12}})";
+            const std::string bright = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + R"(,"tone":12,"bass":-12}})";
+            const auto kept = playThen(preset, preset), toNam = playThen(preset, both);
+            const auto namKept = playThen(both, both), namHot = playThen(both, hot), namBright = playThen(both, bright);
+            const double switched = apart(kept, toNam), gained = apart(namKept, namHot), toned = apart(namKept, namBright);
+            std::printf("nam heard after a change while playing: preset -> model %.1f dB, gain +12 %.1f dB, treble +12 bass -12 %.1f dB\n", switched, gained, toned);
+            CHECK(switched > 1.0);
+            CHECK(gained > 1.0);
+            CHECK(toned > 1.0);
+            // a model the collection no longer has (keepNamModels without its id): nothing changes until the next setup (the shell gives the new tuning
+            // first, so a switch from one model to another never plays the preset between them); from the next setTuning the preset behind it plays, as if
+            // the model had never been given; one that stays plays on. Each run: 2 s, then keep, 1 s, then the same tuning again, 2 s.
+            const auto timeline = [&](bool give, const std::vector<uint64_t>* keep) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                if (give) CHECK(played.setNamModel(id, a2));
+                played.setTuning(both);
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 2.0, 480);
+                if (keep) played.keepNamModels(*keep);
+                const auto first = render(played, t, 1.0, 480).left;
+                played.setTuning(both);
+                return std::pair { first, render(played, t, 2.0, 480).left };
+            };
+            const std::vector<uint64_t> none, onlyIt { id };
+            const auto held = timeline(true, nullptr), presetRef = timeline(false, nullptr), gone = timeline(true, &none), stays = timeline(true, &onlyIt);
+            std::printf("nam forgotten while playing: before the next setup against the model %.2f dB, after it against the preset %.2f dB, against the model %.1f dB\n",
+                        apart(gone.first, held.first), apart(gone.second, presetRef.second), apart(gone.second, held.second));
+            CHECK(apart(gone.first, held.first) < 1.0);
+            CHECK(apart(gone.second, presetRef.second) < 1.0);
+            CHECK(apart(gone.second, held.second) > 1.0 && apart(stays.second, held.second) < 1.0);
+            CHECK(btg::Engine::namModelId(a2) == id && btg::Engine::namArchitecture(a2) == "SlimmableContainer" && btg::Engine::namArchitecture("{").empty());
+        }
     }
 
     // Task 35a-1: one note (Engine::playNote), dry, no limiter, the peaks of every layer (takePeak) over the note. Standing (quiet before it): it sounds

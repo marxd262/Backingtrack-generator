@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
         const auto run = [&](const nlohmann::json& one) {
             const btg::detail::AmpPreset preset = btg::detail::makeAmpPreset(paramsOf(one), rate);
             btg::detail::AmpRun amp;
-            amp.set(&preset, one.value("gain", 0.0), one.value("tone", 0.0), rate);
+            amp.set(&preset, one.value("gain", 0.0), btg::detail::AmpEq { 0.0, 0.0, one.value("tone", 0.0) }, rate);
             const int lat = btg::detail::AmpRun::latency();
             std::vector<float> y(n);
             for (size_t i = 0; i < n + static_cast<size_t>(lat); ++i) {

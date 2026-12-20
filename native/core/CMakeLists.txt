@@ -19,6 +19,33 @@ FetchContent_Declare(signalsmith-stretch
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
 
+# NAM amp models (NeuralAmpModelerCore, MIT) and its linear algebra (Eigen, MPL-2.0), pinned. The core's json.hpp is ours (the same 3.12.0).
+FetchContent_Declare(nam
+    URL https://github.com/sdatkinson/NeuralAmpModelerCore/archive/refs/tags/v0.6.2.tar.gz
+    URL_HASH SHA256=c5431689c06970f4314d7457558b0de6a399a7a2ec373cd9c41a3a28517ed4af
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(eigen
+    URL https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz
+    URL_HASH SHA256=e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_GetProperties(nam)
+if(NOT nam_POPULATED)
+    FetchContent_Populate(nam)
+endif()
+FetchContent_GetProperties(eigen)
+if(NOT eigen_POPULATED)
+    FetchContent_Populate(eigen) # headers only: Eigen's own CMake builds tests and docs we do not want
+endif()
+file(GLOB btg_nam_sources ${nam_SOURCE_DIR}/NAM/*.cpp ${nam_SOURCE_DIR}/NAM/*/*.cpp)
+add_library(btg_nam STATIC ${btg_nam_sources})
+target_include_directories(btg_nam SYSTEM PUBLIC ${nam_SOURCE_DIR} ${eigen_SOURCE_DIR} ${json_SOURCE_DIR}/single_include/nlohmann)
+target_compile_definitions(btg_nam PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST EIGEN_MPL2_ONLY PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN) # EIGEN_MPL2_ONLY: a part of Eigen under another licence does not compile
+target_compile_features(btg_nam PUBLIC cxx_std_20)
+# The models register their parsers in static initialisers: whoever links btg_nam takes it whole (LINK_LIBRARY:WHOLE_ARCHIVE), or none is found
+if(MSVC)
+    target_compile_options(btg_nam PRIVATE /O2 /W0 /bigobj)
+endif()
+
 # FLAC decoder for the sample packs: one header, pinned to a commit.
 set(dr_libs_dir ${CMAKE_BINARY_DIR}/dr_libs)
 set(dr_libs_url https://raw.githubusercontent.com/mackron/dr_libs/c2d31fed078120f67263fd36237c0dcaae6bc07b)
@@ -56,6 +83,7 @@ add_library(btg_core STATIC
     src/compressor.cpp
     src/guitar_fx.cpp
     src/amp_model.cpp
+    src/nam_amp.cpp
     src/mod_fx.cpp
     src/osc.cpp
     src/param.cpp
@@ -89,6 +117,7 @@ add_library(btg_core STATIC
     ${CMAKE_CURRENT_BINARY_DIR}/collation_bytes.cpp)
 target_include_directories(btg_core PUBLIC include PRIVATE ${dr_libs_dir})
 target_link_libraries(btg_core PRIVATE nlohmann_json::nlohmann_json signalsmith-stretch)
+target_link_libraries(btg_core PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,btg_nam>") # the NAM models register their parsers in static initialisers
 # For measuring only: the numbers of the analysis can then be set through the environment (native/tools/analysis-sweep.ps1).
 option(BTG_TUNING "Let the environment set the numbers of the analysis (for measuring)" OFF)
 if(BTG_TUNING)
@@ -167,11 +196,18 @@ get_filename_component(btg_samples "${PROJECT_SOURCE_DIR}/assets/samples" ABSOLU
 
 add_executable(btg_engine_tests tests/test_engine.cpp)
 target_link_libraries(btg_engine_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_engine_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
 # On CI (GitHub sets CI) the engine test prints its load and does not assert it; told by an argument (std::getenv warns under MSVC).
 if(DEFINED ENV{CI})
     set(btg_on_ci --ci)
 endif()
 add_test(NAME engine COMMAND btg_engine_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json ${btg_on_ci})
+
+# The NAM core: its example models (from the fetched source tree) load and play
+add_executable(btg_nam_tests tests/test_nam.cpp)
+target_link_libraries(btg_nam_tests PRIVATE btg_core)
+target_compile_definitions(btg_nam_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+add_test(NAME nam COMMAND btg_nam_tests)
 
 add_executable(btg_fx_tests tests/test_fx.cpp)
 target_link_libraries(btg_fx_tests PRIVATE btg_core)
@@ -223,6 +259,7 @@ add_test(NAME parity COMMAND btg_parity_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/
 # The logic of the core function by function against the frozen set: per function a file of cases with the checksum of the result (see tests/test_logic.cpp).
 add_executable(btg_logic_tests tests/test_logic.cpp)
 target_link_libraries(btg_logic_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_logic_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
 if(MSVC)
     target_compile_options(btg_logic_tests PRIVATE /bigobj) # its many lambdas outgrow the sections of a plain object file
 endif()

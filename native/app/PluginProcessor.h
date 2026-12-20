@@ -8,6 +8,8 @@
 #include <btg/engine.h>
 #include <btg/file_player.h>
 #include <btg/session.h>
+
+#include "NamLibrary.h"
 #include <btg/transport.h>
 
 #include <map>
@@ -104,6 +106,7 @@ public:
     void preview (const std::string& requestJson, int seq);
     // Loader thread: a preview that was started stops (if it still plays), and the engine's mutes are the state's again. Nothing without one.
     void endPreview();
+    void probe (const std::string& requestJson, int seq); // loader thread: a NAM profile's sound sample, as a preview (Session::probe)
     // The seq of the preview the transport plays, 0 for none; written on the loader thread. The transport's playing() tells whether it still
     // plays: its clock stops by itself at the preview's end.
     std::atomic<int> previewing { 0 };
@@ -117,6 +120,13 @@ public:
     Corrected correctionsNow() const;                                  // any thread: the view as it stands
     std::string displaysNow (const std::string& requestJson) const;    // any thread: chordDisplays with the scale in force
 
+    // The NAM collection (NamLibrary.h, PROTOKOLL.md section 7, messages nam*). Loader thread: a message of the page on the collection (namList,
+    // namAdd, namRename, namMove, namDelete, namGroupAdd, namFolderSet); after it the session gets the entries (setNamLibrary) and, for an added
+    // profile with a layer or an origin, addNam; `answered` gets those answers. Gives the text of the event namLibrary.
+    std::string namCommand (const juce::var& message, const std::function<void (const Answer&)>& answered);
+    juce::String namKnownTone (const juce::String& toneId); // any thread: the id of a profile of that TONE3000 tone, empty when there is none
+    juce::File namFolder() const;                            // any thread: the collection's folder
+
 private:
     // The session is not thread-safe: every call of it holds sessionLock. Actions and the playback of its song run on the loader thread, in order with
     // the transport's messages; apply is short, the lanes and the engine calls after it run outside the lock.
@@ -126,8 +136,15 @@ private:
     btg::Corrections corrections { storage }; // under sessionLock too: FileStorage is not thread-safe
     int givenTrack = 0;                       // under sessionLock: the TrackState.version the corrections were given
     struct Texts;
+    std::vector<std::pair<uint64_t, std::string>> namsOf (const std::string& tuning); // under sessionLock
+    std::map<uint64_t, std::string> namTexts; // under sessionLock: the NAM texts read so far, by id (an id is its text's hash)
+    NamLibrary namLibrary { {}, juce::SystemStats::getEnvironmentVariable ("BTG_NO_TRASH", {}) != "1" }; // under sessionLock: the collection (its folder: namStart); BTG_NO_TRASH=1 (tests): delete, not into the trash
+    std::string namStart();                   // loader thread, the first job: the folder, the move-in of the old profiles, the first reading; gives setNamLibrary
+    std::string namEntries();                 // under sessionLock: the action setNamLibrary with the entries of the last reading
+    void keepNamCache();                      // under sessionLock: stores what the last reading learned (nam-cache.json), when it learned something
     int barPlaying();                      // under sessionLock: the bar the session's song plays, -1 when it plays none
     void everything (const Texts& t);      // loader thread: the engine with the whole state
+    void startPreview (const Texts& t, int seq); // loader thread: plays t as a preview (its layers, once, from its start)
     void mix (const juce::var& state);
     void playFrom (double beats, double bpm, bool inPlace); // from `beats` of the session's song
     int lanesNumber = 0;                   // under sessionLock: the number of the newest lanes, as the state's answer carries it

@@ -34,6 +34,12 @@ struct SoundData {
     std::map<std::string, std::map<std::string, std::set<std::string>>> uses; // core/voices.js: layer -> voice id -> the timbre knobs it uses
     std::vector<AmpEntry> amps;                                    // the amp presets, in their order (the tuning's amp/<layer> preset is the place here)
     std::map<std::string, std::set<std::string>> ampVoices;       // layer -> the voice keys an amp plays on ("chords/sample/funk", ...)
+    std::map<std::string, double> ampInput;                       // voice key -> dB into its amp, to the level the presets were fitted on (native/tools/amp-levels.mjs)
+    std::vector<std::string> namTags;                             // the NAM profiles' sound tags, in the order the page shows them (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md)
+    std::set<std::string> namBassTags;                            // those of them that are a bass's
+    std::map<std::string, std::string> presetTags;                // an amp preset -> the sound tag a style that chooses it looks for
+    std::string namRecommended;                                   // the recommended amps of TONE3000, as JSON text (tables() NAM_RECOMMENDED)
+    std::string namProbes;                                        // the sound samples, as JSON text: id -> { kinds, guitar?, bass? } (session.cpp namProbes)
 };
 const SoundData& soundData(); // parsed on first use
 // synth.js 231, ownChorus: whether the voice `key` ("chords/synth/classic") of `layer` makes the chorus itself (its id's uses name

@@ -115,7 +115,12 @@ std::vector<std::string> ampChoices(const std::string& layer);
 Json styleAmps(const std::string& styleId);
 bool validAmps(const Json& amps);
 bool playsAmp(const Json& voices, const std::string& layer);
-Json ampTuning(const Json& amps);
+bool namIdText(const Json& id);                                  // a NAM profile's id as the session keeps it: a text of 1 to 15 digits
+const Json* playableNam(const Json& library, const std::string& id); // the collection's first playable entry with that id, or nullptr
+Json knownNamTags(const Json& tags);                             // the known sound tags of a list, once each, in sound.json's order
+Json defaultNamSettings();                                        // { quality: "lite", auto: true, probe: "mix" }
+Json namTagsFrom(const Json& names, const std::string& title);    // sound tags from TONE3000's tag names and a title or file name (the design's rule)
+Json ampTuning(const Json& amps, bool fullByDefault = false); // full: a layer's own (true/false), else the settings' default
 Json readSession(const Json& state);                             // the session fields of a state (a field the state has not is left out)
 // Domain: `state` the state of PROTOKOLL.md (track an object), `session` the result of applyParts. Changes `state` as the web's writeSession does, except that it does NOT
 // remember the mix (saveMix): the session writes mix.json itself after it (session.cpp). A session without `progressions` (applyParts of a harmony part from before the codes)

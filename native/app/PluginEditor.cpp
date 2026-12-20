@@ -1,5 +1,6 @@
 #include "AvExport.h"
 #include "PluginProcessor.h"
+#include "Tone3000.h"
 
 #include <juce_gui_extra/juce_gui_extra.h>
 
@@ -37,7 +38,7 @@ Page pageNamed (const juce::String& name) { return name == "track" ? Page::track
 juce::String mimeType (const juce::File& file) {
     static const std::map<juce::String, juce::String> types {
         { ".html", "text/html" }, { ".js", "text/javascript" }, { ".css", "text/css" }, { ".woff2", "font/woff2" },
-        { ".md", "text/plain; charset=utf-8" }, { ".txt", "text/plain; charset=utf-8" },
+        { ".md", "text/plain; charset=utf-8" }, { ".txt", "text/plain; charset=utf-8" }, { ".svg", "image/svg+xml" }, // the TONE3000 logos
     };
     const auto found = types.find (file.getFileExtension().toLowerCase());
     return found != types.end() ? found->second : "application/octet-stream";
@@ -70,7 +71,7 @@ juce::String utf8 (const std::string& text) { return juce::String::fromUTF8 (tex
 // `fix` and `chordDisplays` are the own songs' page's corrections and displays: a display asked after an input shows what the input changed.
 // `chordGuide` and `preview` are the guided chord choice's: a list asked, a preview played after an action, are that action's.
 const juce::StringArray queued { "stop", "seek", "cursor", "loop", "playFile", "fileRate", "action", "playSession", "sync", "export", "saveFile", "exportTunables", "note", "fix",
-                                 "chordDisplays", "chordGuide", "preview" };
+                                 "chordDisplays", "chordGuide", "preview", "namList", "namAdd", "namRename", "namMove", "namDelete", "namGroupAdd", "namFolderSet", "probe" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file,
 // the displays' answer, or the corrections' view (with `version`, the track it belongs to)
@@ -91,6 +92,9 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         } else if (type == "preview") { // a song that plays stops as with `stop` (with its answer), a preview that plays is replaced
             if (const auto remembered = p.stopTransport()) answered (*remembered);
             p.preview (message["json"].toString().toStdString(), (int) message["seq"]);
+        } else if (type == "probe") { // a NAM profile's sound sample (the manager): as a preview
+            if (const auto remembered = p.stopTransport()) answered (*remembered);
+            p.probe (message["json"].toString().toStdString(), (int) message["seq"]);
         } else if (type == "chordGuide") done.text = p.guideNow (message["json"].toString().toStdString());
         else if (type == "action" || type == "playSession") {
             const auto f = type == "action" ? p.act (message["json"].toString().toStdString(), answered) : p.playSession();
@@ -111,6 +115,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             done.text = c.view;
             done.version = c.version;
         } else if (type == "chordDisplays") done.text = p.displaysNow (message["json"].toString().toStdString());
+        else if (type.startsWith ("nam")) done.text = p.namCommand (message, answered); // the NAM collection: its answer is the event namLibrary
         else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
         else if (type == "exportTunables") done.text = p.tunablesNow();
         else if (type == "note") { // the audition's note of a layer (bass, chords, pad, lead); another name: nothing
@@ -290,6 +295,31 @@ private:
             });
             return;
         }
+        if (type == "tone3000") { // amp-panel.js and the manager: find a NAM profile on TONE3000 for a layer or a group (Tone3000.h); the result comes as the event "tone3000"
+            // a toneId: load that tone (the recommended amps); no layer: the manager's search, whose window stays open until the user closes it
+            if (message["toneId"].toString().isNotEmpty())
+                tone3000.load (message["toneId"].toString(), message["group"].toString(), message["model"].toString(), english ? "en" : "de");
+            else tone3000.select (message["layer"].toString(), message["group"].toString(), english ? "en" : "de", message["layer"].toString().isEmpty());
+            return;
+        }
+        if (type == "namFolderChoose") { // the manager's "Ändern …": the system's folder dialog, then as namFolderSet in the queue
+            namChooser = std::make_unique<juce::FileChooser> (text ("Ordner für NAM-Profile", "Folder for NAM profiles"), processor.namFolder());
+            namChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this] (const juce::FileChooser& c) {
+                const auto folder = c.getResult();
+                auto* m = new juce::DynamicObject();
+                m->setProperty ("type", folder == juce::File() ? "namList" : "namFolderSet"); // cancelled: the page still gets its namLibrary
+                m->setProperty ("path", folder.getFullPathName());
+                namChooser.reset(); // FileChooser::finished touches nothing of the chooser after this callback
+                handle (juce::var (m));
+            });
+            return;
+        }
+        if (type == "namFolderReveal") { // the manager's "Im Explorer öffnen"; BTG_NO_BROWSER (tests): no Explorer on the user's screen, the page is told
+            const auto folder = processor.namFolder();
+            if (juce::SystemStats::getEnvironmentVariable ("BTG_NO_BROWSER", {}).isNotEmpty()) browser.emitEventIfBrowserIsVisible ("external", juce::var (folder.getFullPathName()));
+            else folder.startAsProcess();
+            return;
+        }
         if (type == "ping") { // measures the way UI -> app and back
             if (positionLog.isNotEmpty()) { // diagnosis: the reply carries the engine's position
                 auto* reply = new juce::DynamicObject();
@@ -432,6 +462,10 @@ private:
         }
         if (type == "exportTunables") {
             emitText ("exportTunables", r.text);
+            return;
+        }
+        if (type.startsWith ("nam")) { // every message on the collection gets one namLibrary, in order (nam-library.js waits for it)
+            emitText ("namLibrary", r.text.empty() ? std::string ("{\"error\":\"failed\"}") : r.text);
             return;
         }
         if (type == "saveFile") {
@@ -724,6 +758,9 @@ private:
     juce::TextButton leads[2];
     juce::ComboBox language;
     juce::Label status;
+    Tone3000 tone3000 { [this] (const juce::var& result) { browser.emitEventIfBrowserIsVisible ("tone3000", result); },
+                        [this] (const juce::String& toneId) { return processor.namKnownTone (toneId); } };
+    std::unique_ptr<juce::FileChooser> namChooser; // the manager's folder dialog while it is open
     Browser browser { juce::WebBrowserComponent::Options()
         .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
         // the browser's profile (the pages' localStorage) beside the session's files: a check's BTG_STORAGE_DIR moves it too

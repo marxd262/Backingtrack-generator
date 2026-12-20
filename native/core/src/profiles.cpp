@@ -10,6 +10,7 @@
 #include "sound_model.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -965,11 +966,70 @@ bool validAmps(const Json& amps) {
         if (!oneOf(Json(it.key()), ampLayers()) || !it.value().is_object()) return false;
         for (auto f = it.value().begin(); f != it.value().end(); ++f) {
             if (f.key() == "preset") { if (!oneOf(f.value(), ampChoices(it.key()))) return false; }
-            else if (f.key() == "gain" || f.key() == "tone" || (f.key() == "mix" && it.key() == "bass")) { if (!f.value().is_number() || f.value().get<double>() < 0 || f.value().get<double>() > 1) return false; }
+            else if (f.key() == "nam") { // a NAM profile's id: a whole number in decimal (namModelId: 48 bits)
+                if (!f.value().is_string()) return false;
+                const std::string id = f.value().get<std::string>();
+                if (id.empty() || id.size() > 15 || !std::all_of(id.begin(), id.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+            } else if (f.key() == "namName") { if (!f.value().is_string() || f.value().get<std::string>().size() > 200) return false; }
+            else if (f.key() == "full") { if (!f.value().is_boolean()) return false; }
+            else if (f.key() == "auto") { if (!f.value().is_boolean()) return false; } // chosen by the style (the automatic choice)
+            else if (f.key() == "gain" || f.key() == "tone" || f.key() == "bass" || f.key() == "mid" || (f.key() == "mix" && it.key() == "bass")) { if (!f.value().is_number() || f.value().get<double>() < 0 || f.value().get<double>() > 1) return false; }
             else return false;
         }
     }
     return true;
+}
+
+bool namIdText(const Json& id) {
+    if (!id.is_string()) return false;
+    const std::string& t = id.get_ref<const std::string&>();
+    return !t.empty() && t.size() <= 15 && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+const Json* playableNam(const Json& library, const std::string& id) {
+    if (!library.is_array()) return nullptr;
+    for (const Json& e : library)
+        if (e.value("id", "") == id && e.value("playable", false)) return &e;
+    return nullptr;
+}
+
+Json knownNamTags(const Json& tags) {
+    Json out = Json::array();
+    if (!tags.is_array()) return out;
+    for (const std::string& known : soundData().namTags)
+        if (std::any_of(tags.begin(), tags.end(), [&](const Json& t) { return t == known; })) out.push_back(known);
+    return out;
+}
+
+Json defaultNamSettings() { return Json::object({ { "quality", "lite" }, { "auto", true }, { "probe", "mix" } }); }
+
+Json namTagsFrom(const Json& names, const std::string& title) {
+    // the words, lower case, "-" and "_" (and anything else not a letter or digit) as spaces, framed by spaces: " edge of breakup " matches whole words
+    std::string text = " ";
+    const auto add = [&](const std::string& t) {
+        for (const char c : t) text += std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : ' ';
+        text += ' ';
+    };
+    if (names.is_array()) for (const Json& n : names) if (n.is_string()) add(n.get<std::string>());
+    add(title);
+    std::string squeezed;
+    for (const char c : text) if (!(c == ' ' && !squeezed.empty() && squeezed.back() == ' ')) squeezed += c;
+    const auto has = [&](const char* phrase) { return squeezed.find(std::string(" ") + phrase + " ") != std::string::npos; };
+    Json found = Json::array();
+    if (has("bass")) { // a bass's: only its own sounds
+        if (has("warm")) found.push_back("basswarm");
+        if (has("growl")) found.push_back("bassgrowl");
+        if (has("drive") || has("overdrive") || has("distortion")) found.push_back("bassdrive");
+        return knownNamTags(found);
+    }
+    if (has("clean") || has("edge of breakup")) found.push_back("clean");
+    if (has("warm")) found.push_back("warm");
+    if (has("chime")) found.push_back("chime");
+    if (has("crunch") || has("edge of breakup")) found.push_back("crunch");
+    if (has("drive") || has("overdrive") || has("distortion") || has("distorted")) found.push_back("drive");
+    if (has("high gain") || has("highgain") || has("metal")) found.push_back("highgain");
+    if (has("fuzz")) found.push_back("fuzz");
+    return knownNamTags(found);
 }
 
 bool playsAmp(const Json& voices, const std::string& layer) {
@@ -978,7 +1038,7 @@ bool playsAmp(const Json& voices, const std::string& layer) {
     return on != soundData().ampVoices.end() && on->second.count(layer + "/" + v.at("id").get<std::string>() + "/" + v.at("variant").get<std::string>()) > 0;
 }
 
-Json ampTuning(const Json& amps) {
+Json ampTuning(const Json& amps, bool fullByDefault) {
     Json out = Json::object();
     if (!amps.is_object()) return out;
     const auto& all = soundData().amps;
@@ -987,10 +1047,15 @@ Json ampTuning(const Json& amps) {
         if (a == nullptr || !a->is_object()) continue;
         const Json& preset = orNull(member(*a, "preset"));
         const auto at = std::find_if(all.begin(), all.end(), [&](const AmpEntry& e) { return preset.is_string() && e.id == preset.get<std::string>(); });
-        if (at == all.end()) continue; // "off"
+        const Json& nam = orNull(member(*a, "nam"));
+        if (at == all.end() && !nam.is_string()) continue; // "off"
         const auto knob = [&](const char* name) { const Json& v = orNull(member(*a, name)); return v.is_number() ? v.get<double>() : 0.5; };
-        out["amp/" + layer] = Json::object({ { "preset", num(static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
+        out["amp/" + layer] = Json::object({ { "preset", num(at == all.end() ? -1.0 : static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
                                              { "tone", num((knob("tone") - 0.5) * 24) }, { "mix", num(layer == "bass" ? knob("mix") : 1.0) } });
+        if (nam.is_string()) out["amp/" + layer]["nam"] = num(std::stod(nam.get<std::string>())); // the engine plays the model where it has it, else the preset
+        for (const char* band : { "bass", "mid" }) if (member(*a, band) != nullptr) out["amp/" + layer][band] = num((knob(band) - 0.5) * 24); // missing: flat, as before the knobs
+        const Json& full = orNull(member(*a, "full"));
+        if (full.is_boolean() ? full.get<bool>() : fullByDefault) out["amp/" + layer]["full"] = 1;
     }
     return out;
 }

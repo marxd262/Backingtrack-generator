@@ -10,6 +10,7 @@
 #include "generator_internal.h"
 #include "guide.h"
 #include "harmony.h"
+#include "nam_amp.h"
 #include "profiles.h"
 #include "sound_data.h"
 #include "sound_model.h"
@@ -54,6 +55,7 @@ using Change = Session::Change;
 
 const Json& music() { return detail::musicTable(); }
 const Json& grid(const std::string& meterKey) { return music().at("meterGrid").at(meterKey); } // METERS[key]: { beats, sub }
+const Json& namProbes() { static const Json p = Json::parse(detail::soundData().namProbes); return p; } // the NAM sound samples (sound.json amps.probes)
 const Json& preset(const std::string& id) { // state.js preset(id)
     for (const Json& p : music().at("styles")) if (p.at("id") == id) return p;
     throw std::invalid_argument("no such style");
@@ -94,11 +96,15 @@ bool isTunableValue(const Json& spec, const Json& value) {
 }
 // what the player gets: the organ's values (organ-panel.js) and the amps' (amp/<layer>, profiles.h ampTuning), the audition's fine values over them
 // what of the state the player hears through tuning(): the organ's values and the amps'; a change of it is a change of the sound
-std::string pushedKey(const Json& s) { return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps")).dump() : ""); }
-Json tuningOf(const Json& s, const Json& tuned) {
+// (`settings`: the NAM settings, whose quality is the default of a layer without its own)
+bool fullByDefault(const Json& settings) { return settings.is_object() && settings.value("quality", "") == "full"; }
+std::string pushedKey(const Json& s, const Json& settings) {
+    return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "");
+}
+Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
     Json out = detail::organTuning(s.at("organ"));
     if (const Json* amps = detail::member(s, "amps")) {
-        const Json ampValues = detail::ampTuning(*amps);
+        const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
@@ -711,6 +717,10 @@ struct Step {
     Json& tuned;                    // the audition's fine values: { key: { name: value } }
     Storage& shell;                 // the shell's storage: reloadProfiles reads it
     const Json& problems;           // state().storage before the action
+    Json& nams;                     // the NAM profiles' origins (Memory::nams), taken when the action's writes hold
+    Json& library;                  // the shell's collection (Memory::library)
+    Json& namSettings;              // the NAM settings (Memory::namSettings), taken when the action's writes hold
+    void writeNams() { pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }
     Pending pending {};
     std::optional<Json> newTree {}, newUndo {}; // a commit's tree and undo, taken when its write holds
     std::optional<LoadedTree> reloaded {};      // what reloadProfiles read, or the tree importLegacy took (its tree is newTree)
@@ -727,9 +737,46 @@ struct Step {
         if (t().at("length") == playerLength && meterKey(t().at("meter")) == playerMeter) c.events = true;
         else restartIfPlaying(true);
     }
-    void renderOrgan() { const std::string key = pushedKey(s); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
+    void renderOrgan() { const std::string key = pushedKey(s, namSettings); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
     // app.js 340-346; the free places of all progressions and the count follow the variant, held ones stay (the variant is all else): first the form, then the dice
-    void setVariant(const Json& seed) { t()["seed"] = seed; rollNewForm(s, false); rollAll(s, numberOf(seed)); restartIfPlaying(true); }
+    void setVariant(const Json& seed) { t()["seed"] = seed; rollNewForm(s, false); rollAll(s, numberOf(seed)); pickAmps(); restartIfPlaying(true); }
+    // The automatic choice (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): per amp layer whose voice plays an amp and whose amp the style chose
+    // (`auto`, or no profile and the style's own preset: a hand choice is another preset or a profile without `auto`), a profile of the collection with the
+    // sound tag of the style's preset, rolled with the song's seed and the layer among those ids (in their order); none: the preset. Not with the setting off.
+    void pickAmps(bool onlyEmpty = false) { // onlyEmpty: only layers without a profile (the first reading of the collection)
+        if (!namSettings.value("auto", true) || !s.contains("amps") || !s.at("amps").is_object()) return;
+        const Json wish = detail::styleAmps(s.at("style").get<std::string>());
+        const std::string seed = std::to_string(static_cast<long long>(numberOf(t().at("seed"))));
+        for (const std::string& layer : detail::ampLayers()) {
+            if (!s["amps"].contains(layer) || !detail::playsAmp(t().at("voices"), layer)) continue;
+            Json& l = s["amps"][layer];
+            const Json& preset = detail::orNull(detail::member(wish.at(layer), "preset"));
+            // the style's: `auto`, or never touched by hand (no `auto` at all) with no profile and the style's preset; `auto: false` is a hand choice
+            const bool automatic = l.value("auto", false) || (!l.contains("auto") && !l.contains("nam") && detail::orNull(detail::member(l, "preset")) == preset);
+            if (!automatic || (onlyEmpty && l.contains("nam"))) continue;
+            const auto tag = preset.is_string() ? detail::soundData().presetTags.find(preset.get<std::string>()) : detail::soundData().presetTags.end();
+            std::vector<std::pair<std::string, std::string>> candidates; // id, name
+            if (tag != detail::soundData().presetTags.end())
+                for (const Json& e : library) {
+                    const std::string id = e.value("id", "");
+                    if (!e.value("playable", false) || std::any_of(candidates.begin(), candidates.end(), [&](const auto& known) { return known.first == id; })) continue;
+                    const auto n = std::find_if(nams.begin(), nams.end(), [&](const Json& x) { return x.value("id", "") == id; });
+                    const Json tags = n != nams.end() ? n->value("tags", Json::array()) : Json::array();
+                    if (std::any_of(tags.begin(), tags.end(), [&](const Json& x) { return x == tag->second; })) candidates.emplace_back(id, e.value("name", ""));
+                }
+            if (candidates.empty()) { // the preset behind it
+                if (l.value("auto", false)) { l.erase("nam"); l.erase("namName"); l.erase("auto"); }
+                continue;
+            }
+            std::sort(candidates.begin(), candidates.end());
+            uint32_t h = 2166136261u; // FNV-1a over "<seed>/<layer>"
+            for (const char ch : seed + "/" + layer) { h ^= static_cast<unsigned char>(ch); h *= 16777619u; }
+            const auto& chosen = candidates[h % candidates.size()];
+            l["nam"] = chosen.first;
+            l["namName"] = chosen.second;
+            l["auto"] = true;
+        }
+    }
     void commitFeel(const Json& before) { if (t().at("length") == before) applyLive(true); else restartIfPlaying(true); } // form-panel.js 19
     void commitPart(const Json& result) { // form-strip.js 49-62
         s["rollNote"] = false;
@@ -778,6 +825,7 @@ const std::map<std::string, Handler>& handlers() {
                          x.s["mix"] = mix;
                          x.s["pan"] = pan;
                          x.s["profiles"] = window;
+                         x.pickAmps();
                          x.c.events = x.c.sound = x.c.voices = x.c.tempo = x.c.mix = true;
                      } } },
         { "newVariant", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); }, [](Step& x) { x.setVariant(num(numberOf(x.a.at("variant")))); } } },
@@ -793,7 +841,7 @@ const std::map<std::string, Handler>& handlers() {
                         [](Step& x) { chooseScale(x.s, x.a.at("scale")); x.restartIfPlaying(false); if (x.a.at("from") == "start") x.s["touched"]["key"] = true; },
                         [](const Json& s, const Json& a) { return a.at("from") == "play" && a.at("scale") == s.at("scale"); } } },
         { "setStyle", { [](const Json&, const Json& a) { return oneOf(field(a, "style"), styleIds()) && isFrom(field(a, "from")); },
-                        [](Step& x) { applyStyle(x.s, x.a.at("style")); if (x.a.at("from") == "start") x.s["touched"]["style"] = true; x.applyLive(true, true); },
+                        [](Step& x) { applyStyle(x.s, x.a.at("style")); x.pickAmps(); if (x.a.at("from") == "start") x.s["touched"]["style"] = true; x.applyLive(true, true); },
                         [](const Json& s, const Json& a) { return a.at("from") == "play" && a.at("style") == s.at("style"); } } },
         // both are ranges showing track.bpm (app.js 415, tuning.js 141-142)
         { "setTempo", { [](const Json&, const Json& a) { return isInt(field(a, "bpm"), 40, 200) && isFrom(field(a, "from")); },
@@ -825,6 +873,7 @@ const std::map<std::string, Handler>& handlers() {
                 rollNewForm(x.s, false);
                 if (reroll) rollAll(x.s, variant ? numberOf(progressionOf(x.s).at("roll")) : numberOf(x.a.at("variant")));
                 else if (!style) restyleProgressions(x.s);
+                x.pickAmps(); // a new song (and maybe a new style): the automatic layers roll
                 x.restartIfPlaying(true);
             } } },
         { "toggleTag", { [](const Json&, const Json& a) {
@@ -1109,12 +1158,121 @@ const std::map<std::string, Handler>& handlers() {
         // a knob (gain, tone; mix only the bass's) 0..100
         { "setAmp", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer");
                           return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()) && oneOf(field(a, "preset"), detail::ampChoices(layer.get<std::string>())); },
-                      [](Step& x) { x.s["amps"][x.a.at("layer").get<std::string>()]["preset"] = x.a.at("preset"); },
+                      [](Step& x) {
+                          Json& l = x.s["amps"][x.a.at("layer").get<std::string>()];
+                          const bool styles = l.contains("auto") || l.contains("nam"); // over the style's choice or an earlier hand choice: marked, so the next song keeps it
+                          l["preset"] = x.a.at("preset");
+                          l.erase("nam");
+                          l.erase("namName");
+                          if (styles) l["auto"] = false; else l.erase("auto");
+                      },
                       [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
-                          return l != nullptr && detail::orNull(detail::member(*l, "preset")) == a.at("preset"); } } },
+                          return l != nullptr && detail::orNull(detail::member(*l, "preset")) == a.at("preset") && detail::member(*l, "nam") == nullptr; } } },
+        // NAM profiles (docs/superpowers/specs/2026-12-18-nam-sammlung-design.md): the shell owns the collection (a folder) and hands its entries after every
+        // reading (setNamLibrary, held, not stored); addNam chooses a playable entry for a layer and keeps its origin in nam.json (once); setAmpNam chooses
+        // one. A chosen profile the collection no longer has stays chosen (derived().ampMissing; the engine plays the preset). The preset stays beside it.
+        { "setNamLibrary", { [](const Json&, const Json& a) {
+                                 const Json& entries = field(a, "entries");
+                                 if (!entries.is_array() || entries.size() > 5000) return false;
+                                 const auto text = [](const Json& e, const char* k, size_t most) { const Json& v = field(e, k); return v.is_string() && v.get<std::string>().size() <= most; };
+                                 return std::all_of(entries.begin(), entries.end(), [&](const Json& e) {
+                                     return e.is_object() && text(e, "path", 2000) && text(e, "name", 500) && text(e, "group", 2000) && text(e, "arch", 100) && field(e, "playable").is_boolean()
+                                            && detail::namIdText(field(e, "id"));
+                                 }); },
+                             [](Step& x) {
+                                 const auto playing = [](const Json& list) { std::set<std::string> ids; for (const Json& e : list) if (e.at("playable") == true) ids.insert(e.at("id").get<std::string>()); return ids; };
+                                 Json entries = Json::array();
+                                 for (const Json& e : x.a.at("entries"))
+                                     entries.push_back({ { "path", e.at("path") }, { "id", e.at("id") }, { "name", e.at("name") }, { "group", e.at("group") }, { "arch", e.at("arch") }, { "playable", e.at("playable") } });
+                                 if (playing(entries) != playing(x.library)) x.c.sound = true; // the shell hands the player the models anew (or none)
+                                 const bool first = playing(x.library).empty() && !playing(entries).empty();
+                                 x.library = std::move(entries);
+                                 if (first) { x.pickAmps(true); x.c.sound = true; } // the collection is there (the app's start): the automatic layers without a profile roll
+                             } } },
+        { "addNam", { [](const Json& s, const Json& a) {
+                          const Json& layer = field(a, "layer"), & origin = field(a, "origin");
+                          return detail::namIdText(field(a, "id")) && (origin.is_null() || origin.is_object()) && (field(a, "tags").is_null() || field(a, "tags").is_array())
+                                 && (layer.is_null() || (oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()))); },
+                      [](Step& x) {
+                          const std::string id = x.a.at("id").get<std::string>();
+                          const Json* entry = detail::playableNam(x.library, id);
+                          if (entry == nullptr) return;
+                          if (const Json* origin = detail::member(x.a, "origin"); origin != nullptr && origin->is_object()) {
+                              auto known = std::find_if(x.nams.begin(), x.nams.end(), [&](const Json& e) { return e.value("id", "") == id; });
+                              if (known == x.nams.end() || !known->contains("origin")) { // texts and numbers, short; an origin stays
+                                  Json kept = Json::object();
+                                  for (auto it = origin->begin(); it != origin->end() && kept.size() < 12; ++it)
+                                      if ((it.value().is_string() && it.value().get<std::string>().size() <= 500) || it.value().is_number()) kept[it.key()] = it.value();
+                                  if (known == x.nams.end()) x.nams.push_back({ { "id", id }, { "origin", std::move(kept) } });
+                                  else (*known)["origin"] = std::move(kept);
+                                  x.writeNams();
+                              }
+                          }
+                          if (const Json* tags = detail::member(x.a, "tags"); tags != nullptr) { // a proposal (TONE3000's tags, the name): only for a profile without tags
+                              const Json known = detail::knownNamTags(*tags);
+                              auto e = std::find_if(x.nams.begin(), x.nams.end(), [&](const Json& n) { return n.value("id", "") == id; });
+                              if (!known.empty() && (e == x.nams.end() || detail::orNull(detail::member(*e, "tags")).empty())) {
+                                  if (e == x.nams.end()) x.nams.push_back({ { "id", id }, { "tags", known } });
+                                  else (*e)["tags"] = known;
+                                  x.writeNams();
+                              }
+                          }
+                          if (const Json* layer = detail::member(x.a, "layer"); layer != nullptr && layer->is_string()) {
+                              Json& l = x.s["amps"][layer->get<std::string>()];
+                              l["nam"] = id;
+                              l["namName"] = entry->at("name");
+                              l.erase("auto"); // a hand choice
+                          }
+                      } } },
+        // a profile's sound tags (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): known ones, in the list's order, per id (they stay when the file moves)
+        { "setNamTags", { [](const Json&, const Json& a) {
+                              const Json& tags = field(a, "tags");
+                              return detail::namIdText(field(a, "id")) && tags.is_array() && std::all_of(tags.begin(), tags.end(), [](const Json& t) { return t.is_string(); }); },
+                          [](Step& x) {
+                              const std::string id = x.a.at("id").get<std::string>();
+                              auto e = std::find_if(x.nams.begin(), x.nams.end(), [&](const Json& n) { return n.value("id", "") == id; });
+                              const bool listed = std::any_of(x.library.begin(), x.library.end(), [&](const Json& n) { return n.value("id", "") == id; });
+                              if (e == x.nams.end() && !listed) return;
+                              if (e == x.nams.end()) e = x.nams.insert(x.nams.end(), Json::object({ { "id", id } }));
+                              (*e)["tags"] = detail::knownNamTags(x.a.at("tags"));
+                              x.writeNams();
+                          } } },
+        // the app-wide NAM settings: the A2 quality by default, the automatic choice, the sound sample; one or more at once
+        { "setNamSettings", { [](const Json&, const Json& a) {
+                                  const Json &quality = field(a, "quality"), &automatic = field(a, "auto"), &probe = field(a, "probe");
+                                  if (quality.is_null() && automatic.is_null() && probe.is_null()) return false;
+                                  return (quality.is_null() || quality == "lite" || quality == "full") && (automatic.is_null() || automatic.is_boolean())
+                                         && (probe.is_null() || (probe.is_string() && namProbes().contains(probe.get<std::string>()))); },
+                              [](Step& x) {
+                                  for (const char* k : { "quality", "auto", "probe" })
+                                      if (const Json* v = detail::member(x.a, k); v != nullptr && !v->is_null()) x.namSettings[k] = *v;
+                                  x.writeNams();
+                              } } },
+        { "setAmpNam", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer"), & id = field(a, "id");
+                             return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()) && id.is_string(); },
+                         [](Step& x) {
+                             // any profile on any layer: what it was loaded for does not count
+                             const Json* e = detail::playableNam(x.library, x.a.at("id").get<std::string>());
+                             if (e == nullptr) return;
+                             Json& l = x.s["amps"][x.a.at("layer").get<std::string>()];
+                             l["nam"] = x.a.at("id");
+                             l["namName"] = e->at("name");
+                             l.erase("auto"); // a hand choice
+                         },
+                         [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
+                             // the profile the style rolled, chosen by hand: no longer the style's (it loses `auto`)
+                             return l != nullptr && detail::orNull(detail::member(*l, "nam")) == a.at("id") && detail::orNull(detail::member(*l, "auto")) != true; } } },
+        // the size an A2 model plays at: full (about 3.5 times the time) or the small one (the default, Lite); kept per layer, for any model
+        { "setAmpQuality", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer");
+                                 return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()) && a.contains("full")
+                                        && (field(a, "full").is_boolean() || field(a, "full").is_null()); },
+                             // three states: Full, Lite, or none of its own (null: the settings' default)
+                             [](Step& x) { Json& l = x.s["amps"][x.a.at("layer").get<std::string>()]; if (x.a.at("full").is_null()) l.erase("full"); else l["full"] = x.a.at("full"); },
+                             [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
+                                 return l != nullptr && detail::orNull(detail::member(*l, "full")) == a.at("full"); } } },
         { "setAmpKnob", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer"), & knob = field(a, "knob");
                               return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>())
-                                     && (oneOf(knob, std::vector<std::string> { "gain", "tone" }) || (knob == "mix" && layer == "bass")) && isInt(field(a, "value"), 0, 100); },
+                                     && (oneOf(knob, std::vector<std::string> { "gain", "tone", "bass", "mid" }) || (knob == "mix" && layer == "bass")) && isInt(field(a, "value"), 0, 100); },
                           [](Step& x) { x.s["amps"][x.a.at("layer").get<std::string>()][x.a.at("knob").get<std::string>()] = num(numberOf(x.a.at("value")) / 100); },
                           [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
                               const Json* v = l ? detail::member(*l, a.at("knob").get<std::string>()) : nullptr;
@@ -1358,6 +1516,7 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                                const Chosen c = chosen(x.s, x.tree);
                                if (c.kind == "factory") {
                                    applyStyle(x.s, c.styleId);
+                                   x.pickAmps();
                                    x.applyLive(true, true);
                                    say(x, Json::array({ msg("ui.profileLoaded") }));
                                    return true;
@@ -1653,6 +1812,9 @@ struct Session::Memory {
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
     std::string view;     // what profiles() gives
+    Json nams = Json::array();    // the NAM profiles' origins: the entries of nam.json { id, origin? } (older ones also have name, kind, arch: not read)
+    Json library = Json::array(); // the shell's collection: setNamLibrary's entries { path, id, name, group, arch, playable } (PROTOKOLL.md section 3)
+    Json namSettings = detail::defaultNamSettings(); // the app-wide NAM settings (nam.json settings)
 };
 
 // PROTOKOLL.md section 2: the page load on the stored texts (state.js 58-90 with seed 1, app.js 153 and 484-486, profiles.js 41-47). It restores nothing and writes
@@ -1684,6 +1846,28 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
             m.storage["profilesVersion"] = loaded.version;
             m.keep = std::move(loaded.keep);
         } catch (...) { m.tree = detail::newTree(); m.storage["profiles"] = "unreadable"; }
+        try { // the NAM profiles' list; a text that is no list counts as none
+            const std::optional<std::string> nams = storage_.read("nam.json");
+            const Json list = nams ? detail::parsedText(*nams) : Json::array();
+            // { profiles, settings }; before: the list of profiles alone. A damaged one keeps its sound parts: objects with a text id (their object origin,
+            // their known tags) and valid settings
+            const Json* profiles = list.is_array() ? &list : list.is_object() ? detail::member(list, "profiles") : nullptr;
+            if (profiles != nullptr && profiles->is_array())
+                for (const Json& e : *profiles)
+                    if (e.is_object() && detail::namIdText(detail::orNull(detail::member(e, "id")))) {
+                        Json kept = { { "id", e.at("id") } };
+                        if (const Json* origin = detail::member(e, "origin"); origin != nullptr && origin->is_object()) kept["origin"] = *origin;
+                        if (const Json* tags = detail::member(e, "tags"); tags != nullptr && tags->is_array()) kept["tags"] = detail::knownNamTags(*tags);
+                        m.nams.push_back(std::move(kept));
+                    }
+            if (const Json* settings = list.is_object() ? detail::member(list, "settings") : nullptr; settings != nullptr && settings->is_object()) {
+                const Json &quality = detail::orNull(detail::member(*settings, "quality")), &automatic = detail::orNull(detail::member(*settings, "auto")),
+                           &probe = detail::orNull(detail::member(*settings, "probe"));
+                if (quality == "lite" || quality == "full") m.namSettings["quality"] = quality;
+                if (automatic.is_boolean()) m.namSettings["auto"] = automatic;
+                if (probe.is_string() && namProbes().contains(probe.get<std::string>())) m.namSettings["probe"] = probe;
+            }
+        } catch (...) {}
         try { // app.js 153
             const Stored last = readStored(storage_, detail::SESSION_NAME);
             Texts texts;
@@ -1694,6 +1878,33 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
         } catch (...) { m.last = Json(); m.storage["session"] = "unreadable"; }
         rebuild(m.view, m.state, m.tree, m.undo);
     } catch (...) {} // the start state itself failed (an allocation): state() and the others give empty texts, apply changes nothing
+}
+
+// derived().ampMissing: per amp layer null, or { id, name } of a chosen NAM profile that is not a playable entry of the collection (deleted, another folder,
+// a session or profile from elsewhere); name is the one the song kept
+Json ampMissing(const Json& s, const Json& library) {
+    Json out = Json::object();
+    const Json* amps = detail::member(s, "amps");
+    for (const std::string& layer : detail::ampLayers()) {
+        const Json* l = amps != nullptr ? detail::member(*amps, layer) : nullptr;
+        const Json& id = l != nullptr ? detail::orNull(detail::member(*l, "nam")) : Json();
+        const bool known = id.is_string() && detail::playableNam(library, id.get<std::string>()) != nullptr;
+        out[layer] = id.is_null() || known ? Json() : Json::object({ { "id", id }, { "name", detail::orNull(detail::member(*l, "namName")) } });
+    }
+    return out;
+}
+
+// derived().nam: the collection's entries in the shell's order, each with the origin nam.json keeps for its id
+Json namView(const Json& library, const Json& nams) {
+    Json out = Json::array();
+    for (const Json& e : library) {
+        Json entry = e;
+        const auto known = std::find_if(nams.begin(), nams.end(), [&](const Json& n) { return n.value("id", "") == e.value("id", ""); });
+        if (known != nams.end() && known->contains("origin")) entry["origin"] = known->at("origin");
+        entry["tags"] = known != nams.end() ? known->value("tags", Json::array()) : Json::array();
+        out.push_back(std::move(entry));
+    }
+    return out;
 }
 
 Session::Session(const Session& other, Storage& storage) : storage_(storage), memory_(std::make_unique<Memory>(*other.memory_)) {}
@@ -1721,7 +1932,7 @@ std::string Session::replaceKey(const std::string& actionJson) {
         }
         if (name == "setAmpKnob") { // amp-panel.js: amps[layer][knob] = value / 100
             const Json& layer = field(a, "layer"), & knob = field(a, "knob");
-            return oneOf(layer, detail::ampLayers()) && (oneOf(knob, std::vector<std::string> { "gain", "tone" }) || (knob == "mix" && layer == "bass")) && isInt(value, 0, 100)
+            return oneOf(layer, detail::ampLayers()) && (oneOf(knob, std::vector<std::string> { "gain", "tone", "bass", "mid" }) || (knob == "mix" && layer == "bass")) && isInt(value, 0, 100)
                        ? "setAmpKnob/" + layer.get<std::string>() + "/" + knob.get<std::string>() : "";
         }
         if (name == "setRhythmKnob") { // rhythm.js 36-49: track[knob] = value / 100
@@ -1759,11 +1970,11 @@ Session::Change Session::apply(const std::string& actionJson) {
             if (!handler->second.valid(s, a)) return {};
             if (handler->second.same && handler->second.same(s, a)) return {}; // the value the control shows: the web sends no event
         }
-        Json last = m.last, tuned = m.tuned;
+        Json last = m.last, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
-        std::string pushed = pushedKey(s);
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage };
+        std::string pushed = pushedKey(s, m.namSettings);
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -1798,6 +2009,7 @@ Session::Change Session::apply(const std::string& actionJson) {
                 m.keep.clear();
             }
             const bool held = written(storage_, name, text);
+            if (name.rfind("nam", 0) == 0) { if (!held) return {}; continue; } // a NAM profile or nam.json: all or nothing (the profile's text first, then the list)
             if (name == detail::PROFILES_NAME) { if (!held) return notStored(); }
             else {
                 const char* field = name == detail::SESSION_NAME ? "session" : "mix";
@@ -1810,6 +2022,9 @@ Session::Change Session::apply(const std::string& actionJson) {
         m.state = std::move(s);
         m.last = std::move(last);
         m.tuned = std::move(tuned);
+        m.nams = std::move(nams);
+        m.library = std::move(library);
+        m.namSettings = std::move(namSettings);
         if (step.newTree) { m.tree = std::move(*step.newTree); m.undo = std::move(*step.newUndo); }
         if (step.reloaded) {
             m.storage["profiles"] = step.reloaded->problem;
@@ -1835,7 +2050,7 @@ std::string Session::track() const {
     } catch (...) { return ""; }
 }
 std::string Session::sound() const { try { return dump(detail::resolveTrackTimbre(memory_->state.at("track"))); } catch (...) { return ""; } }
-std::string Session::tuning() const { try { return dump(tuningOf(memory_->state, memory_->tuned)); } catch (...) { return ""; } }
+std::string Session::tuning() const { try { return dump(tuningOf(memory_->state, memory_->tuned, memory_->namSettings)); } catch (...) { return ""; } }
 std::string Session::state() const {
     try {
         const Memory& m = *memory_;
@@ -1910,7 +2125,7 @@ std::string Session::derived() const {
         // render-harness.html 175-198 (renderTuning): the table of the voice chosen per layer, where it has one, then the mix tables; per value its spec, the value in
         // force (tunedValue on tuning()) and whether the audition holds a value of it other than the table's
         const Json& tuned = memory_->tuned;
-        const detail::Tuning force = detail::parseTuning(dump(tuningOf(s, tuned)));
+        const detail::Tuning force = detail::parseTuning(dump(tuningOf(s, tuned, memory_->namSettings)));
         std::vector<std::string> keys;
         for (const std::string& layer : voiceLayers()) keys.push_back(layer + "/" + voices.at(layer).at("id").get<std::string>() + "/" + voices.at(layer).at("variant").get<std::string>());
         for (auto it = tunableTables().begin(); it != tunableTables().end(); ++it) if (it.key().rfind("mix/", 0) == 0 && isAuditionTable(it.key())) keys.push_back(it.key());
@@ -1928,7 +2143,7 @@ std::string Session::derived() const {
             tunables.push_back(Json::object({ { "key", key }, { "values", std::move(values) } }));
         }
         return detail::stringify(Json::object({ { "chordOptions", std::move(options) }, { "wheel", wheelOf(t.at("key"), progression) }, { "tagEffect", std::move(effects) }, { "voices", std::move(voices) },
-                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "usesJob", std::move(usesJob) }, { "usesFullness", usesFullness }, { "timbre", detail::resolveTrackTimbre(t) },
+                                   { "voiceKind", voiceKind(t.at("voices")) }, { "jobs", detail::completeJobs(t.at("jobs")) }, { "usesJob", std::move(usesJob) }, { "usesFullness", usesFullness }, { "nam", namView(memory_->library, memory_->nams) }, { "namSettings", memory_->namSettings }, { "ampMissing", ampMissing(s, memory_->library) }, { "timbre", detail::resolveTrackTimbre(t) },
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
@@ -2080,7 +2295,8 @@ std::string Session::tables() {
                                        { "TARGET_SIZES", form.at("targetSizes") }, { "FEEL_DEFAULTS", form.at("feelDefaults") }, { "DYNAMICS_MAX", form.at("dynamicsMax") },
                                        { "PART_IDS", detail::PART_IDS() }, { "PART_PRESETS", detail::PART_PRESETS() }, { "LIMITS", std::move(limits) },
                                        { "FORMAT_FOLDER", detail::FORMATS().at("FORMAT_FOLDER") }, { "STANDARD_TUNING", fretboard.at("standardTuning") }, { "FRETS", fretboard.at("frets") },
-                                       { "DEFAULT_PAN", pan }, { "AMPS", amps }, { "AMP_VOICES", ampVoices } }));
+                                       { "DEFAULT_PAN", pan }, { "AMPS", amps }, { "AMP_VOICES", ampVoices },
+                                       { "NAM_RECOMMENDED", Json::parse(detail::soundData().namRecommended) } }));
         }();
         return text;
     } catch (...) { return ""; }
@@ -2772,6 +2988,90 @@ std::string Corrections::displays(const std::string& requestJson) const {
 
 // PROTOKOLL.md section 3: the audition's export, in sound.json's order and form, so that it lays over that file's entries (the web's page exported every value of the
 // chosen voices as a plain number; after Phase 9 sound.json is the source)
+Session::Probe Session::probe(const std::string& requestJson) const {
+    try {
+        const Json r = detail::parsedText(requestJson);
+        const Memory& m = *memory_;
+        const Json& id = field(r, "id");
+        if (!detail::namIdText(id) || detail::playableNam(m.library, id.get<std::string>()) == nullptr) return {};
+        const auto known = std::find_if(m.nams.begin(), m.nams.end(), [&](const Json& n) { return n.value("id", "") == id.get<std::string>(); });
+        const Json tags = known != m.nams.end() ? known->value("tags", Json::array()) : Json::array();
+        const auto& sd = detail::soundData();
+        const bool bass = !tags.empty() && std::all_of(tags.begin(), tags.end(), [&](const Json& t) { return t.is_string() && sd.namBassTags.count(t.get<std::string>()) > 0; });
+        const std::string kind = bass ? "bass" : "guitar";
+        // the sample: the one asked for, else the settings' one, if it has this kind; else the kind's mix
+        const auto fits = [&](const Json& p) { return p.is_string() && namProbes().contains(p.get<std::string>()) && namProbes().at(p.get<std::string>()).contains(kind); };
+        const Json& asked = field(r, "probe");
+        const std::string which = fits(asked) ? asked.get<std::string>() : fits(m.namSettings.value("probe", Json())) ? m.namSettings.at("probe").get<std::string>() : "mix";
+        const Json& tpl = namProbes().at(which).at(kind);
+        // the song: the session's track for the fields a track needs, then the sample's style, key, tempo, chords, parts, voices and layers
+        const Json fresh = startState(1); // the sample's song and levels: none of the session's (its timbre, its band's levels)
+        Json t = fresh.at("track");
+        t.erase("progressions");
+        const Json& style = preset(tpl.at("style").get<std::string>());
+        t["tags"] = style.at("tags");
+        t["bpm"] = tpl.at("bpm");
+        t["key"] = Json::object({ { "root", tpl.at("root") }, { "mode", tpl.at("mode") } });
+        t["meter"] = Json::array({ 4, 4 });
+        t["timbre"] = Json::object();
+        t["fullness"] = 0.5;
+        t["seed"] = 1;
+        t["jobs"]["chords"] = "barre";
+        t["jobs"]["lead"] = "melody";
+        Json sections = Json::array();
+        size_t length = 0;
+        for (const Json& p : tpl.at("parts")) {
+            Json part = Json::object({ { "type", p.at("type") }, { "bars", p.at("bars") }, { "transition", "none" }, { "crash", false } });
+            if (p.contains("level")) part["level"] = p.at("level");
+            sections.push_back(std::move(part));
+            length += p.at("bars").get<size_t>();
+        }
+        Json bars = Json::array();
+        const Json& chords = tpl.at("chords");
+        for (size_t i = 0; i < length; ++i)
+            bars.push_back(Json::object({ { "chord", Json::object({ { "root", chords.at(i % chords.size()).at(0) }, { "quality", chords.at(i % chords.size()).at(1) } }) }, { "beats", 4 } }));
+        t["bars"] = std::move(bars);
+        t["length"] = length;
+        Json feel = music().at("form").at("feelDefaults");
+        feel["pauses"] = 0;
+        t["form"] = Json::object({ { "sections", std::move(sections) }, { "feel", std::move(feel) } });
+        for (auto it = t["layers"].begin(); it != t["layers"].end(); ++it) it.value() = false;
+        Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
+        const bool full = m.namSettings.value("quality", "") == "full";
+        for (const Json& layer : tpl.at("layers")) {
+            const std::string l = layer.get<std::string>();
+            t["layers"][l] = true;
+            t["voices"][l] = Json::object({ { "id", "sample" }, { "variant", l == "bass" ? tpl.value("bass", std::string("finger")) : std::string("guitar") } });
+            Json amp = Json::object({ { "preset", -1 }, { "gain", 0 }, { "tone", 0 }, { "mix", 1 }, { "nam", num(std::stod(id.get<std::string>())) } });
+            if (full) amp["full"] = 1;
+            tuning["amp/" + l] = std::move(amp);
+        }
+        Json levels = m.state;
+        levels["mix"] = fresh.at("mix");
+        levels["pan"] = fresh.at("pan");
+        return { dump(t), dump(tuning), dump(detail::resolveTrackTimbre(t)), dump(levels) };
+    } catch (...) { return {}; }
+}
+
+std::string Session::namTagsOf(const std::string& namesJson, const std::string& title) {
+    try {
+        return detail::stringify(detail::namTagsFrom(detail::parsedText(namesJson), title));
+    } catch (...) { return "[]"; }
+}
+
+std::string Session::namWithTone(const std::string& toneId) const {
+    try {
+        for (const Json& e : memory_->nams) {
+            const Json* origin = detail::member(e, "origin");
+            if (origin == nullptr || !origin->is_object() || origin->value("source", "") != "tone3000") continue;
+            const Json& tone = detail::orNull(detail::member(*origin, "toneId"));
+            const std::string named = tone.is_string() ? tone.get<std::string>() : tone.is_number_integer() ? std::to_string(tone.get<long long>()) : "";
+            if (named == toneId && !toneId.empty() && detail::playableNam(memory_->library, e.at("id").get<std::string>()) != nullptr) return e.at("id").get<std::string>();
+        }
+    } catch (...) {}
+    return "";
+}
+
 std::string Session::tunablesFile() const {
     try {
         const Json& tuned = memory_->tuned;

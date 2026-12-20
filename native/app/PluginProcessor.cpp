@@ -32,7 +32,7 @@ BackingtrackProcessor::BackingtrackProcessor()
     engine.setPackSource ([this] (const std::string& id) { return pack (id); });
     // PROTOKOLL.md section 2 and 7: after the session is built, always `start` with a variant the shell draws (rollVariant: 1 to 9999); the engine follows
     const auto start = "{\"action\":\"start\",\"variant\":" + std::to_string (juce::Random::getSystemRandom().nextInt ({ 1, 10000 })) + "}";
-    loader.addJob ([this, start] { act (start, [] (const Answer&) {}); }); // the page is not there yet: it asks with `sync`
+    loader.addJob ([this, start] { const auto library = namStart(); act (start, [] (const Answer&) {}); act (library, [] (const Answer&) {}); }); // the page is not there yet: it asks with `sync`
 }
 
 BackingtrackProcessor::~BackingtrackProcessor() {
@@ -57,7 +57,156 @@ std::string remembered (int bar) {
 } // namespace
 
 // The session's texts the engine gets, read under the lock and used outside it.
-struct BackingtrackProcessor::Texts { std::string track, sound, tuning, state; };
+struct BackingtrackProcessor::Texts { std::string track, sound, tuning, state; std::vector<std::pair<uint64_t, std::string>> nams = {}; };
+
+// Under sessionLock: the NAM models the tuning names (amp/<layer> "nam") that the collection has (playable), with their texts; a text is read once (the id
+// is its hash). One the collection no longer has is left out: the engine forgets it (WaveRenderer::giveNams) and plays the preset.
+std::vector<std::pair<uint64_t, std::string>> BackingtrackProcessor::namsOf (const std::string& tuning) {
+    std::vector<std::pair<uint64_t, std::string>> out;
+    for (const uint64_t id : btg::Engine::namModelsOf (tuning)) {
+        const auto& entries = namLibrary.entries();
+        if (std::none_of (entries.begin(), entries.end(), [id] (const NamEntry& e) { return e.id == id && e.playable; })) continue;
+        auto known = namTexts.find (id);
+        if (known == namTexts.end()) {
+            auto text = namLibrary.text (id);
+            if (! text) continue; // gone since the reading: the preset plays
+            known = namTexts.emplace (id, std::move (*text)).first;
+        }
+        out.emplace_back (id, known->second);
+    }
+    return out;
+}
+
+// ---------- the NAM collection (NamLibrary.h, PROTOKOLL.md section 7) ----------
+
+namespace {
+const char* const namFolderFile = "nam-folder.json"; // the folder the user chose, beside the session's files: { "folder": path }
+const char* const namCacheFile = "nam-cache.json";   // what the readings learned of the files (NamLibrary::cacheText): a start reads only new ones
+juce::File defaultNamFolder() { return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("Backingtrack Generator").getChildFile ("NAM-Profile"); }
+juce::String jsonOf (const juce::var& v) { return juce::JSON::toString (v, true); }
+} // namespace
+
+std::string BackingtrackProcessor::namStart() {
+    {
+        const juce::ScopedLock lock (sessionLock);
+        juce::File folder (juce::SystemStats::getEnvironmentVariable ("BTG_NAM_DIR", {})); // the tests' folder
+        if (folder == juce::File()) {
+            try {
+                if (const auto chosen = storage.read (namFolderFile)) folder = juce::File (juce::JSON::parse (juce::String::fromUTF8 (chosen->data(), static_cast<int> (chosen->size())))["folder"].toString());
+            } catch (const std::exception&) {}
+        }
+        if (folder == juce::File()) {
+            folder = defaultNamFolder();
+            folder.createDirectory(); // only the default one is made: a chosen folder that is missing stays missing (a drive that is not there)
+        }
+        namLibrary.setFolder (folder);
+        try {
+            if (const auto cache = storage.read (namCacheFile)) namLibrary.loadCache (*cache);
+        } catch (const std::exception&) {}
+        try {
+            if (const auto index = storage.read ("nam.json")) {
+                const auto left = namLibrary.migrate (FileStorage::defaultFolder(), *index);
+                if (! left.empty()) namLibrary.alsoRead (FileStorage::defaultFolder(), *index); // they still play; the next start tries again
+            }
+        } catch (const std::exception&) {}
+        namLibrary.scan();
+        keepNamCache();
+        return namEntries();
+    }
+}
+
+std::string BackingtrackProcessor::namEntries() {
+    juce::Array<juce::var> entries;
+    for (const auto& e : namLibrary.entries()) {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("path", e.path);
+        o->setProperty ("id", juce::String (static_cast<juce::int64> (e.id)));
+        o->setProperty ("name", e.name);
+        o->setProperty ("group", e.group);
+        o->setProperty ("arch", e.arch);
+        o->setProperty ("playable", e.playable);
+        entries.add (juce::var (o));
+    }
+    auto* a = new juce::DynamicObject();
+    a->setProperty ("action", "setNamLibrary");
+    a->setProperty ("entries", entries);
+    return jsonOf (juce::var (a)).toStdString();
+}
+
+std::string BackingtrackProcessor::namCommand (const juce::var& message, const std::function<void (const Answer&)>& answered) {
+    const auto type = message["type"].toString();
+    juce::Result result = juce::Result::ok();
+    uint64_t id = 0;
+    bool existed = false;
+    std::string entries, chosen, tags = "[]";
+    auto* event = new juce::DynamicObject();
+    const juce::var out (event);
+    {
+        const juce::ScopedLock lock (sessionLock);
+        if (type == "namAdd") {
+            const auto text = message["text"].toString().toStdString();
+            result = namLibrary.add (text, message["name"].toString(), message["group"].toString(), id, existed);
+            // the first tags: from TONE3000's (tagNames) and the name (the session takes them only for a profile without tags)
+            tags = message["tags"].isArray() ? juce::JSON::toString (message["tags"], true).toStdString() // the recommended amps: the list's tags
+                                             : session.namTagsOf (juce::JSON::toString (message["tagNames"].isArray() ? message["tagNames"] : juce::var (juce::Array<juce::var>()), true).toStdString(),
+                                                                  message["name"].toString().toStdString());
+        } else if (type == "namRename") result = namLibrary.rename (message["path"].toString(), message["name"].toString());
+        else if (type == "namMove") result = namLibrary.move (message["path"].toString(), message["group"].toString());
+        else if (type == "namDelete") result = namLibrary.remove (message["path"].toString());
+        else if (type == "namGroupAdd") result = namLibrary.addGroup (message["name"].toString());
+        else if (type == "namFolderSet") {
+            const juce::File folder (message["path"].toString());
+            namLibrary.setFolder (folder);
+            auto* f = new juce::DynamicObject();
+            f->setProperty ("folder", folder.getFullPathName());
+            storage.write (namFolderFile, jsonOf (juce::var (f)).toStdString());
+        }
+        const auto read = namLibrary.scan(); // namList, and after any change: what the folder holds now
+        keepNamCache();
+        if (result.wasOk() && type != "namAdd" && type != "namRename" && type != "namMove" && type != "namDelete" && type != "namGroupAdd") result = read;
+        event->setProperty ("folder", namLibrary.folder().getFullPathName());
+        event->setProperty ("groups", namLibrary.groups());
+        event->setProperty ("missing", ! namLibrary.folder().isDirectory());
+        if (result.failed()) event->setProperty ("error", result.getErrorMessage());
+        if (type == "namAdd" && result.wasOk()) {
+            const auto& all = namLibrary.entries();
+            const auto e = std::find_if (all.begin(), all.end(), [id] (const NamEntry& n) { return n.id == id; });
+            auto* added = new juce::DynamicObject();
+            added->setProperty ("id", juce::String (static_cast<juce::int64> (id)));
+            added->setProperty ("existed", existed);
+            added->setProperty ("name", e != all.end() ? e->name : juce::String());
+            event->setProperty ("added", juce::var (added));
+            const auto proposed = juce::JSON::parse (juce::String (tags));
+            if (message["layer"].isString() || message["origin"].isObject() || proposed.size() > 0) {
+                auto* a = new juce::DynamicObject();
+                a->setProperty ("action", "addNam");
+                a->setProperty ("id", juce::String (static_cast<juce::int64> (id)));
+                if (message["layer"].isString() && message["layer"].toString().isNotEmpty()) a->setProperty ("layer", message["layer"]);
+                if (message["origin"].isObject()) a->setProperty ("origin", message["origin"]);
+                if (proposed.size() > 0) a->setProperty ("tags", proposed);
+                chosen = jsonOf (juce::var (a)).toStdString();
+            }
+        }
+        entries = namEntries();
+    }
+    act (entries, answered);
+    if (! chosen.empty()) act (chosen, answered);
+    return jsonOf (out).toStdString();
+}
+
+void BackingtrackProcessor::keepNamCache() {
+    if (namLibrary.takeCacheChanged()) storage.write (namCacheFile, namLibrary.cacheText());
+}
+
+juce::String BackingtrackProcessor::namKnownTone (const juce::String& toneId) {
+    const juce::ScopedLock lock (sessionLock);
+    return juce::String (session.namWithTone (toneId.toStdString()));
+}
+
+juce::File BackingtrackProcessor::namFolder() const {
+    const juce::ScopedLock lock (sessionLock);
+    return namLibrary.folder();
+}
 
 int BackingtrackProcessor::barPlaying() {
     // the web's state.current: null until the first bar of a start (the lead), but at once after a restart in place
@@ -90,6 +239,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         c = session.apply (action);
         if (c.restart && ! resume && bar >= 0) session.apply (remembered (bar)); // restartIfPlaying stops first, and stop() remembers
         t = { session.track(), session.sound(), session.tuning(), session.state() };
+        t.nams = namsOf (t.tuning);
         if (const auto key = btg::laneKey (t.track); key != lanesKey) {
             lanesKey = key;
             newLanes = true;
@@ -99,7 +249,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         answer = { t.state, c.profiles ? session.profiles() : std::string(), c, number, session.derived(), {} };
     }
     answered (answer);
-    if (c.events || c.sound || c.voices || c.tempo || c.mix || c.restart) wave.render ({ t.track, t.sound, t.tuning, t.state }); // what sounds changed: the waveform anew
+    if (c.events || c.sound || c.voices || c.tempo || c.mix || c.restart) wave.render ({ t.track, t.sound, t.tuning, t.state, t.nams }); // what sounds changed: the waveform anew
 
     Followed f;
     const juce::var state = parsed (t.state), sessionTrack = parsed (t.track);
@@ -135,6 +285,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         }
         if (c.sound) {
             engine.setSound (t.sound);
+            WaveRenderer::giveNams (engine, t.nams);
             engine.setTuning (t.tuning);
         }
         if (c.events) engine.setTrack (t.track); // with the track's voices
@@ -151,6 +302,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
 
 // start() of the web (app.js 121-151): the fine values first (the voices the track builds read them), the track, its sound, the mixer
 void BackingtrackProcessor::everything (const Texts& t) {
+    WaveRenderer::giveNams (engine, t.nams);
     engine.setTuning (t.tuning);
     engine.setTrack (t.track);
     engine.setSound (t.sound);
@@ -189,6 +341,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
     {
         const juce::ScopedLock lock (sessionLock);
         t = { session.track(), session.sound(), session.tuning(), session.state() };
+        t.nams = namsOf (t.tuning);
     }
     Followed f;
     try {
@@ -224,7 +377,25 @@ void BackingtrackProcessor::preview (const std::string& request, int seq) {
     {
         const juce::ScopedLock lock (sessionLock);
         t = { session.previewTrack (request), session.sound(), session.tuning(), session.state() };
+        t.nams = namsOf (t.tuning);
     }
+    startPreview (t, seq);
+}
+
+// the sound sample of a NAM profile (the manager's "Anhören"): played as a preview, with its own fine values (Session::probe)
+void BackingtrackProcessor::probe (const std::string& request, int seq) {
+    if (seq < 1) return;
+    Texts t;
+    {
+        const juce::ScopedLock lock (sessionLock);
+        const auto sample = session.probe (request);
+        t = { sample.track, sample.sound, sample.tuning, sample.state }; // its own timbre and levels: none of the song's
+        t.nams = namsOf (t.tuning);
+    }
+    startPreview (t, seq);
+}
+
+void BackingtrackProcessor::startPreview (const Texts& t, int seq) {
     if (t.track.empty()) return;
     const juce::var track = parsed (t.track);
     playsFile = false;
@@ -282,6 +453,7 @@ std::string BackingtrackProcessor::exportNow (const std::string& key, const std:
 std::unique_ptr<btg::Session> BackingtrackProcessor::copySession (btg::Storage& on, WaveRenderer::Song& texts) const {
     const juce::ScopedLock lock (sessionLock);
     texts = { session.track(), session.sound(), session.tuning(), session.state() };
+    texts.nams = const_cast<BackingtrackProcessor*> (this)->namsOf (texts.tuning); // the cache only: what the session gives does not change
     return std::make_unique<btg::Session> (session, on);
 }
 

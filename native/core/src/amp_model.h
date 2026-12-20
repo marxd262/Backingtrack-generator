@@ -29,11 +29,24 @@ struct AmpPreset {
 };
 AmpPreset makeAmpPreset(const AmpParams& p, double sampleRate);
 
+// The amp's EQ knobs in dB (0: flat): a low shelf at 120 Hz (bass), a peak at 800 Hz (mid), a high shelf at 2 kHz (treble, the knob "tone"
+// of before). set() takes new coefficients and keeps the state, so a knob turned mid-song does not click; nothing allocates.
+struct AmpEq {
+    double bass = 0.0, mid = 0.0, treble = 0.0;
+    bool operator==(const AmpEq&) const = default;
+};
+struct AmpEqFilters {
+    Biquad f[3];
+    void set(const AmpEq& eq, double sampleRate);
+    void reset() { for (Biquad& b : f) b.x1 = b.x2 = b.y1 = b.y2 = 0.0; }
+    double process(double v) { for (Biquad& b : f) v = b.process(v); return v; }
+};
+
 // One channel of an amp: the preset it plays (not owned) and the knobs, its state. set() keeps the state (a knob turned mid-song does not click).
 class AmpRun {
 public:
     static constexpr int FACTOR = 4;
-    void set(const AmpPreset* preset, double gainDb, double toneDb, double sampleRate);
+    void set(const AmpPreset* preset, double gainDb, const AmpEq& eq, double sampleRate);
     void reset();
     float process(float x); // one frame, late by latency()
     static int latency() { return Shaper::latency(FACTOR); }
@@ -42,7 +55,8 @@ public:
 private:
     const AmpPreset* preset_ = nullptr;
     Shaper shaper_;
-    Biquad pre_[AmpPreset::MAX_FILTERS], post_[AmpPreset::MAX_FILTERS], tone_;
+    Biquad pre_[AmpPreset::MAX_FILTERS], post_[AmpPreset::MAX_FILTERS];
+    AmpEqFilters eq_;
     double drive_ = 1.0, sagThreshold_ = 1.0, env_ = 0.0;
 };
 

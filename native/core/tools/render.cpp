@@ -1,13 +1,16 @@
 // Offline render of a track with the engine of the core, no JUCE:
-//   btg_render <track.json> <folder with the sample packs> <out.wav> [sample rate, default 48000] [--dry] [--sound <timbre.json>] [--tuning <file.json>] [--tail <seconds>]
+//   btg_render <track.json> <folder with the sample packs> <out.wav> [sample rate, default 48000] [--dry] [--sound <timbre.json>] [--tuning <file.json>] [--tail <seconds>] [--nam <folder>]
 // The track is JSON as btg::normalizeTrack() writes it (native/core/include/btg/track.h; native/core/tests/track-funk.json is one). Plays the song once,
 // then `tail` seconds (default 0.2) in which the tones and the sends ring out; the file holds exactly the song's frames plus the tail's.
 // --sound: the timbre as resolveTrackTimbre(track) gives it (without the option: DEFAULT_TIMBRE), set before the track is built.
 // --sound-of-track: the same, resolved by the core itself from the track's tags, variety, seed and timbre (what native/tools/sound-compare.mjs uses).
 // --tuning: fine values as Engine::setTuning takes them ({"bass/sample/finger":{"level":2}}), set before the track is built (before the timbre).
+// --nam: a folder of .nam files, each given to the engine under its id (namModelId of its text), so that the tuning's amp/<layer> {"nam": id} plays it.
+// --amp-input: prints what reached each layer's amp over the render (Engine::takeAmpInput) as a line "amp input: {...}".
 // --dry: no limiter (no glue compressor either). The file is always a 32-bit float WAV, so that nothing clips; for native/tools/sound-compare.mjs.
 #include "btg/engine.h"
 #include "btg/pack.h"
+#include "../src/nam_amp.h"
 #include "../src/timbre.h"
 
 #include <algorithm>
@@ -25,7 +28,8 @@
 int main(int argc, char** argv) {
     bool dry = false, soundOfTrack = false, honorLayers = false;
     double tail = 0.2;
-    std::string tuningFile, soundFile;
+    std::string tuningFile, soundFile, namFolder;
+    bool ampInput = false;
     std::vector<char*> args;
     for (int i = 0; i < argc; ++i) {
         if (std::string(argv[i]) == "--dry") dry = true;
@@ -34,6 +38,8 @@ int main(int argc, char** argv) {
         else if (std::string(argv[i]) == "--tuning" && i + 1 < argc) tuningFile = argv[++i];
         else if (std::string(argv[i]) == "--sound" && i + 1 < argc) soundFile = argv[++i];
         else if (std::string(argv[i]) == "--tail" && i + 1 < argc) tail = std::atof(argv[++i]);
+        else if (std::string(argv[i]) == "--nam" && i + 1 < argc) namFolder = argv[++i];
+        else if (std::string(argv[i]) == "--amp-input") ampInput = true;
         else if (std::string(argv[i]).rfind("--", 0) == 0) { std::printf("unknown option %s\n", argv[i]); return 2; }
         else args.push_back(argv[i]);
     }
@@ -72,6 +78,14 @@ int main(int argc, char** argv) {
         std::printf("voices: %s\n", engine.voiceStatus().c_str());
         engine.setLimiter(!dry);
         engine.prepare(rate);
+        if (!namFolder.empty())
+            for (const auto& entry : std::filesystem::directory_iterator(namFolder)) {
+                if (entry.path().extension() != ".nam") continue;
+                std::ifstream nam(entry.path(), std::ios::binary);
+                const std::string text((std::istreambuf_iterator<char>(nam)), std::istreambuf_iterator<char>());
+                const bool taken = engine.setNamModel(btg::detail::namModelId(text), text);
+                std::printf("nam %s: %llu%s\n", entry.path().filename().string().c_str(), static_cast<unsigned long long>(btg::detail::namModelId(text)), taken ? "" : " (not a model)");
+            }
         btg::Transport transport;
         transport.play(0.0, engine.bpm());
 
@@ -111,6 +125,7 @@ int main(int argc, char** argv) {
         const double rms = std::sqrt(squares / static_cast<double>(samples.size()));
         const size_t frames = samples.size() / 2;
         std::printf("%zu frames, %.4f s, peak %.3f, rms %.4f (%.1f dBFS)\n", frames, static_cast<double>(frames) / rate, peak, rms, 20 * std::log10(std::max(rms, 1e-9)));
+        if (ampInput) std::printf("amp input: %s\n", engine.takeAmpInput().c_str());
         return rms > 0.001 ? 0 : 1; // a silent render is a failure
     } catch (const std::exception& error) {
         std::printf("error: %s\n", error.what());

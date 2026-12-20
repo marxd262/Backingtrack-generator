@@ -16,7 +16,9 @@
 // a short quiet, so a dragged knob does not start it at every step.
 class WaveRenderer final : private juce::Thread {
 public:
-    struct Song { std::string track, sound, tuning, state; }; // the session's texts (its state: the mix, the pan and the layers that are on)
+    // the session's texts (its state: the mix, the pan and the layers that are on), and the NAM models its tuning names (id, text: Engine::setNamModel)
+    struct Song { std::string track, sound, tuning, state; std::vector<std::pair<uint64_t, std::string>> nams = {}; };
+    static void giveNams (btg::Engine& engine, const std::vector<std::pair<uint64_t, std::string>>& nams); // before setTuning
     explicit WaveRenderer (btg::Engine::PackSource source);
     ~WaveRenderer() override;
 

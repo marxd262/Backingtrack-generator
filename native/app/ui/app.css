@@ -1175,4 +1175,114 @@ select {
 .amp-pop { position-area: block-end span-right; position-try-fallbacks: flip-block; max-height: none; width: min(18rem, calc(100vw - 32px)); display: none; }
 .amp-pop:popover-open { display: flex; flex-direction: column; gap: 4px; }
 .module-title-inline { margin: 0 0 4px; font-size: 12px; color: var(--title); }
-.amp-knobs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; justify-items: center; margin-top: 6px; }
+.amp-chip { display: inline-flex; align-items: center; gap: 4px; }
+.amp-t3k-mark { width: 22px; height: auto; flex: none; }
+.amp-t3k-find { display: inline-flex; align-items: center; gap: 6px; }
+.amp-t3k-card { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; padding: 8px; border-radius: 3px; background: var(--white); box-shadow: 0 0 0 1px var(--panel-edge); }
+.amp-t3k-card[hidden] { display: none; }
+.amp-t3k-image { width: 56px; height: 56px; flex: none; object-fit: cover; border-radius: 2px; }
+.amp-t3k-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--ink-soft); }
+.amp-t3k-text p { margin: 0; overflow-wrap: anywhere; }
+.amp-t3k-text .amp-t3k-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+.amp-quality { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.amp-quality[hidden] { display: none; }
+/* der Manager der NAM-Sammlung (nam-manager.js; Skizze .superpowers/nam-manager-skizze): ein Dialog mit drei Reitern, die Bibliothek als Karten im Raster;
+   Gitarren-Tags türkis, Bass-Tags pink (die beiden Akzente der App); scrollt senkrecht in sich */
+.nam-manager { width: min(68rem, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 4px; color: var(--ink); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.45); overflow-y: auto; }
+.nam-manager::backdrop { background: rgb(0 0 0 / 0.45); }
+.nam-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: flex-end; gap: 16px; padding: 14px 18px 0; background: var(--panel); border-bottom: 1px solid var(--panel-edge); }
+.nam-head h2 { margin: 0 0 10px; font-size: 1.2rem; font-weight: 600; }
+.nam-tabs { display: flex; gap: 4px; }
+.nam-tab { padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; font: 500 15px var(--sans); color: var(--ink-soft); background: transparent; cursor: pointer; }
+.nam-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--teal); }
+.nam-close { margin: 0 0 8px auto; min-width: var(--target); min-height: var(--target); border: 0; border-radius: 3px; color: var(--key-ink); background: var(--key); cursor: pointer; }
+.nam-panel { padding: 16px 18px 20px; }
+.nam-missing, .nam-note:not(:empty) { margin: 10px 18px 0; color: #b3261e; }
+.nam-note:empty { display: none; }
+/* die Knöpfe des Managers: schwarz wie die Tasten der App; :where hält die Regel schwach, die besonderen unten gewinnen */
+.nam-manager :where(button:not(.nam-tab, .nam-filter, .nam-tag-option, .nam-more, .nam-close)), .nam-pick { min-height: 34px; padding: 0 12px; border: 0; border-radius: 3px; font: 500 14px var(--sans); color: var(--key-ink); background: var(--key); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.nam-manager .nam-delete-no, .nam-manager .nam-tag-add, .nam-manager .nam-folder-reveal, .nam-pick { color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--panel-edge); }
+.nam-manager .nam-tag-add { min-height: 0; padding: 2px 8px; border-radius: 999px; font-size: 12.5px; box-shadow: inset 0 0 0 1px #bdbdb9; }
+.nam-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.nam-filters { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 auto; }
+.nam-filter { padding: 6px 12px; border: 1px solid var(--panel-edge); border-radius: 999px; font: 500 14px var(--sans); color: var(--ink); background: var(--field); cursor: pointer; }
+.nam-filter .n { margin-left: 2px; font-size: 12px; color: var(--ink-soft); }
+.nam-filter.on { color: var(--key-ink); background: var(--key); border-color: var(--key); }
+.nam-filter.on .n { color: #aaa; }
+.nam-filter.over { outline: 2px dashed var(--teal); }
+.nam-filter-new { border-style: dashed; color: var(--ink-soft); }
+.nam-search, .nam-rec-search { width: 200px; height: 34px; padding: 0 10px; border: 1px solid var(--panel-edge); border-radius: 3px; font: 14px var(--sans); background: var(--field); }
+.nam-manager select, .nam-group-input, .nam-rename-input { height: 34px; padding: 0 8px; border: 1px solid var(--panel-edge); border-radius: 3px; font: 14px var(--sans); background: var(--field); }
+.nam-section-head { margin: 16px 0 8px; font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+.nam-section:first-child .nam-section-head { margin-top: 0; }
+.nam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.nam-card { position: relative; display: flex; flex-direction: column; overflow: hidden; border-radius: 4px; background: var(--white); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
+.nam-pic { position: relative; height: 120px; display: grid; place-items: center; color: #ddd; background: #2b2b2b linear-gradient(#3a3a3a, #262626) center / cover no-repeat; } /* the colour stays when a picture does not load (offline) */
+.nam-pic[style*="background-image"] { background-size: cover; background-position: center; }
+.nam-pic svg { width: 54px; height: 54px; opacity: 0.55; }
+.nam-pic .amp-t3k-mark { position: absolute; left: 8px; bottom: 8px; width: 34px; padding: 3px 4px; border-radius: 3px; background: rgb(0 0 0 / 0.55); }
+.nam-a2 { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: 3px; font: 12px var(--mono); color: var(--lcd-ink); background: var(--lcd); }
+.nam-more { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border: 0; border-radius: 3px; font-size: 18px; line-height: 1; color: #eee; background: rgb(0 0 0 / 0.55); cursor: pointer; }
+.nam-card-menu { position: absolute; top: 40px; right: 6px; z-index: 2; min-width: 200px; padding: 4px; border-radius: 4px; background: var(--white); box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); }
+.nam-manager .nam-card-menu button, .nam-card-menu a { display: block; width: 100%; min-height: 0; padding: 8px 10px; border-radius: 3px; text-align: left; font: 14px var(--sans); color: var(--ink); background: none; text-decoration: none; }
+.nam-manager .nam-card-menu button:hover, .nam-card-menu a:hover { background: var(--panel); }
+.nam-manager .nam-card-menu .nam-delete { color: #b3261e; }
+.nam-manager .nam-card-menu .nam-move-to { padding-left: 22px; }
+.nam-menu-head { margin: 4px 10px 2px; font-size: 12.5px; color: var(--ink-soft); }
+.nam-card-menu hr { margin: 4px 0; border: 0; border-top: 1px solid var(--panel-edge); }
+.nam-body { display: flex; flex-direction: column; gap: 8px; flex: 1; padding: 10px 12px 12px; }
+.nam-name { font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.nam-meta { font-size: 13px; color: var(--ink-soft); }
+.nam-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: auto; }
+.nam-tag, .nam-tag-option { padding: 2px 8px; border: 1px solid #b9e0e1; border-radius: 999px; font: 500 12.5px var(--sans); color: #0d6c6f; background: #e4f3f3; }
+.nam-tag.bass, .nam-tag-option.bass { border-color: #f2c3cb; color: #a32a3d; background: #fbe9ec; }
+.nam-tagpick { padding: 10px; border-radius: 4px; background: var(--panel); }
+.nam-tagpick p { margin: 0 0 6px; font-size: 12.5px; color: var(--ink-soft); }
+.nam-tagpick-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.nam-tag-option { cursor: pointer; border-color: #cfcfcb; color: var(--ink-soft); background: transparent; }
+.nam-tag-option[aria-pressed="true"] { border-color: #8fcfd1; color: #0d6c6f; background: #e4f3f3; }
+.nam-tag-option.bass[aria-pressed="true"] { border-color: #eaa9b4; color: #a32a3d; background: #fbe9ec; }
+.nam-manager .nam-play { align-self: flex-start; color: #111; background: var(--teal); }
+.nam-manager .nam-play[aria-pressed="true"] { color: #111; background: var(--pink); }
+.nam-bad { font-size: 12.5px; color: #b3261e; }
+.nam-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.nam-empty { color: var(--ink-soft); }
+.nam-target-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.nam-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.nam-box { padding: 16px; border-radius: 4px; background: var(--white); }
+.nam-box h3 { margin: 0 0 6px; font-size: 16px; }
+.nam-box p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: var(--ink-soft); }
+.nam-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 140px; border: 2px dashed #bdbdb9; border-radius: 4px; font-size: 14px; color: var(--ink-soft); background: var(--field); }
+.nam-drop.over { border-color: var(--teal); }
+.nam-drop input { display: none; }
+.nam-recent { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; }
+.nam-settings { display: grid; grid-template-columns: 220px 1fr; gap: 16px 18px; max-width: 900px; }
+.nam-set-label { padding-top: 8px; font-weight: 600; }
+.nam-folder-path { padding: 8px 10px; border: 1px solid var(--panel-edge); border-radius: 3px; font: 14px var(--mono); overflow-wrap: anywhere; background: var(--field); }
+.nam-row-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.nam-hint, .nam-auto-example { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-soft); }
+.nam-settings .tri-switch { width: max-content; } /* der Schalter Lite/Full so breit wie im Amp-Fenster */
+.nam-switch { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.nam-switch input { width: 18px; height: 18px; accent-color: var(--teal); }
+.amp-auto { margin: 0; font-size: 12.5px; color: var(--teal); }
+.nam-rec-pedal { font-size: 12.5px; color: #a32a3d; }
+.nam-rec-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.nam-manager .nam-rec-get { color: #111; background: var(--teal); }
+.nam-manager .nam-rec-get:disabled { color: var(--ink-soft); background: var(--field); cursor: default; }
+.nam-rec-have { font-size: 13.5px; font-weight: 500; color: #0d6c6f; }
+.nam-rec-listen { font-size: 13.5px; color: #0d6c6f; }
+.t3k-splash { max-width: min(26rem, calc(100vw - 32px)); padding: 20px; border: 0; border-radius: 4px; text-align: center; color: var(--ink); background: var(--white); box-shadow: 0 10px 28px rgb(0 0 0 / 0.25); }
+.t3k-splash::backdrop { background: rgb(0 0 0 / 0.35); }
+.t3k-splash-logo { width: 100%; max-width: 18rem; height: auto; }
+.t3k-splash h2 { margin: 12px 0 6px; font-size: 18px; }
+.t3k-splash p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+.t3k-splash .t3k-go { display: block; width: 100%; min-height: 44px; margin-bottom: 10px; border: 0; border-radius: 22px; background: var(--pink); color: var(--on-accent); font-size: 16px; font-weight: 600; cursor: pointer; }
+.t3k-splash a { display: inline-block; margin: 0 12px 8px; font-size: 13px; color: var(--ink); }
+.amp-nam { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding-top: 6px; border-top: 1.5px dotted var(--dots); }
+.amp-nam-about { flex: 1 1 100%; margin: 0; color: var(--ink-soft); font-size: 12px; }
+.amp-nam-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; } /* das Label öffnet den Dialog */
+.amp-nam-load { cursor: pointer; }
+.amp-nam-load[aria-disabled] { opacity: 0.35; pointer-events: none; }
+.amp-nam-note { flex: 1 1 100%; margin: 0; font-size: 12px; }
+.amp-nam-note:empty { display: none; }
+.amp-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; justify-items: center; margin-top: 6px; }

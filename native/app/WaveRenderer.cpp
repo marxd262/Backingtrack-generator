@@ -32,6 +32,17 @@ WaveRenderer::~WaveRenderer() {
     stopThread (10000);
 }
 
+void WaveRenderer::giveNams (btg::Engine& engine, const std::vector<std::pair<uint64_t, std::string>>& nams) {
+    // the new models first (the setup they publish still has the old tuning, whose model is still there), then the old ones are forgotten: the
+    // setTuning after this plays the new one, without the preset between them; one the collection no longer has: the preset plays from that setTuning
+    std::vector<uint64_t> ids;
+    for (const auto& [id, text] : nams) {
+        engine.setNamModel (id, text); // one it has already costs nothing; one it cannot play leaves the preset
+        ids.push_back (id);
+    }
+    engine.keepNamModels (ids);
+}
+
 void WaveRenderer::render (Song song) {
     {
         const juce::ScopedLock l (lock);
@@ -84,6 +95,7 @@ void WaveRenderer::run() {
         double bpm = 0.0;
         int count = 0;
         try {
+            giveNams (engine, song.nams);
             engine.setTuning (song.tuning);
             engine.setTrack (song.track);
             engine.setSound (song.sound);

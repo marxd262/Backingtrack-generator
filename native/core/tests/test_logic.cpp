@@ -23,6 +23,7 @@
 // is printed. The string model calls sin, cos, exp, pow and sqrt per partial and per sample, the C runtime's where the web calls V8's; the
 // one case close on MSVC (task-24-report.md) differs from the web because one sin returns the other neighbour of a value that lies within
 // 1.2e-20 of the midpoint of two doubles, and with V8's results in place of the C runtime's the core's samples are the web's bit for bit.
+#include "../src/nam_amp.h"
 #include "../src/convolver.h"
 #include "../src/form_internal.h"
 #include "../src/generator_internal.h"
@@ -1755,6 +1756,314 @@ int main(int argc, char** argv) {
         }
     } catch (const std::exception& e) { std::printf("FAIL: the fullness check threw: %s\n", e.what()); ++fullnessWrong; }
     std::printf("fullness: %d of %d checks wrong\n", fullnessWrong, fullnessChecks);
+    // NAM profiles in the session (docs/superpowers/specs/2026-12-18-nam-sammlung-design.md): the shell hands the collection's entries (setNamLibrary, held, not
+    // stored); addNam chooses one of its playable entries for a layer and keeps its origin in nam.json (once: an origin stays); setAmp chooses a preset again,
+    // setAmpNam the profile, on any layer; a chosen profile the collection no longer has stays chosen and is named in derived().ampMissing (the engine plays the
+    // preset then); namWithTone finds a profile by its TONE3000 tone.
+    int namWrong = 0, namChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++namChecks; if (!ok) { std::printf("FAIL: nam: %s\n", what.c_str()); ++namWrong; } };
+        std::ifstream file(std::filesystem::path(BTG_NAM_EXAMPLES) / "A2.nam", std::ios::binary);
+        const std::string a2((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const std::string id = std::to_string(btg::detail::namModelId(a2));
+        SequenceStorage storage;
+        btg::Session session(storage);
+        const auto act = [&](const Json& a) { return session.apply(a.dump()); };
+        const auto state = [&] { return Json::parse(session.state()); };
+        const auto derived = [&] { return Json::parse(session.derived()); };
+        const auto tuningNam = [&](const char* layer) { const Json t = Json::parse(session.tuning()); const Json* a = btg::detail::member(t, std::string("amp/") + layer); return a ? a->value("nam", -1.0) : -1.0; };
+        const Json a2Entry = { { "path", "Bass/A2 Beispiel.nam" }, { "id", id }, { "name", "A2 Beispiel" }, { "group", "Bass" }, { "arch", "SlimmableContainer" }, { "playable", true } };
+        const Json broken = { { "path", "kaputt.nam" }, { "id", "42" }, { "name", "kaputt" }, { "group", "" }, { "arch", "" }, { "playable", false } };
+        const Json origin = { { "source", "tone3000" }, { "toneId", "124356" }, { "creator", "AmalgamAudio" }, { "license", "t3k" } };
+        act({ { "action", "start" }, { "variant", 1 } });
+        const auto listed = act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken, a2Entry }) } });
+        check(listed.sound && derived().at("nam").size() == 2 && derived().at("nam")[1].value("group", "") == "Bass" && derived().at("nam")[0].value("playable", true) == false,
+              "setNamLibrary does not list the entries, or says nothing to the player");
+        check(storage.files.count("nam.json") == 0, "setNamLibrary writes");
+        act({ { "action", "addNam" }, { "id", "42" }, { "layer", "chords" } });
+        check(!state().at("amps").at("chords").contains("nam"), "addNam chooses a profile that does not play");
+        const auto added = act({ { "action", "addNam" }, { "id", id }, { "layer", "bass" }, { "origin", origin } });
+        check(added.sound && state().at("amps").at("bass").value("nam", "") == id && state().at("amps").at("bass").value("namName", "") == "A2 Beispiel", "addNam does not choose the profile for the layer");
+        // nam.json: { profiles: [{ id, origin?, tags? }], settings }
+        const auto profilesOf = [&] { return storage.files.count("nam.json") ? Json::parse(storage.files.at("nam.json")).at("profiles") : Json::array(); };
+        const Json index = profilesOf();
+        check(index.size() == 1 && index[0].value("id", "") == id && index[0].at("origin").value("toneId", "") == "124356" && !index[0].contains("name"), "nam.json does not keep the origin");
+        act({ { "action", "addNam" }, { "id", id }, { "origin", { { "source", "tone3000" }, { "toneId", "9" } } } });
+        check(profilesOf()[0].at("origin").value("toneId", "") == "124356", "a second origin replaces the first");
+        check(derived().at("nam")[1].at("origin").value("creator", "") == "AmalgamAudio" && session.namWithTone("124356") == id && session.namWithTone("9").empty(), "the origin is not in derived(), or namWithTone");
+        check(tuningNam("bass") == static_cast<double>(btg::detail::namModelId(a2)), "the tuning does not name the model");
+        act({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+        check(!state().at("amps").at("chords").contains("nam") && tuningNam("chords") < 0, "setAmp keeps the profile");
+        check(act({ { "action", "setAmpNam" }, { "layer", "chords" }, { "id", "42" } }).sound == false && !state().at("amps").at("chords").contains("nam"), "setAmpNam takes a profile that does not play");
+        act({ { "action", "setAmpNam" }, { "layer", "chords" }, { "id", id } });
+        check(state().at("amps").at("chords").value("nam", "") == id, "setAmpNam does not choose a profile loaded for the bass on the chords");
+        // the EQ's bass and mid (tone is the treble) and the full size
+        act({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "bass" }, { "value", 75 } });
+        act({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "mid" }, { "value", 25 } });
+        act({ { "action", "setAmpQuality" }, { "layer", "chords" }, { "full", true } });
+        {
+            const Json t = Json::parse(session.tuning()).at("amp/chords"), a = state().at("amps").at("chords");
+            check(a.value("bass", 0.0) == 0.75 && a.value("mid", 0.0) == 0.25 && a.value("full", false) && t.value("bass", 0.0) == 6 && t.value("mid", 0.0) == -6 && t.value("full", 0.0) == 1,
+                  "bass, mid or the full size do not reach the state or the tuning");
+            act({ { "action", "setAmpQuality" }, { "layer", "chords" }, { "full", false } });
+            check(state().at("amps").at("chords").value("full", true) == false && !Json::parse(session.tuning()).at("amp/chords").contains("full"), "Lite again keeps full");
+        }
+        // gone from the collection (deleted, another folder): the choice stays, ampMissing names it with the name the song kept, the player hears of it
+        const auto gone = act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken }) } });
+        check(gone.sound && derived().at("ampMissing").at("bass").value("name", "") == "A2 Beispiel" && state().at("amps").at("bass").value("nam", "") == id && session.namWithTone("124356").empty(),
+              "a profile gone from the collection is not named missing, or the choice is lost");
+        check(act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken }) } }).sound == false, "the same collection again says something to the player");
+        act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken, a2Entry }) } });
+        check(derived().at("ampMissing").at("bass").is_null(), "a profile back in the collection is still missing");
+        // invalid lists change nothing
+        for (const Json& bad : { Json("x"), Json::array({ { { "path", "a.nam" }, { "id", "1a" }, { "name", "a" }, { "group", "" }, { "arch", "" }, { "playable", true } } }),
+                                 Json::array({ { { "path", "a.nam" }, { "id", "1" }, { "name", "a" }, { "group", "" }, { "arch", "" } } }) })
+            act({ { "action", "setNamLibrary" }, { "entries", bad } });
+        check(derived().at("nam").size() == 2, "an invalid list is taken");
+        Json many = Json::array();
+        for (int n = 0; n < 5001; ++n) many.push_back({ { "path", std::to_string(n) + ".nam" }, { "id", std::to_string(n) }, { "name", "n" }, { "group", "" }, { "arch", "" }, { "playable", true } });
+        act({ { "action", "setNamLibrary" }, { "entries", many } });
+        check(derived().at("nam").size() == 2, "5001 entries are taken");
+        // nam.json of before (entries with name, kind and arch; damaged ones): only id and origin count
+        SequenceStorage old;
+        old.files["nam.json"] = R"([1, {"id": 2}, {"id": "5", "name": "ok", "kind": "guitar", "origin": {"source": "tone3000", "toneId": "77"}}, null])";
+        btg::Session fromOld(old);
+        fromOld.apply(R"({"action":"start","variant":1})");
+        fromOld.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ { { "path", "ok.nam" }, { "id", "5" }, { "name", "ok" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } } }) } }).dump());
+        check(!fromOld.derived().empty() && fromOld.namWithTone("77") == "5", "an older nam.json loses its origin or breaks derived()");
+        // a write that fails: nothing is taken
+        SequenceStorage failing;
+        failing.failName = "nam.json";
+        btg::Session withFailing(failing);
+        withFailing.apply(R"({"action":"start","variant":1})");
+        withFailing.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ a2Entry }) } }).dump());
+        withFailing.apply(Json({ { "action", "addNam" }, { "id", id }, { "layer", "chords" }, { "origin", origin } }).dump());
+        check(!Json::parse(withFailing.state()).at("amps").at("chords").contains("nam") && withFailing.namWithTone("124356").empty(), "a failed write of nam.json is taken");
+        // sound tags (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): per id, known ones only, in the list's order, kept across a new path
+        act({ { "action", "setNamTags" }, { "id", id }, { "tags", Json::array({ "crunch", "clean", "clean", "foo" }) } });
+        const auto tagsOf = [&](const std::string& which) { const Json d = derived(); for (const Json& e : d.at("nam")) if (e.value("id", "") == which) return e.value("tags", Json::array()); return Json(); };
+        check(tagsOf(id) == Json::array({ "clean", "crunch" }) && tagsOf("42") == Json::array(), "setNamTags keeps unknown or doubled tags, or loses the order");
+        check(profilesOf()[0].at("tags") == Json::array({ "clean", "crunch" }) && profilesOf()[0].at("origin").value("toneId", "") == "124356", "nam.json does not keep tags and origin together");
+        Json moved = a2Entry;
+        moved["path"] = "Clean/A2 Beispiel.nam";
+        act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken, moved }) } });
+        check(tagsOf(id) == Json::array({ "clean", "crunch" }), "tags are lost when the file moves");
+        act({ { "action", "addNam" }, { "id", id }, { "tags", Json::array({ "drive" }) } });
+        check(tagsOf(id) == Json::array({ "clean", "crunch" }), "a proposal replaces tags the profile has");
+        act({ { "action", "setNamTags" }, { "id", id }, { "tags", Json::array() } });
+        act({ { "action", "addNam" }, { "id", id }, { "tags", Json::array({ "drive", "x" }) } });
+        check(tagsOf(id) == Json::array({ "drive" }), "a proposal is not taken by a profile without tags");
+        check(act({ { "action", "setNamTags" }, { "id", "77777" }, { "tags", Json::array({ "clean" }) } }).profiles == false && tagsOf("77777").is_null(), "setNamTags takes an id the collection does not know");
+        // the app-wide settings: defaults, a change, invalid values
+        check(derived().at("namSettings") == Json({ { "quality", "lite" }, { "auto", true }, { "probe", "mix" } }), "the settings' defaults");
+        act({ { "action", "setNamSettings" }, { "quality", "full" } });
+        check(derived().at("namSettings").value("quality", "") == "full" && derived().at("namSettings").value("auto", false) == true, "setNamSettings changes another field, or not its own");
+        check(Json::parse(storage.files.at("nam.json")).at("settings").value("quality", "") == "full", "the settings are not stored");
+        act({ { "action", "setNamSettings" }, { "quality", "max" } });
+        act({ { "action", "setNamSettings" }, { "probe", "x" } });
+        act({ { "action", "setNamSettings" }, { "auto", "yes" } });
+        check(derived().at("namSettings") == Json({ { "quality", "full" }, { "auto", true }, { "probe", "mix" } }), "an invalid setting is taken");
+        act({ { "action", "setNamSettings" }, { "auto", false }, { "probe", "riff" } });
+        check(derived().at("namSettings") == Json({ { "quality", "full" }, { "auto", false }, { "probe", "riff" } }), "two settings at once");
+        // a new session reads them back; an old list keeps its origin and gets the new form at the next write; a damaged one breaks nothing
+        btg::Session again(storage);
+        again.apply(R"({"action":"start","variant":1})");
+        check(Json::parse(again.derived()).at("namSettings").value("probe", "") == "riff", "the settings are not read back");
+        SequenceStorage asList;
+        asList.files["nam.json"] = R"([{"id": "5", "name": "ok", "kind": "guitar", "origin": {"source": "tone3000", "toneId": "77"}}])";
+        btg::Session fromList(asList);
+        fromList.apply(R"({"action":"start","variant":1})");
+        fromList.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ { { "path", "ok.nam" }, { "id", "5" }, { "name", "ok" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } } }) } }).dump());
+        fromList.apply(Json({ { "action", "setNamTags" }, { "id", "5" }, { "tags", Json::array({ "warm" }) } }).dump());
+        const Json written = Json::parse(asList.files.at("nam.json"));
+        check(written.is_object() && written.at("profiles")[0].at("origin").value("toneId", "") == "77" && written.at("profiles")[0].at("tags") == Json::array({ "warm" }), "an old list loses its origin, or the new form is not written");
+        SequenceStorage damaged;
+        damaged.files["nam.json"] = R"({"profiles": 5, "settings": {"quality": 3}})";
+        btg::Session fromDamaged(damaged);
+        fromDamaged.apply(R"({"action":"start","variant":1})");
+        check(!fromDamaged.derived().empty() && Json::parse(fromDamaged.derived()).at("namSettings").value("quality", "") == "lite", "a damaged nam.json breaks derived() or its settings");
+        // the A2 quality per layer has three states: Full, Lite, or not set (the settings' default); the default follows at once (Review Focus 5)
+        {
+            const auto full = [&](const char* layer) { const Json t = Json::parse(session.tuning()); const Json* a = btg::detail::member(t, std::string("amp/") + layer); return a != nullptr && a->value("full", 0.0) == 1; };
+            act({ { "action", "setNamSettings" }, { "quality", "lite" } });
+            act({ { "action", "setAmpQuality" }, { "layer", "chords" }, { "full", nullptr } });
+            check(!state().at("amps").at("chords").contains("full") && !full("chords"), "full null leaves the field, or plays Full under a Lite default");
+            act({ { "action", "setAmpQuality" }, { "layer", "bass" }, { "full", false } });
+            const auto changed = act({ { "action", "setNamSettings" }, { "quality", "full" } });
+            check(changed.sound && full("chords") && !full("bass"), "the Full default does not reach a layer without its own, or overrides a layer's Lite");
+            act({ { "action", "setAmpQuality" }, { "layer", "bass" }, { "full", nullptr } });
+            check(full("bass"), "back to the default does not take the default");
+            check(act({ { "action", "setAmpQuality" }, { "layer", "bass" } }).sound == false, "setAmpQuality without full is taken");
+            act({ { "action", "setNamSettings" }, { "quality", "lite" } });
+        }
+        // the automatic choice (the design's "Automatische Wahl"): a style looks for its presets' sound tags; among the profiles with the tag it rolls with the
+        // variant (the same variant, the same amp); a hand choice stays until a style is chosen; a new song rolls the automatic layers again; without a
+        // profile of the tag the preset plays; the first reading of the collection after the start rolls too
+        {
+            SequenceStorage store;
+            btg::Session auto_(store);
+            const auto go = [&](const Json& a) { return auto_.apply(a.dump()); };
+            const auto ampsNow = [&] { return Json::parse(auto_.state()).at("amps"); };
+            const auto entry = [](const char* id, const char* name) { return Json({ { "path", std::string(name) + ".nam" }, { "id", id }, { "name", name }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } }); };
+            const Json lib = Json::array({ entry("101", "Clean A"), entry("102", "Clean B"), entry("201", "Bass W") });
+            go({ { "action", "start" }, { "variant", 7 } });
+            go({ { "action", "setVoice" }, { "layer", "lead" }, { "id", "sample" }, { "variant", "guitar" } }); // a lead an amp plays on
+            check(!ampsNow().at("chords").contains("nam"), "a choice without a collection");
+            go({ { "action", "setNamLibrary" }, { "entries", lib } });
+            go({ { "action", "setNamTags" }, { "id", "101" }, { "tags", Json::array({ "clean" }) } });
+            go({ { "action", "setNamTags" }, { "id", "102" }, { "tags", Json::array({ "clean" }) } });
+            go({ { "action", "setNamTags" }, { "id", "201" }, { "tags", Json::array({ "basswarm" }) } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            Json a = ampsNow();
+            const std::string chords = a.at("chords").value("nam", "");
+            check((chords == "101" || chords == "102") && a.at("chords").value("auto", false) && a.at("lead").value("auto", false) && a.at("bass").value("nam", "") == "201"
+                      && a.at("bass").value("namName", "") == "Bass W", "Reggae does not choose its tags' profiles: " + a.dump());
+            check(a.at("chords").value("preset", "") == "clean", "the automatic choice changes the preset behind it");
+            // the same variant, the same amp; over many variants both clean profiles come
+            std::set<std::string> seen;
+            for (int v = 1; v <= 40; ++v) {
+                go({ { "action", "enterVariant" }, { "variant", v } });
+                const std::string first = ampsNow().at("chords").value("nam", "");
+                go({ { "action", "enterVariant" }, { "variant", v == 40 ? 1 : v + 1 } });
+                go({ { "action", "enterVariant" }, { "variant", v } });
+                if (ampsNow().at("chords").value("nam", "") != first) seen.insert("unstable");
+                seen.insert(first);
+            }
+            check(seen.count("101") && seen.count("102") && !seen.count("unstable") && !seen.count(""), "the rolls are not stable per variant, or one profile never comes");
+            // a hand choice stays over a new song; the other automatic layers roll again
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "crunch" } });
+            go({ { "action", "newVariant" }, { "variant", 33 } });
+            a = ampsNow();
+            check(a.at("chords").value("preset", "") == "crunch" && !a.at("chords").contains("nam") && a.at("chords").value("auto", true) == false && a.at("lead").contains("nam"),
+                  "a hand choice is rolled over, or the automatic layers are not: " + a.dump());
+            // the style's own preset chosen by hand (to drop its profile) stays over a new song (review I1)
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+            go({ { "action", "newVariant" }, { "variant", 41 } });
+            check(!ampsNow().at("chords").contains("nam") && ampsNow().at("chords").value("preset", "") == "clean", "the style's preset chosen by hand is rolled over by a new song");
+            go({ { "action", "setAmpNam" }, { "layer", "lead" }, { "id", "102" } });
+            go({ { "action", "newVariant" }, { "variant", 34 } });
+            check(ampsNow().at("lead").value("nam", "") == "102" && !ampsNow().at("lead").contains("auto"), "a profile chosen by hand is rolled over");
+            // Funk: the bass has no amp; the organ on the chords is left out
+            go({ { "action", "setStyle" }, { "style", "funk" }, { "from", "start" } });
+            a = ampsNow();
+            check(a.at("bass").value("preset", "") == "off" && !a.at("bass").contains("nam") && a.at("chords").contains("nam"), "Funk's bass gets a profile, or its chords none");
+            go({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            go({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+            go({ { "action", "newVariant" }, { "variant", 35 } });
+            check(!ampsNow().at("chords").contains("nam") || ampsNow().at("chords").value("auto", false), "a layer without an amp voice gets a profile by hand");
+            // the only bass profile loses its tag: a new song plays the preset
+            go({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "sample" }, { "variant", "guitar" } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            go({ { "action", "setNamTags" }, { "id", "201" }, { "tags", Json::array() } });
+            go({ { "action", "newVariant" }, { "variant", 36 } });
+            check(!ampsNow().at("bass").contains("nam") && ampsNow().at("bass").value("preset", "") == "basswarm", "a layer whose tag has no profile left keeps a profile");
+            // the setting off: presets as before
+            go({ { "action", "setNamSettings" }, { "auto", false } });
+            go({ { "action", "setStyle" }, { "style", "rock" }, { "from", "start" } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            check(!ampsNow().at("chords").contains("nam") && !ampsNow().at("lead").contains("nam"), "the automatic choice works with the setting off");
+            go({ { "action", "setNamSettings" }, { "auto", true } });
+            // the first reading after a start rolls; a later one with other tags does not
+            btg::Session later(store);
+            later.apply(R"({"action":"start","variant":7})");
+            later.apply(R"({"action":"setVoice","layer":"lead","id":"sample","variant":"guitar"})");
+            later.apply(Json({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } }).dump());
+            check(!Json::parse(later.state()).at("amps").at("chords").contains("nam"), "a choice before the collection is there");
+            later.apply(Json({ { "action", "setNamLibrary" }, { "entries", lib } }).dump());
+            const std::string first = Json::parse(later.state()).at("amps").at("chords").value("nam", "");
+            check(first == "101" || first == "102", "the first reading of the collection does not roll");
+            // a first reading again (an empty folder, then a full one with a third clean profile) keeps a chosen profile (review I2)
+            later.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array() } }).dump());
+            later.apply(Json({ { "action", "setNamTags" }, { "id", first }, { "tags", Json::array({ "fuzz" }) } }).dump()); // a new roll would leave it
+            later.apply(Json({ { "action", "setNamLibrary" }, { "entries", lib } }).dump());
+            check(Json::parse(later.state()).at("amps").at("chords").value("nam", "") == first, "a first reading rolls a layer that has a profile");
+            later.apply(Json({ { "action", "setNamTags" }, { "id", first }, { "tags", Json::array({ "drive" }) } }).dump());
+            later.apply(Json({ { "action", "setNamLibrary" }, { "entries", lib } }).dump());
+            check(Json::parse(later.state()).at("amps").at("chords").value("nam", "") == first, "a later reading changes the choice");
+            // a saved own profile brings its amps, automatic or not, and rolls nothing; the amps of a state with "auto" are valid
+            check(btg::detail::validAmps(Json({ { "chords", { { "preset", "clean" }, { "nam", "101" }, { "namName", "Clean A" }, { "auto", true } } } })), "auto is not valid in saved amps");
+        }
+        // the sound sample (Session::probe): a fixed track through the profile on its layers, with fine values of its own (neutral knobs, the settings' quality)
+        {
+            SequenceStorage store;
+            btg::Session probing(store);
+            const auto go = [&](const Json& a) { return probing.apply(a.dump()); };
+            const auto entry = [](const char* id, const char* name, bool playable) { return Json({ { "path", std::string(name) + ".nam" }, { "id", id }, { "name", name }, { "group", "" }, { "arch", "WaveNet" }, { "playable", playable } }); };
+            go({ { "action", "start" }, { "variant", 3 } });
+            go({ { "action", "setNamLibrary" }, { "entries", Json::array({ entry("101", "Gitarre", true), entry("201", "Bass", true), entry("301", "Kaputt", false) }) } });
+            go({ { "action", "setNamTags" }, { "id", "201" }, { "tags", Json::array({ "basswarm" }) } });
+            const auto probe = [&](const Json& r) { const auto p = probing.probe(r.dump()); return std::pair { p.track.empty() ? Json() : Json::parse(p.track), p.tuning.empty() ? Json() : Json::parse(p.tuning) }; };
+            const auto on = [](const Json& track) { std::vector<std::string> out; for (auto it = track.at("layers").begin(); it != track.at("layers").end(); ++it) if (it.value() == true) out.push_back(it.key()); return out; };
+            const auto [gt, gu] = probe({ { "id", "101" } });
+            check(!gt.is_null() && on(gt) == std::vector<std::string> { "chords", "lead" } && gt.at("voices").at("chords") == Json({ { "id", "sample" }, { "variant", "guitar" } })
+                      && gt.at("voices").at("lead") == Json({ { "id", "sample" }, { "variant", "guitar" } }), "the guitar's mix has not its layers or voices: " + (gt.is_null() ? std::string("none") : gt.dump().substr(0, 300)));
+            check(gu.at("amp/chords") == Json({ { "preset", -1 }, { "gain", 0 }, { "tone", 0 }, { "mix", 1 }, { "nam", 101 } }) && gu.at("amp/lead").value("nam", 0.0) == 101,
+                  "the sample's fine values do not put the profile on its layers with neutral knobs: " + gu.dump().substr(0, 300));
+            check(probing.probe(Json({ { "id", "101" } }).dump()).track == probing.probe(Json({ { "id", "101" } }).dump()).track, "the sample is not the same twice");
+            const btg::Song song = btg::buildSong(probing.probe(Json({ { "id", "101" } }).dump()).track);
+            check(song.barBeats.size() >= 4 && song.barBeats.size() <= 16 && !song.events.empty(), "the guitar's sample does not build as a song of 4 to 16 bars");
+            const auto [bt, bu] = probe({ { "id", "201" } });
+            check(on(bt) == std::vector<std::string> { "bass" } && bt.at("voices").at("bass").value("variant", "") == "finger" && bu.at("amp/bass").value("nam", 0.0) == 201 && bu.at("amp/bass").value("mix", 0.0) == 1,
+                  "the bass's mix is not the finger bass alone through the profile");
+            check(probe({ { "id", "201" }, { "probe", "pick" } }).first.at("voices").at("bass").value("variant", "") == "pick", "the pick sample does not play the pick bass");
+            check(probe({ { "id", "201" }, { "probe", "riff" } }).first == bt, "a guitar sample for a bass profile is not the bass's mix");
+            check(probe({ { "id", "301" } }).first.is_null() && probe({ { "id", "999" } }).first.is_null(), "a profile that does not play has a sample");
+            go({ { "action", "setNamSettings" }, { "probe", "melody" }, { "quality", "full" } });
+            const auto [mt, mu] = probe({ { "id", "101" } });
+            check(on(mt) == std::vector<std::string> { "lead" } && mu.at("amp/lead").value("full", 0.0) == 1, "the setting's sample or quality is not taken");
+            for (const char* id : { "mix", "chords", "riff", "melody" })
+                check(!btg::buildSong(probing.probe(Json({ { "id", "101" }, { "probe", id } }).dump()).track).events.empty(), std::string("the guitar sample ") + id + " does not build");
+            // the sample does not depend on the session: the same track and sound in a session with another style and the bass at 0; its levels its own (review I3)
+            {
+                SequenceStorage other;
+                btg::Session busy(other);
+                busy.apply(R"({"action":"start","variant":99})");
+                busy.apply(R"({"action":"setStyle","style":"hardrock","from":"start"})");
+                busy.apply(R"({"action":"setLevel","channel":"bass","value":0})");
+                busy.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ entry("101", "Gitarre", true), entry("201", "Bass", true) }) } }).dump());
+                busy.apply(Json({ { "action", "setNamTags" }, { "id", "201" }, { "tags", Json::array({ "basswarm" }) } }).dump());
+                go({ { "action", "setNamSettings" }, { "probe", "mix" }, { "quality", "lite" } });
+                const auto here = probing.probe(Json({ { "id", "201" } }).dump()), there = busy.probe(Json({ { "id", "201" } }).dump());
+                check(here.track == there.track && here.sound == there.sound && !here.sound.empty(), "the sample's track or sound follows the session");
+                check(Json::parse(there.state).at("mix").value("bass", 0.0) > 0.5, "the sample plays at the session's levels (a bass at 0 is silent)");
+            }
+            for (const char* id : { "mix", "finger", "pick" })
+                check(!btg::buildSong(probing.probe(Json({ { "id", "201" }, { "probe", id } }).dump()).track).events.empty(), std::string("the bass sample ") + id + " does not build");
+        }
+        // the recommended amps (docs/superpowers/specs/2026-12-19-nam-empfehlungen-design.md): the user's list, 29 tones, each with its shown data and sound tags
+        {
+            const Json rec = Json::parse(btg::Session::tables()).value("NAM_RECOMMENDED", Json());
+            const Json known = Json::array({ "clean", "warm", "chime", "crunch", "drive", "highgain", "fuzz", "basswarm", "bassgrowl", "bassdrive" });
+            std::set<std::string> ids;
+            std::map<std::string, int> perTag;
+            bool fields = rec.is_array();
+            for (const Json& e : rec.is_array() ? rec : Json::array()) {
+                ids.insert(e.value("toneId", ""));
+                for (const char* k : { "toneId", "title", "creator", "license", "url", "image" }) fields = fields && e.contains(k) && e.at(k).is_string();
+                fields = fields && e.value("url", "").rfind("https://www.tone3000.com/tones/", 0) == 0;
+                fields = fields && (e.value("image", "").empty() || e.value("image", "").rfind("https://assets.tone3000.com/", 0) == 0);
+                const Json tags = e.value("tags", Json::array());
+                fields = fields && !tags.empty();
+                for (const Json& t : tags) { fields = fields && std::find(known.begin(), known.end(), t) != known.end(); ++perTag[t.get<std::string>()]; }
+            }
+            check(rec.is_array() && rec.size() == 29 && ids.size() == 29, "the list has not its 29 tones once each");
+            check(fields, "an entry lacks a field, has another address or an unknown tag");
+            check(std::all_of(known.begin(), known.end(), [&](const Json& t) { return perTag[t.get<std::string>()] >= 2; }), "a sound has fewer than 2 recommendations");
+            const auto of = [&](const char* id) { for (const Json& e : rec) if (e.value("toneId", "") == id) return e; return Json(); };
+            check(of("110434").value("tags", Json()) == Json::array({ "warm", "crunch" }) && of("29376").value("model", "") == "Dirt - Full Rig"
+                      && of("106343").value("pedal", "") == "Maxon OD808", "110434's two tags, 29376's model or 106343's pedal");
+        }
+        // tags from TONE3000's names and from a title or file name
+        const auto from = [](const char* names, const char* title) { return Json::parse(btg::Session::namTagsOf(names, title)); };
+        check(from(R"(["clean"])", "") == Json::array({ "clean" }) && from(R"(["high_gain","metal"])", "") == Json::array({ "highgain" }) && from(R"(["overdrive"])", "") == Json::array({ "drive" }),
+              "tags from TONE3000's names");
+        check(from("[]", "Fender Super Reverb - Edge of Breakup") == Json::array({ "clean", "crunch" }) && from("[]", "Mesa High Gain") == Json::array({ "highgain" }) && from("[]", "xyz") == Json::array(),
+              "tags from a title");
+        check(from(R"(["bass","drive"])", "") == Json::array({ "bassdrive" }) && from(R"(["bass"])", "Ampeg SVT warm") == Json::array({ "basswarm" }) && from(R"(["bass"])", "") == Json::array()
+                  && from("[]", "Fender Tweed Bassman") == Json::array(), "bass tags");
+    } catch (const std::exception& e) { std::printf("FAIL: the nam check threw: %s\n", e.what()); ++namWrong; }
+    std::printf("nam: %d of %d checks wrong\n", namWrong, namChecks);
     // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md): a pattern, a layout, an ending and a spice, named by a code of four numbers
     int blocksWrong = 0;
     try {
@@ -5880,7 +6189,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || namWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

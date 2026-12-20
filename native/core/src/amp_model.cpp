@@ -63,7 +63,13 @@ AmpPreset makeAmpPreset(const AmpParams& p, double sampleRate) {
     return a;
 }
 
-void AmpRun::set(const AmpPreset* preset, double gainDb, double toneDb, double sampleRate) {
+void AmpEqFilters::set(const AmpEq& eq, double sampleRate) {
+    takeCoefficients(f[0], ampBiquad({ "lowshelf", 120.0, eq.bass, 0.707 }, sampleRate));
+    takeCoefficients(f[1], ampBiquad({ "peak", 800.0, eq.mid, 0.7 }, sampleRate));
+    takeCoefficients(f[2], ampBiquad({ "highshelf", 2000.0, eq.treble, 0.707 }, sampleRate));
+}
+
+void AmpRun::set(const AmpPreset* preset, double gainDb, const AmpEq& eq, double sampleRate) {
     if (preset != preset_) {
         const bool fresh = preset_ == nullptr;
         preset_ = preset;
@@ -76,7 +82,7 @@ void AmpRun::set(const AmpPreset* preset, double gainDb, double toneDb, double s
     const double g = std::pow(10.0, gainDb / 20.0);
     drive_ = preset_->drive * g;
     sagThreshold_ = preset_->sagThreshold / g; // the sag hears the same level the saturation does
-    takeCoefficients(tone_, ampBiquad({ "highshelf", 2000.0, toneDb, 0.707 }, sampleRate));
+    eq_.set(eq, sampleRate);
 }
 
 void AmpRun::reset() {
@@ -84,7 +90,7 @@ void AmpRun::reset() {
     shaper_.reset();
     for (auto& f : pre_) f.x1 = f.x2 = f.y1 = f.y2 = 0.0;
     for (auto& f : post_) f.x1 = f.x2 = f.y1 = f.y2 = 0.0;
-    tone_.x1 = tone_.x2 = tone_.y1 = tone_.y2 = 0.0;
+    eq_.reset();
 }
 
 float AmpRun::process(float x) {
@@ -99,7 +105,7 @@ float AmpRun::process(float x) {
     // the drive into the curve and back: the curve's slope at rest is 1, so a quiet signal passes at its own level
     v = shaper_.process(static_cast<float>(v * drive_ / AmpPreset::RANGE)) / drive_;
     for (int i = 0; i < p.postCount; ++i) v = post_[i].process(v);
-    v = tone_.process(v);
+    v = eq_.process(v);
     return static_cast<float>(v * p.out);
 }
 

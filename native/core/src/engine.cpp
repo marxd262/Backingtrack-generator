@@ -9,6 +9,7 @@
 #include "convolver.h"
 #include "echo.h"
 #include "amp_model.h"
+#include "nam_amp.h"
 #include "guitar_fx.h"
 #include "mod_fx.h"
 #include "patch.h"
@@ -24,6 +25,7 @@
 #include <iterator>
 #include <mutex>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace btg {
@@ -64,9 +66,14 @@ struct Setup {
     // (-1: none), the gain into it and the tone in dB, the share of the amp beside the dry voice, the level after it (linear), and the scale
     // of its input: the layer's trim times MASTER, so that the amp hears the layer at the level it has in the mix, the level of the voices
     // the presets were fitted on (amp-input.mjs: btg_render's output); taken back after it
+    // `nam`: a NAM model in place of the preset, per generation (Impl::namRuns owns them; freed only in prepare, when nothing renders)
     struct Amp {
         int preset = -1;
-        double gain = 0.0, tone = 0.0, mix = 1.0, out = 1.0, in = 1.0;
+        double gain = 0.0;
+        detail::AmpEq eq;
+        double mix = 1.0, out = 1.0, in = 1.0;
+        detail::NamRun* nam[2] = {};
+        bool on() const { return preset >= 0 || nam[0] != nullptr; }
         bool operator==(const Amp&) const = default;
     } amp[Engine::layerCount];
     double masterGain = 0.6, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
@@ -119,6 +126,7 @@ struct Engine::Impl {
     std::atomic<double> lengthBeats { 0.0 }, bpm { 120.0 };
     std::atomic<int> beatsPerBar { 4 };
     std::atomic<float> fader[layerCount], pan[layerCount], master { 1.0f }, peaks[layerCount + 1];
+    std::atomic<double> ampInPeak[layerCount] = {}, ampInSum[layerCount] = {}, ampInCount[layerCount] = {}; // takeAmpInput: the audio thread adds, a tool takes
     std::atomic<bool> muted[layerCount];
     std::atomic<bool> limiterOn { true };
     std::atomic<int> note { -1 }; // playNote's layer until the next block takes it
@@ -150,7 +158,71 @@ struct Engine::Impl {
     // the values it was set to, and the dry voice delayed by the amp's latency for the mix (AMP_LINE frames, more than AmpRun::latency())
     static constexpr int AMP_LINE = 256;
     std::vector<detail::AmpPreset> ampPresets;
-    detail::AmpRun amp[2][layerCount][2];
+    // NAM models (Engine::setNamModel): their texts by id, and per layer and id the runs of both generations at the current rate (built when a
+    // setup first needs them, on the control thread; prepare frees them, at a new rate). The audio side's buffers for a chunk of a NAM amp.
+    // shortcut: a run is never freed while the rate stays (a model removed in the app keeps its runs, about 1 MB each); free unused ones in prepare when memory matters.
+    std::map<uint64_t, std::string> namTexts;
+    std::map<std::tuple<int, uint64_t, bool>, std::array<std::unique_ptr<detail::NamRun>, 2>> namRuns; // layer, id, full size
+    std::map<std::pair<uint64_t, bool>, std::unique_ptr<detail::NamRun>> namLevels; // per id and size a run whose levels the others take (never played; kept across rates)
+    float namIn[CHUNK] = {}, namOut[CHUNK] = {};
+    int namTail = 0; // frames a NAM amp rings after its input ends (its receptive field, about 0.13 s): its chain runs that much longer
+    void meterAmpInput(int l, const float* x, int n) { // audio thread: plain loads and stores (only it writes), no lock
+        double peak = ampInPeak[l].load(std::memory_order_relaxed), sum = 0;
+        for (int i = 0; i < n; ++i) { peak = std::max(peak, static_cast<double>(std::fabs(x[i]))); sum += static_cast<double>(x[i]) * x[i]; }
+        ampInPeak[l].store(peak, std::memory_order_relaxed);
+        ampInSum[l].store(ampInSum[l].load(std::memory_order_relaxed) + sum, std::memory_order_relaxed);
+        ampInCount[l].store(ampInCount[l].load(std::memory_order_relaxed) + n, std::memory_order_relaxed);
+    }
+    // A switch of a layer's amp while playing (setAmp): the configuration it left, the bank of preset runs that one plays on, the frames the new
+    // one still warms up silently and the frames of the fade left (of `frames`)
+    struct AmpFade { Setup::Amp from; int bank = 0, warm = 0, left = 0, frames = 1; };
+    AmpFade ampFade[2][layerCount];
+    int ampBank[2][layerCount] = {}; // which bank of preset runs (amp[bank]) the configuration in force plays on
+    float ampNow[2][CHUNK] = {}, ampWas[2][CHUNK] = {};
+    // Audio thread: one configuration's output on a chunk whose input is io and whose dry frames the line holds from `pos` on: the amp mixed
+    // with its dry line at its own latency; no amp: the input as it is
+    void ampOut(const Setup::Amp& a, int g, int l, int bank, int channels, float* const io[2], float out[2][CHUNK], int count, int pos) {
+        if (a.nam[g] != nullptr) {
+            float* const mid = out[1]; // the right channel's buffer holds the middle until it is written
+            for (int i = 0; i < count; ++i) mid[i] = static_cast<float>((channels == 2 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]) * a.in);
+            a.nam[g]->process(mid, out[0], count);
+            for (int i = 0; i < count; ++i) out[0][i] = static_cast<float>(out[0][i] * a.out / a.in);
+            if (channels == 2) std::copy(out[0], out[0] + count, out[1]);
+        } else if (a.preset >= 0) {
+            for (int c = 0; c < channels; ++c)
+                for (int i = 0; i < count; ++i) out[c][i] = static_cast<float>(amp[bank][g][l][c].process(static_cast<float>(io[c][i] * a.in)) * a.out / a.in);
+        } else {
+            for (int c = 0; c < channels; ++c) std::copy(io[c], io[c] + count, out[c]);
+            return;
+        }
+        if (a.mix >= 1.0) return;
+        const int lag = a.nam[g] != nullptr ? a.nam[g]->latency() : detail::AmpRun::latency();
+        for (int c = 0; c < channels; ++c)
+            for (int i = 0; i < count; ++i)
+                out[c][i] = static_cast<float>(a.mix * out[c][i] + (1.0 - a.mix) * ampLine[g][l][c][(pos + i - lag + 2 * AMP_LINE) % AMP_LINE]);
+    }
+    int drainOf(int g, int l) const { return drain + (ampApplied[g][l].nam[g] != nullptr ? namTail : 0); }
+    // Control thread: the runs of the model `value` names (the tuning's "nam") for layer l, nullptr when there is none (yet)
+    detail::NamRun* const* namFor(int l, double value, bool full) {
+        if (value < 0 || rate <= 0) return nullptr;
+        const uint64_t id = static_cast<uint64_t>(value);
+        const auto text = namTexts.find(id);
+        if (text == namTexts.end()) return nullptr;
+        auto& runs = namRuns[{ l, id, full }];
+        if (!runs[0]) {
+            std::string error;
+            const auto measured = namLevels.find({ id, full }); // the levels are the model's, whatever the rate: measured once per size
+            runs[0] = detail::NamRun::make(text->second, rate, CHUNK, error, measured != namLevels.end() ? measured->second.get() : nullptr, full);
+            if (runs[0]) runs[1] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
+            if (runs[0] && measured == namLevels.end()) namLevels[{ id, full }] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
+            if (!runs[0] || !runs[1]) { namRuns.erase({ l, id, full }); return nullptr; }
+        }
+        static thread_local detail::NamRun* out[2];
+        out[0] = runs[0].get();
+        out[1] = runs[1].get();
+        return out;
+    }
+    detail::AmpRun amp[2][2][layerCount][2]; // [bank][generation][layer][channel]: a switch while playing fades from one bank to the other
     Setup::Amp ampApplied[2][layerCount] = {};
     float ampLine[2][layerCount][2][AMP_LINE] = {};
     int ampLinePos[2][layerCount] = {};
@@ -241,11 +313,15 @@ struct Engine::Impl {
             if (chosenAmp != withTuning.end() && onVoices != sd.ampVoices.end() && onVoices->second.count(voices[l].key) > 0) {
                 const auto value = [&](const char* name, double fallback) { const auto v = chosenAmp->second.find(name); return v == chosenAmp->second.end() ? fallback : v->second; };
                 const double at = value("preset", -1.0);
-                if (at >= 0 && at < static_cast<double>(sd.amps.size())) {
+                const auto voiceTrim = sd.ampInput.find(voices[l].key);
+                const double into = sd.trim.at(LAYER_NAMES[l]) * MASTER * std::pow(10.0, (voiceTrim != sd.ampInput.end() ? voiceTrim->second : 0.0) / 20.0); // the voice at the fit's level
+                const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0), mix = std::clamp(value("mix", 1.0), 0.0, 1.0);
+                const detail::AmpEq eq { std::clamp(value("bass", 0.0), -15.0, 15.0), std::clamp(value("mid", 0.0), -15.0, 15.0), std::clamp(value("tone", 0.0), -15.0, 15.0) };
+                if (detail::NamRun* const* runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5)) {
+                    made->amp[l] = { -1, offset, eq, mix, std::pow(10.0, -runs[0]->levelDb(offset) / 20.0), into, { runs[0], runs[1] } };
+                } else if (at >= 0 && at < static_cast<double>(sd.amps.size())) {
                     const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
-                    const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0);
-                    made->amp[l] = { static_cast<int>(at), e.gain + offset, std::clamp(value("tone", 0.0), -15.0, 15.0), std::clamp(value("mix", 1.0), 0.0, 1.0),
-                                     std::pow(10.0, (e.level + detail::ampGainLevel(e, offset)) / 20.0), sd.trim.at(LAYER_NAMES[l]) * MASTER };
+                    made->amp[l] = { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, (e.level + detail::ampGainLevel(e, offset)) / 20.0), into };
                 }
             }
         }
@@ -393,21 +469,35 @@ struct Engine::Impl {
     void setAmp(int g, int l, bool fresh) {
         const Setup::Amp& a = setup->amp[l];
         const detail::AmpPreset* preset = a.preset >= 0 && a.preset < static_cast<int>(ampPresets.size()) ? &ampPresets[static_cast<size_t>(a.preset)] : nullptr;
-        for (auto& run : amp[g][l]) {
+        const Setup::Amp wanted = preset != nullptr || a.nam[g] != nullptr ? a : Setup::Amp {};
+        Setup::Amp& now = ampApplied[g][l];
+        AmpFade& fade = ampFade[g][l];
+        // another preset or model, or on or off, while the layer plays: fade (a knob turned is no switch; the state goes on)
+        if (!fresh && (wanted.preset != now.preset || wanted.nam[g] != now.nam[g])) {
+            fade.from = fade.left > 0 && fade.warm > 0 ? fade.from : now; // a switch during the warm-up: the one still heard stays the old one
+            fade.bank = fade.left > 0 && fade.warm > 0 ? fade.bank : ampBank[g][l];
+            fade.frames = fade.left = std::max(1, static_cast<int>(std::ceil(0.03 * tones.sr)));
+            fade.warm = wanted.nam[g] != nullptr ? namTail : 0;
+            ampBank[g][l] ^= 1;
+            for (auto& run : amp[ampBank[g][l]][g][l]) run.reset();
+        }
+        for (auto& run : amp[ampBank[g][l]][g][l]) {
             if (fresh) run.reset();
-            run.set(preset, a.gain, a.tone, tones.sr);
+            run.set(preset, a.gain, a.eq, tones.sr);
         }
         if (fresh) {
             for (auto& line : ampLine[g][l]) std::fill(std::begin(line), std::end(line), 0.0f);
             ampLinePos[g][l] = 0;
+            fade.left = fade.warm = 0;
         }
-        ampApplied[g][l] = preset != nullptr ? a : Setup::Amp {};
+        if (wanted.nam[g] != nullptr) wanted.nam[g]->set(wanted.gain, wanted.eq);
+        now = wanted;
     }
     // Audio thread: no generation of a layer chain that is built still has its last tones in its pipelines (the chunk loop says how that is decided).
     bool drained() const {
         for (const Layer l : FX_LAYERS)
             for (int g = 0; g < 2; ++g)
-                if ((guitar[g][l].built() || mod[g][l].built() || ampApplied[g][l].preset >= 0) && quietFor[g][l] < drain) return false;
+                if ((guitar[g][l].built() || mod[g][l].built() || ampApplied[g][l].on() || ampFade[g][l].left > 0) && quietFor[g][l] < drainOf(g, l)) return false;
         return true;
     }
 
@@ -591,6 +681,48 @@ void Engine::setSound(const std::string& timbreJson) {
     m.publish(nullptr, std::move(made));
 }
 
+bool Engine::setNamModel(uint64_t id, const std::string& json) {
+    Impl& m = *impl_;
+    const std::lock_guard<std::recursive_mutex> hold(m.control);
+    if (m.namTexts.count(id) > 0) return true; // the id is the text's hash: the same model
+    std::string architecture;
+    if (!detail::namPlayable(json, architecture)) return false; // builds it once, without measuring it (namFor does, at the first use)
+    m.namTexts[id] = json;
+    if (m.rate > 0) m.publish(nullptr, m.buildSetup(m.chosen, m.tuning, m.timbre)); // a layer waiting for it plays it now
+    return true;
+}
+
+void Engine::keepNamModels(const std::vector<uint64_t>& ids) {
+    Impl& m = *impl_;
+    const std::lock_guard<std::recursive_mutex> hold(m.control);
+    // no new setup here: the next one (setTuning, setSound, setTrack) leaves the model out, so a switch to another model, which the shell gives with
+    // its tuning first, goes from one model to the other without the preset between them
+    for (auto it = m.namTexts.begin(); it != m.namTexts.end();) {
+        if (std::find(ids.begin(), ids.end(), it->first) != ids.end()) { ++it; continue; }
+        for (auto level = m.namLevels.begin(); level != m.namLevels.end();) level = level->first.first == it->first ? m.namLevels.erase(level) : std::next(level);
+        it = m.namTexts.erase(it); // its runs stay in namRuns until prepare (the setup in force still points at them)
+    }
+}
+
+uint64_t Engine::namModelId(const std::string& text) { return detail::namModelId(text); }
+
+std::string Engine::namArchitecture(const std::string& text) {
+    std::string architecture;
+    return detail::namPlayable(text, architecture) ? architecture : std::string();
+}
+
+std::vector<uint64_t> Engine::namModelsOf(const std::string& tuningJson) {
+    std::vector<uint64_t> ids;
+    const nlohmann::json tuning = nlohmann::json::parse(tuningJson, nullptr, false);
+    if (!tuning.is_object()) return ids;
+    for (const auto& [key, amp] : tuning.items()) {
+        if (key.rfind("amp/", 0) != 0 || !amp.is_object() || !amp.contains("nam") || !amp.at("nam").is_number() || amp.at("nam").get<double>() < 0) continue;
+        const uint64_t id = amp.at("nam").is_number_unsigned() ? amp.at("nam").get<uint64_t>() : static_cast<uint64_t>(amp.at("nam").get<double>());
+        if (std::find(ids.begin(), ids.end(), id) == ids.end()) ids.push_back(id);
+    }
+    return ids;
+}
+
 std::string Engine::voiceStatus() const {
     const std::lock_guard<std::recursive_mutex> hold(impl_->control);
     nlohmann::ordered_json status = nlohmann::ordered_json::object();
@@ -616,6 +748,15 @@ int Engine::busyOrganChains() const {
     const auto& chains = impl_->tones.chains;
     return static_cast<int>(std::count_if(chains.begin(), chains.end(), [](const detail::OrganChain& c) { return c.busy(); }));
 }
+std::string Engine::takeAmpInput() {
+    nlohmann::ordered_json out = nlohmann::ordered_json::object();
+    for (int l = 0; l < layerCount; ++l) {
+        const double n = impl_->ampInCount[l].exchange(0.0), sum = impl_->ampInSum[l].exchange(0.0), peak = impl_->ampInPeak[l].exchange(0.0);
+        if (n > 0) out[LAYER_NAMES[l]] = { { "peak", peak }, { "rms", std::sqrt(sum / n) } };
+    }
+    return out.dump();
+}
+
 int Engine::keptBuffers() const {
     const std::lock_guard<std::recursive_mutex> hold(impl_->control);
     return static_cast<int>(impl_->keep.size());
@@ -628,6 +769,8 @@ void Engine::prepare(double sampleRate) {
     if (newRate) { m.reverb = nullptr; m.room = nullptr; } // responses for the new rate
     m.rate = sampleRate;
     Impl::Voices voices = m.chosen;
+    if (newRate) m.namRuns.clear(); // nothing renders now; the setups that point at them are replaced below
+    m.namTail = static_cast<int>(std::ceil(0.15 * sampleRate));
     if (newRate) m.rebuildVoices(voices, m.tuning, m.timbre, false); // the organ's waves and the string voices' buffers are built for the rate
     std::shared_ptr<const Setup> made = m.buildSetup(voices, m.tuning, m.timbre), old[3]; // what this replaces is freed here, at the end, never on the audio thread
     m.commit(voices);
@@ -671,7 +814,9 @@ void Engine::prepare(double sampleRate) {
     for (const Layer l : Impl::FX_LAYERS) { // the curves and kernels are computed here, never first on the audio thread
         for (int g = 0; g < 2; ++g) {
             m.guitar[g][l].prepare(l, sampleRate);
-            for (auto& run : m.amp[g][l]) { run.set(nullptr, 0.0, 0.0, sampleRate); run.reset(); }
+            for (auto& bank : m.amp) for (auto& run : bank[g][l]) { run.set(nullptr, 0.0, {}, sampleRate); run.reset(); }
+            m.ampFade[g][l] = {};
+            m.ampBank[g][l] = 0;
             m.ampApplied[g][l] = {};
             m.mod[g][l].prepare(sampleRate); // allocates: the six rings
             m.stereo[g][l] = false;
@@ -937,27 +1082,33 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             const int now = m.tones.gen[l];
             for (const int g : { now, 1 - now }) {
                 int& quietFor = m.quietFor[g][l];
-                const bool runs = (block.playing && g == now) || sounding[g][l] || quietFor < m.drain;
-                quietFor = sounding[g][l] ? 0 : std::min(quietFor + count, m.drain);
+                const bool runs = (block.playing && g == now) || sounding[g][l] || quietFor < m.drainOf(g, l);
+                quietFor = sounding[g][l] ? 0 : std::min(quietFor + count, m.drainOf(g, l));
                 if (!runs) continue;
                 float* const bl = m.buffers[g][l][0];
                 float* const br = m.buffers[g][l][1];
-                if (const Setup::Amp& a = m.ampApplied[g][l]; a.preset >= 0) { // the amp, before the distortion chain (Setup::Amp)
+                if (Impl::AmpFade& fade = m.ampFade[g][l]; m.ampApplied[g][l].on() || fade.left > 0) { // the amp, before the distortion chain (Setup::Amp)
                     const int channels = m.stereo[g][l] ? 2 : 1;
                     float* const io[2] = { bl, br };
+                    // the dry line takes this chunk first, so that each configuration reads its own delay of it (NAM at the model's rate: none)
                     int& pos = m.ampLinePos[g][l];
-                    const int lag = detail::AmpRun::latency();
-                    for (int i = 0; i < count; ++i) {
-                        for (int c = 0; c < channels; ++c) {
-                            const float x = io[c][i];
-                            const float wet = static_cast<float>(m.amp[g][l][c].process(static_cast<float>(x * a.in)) * a.out / a.in);
-                            float* const line = m.ampLine[g][l][c];
-                            const float dry = line[(pos - lag + Impl::AMP_LINE) % Impl::AMP_LINE];
-                            line[pos] = x;
-                            io[c][i] = a.mix >= 1.0 ? wet : static_cast<float>(a.mix * wet + (1.0 - a.mix) * dry);
+                    for (int c = 0; c < channels; ++c)
+                        for (int i = 0; i < count; ++i) m.ampLine[g][l][c][(pos + i) % Impl::AMP_LINE] = io[c][i];
+                    for (int i = 0; i < count; ++i) m.namIn[i] = static_cast<float>((channels == 2 ? 0.5f * (bl[i] + br[i]) : bl[i]) * m.ampApplied[g][l].in);
+                    m.meterAmpInput(l, m.namIn, count);
+                    m.ampOut(m.ampApplied[g][l], g, l, m.ampBank[g][l], channels, io, m.ampNow, count, pos);
+                    if (fade.left > 0) { // a switch while playing: the new one warms up silently (a NAM model's context), then fades in over the old one
+                        m.ampOut(fade.from, g, l, fade.bank, channels, io, m.ampWas, count, pos);
+                        for (int i = 0; i < count; ++i) {
+                            float k = 0.0f;
+                            if (fade.warm > 0) --fade.warm;
+                            else if (fade.left > 0) k = 1.0f - static_cast<float>(--fade.left) / static_cast<float>(fade.frames);
+                            else k = 1.0f;
+                            for (int c = 0; c < channels; ++c) m.ampNow[c][i] = k * m.ampNow[c][i] + (1.0f - k) * m.ampWas[c][i];
                         }
-                        pos = (pos + 1) % Impl::AMP_LINE;
                     }
+                    for (int c = 0; c < channels; ++c) std::copy(m.ampNow[c], m.ampNow[c] + count, io[c]);
+                    pos = (pos + count) % Impl::AMP_LINE;
                     if (channels == 1) std::copy(bl, bl + count, br); // a mono layer: the right channel is the left one
                 }
                 if (m.guitar[g][l].built()) m.guitar[g][l].process(bl, br, count, m.stereo[g][l]);
