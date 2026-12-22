@@ -19,6 +19,9 @@
       "synth": [
         "classic"
       ],
+      "modeld": [
+        "mono"
+      ],
       "string": [
         "finger"
       ],
@@ -79,6 +82,9 @@
     "lead": {
       "synth": [
         "classic"
+      ],
+      "modeld": [
+        "mono"
       ],
       "sample": [
         "flute",
@@ -2971,6 +2977,7 @@
   "styles": [
     {
       "id": "funk",
+      "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
       "fullness": 0.15,
       "tags": {
@@ -3028,6 +3035,7 @@
     },
     {
       "id": "psych",
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
       "tags": {
         "drums": [
@@ -3088,6 +3096,7 @@
     },
     {
       "id": "dreamy",
+      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
       "bpm": 80,
       "tags": {
         "drums": [
@@ -3148,6 +3157,7 @@
     },
     {
       "id": "blues",
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.1, "presets": ["classic-lead", "fuzz-lead"]}},
       "bpm": 88,
       "fullness": 0.15,
       "tags": {
@@ -3204,6 +3214,7 @@
     },
     {
       "id": "rock",
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 124,
       "fullness": 0.15,
       "tags": {
@@ -3264,6 +3275,7 @@
     },
     {
       "id": "hardrock",
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 148,
       "tags": {
         "drums": [
@@ -3324,6 +3336,7 @@
     },
     {
       "id": "reggae",
+      "synth":  {"bass": {"chance": 0.15, "presets": ["sub-bass", "soft-bass"]}, "lead": {"chance": 0, "presets": ["flute-lead"]}},
       "bpm": 76,
       "tags": {
         "drums": [
@@ -3382,6 +3395,7 @@
     },
     {
       "id": "country",
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["classic-lead"]}},
       "bpm": 112,
       "fullness": 0.3,
       "tags": {
@@ -3440,6 +3454,7 @@
     },
     {
       "id": "poppunk",
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["square-lead", "strike-lead"]}},
       "bpm": 172,
       "tags": {
         "drums": [
@@ -3563,6 +3578,10 @@
         "kind": "synth",
         "hidden": false
       },
+      "modeld": {
+        "kind": "synth",
+        "hidden": false
+      },
       "string": {
         "kind": "model",
         "hidden": true
@@ -3606,6 +3625,10 @@
     },
     "lead": {
       "synth": {
+        "kind": "synth",
+        "hidden": false
+      },
+      "modeld": {
         "kind": "synth",
         "hidden": false
       },

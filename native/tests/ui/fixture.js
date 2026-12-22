@@ -248,6 +248,9 @@ export const test = base.extend({
   refusedNavigations: [false, { option: true }],
   app: [async ({ locale, viewport, reducedMotion, refusedNavigations }, use, testInfo) => {
     const folder = mkdtempSync(join(tmpdir(), 'btg-ui-test-'));
+    // the style's automatic choice off (amps and synth: nam.json settings.auto): about every third start would roll a synth bass (Funk) and change the
+    // bass module under the tests; a test that wants it switches it on
+    writeFileSync(join(folder, 'nam.json'), JSON.stringify({ profiles: [], settings: { auto: false } }));
     const port = await debugPort(testInfo.parallelIndex);
     const problems = [];
     const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, refusedNavigations, problems };

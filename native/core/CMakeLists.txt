@@ -88,6 +88,8 @@ add_library(btg_core STATIC
     src/osc.cpp
     src/param.cpp
     src/patch.cpp
+    src/modeld.cpp
+    src/synth_values.cpp
     src/voices/classic.cpp
     src/voices/drums.cpp
     src/voices/epiano.cpp
@@ -95,6 +97,7 @@ add_library(btg_core STATIC
     src/voices/organ_chain.cpp
     src/voices/percussion.cpp
     src/voices/string.cpp
+    src/voices/modeld.cpp
     src/string_model.cpp
     src/analysis.cpp
     src/file_player.cpp
@@ -208,6 +211,10 @@ add_executable(btg_nam_tests tests/test_nam.cpp)
 target_link_libraries(btg_nam_tests PRIVATE btg_core)
 target_compile_definitions(btg_nam_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
 add_test(NAME nam COMMAND btg_nam_tests)
+
+add_executable(btg_modeld_tests tests/test_modeld.cpp)
+target_link_libraries(btg_modeld_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME modeld COMMAND btg_modeld_tests)
 
 add_executable(btg_fx_tests tests/test_fx.cpp)
 target_link_libraries(btg_fx_tests PRIVATE btg_core)

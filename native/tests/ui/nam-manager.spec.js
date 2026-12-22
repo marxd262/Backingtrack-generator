@@ -222,7 +222,9 @@ test('Einstellungen: Ordner, Qualität, automatische Wahl mit Beispiel; im Amp-F
   await expect(manager(page).locator('.nam-folder-path')).toHaveText(dir(app));
   await page.locator('#nam-quality input[value="full"]').check();
   await expect.poll(async () => (await fromSession(page, 'derived')).namSettings.quality).toBe('full');
-  await expect(page.locator('#nam-auto')).toBeChecked();
+  await expect(page.locator('#nam-auto')).not.toBeChecked(); // die Vorrichtung schaltet sie aus (fixture.js); ab Werk ist sie an (test_logic.cpp)
+  await page.locator('#nam-auto').check();
+  await expect.poll(async () => (await fromSession(page, 'derived')).namSettings.auto).toBe(true);
   await page.locator('#nam-auto').uncheck();
   await expect.poll(async () => (await fromSession(page, 'derived')).namSettings.auto).toBe(false);
   await page.locator('#nam-auto').check();

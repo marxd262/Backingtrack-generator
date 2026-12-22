@@ -14,6 +14,7 @@
 #include "profiles.h"
 #include "sound_data.h"
 #include "sound_model.h"
+#include "synth_values.h"
 #include "timbre.h"
 #include "track_internal.h"
 
@@ -98,8 +99,78 @@ bool isTunableValue(const Json& spec, const Json& value) {
 // what of the state the player hears through tuning(): the organ's values and the amps'; a change of it is a change of the sound
 // (`settings`: the NAM settings, whose quality is the default of a layer without its own)
 bool fullByDefault(const Json& settings) { return settings.is_object() && settings.value("quality", "") == "full"; }
+// The Model D synth (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 4): what a layer that plays it gets, synth/<layer> as numbers
+// (synth_values.h); a layer with the voice but no values of its own (a profile that brought only the voices) plays the first preset of its kind.
+const std::vector<std::string>& synthLayers() { static const std::vector<std::string> l { "bass", "lead" }; return l; }
+bool playsModelD(const Json& s, const std::string& layer) { return detail::completeVoices(s.at("track").at("voices")).at(layer).at("id") == "modeld"; }
+Json synthTuning(const Json& s) {
+    Json out = Json::object();
+    const Json* synths = detail::member(s, "synths");
+    for (const std::string& layer : synthLayers()) {
+        if (!playsModelD(s, layer)) continue;
+        const Json* l = synths != nullptr ? detail::member(*synths, layer) : nullptr;
+        const Json* values = l != nullptr ? detail::member(*l, "values") : nullptr;
+        out["synth/" + layer] = detail::synthTuningValues(values != nullptr ? *values : detail::firstSynthPreset(layer).at("values"));
+    }
+    return out;
+}
+// a synth layer that has values (setVoice gave it the Model D once); a layer chosen by hand without it carries only its flags
+bool hasSynthValues(const Json& s, const Json& layer) {
+    const Json* synths = detail::member(s, "synths");
+    const Json* l = synths != nullptr && layer.is_string() ? detail::member(*synths, layer.get<std::string>()) : nullptr;
+    return l != nullptr && detail::member(*l, "values") != nullptr;
+}
+// the user's own choice on a synth layer (a preset, a value, a save): kept over new variants until the next style (Task 6)
+void handChoice(Json& l) {
+    l["hand"] = true;
+    l.erase("auto");
+    l.erase("before");
+}
+// a preset a layer names: { id, source } in the factory's or the user's list (Memory::synthUser), nullptr if it is not there
+const Json* synthPresetOf(const Json& user, const Json& id, const Json& source) {
+    if (!id.is_string()) return nullptr;
+    if (source == "factory") return detail::factorySynthPreset(id.get<std::string>());
+    if (source != "user" || !user.is_array()) return nullptr;
+    for (const Json& p : user) if (p.value("id", "") == id.get<std::string>()) return &p;
+    return nullptr;
+}
+// a preset's name as the user gave it, trimmed: 1 to 40 characters (counted as UTF-8 code points), else none
+std::optional<std::string> synthName(const Json& name) {
+    if (!name.is_string()) return std::nullopt;
+    std::string n = name.get<std::string>();
+    const auto space = [](unsigned char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    while (!n.empty() && space(static_cast<unsigned char>(n.back()))) n.pop_back();
+    size_t from = 0;
+    while (from < n.size() && space(static_cast<unsigned char>(n[from]))) ++from;
+    n = n.substr(from);
+    const size_t points = static_cast<size_t>(std::count_if(n.begin(), n.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+    if (points < 1 || points > 40) return std::nullopt;
+    return n;
+}
+// derived(): the user's presets for the page ({ id, kind, name, values }: the window resets a knob to its preset's value); per layer with a synth, whether its values differ from its preset as it is now and
+// whether the app still has that preset
+Json synthUserView(const Json& user) {
+    Json out = Json::array();
+    if (user.is_array()) for (const Json& p : user) out.push_back(Json::object({ { "id", p.at("id") }, { "kind", p.at("kind") }, { "name", p.at("name") }, { "values", p.at("values") } }));
+    return out;
+}
+Json synthStateOf(const Json& s, const Json& user) {
+    Json out = Json::object();
+    const Json* synths = detail::member(s, "synths");
+    if (synths == nullptr || !synths->is_object()) return out;
+    for (auto it = synths->begin(); it != synths->end(); ++it) {
+        const Json& preset = detail::orNull(detail::member(it.value(), "preset"));
+        const Json* p = preset.is_object() ? synthPresetOf(user, detail::orNull(detail::member(preset, "id")), detail::orNull(detail::member(preset, "source"))) : nullptr;
+        const Json* values = detail::member(it.value(), "values");
+        // compared key by key (a profile brings its values in another order than the front's)
+        out[it.key()] = Json::object({ { "changed", p != nullptr && values != nullptr && detail::normalizeSynthValues(*values) != detail::normalizeSynthValues(p->at("values")) },
+                                       { "missing", p == nullptr } });
+    }
+    return out;
+}
 std::string pushedKey(const Json& s, const Json& settings) {
-    return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "");
+    return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "")
+        + synthTuning(s).dump();
 }
 Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
     Json out = detail::organTuning(s.at("organ"));
@@ -107,6 +178,8 @@ Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
         const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
+    const Json synth = synthTuning(s);
+    for (auto it = synth.begin(); it != synth.end(); ++it) out[it.key()] = it.value();
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
     return out;
 }
@@ -468,6 +541,15 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     // the style's tempo is a quarter tempo: in 6/8 and 12/8 the same speed of eighths holds
     t["bpm"] = num(convertTempo(numberOf(p.at("bpm")), "4/4", meterKey(t.at("meter"))));
     t["tags"] = p.at("tags");
+    // a synth the last style rolled gives its layer back, and hand choices end with the style (Task 6): the new style rolls again (pickSynths)
+    if (s.contains("synths") && s.at("synths").is_object())
+        for (auto it = s["synths"].begin(); it != s["synths"].end(); ++it) {
+            Json& l = it.value();
+            if (l.value("auto", false) && l.contains("before")) t["voices"][it.key()] = l.at("before");
+            l.erase("auto");
+            l.erase("before");
+            l.erase("hand");
+        }
     Json voices = t.at("voices"); // { ...state.track.voices, ...p.voices }
     for (auto it = p.at("voices").begin(); it != p.at("voices").end(); ++it) voices[it.key()] = it.value();
     t["voices"] = detail::completeVoices(voices);
@@ -721,7 +803,10 @@ struct Step {
     Json& nams;                     // the NAM profiles' origins (Memory::nams), taken when the action's writes hold
     Json& library;                  // the shell's collection (Memory::library)
     Json& namSettings;              // the NAM settings (Memory::namSettings), taken when the action's writes hold
+    Json& synthUser;                // the user's synth presets (Memory::synthUser), taken when the action's writes hold
+    int& synthNext;                 // Memory::synthNext, taken with it
     void writeNams() { pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }
+    void writeSynths() { pending.write("synth.json", detail::stringify(Json::object({ { "presets", synthUser }, { "next", synthNext } }))); } // synth.json: { presets, next }
     Pending pending {};
     std::optional<Json> newTree {}, newUndo {}; // a commit's tree and undo, taken when its write holds
     std::optional<LoadedTree> reloaded {};      // what reloadProfiles read, or the tree importLegacy took (its tree is newTree)
@@ -740,7 +825,40 @@ struct Step {
     }
     void renderOrgan() { const std::string key = pushedKey(s, namSettings); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
     // app.js 340-346; the free places of all progressions and the count follow the variant, held ones stay (the variant is all else): first the form, then the dice
-    void setVariant(const Json& seed) { t()["seed"] = seed; rollNewForm(s, false); rollAll(s, numberOf(seed)); pickAmps(); restartIfPlaying(true); }
+    void setVariant(const Json& seed) { t()["seed"] = seed; rollNewForm(s, false); rollAll(s, numberOf(seed)); pickSynths(); pickAmps(); restartIfPlaying(true); }
+    // The style chooses a synth (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 6): per synth layer the style's chance (music.json styles[].synth),
+    // rolled with the song's variant in its own fork (the song's other rolls stay as they were); a hit plays the Model D with one of the style's presets and
+    // keeps the voice it replaced (`before`), a miss on a layer the style rolled gives that voice back. A hand choice (`hand`) holds until the next style;
+    // the setting of the automatic choice (nam.json settings.auto) is the amps' and the synth's.
+    void pickSynths() {
+        if (!namSettings.value("auto", true)) return;
+        const Json wish = detail::orNull(detail::member(preset(s.at("style").get<std::string>()), "synth"));
+        const uint32_t seed = static_cast<uint32_t>(numberOf(t().at("seed")));
+        for (const std::string& layer : synthLayers()) {
+            Json* l = s.contains("synths") && s.at("synths").contains(layer) ? &s["synths"][layer] : nullptr;
+            if (l != nullptr && l->value("hand", false)) continue;
+            const Json w = wish.is_object() ? detail::orNull(detail::member(wish, layer)) : Json();
+            const double chance = w.is_object() ? w.value("chance", 0.0) : 0.0;
+            const Json list = w.is_object() ? w.value("presets", Json::array()) : Json::array();
+            detail::Rng rng = detail::Rng(seed).fork("synth:" + layer);
+            const double draw = rng.next(), which = rng.next();
+            const Json* pick = chance > 0 && draw < chance && !list.empty()
+                ? detail::factorySynthPreset(list.at(static_cast<size_t>(std::floor(which * static_cast<double>(list.size())))).get<std::string>()) : nullptr;
+            const bool automatic = l != nullptr && l->value("auto", false);
+            Json voices = t().at("voices");
+            if (pick != nullptr) {
+                const Json before = automatic && l->contains("before") ? l->at("before") : detail::completeVoices(voices).at(layer);
+                voices[layer] = Json::object({ { "id", "modeld" }, { "variant", "mono" } });
+                t()["voices"] = detail::completeVoices(voices);
+                s["synths"][layer] = Json::object({ { "values", pick->at("values") }, { "preset", Json::object({ { "id", pick->at("id") }, { "source", "factory" }, { "name", pick->at("name") } }) },
+                                                    { "auto", true }, { "before", before } });
+            } else if (automatic) {
+                if (l->contains("before")) { voices[layer] = l->at("before"); t()["voices"] = detail::completeVoices(voices); }
+                l->erase("auto");
+                l->erase("before");
+            }
+        }
+    }
     // The automatic choice (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): per amp layer whose voice plays an amp and whose amp the style chose
     // (`auto`, or no profile and the style's own preset: a hand choice is another preset or a profile without `auto`), a profile of the collection with the
     // sound tag of the style's preset, rolled with the song's seed and the layer among those ids (in their order); none: the preset. Not with the setting off.
@@ -826,7 +944,7 @@ const std::map<std::string, Handler>& handlers() {
                          x.s["mix"] = mix;
                          x.s["pan"] = pan;
                          x.s["profiles"] = window;
-                         x.pickAmps();
+                         x.pickSynths(); x.pickAmps();
                          x.c.events = x.c.sound = x.c.voices = x.c.tempo = x.c.mix = true;
                      } } },
         { "newVariant", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); }, [](Step& x) { x.setVariant(num(numberOf(x.a.at("variant")))); } } },
@@ -842,7 +960,7 @@ const std::map<std::string, Handler>& handlers() {
                         [](Step& x) { chooseScale(x.s, x.a.at("scale")); x.restartIfPlaying(false); if (x.a.at("from") == "start") x.s["touched"]["key"] = true; },
                         [](const Json& s, const Json& a) { return a.at("from") == "play" && a.at("scale") == s.at("scale"); } } },
         { "setStyle", { [](const Json&, const Json& a) { return oneOf(field(a, "style"), styleIds()) && isFrom(field(a, "from")); },
-                        [](Step& x) { applyStyle(x.s, x.a.at("style")); x.pickAmps(); if (x.a.at("from") == "start") x.s["touched"]["style"] = true; x.applyLive(true, true); },
+                        [](Step& x) { applyStyle(x.s, x.a.at("style")); x.pickSynths(); x.pickAmps(); if (x.a.at("from") == "start") x.s["touched"]["style"] = true; x.applyLive(true, true); },
                         [](const Json& s, const Json& a) { return a.at("from") == "play" && a.at("style") == s.at("style"); } } },
         // both are ranges showing track.bpm (app.js 415, tuning.js 141-142)
         { "setTempo", { [](const Json&, const Json& a) { return isInt(field(a, "bpm"), 40, 200) && isFrom(field(a, "from")); },
@@ -874,7 +992,7 @@ const std::map<std::string, Handler>& handlers() {
                 rollNewForm(x.s, false);
                 if (reroll) rollAll(x.s, variant ? numberOf(progressionOf(x.s).at("roll")) : numberOf(x.a.at("variant")));
                 else if (!style) restyleProgressions(x.s);
-                x.pickAmps(); // a new song (and maybe a new style): the automatic layers roll
+                x.pickSynths(); x.pickAmps(); // a new song (and maybe a new style): the automatic layers roll
                 x.restartIfPlaying(true);
             } } },
         { "toggleTag", { [](const Json&, const Json& a) {
@@ -1121,9 +1239,23 @@ const std::map<std::string, Handler>& handlers() {
                 return oneOf(field(a, "variant"), music().at("voices").at(layer.get<std::string>()).at(id.get<std::string>())); },
             [](Step& x) {
                 Json voices = x.t().at("voices");
-                voices[x.a.at("layer").get<std::string>()] = Json::object({ { "id", x.a.at("id") }, { "variant", x.a.at("variant") } });
+                const std::string layer = x.a.at("layer").get<std::string>();
+                voices[layer] = Json::object({ { "id", x.a.at("id") }, { "variant", x.a.at("variant") } });
                 x.t()["voices"] = detail::completeVoices(voices);
                 x.c.voices = true;
+                // the Model D brings the first preset of its kind, once: values the layer had stay for the way back. A voice chosen for a synth layer is a hand
+                // choice (Task 6): the style's roll leaves the layer until the next style
+                if (x.a.at("id") == "modeld" && (!x.s.contains("synths") || !x.s.at("synths").contains(layer) || !x.s.at("synths").at(layer).contains("values"))) {
+                    const Json& p = detail::firstSynthPreset(layer);
+                    x.s["synths"][layer]["values"] = p.at("values");
+                    x.s["synths"][layer]["preset"] = Json::object({ { "id", p.at("id") }, { "source", "factory" }, { "name", p.at("name") } });
+                }
+                if (oneOf(Json(layer), synthLayers())) {
+                    Json& l = x.s["synths"][layer];
+                    l["hand"] = true;
+                    l.erase("auto");
+                    l.erase("before");
+                }
             },
             [](const Json& s, const Json& a) { // voices-panel.js 100: the select shows `${id}/${variant}`
                 const Json voice = detail::completeVoices(s.at("track").at("voices")).at(a.at("layer").get<std::string>());
@@ -1278,6 +1410,77 @@ const std::map<std::string, Handler>& handlers() {
                           [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
                               const Json* v = l ? detail::member(*l, a.at("knob").get<std::string>()) : nullptr;
                               return v != nullptr && v->is_number() && detail::jsRound(v->get<double>() * 100) == numberOf(a.at("value")); } } },
+        // The Model D synth (Task 4): a preset (the factory's or the user's) brings all its values; one value at a time, checked against sound.json synth.values;
+        // the preset back, as it is now (refused when the app no longer has it). Only a layer that has a synth (setVoice gave it one).
+        { "setSynthPreset", { [](const Json&, const Json& a) { return oneOf(field(a, "layer"), synthLayers()) && field(a, "id").is_string() && (field(a, "source") == "factory" || field(a, "source") == "user"); },
+                              [](Step& x) {
+                                  const Json* p = synthPresetOf(x.synthUser, x.a.at("id"), x.a.at("source"));
+                                  if (p == nullptr) return;
+                                  Json& l = x.s["synths"][x.a.at("layer").get<std::string>()];
+                                  l["values"] = p->at("values");
+                                  l["preset"] = Json::object({ { "id", p->at("id") }, { "source", x.a.at("source") }, { "name", p->at("name") } });
+                                  handChoice(l);
+                              } } },
+        { "setSynthValue", { [](const Json& s, const Json& a) {
+                                 const Json& layer = field(a, "layer"), &key = field(a, "key");
+                                 const Json* synths = detail::member(s, "synths");
+                                 return oneOf(layer, synthLayers()) && hasSynthValues(s, layer) && key.is_string() && detail::validSynthValue(key.get<std::string>(), field(a, "value")); },
+                             [](Step& x) {
+                                 Json& l = x.s["synths"][x.a.at("layer").get<std::string>()];
+                                 l["values"][x.a.at("key").get<std::string>()] = x.a.at("value");
+                                 handChoice(l); // a value turned on a synth the style chose: the user's now, kept over new variants
+                             } } },
+        { "resetSynth", { [](const Json& s, const Json& a) { return oneOf(field(a, "layer"), synthLayers()) && hasSynthValues(s, field(a, "layer")); },
+                          [](Step& x) {
+                              Json& l = x.s["synths"][x.a.at("layer").get<std::string>()];
+                              const Json& preset = detail::orNull(detail::member(l, "preset"));
+                              const Json* p = preset.is_object() ? synthPresetOf(x.synthUser, detail::orNull(detail::member(preset, "id")), detail::orNull(detail::member(preset, "source"))) : nullptr;
+                              if (p == nullptr) return;
+                              l["values"] = p->at("values");
+                              handChoice(l);
+                          } } },
+        // The user's synth presets (Task 5), app-wide in synth.json: saved from a layer's values under a name (new, or over one of the user's own: songs keep their
+        // copy), renamed, deleted. A name is trimmed and 1 to 40 characters long. The saved preset becomes the layer's.
+        { "saveSynthPreset", { [](const Json& s, const Json& a) {
+                                   return oneOf(field(a, "layer"), synthLayers()) && hasSynthValues(s, field(a, "layer"))
+                                       && synthName(field(a, "name")).has_value() && (field(a, "id").is_null() || field(a, "id").is_string()); },
+                               [](Step& x) {
+                                   const std::string layer = x.a.at("layer").get<std::string>(), name = *synthName(x.a.at("name"));
+                                   Json& l = x.s["synths"][layer];
+                                   Json id = field(x.a, "id");
+                                   if (id.is_string()) {
+                                       const auto at = std::find_if(x.synthUser.begin(), x.synthUser.end(), [&](const Json& p) { return p.at("id") == id; });
+                                       if (at == x.synthUser.end()) return;
+                                       (*at)["name"] = name;
+                                       (*at)["values"] = l.at("values");
+                                   } else {
+                                       id = "u" + std::to_string(x.synthNext++);
+                                       x.synthUser.push_back(Json::object({ { "id", id }, { "kind", layer }, { "name", name }, { "values", l.at("values") } }));
+                                   }
+                                   l["preset"] = Json::object({ { "id", id }, { "source", "user" }, { "name", name } });
+                                   handChoice(l);
+                                   x.writeSynths();
+                               } } },
+        { "renameSynthPreset", { [](const Json&, const Json& a) { return field(a, "id").is_string() && synthName(field(a, "name")).has_value(); },
+                                 [](Step& x) {
+                                     const auto at = std::find_if(x.synthUser.begin(), x.synthUser.end(), [&](const Json& p) { return p.at("id") == x.a.at("id"); });
+                                     if (at == x.synthUser.end()) return;
+                                     const std::string name = *synthName(x.a.at("name"));
+                                     (*at)["name"] = name;
+                                     if (x.s.contains("synths")) // the layers that show it
+                                         for (auto it = x.s["synths"].begin(); it != x.s["synths"].end(); ++it) {
+                                             Json& l = it.value();
+                                             if (l.contains("preset") && l["preset"].value("source", "") == "user" && Json(l["preset"].value("id", "")) == x.a.at("id")) l["preset"]["name"] = name;
+                                         }
+                                     x.writeSynths();
+                                 } } },
+        { "deleteSynthPreset", { [](const Json&, const Json& a) { return field(a, "id").is_string(); },
+                                 [](Step& x) {
+                                     const auto at = std::find_if(x.synthUser.begin(), x.synthUser.end(), [&](const Json& p) { return p.at("id") == x.a.at("id"); });
+                                     if (at == x.synthUser.end()) return;
+                                     x.synthUser.erase(at);
+                                     x.writeSynths();
+                                 } } },
         // the audition's fine values (PROTOKOLL.md section 3; the web's render-harness.html, which hands them to its instruments): held beside the state for the app's
         // run, never stored; a value is held to its table's min and max as tunedValue holds it
         { "setTunable", { [](const Json&, const Json& a) {
@@ -1517,7 +1720,7 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                                const Chosen c = chosen(x.s, x.tree);
                                if (c.kind == "factory") {
                                    applyStyle(x.s, c.styleId);
-                                   x.pickAmps();
+                                   x.pickSynths(); x.pickAmps();
                                    x.applyLive(true, true);
                                    say(x, Json::array({ msg("ui.profileLoaded") }));
                                    return true;
@@ -1813,10 +2016,13 @@ struct Session::Memory {
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
     std::string namKeep;  // the text of a damaged nam.json, while it is not kept yet (nam.damaged.json)
+    std::string synthKeep; // the text of a damaged synth.json, while it is not kept yet (synth.damaged.json)
     std::string view;     // what profiles() gives
     Json nams = Json::array();    // the NAM profiles' origins: the entries of nam.json { id, origin? } (older ones also have name, kind, arch: not read)
     Json library = Json::array(); // the shell's collection: setNamLibrary's entries { path, id, name, group, arch, playable } (PROTOKOLL.md section 3)
     Json namSettings = detail::defaultNamSettings(); // the app-wide NAM settings (nam.json settings)
+    Json synthUser = Json::array();  // the user's synth presets (synth.json presets): { id, kind, name, values }
+    int synthNext = 1;               // the next own preset's number (synth.json next): ids are never given again, so a song pointing at a deleted one stays "deleted"
 };
 
 // PROTOKOLL.md section 2: the page load on the stored texts (state.js 58-90 with seed 1, app.js 153 and 484-486, profiles.js 41-47). It restores nothing and writes
@@ -1870,6 +2076,34 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
                 if (quality == "lite" || quality == "full") m.namSettings["quality"] = quality;
                 if (automatic.is_boolean()) m.namSettings["auto"] = automatic;
                 if (probe.is_string() && namProbes().contains(probe.get<std::string>())) m.namSettings["probe"] = probe;
+            }
+        } catch (...) {}
+        try { // the user's synth presets: synth.json { presets }; a text that is not that is kept before the first write over it (synth.damaged.json)
+            if (const std::optional<std::string> text = storage_.read("synth.json")) {
+                Json f;
+                try { f = detail::parsedText(*text); } catch (...) { f = Json(); }
+                const Json* presets = f.is_object() ? detail::member(f, "presets") : nullptr;
+                if (presets == nullptr || !presets->is_array()) m.synthKeep = *text;
+                else {
+                    // an entry of another front (a key missing or unknown) is filled in; one that cannot be read is dropped; either way the text is
+                    // kept (synth.damaged.json) before the first write over it
+                    bool kept = true;
+                    int most = 0;
+                    for (const Json& p : *presets) {
+                        const Json& id = detail::orNull(detail::member(p, "id")), &kind = detail::orNull(detail::member(p, "kind"));
+                        const std::optional<std::string> name = synthName(detail::orNull(detail::member(p, "name")));
+                        const Json* values = detail::member(p, "values");
+                        const Json normalized = values != nullptr ? detail::normalizeSynthValues(*values) : Json();
+                        if (!(id.is_string() && (kind == "bass" || kind == "lead") && name && normalized.is_object())) { kept = false; continue; }
+                        if (normalized != *values) kept = false;
+                        const std::string own = id.get<std::string>();
+                        if (own.size() > 1 && own[0] == 'u') most = std::max(most, std::atoi(own.c_str() + 1));
+                        m.synthUser.push_back(Json::object({ { "id", id }, { "kind", kind }, { "name", *name }, { "values", normalized } }));
+                    }
+                    const Json& next = detail::orNull(detail::member(f, "next"));
+                    m.synthNext = std::max(most + 1, next.is_number() && std::isfinite(next.get<double>()) ? static_cast<int>(std::min(next.get<double>(), 1e9)) : 1);
+                    if (!kept) m.synthKeep = *text;
+                }
             }
         } catch (...) {}
         try { // app.js 153
@@ -1974,11 +2208,12 @@ Session::Change Session::apply(const std::string& actionJson) {
             if (!handler->second.valid(s, a)) return {};
             if (handler->second.same && handler->second.same(s, a)) return {}; // the value the control shows: the web sends no event
         }
-        Json last = m.last, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings;
+        Json last = m.last, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings, synthUser = m.synthUser;
+        int synthNext = m.synthNext;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
         std::string pushed = pushedKey(s, m.namSettings);
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings };
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -2016,8 +2251,13 @@ Session::Change Session::apply(const std::string& actionJson) {
                 if (!written(storage_, "nam.damaged.json", m.namKeep)) return {};
                 m.namKeep.clear();
             }
+            if (name == "synth.json" && !m.synthKeep.empty()) {
+                if (!written(storage_, "synth.damaged.json", m.synthKeep)) return {};
+                m.synthKeep.clear();
+            }
             const bool held = written(storage_, name, text);
             if (name.rfind("nam", 0) == 0) { if (!held) return {}; continue; } // a NAM profile or nam.json: all or nothing (the profile's text first, then the list)
+            if (name == "synth.json") { if (!held) return {}; continue; }    // the user's synth presets: all or nothing
             if (name == detail::PROFILES_NAME) { if (!held) return notStored(); }
             else {
                 const char* field = name == detail::SESSION_NAME ? "session" : "mix";
@@ -2033,6 +2273,8 @@ Session::Change Session::apply(const std::string& actionJson) {
         m.nams = std::move(nams);
         m.library = std::move(library);
         m.namSettings = std::move(namSettings);
+        m.synthUser = std::move(synthUser);
+        m.synthNext = synthNext;
         if (step.newTree) { m.tree = std::move(*step.newTree); m.undo = std::move(*step.newUndo); }
         if (step.reloaded) {
             m.storage["profiles"] = step.reloaded->problem;
@@ -2155,7 +2397,8 @@ std::string Session::derived() const {
                                    { "usesTimbreField", std::move(uses) }, { "presetDrive", drive }, { "meter", meterKey(t.at("meter")) }, { "groove", grooveIdFor(t) },
                                    { "rhythm", std::move(rhythm) }, { "formChoice", formChoice(t) },
                                    { "feel", formFeel != nullptr && !formFeel->is_null() ? *formFeel : s.at("formFeel") }, // form-panel.js 79: the form's, else the remembered
-                                   { "form", std::move(form) }, { "tunables", std::move(tunables) },
+                                   { "form", std::move(form) }, { "tunables", std::move(tunables) }, { "synthUser", synthUserView(memory_->synthUser) },
+                                   { "synthState", synthStateOf(s, memory_->synthUser) },
                                    { "code", progressionCode(s) } }));
     } catch (...) { return ""; }
 }
@@ -2303,7 +2546,7 @@ std::string Session::tables() {
                                        { "TARGET_SIZES", form.at("targetSizes") }, { "FEEL_DEFAULTS", form.at("feelDefaults") }, { "DYNAMICS_MAX", form.at("dynamicsMax") },
                                        { "PART_IDS", detail::PART_IDS() }, { "PART_PRESETS", detail::PART_PRESETS() }, { "LIMITS", std::move(limits) },
                                        { "FORMAT_FOLDER", detail::FORMATS().at("FORMAT_FOLDER") }, { "STANDARD_TUNING", fretboard.at("standardTuning") }, { "FRETS", fretboard.at("frets") },
-                                       { "DEFAULT_PAN", pan }, { "AMPS", amps }, { "AMP_VOICES", ampVoices },
+                                       { "DEFAULT_PAN", pan }, { "AMPS", amps }, { "AMP_VOICES", ampVoices }, { "SYNTH", detail::synthData() },
                                        { "NAM_RECOMMENDED", Json::parse(detail::soundData().namRecommended) } }));
         }();
         return text;
@@ -2996,10 +3239,67 @@ std::string Corrections::displays(const std::string& requestJson) const {
 
 // PROTOKOLL.md section 3: the audition's export, in sound.json's order and form, so that it lays over that file's entries (the web's page exported every value of the
 // chosen voices as a plain number; after Phase 9 sound.json is the source)
+// A sound sample's song (the NAM profiles' and the synth's, sound.json amps.probes and synth.probes): the start state's track for the fields a track
+// needs, then the template's style, key, tempo, chords and parts; every layer off (the caller switches its own on)
+static Json probeTrack(const Json& tpl) {
+    const Json fresh = startState(1);
+    Json t = fresh.at("track");
+    t.erase("progressions");
+    const Json& style = preset(tpl.at("style").get<std::string>());
+    t["tags"] = style.at("tags");
+    t["bpm"] = tpl.at("bpm");
+    t["key"] = Json::object({ { "root", tpl.at("root") }, { "mode", tpl.at("mode") } });
+    t["meter"] = Json::array({ 4, 4 });
+    t["timbre"] = Json::object();
+    t["fullness"] = 0.5;
+    t["seed"] = 1;
+    t["jobs"]["chords"] = "barre";
+    t["jobs"]["lead"] = "melody";
+    Json sections = Json::array();
+    size_t length = 0;
+    for (const Json& p : tpl.at("parts")) {
+        Json part = Json::object({ { "type", p.at("type") }, { "bars", p.at("bars") }, { "transition", "none" }, { "crash", false } });
+        if (p.contains("level")) part["level"] = p.at("level");
+        sections.push_back(std::move(part));
+        length += p.at("bars").get<size_t>();
+    }
+    Json bars = Json::array();
+    const Json& chords = tpl.at("chords");
+    for (size_t i = 0; i < length; ++i)
+        bars.push_back(Json::object({ { "chord", Json::object({ { "root", chords.at(i % chords.size()).at(0) }, { "quality", chords.at(i % chords.size()).at(1) } }) }, { "beats", 4 } }));
+    t["bars"] = std::move(bars);
+    t["length"] = length;
+    Json feel = music().at("form").at("feelDefaults");
+    feel["pauses"] = 0;
+    t["form"] = Json::object({ { "sections", std::move(sections) }, { "feel", std::move(feel) } });
+    for (auto it = t["layers"].begin(); it != t["layers"].end(); ++it) it.value() = false;
+    return t;
+}
+
 Session::Probe Session::probe(const std::string& requestJson) const {
     try {
         const Json r = detail::parsedText(requestJson);
         const Memory& m = *memory_;
+        // the synth's sample (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 8): the layer alone on the Model D with the session's values (or the
+        // first preset of its kind), its tuning and its sound, so that a knob turned while it plays changes nothing but that value
+        if (const Json& synth = field(r, "synth"); !synth.is_null()) {
+            if (!oneOf(synth, synthLayers())) return {};
+            const std::string layer = synth.get<std::string>();
+            Json t = probeTrack(detail::synthData().at("probes").at(layer));
+            t["layers"][layer] = true;
+            t["voices"][layer] = Json::object({ { "id", "modeld" }, { "variant", "mono" } });
+            t["jobs"]["lead"] = "melody";
+            Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
+            const Json* synths = detail::member(m.state, "synths");
+            const Json* own = synths != nullptr ? detail::member(*synths, layer) : nullptr;
+            const Json* values = own != nullptr ? detail::member(*own, "values") : nullptr;
+            tuning["synth/" + layer] = detail::synthTuningValues(values != nullptr ? *values : detail::firstSynthPreset(layer).at("values"));
+            const Json fresh = startState(1);
+            Json levels = m.state;
+            levels["mix"] = fresh.at("mix");
+            levels["pan"] = fresh.at("pan");
+            return { dump(t), dump(tuning), dump(detail::resolveTrackTimbre(m.state.at("track"))), dump(levels) };
+        }
         const Json& id = field(r, "id");
         if (!detail::namIdText(id) || detail::playableNam(m.library, id.get<std::string>()) == nullptr) return {};
         const auto known = std::find_if(m.nams.begin(), m.nams.end(), [&](const Json& n) { return n.value("id", "") == id.get<std::string>(); });
@@ -3012,38 +3312,8 @@ Session::Probe Session::probe(const std::string& requestJson) const {
         const Json& asked = field(r, "probe");
         const std::string which = fits(asked) ? asked.get<std::string>() : fits(m.namSettings.value("probe", Json())) ? m.namSettings.at("probe").get<std::string>() : "mix";
         const Json& tpl = namProbes().at(which).at(kind);
-        // the song: the session's track for the fields a track needs, then the sample's style, key, tempo, chords, parts, voices and layers
-        const Json fresh = startState(1); // the sample's song and levels: none of the session's (its timbre, its band's levels)
-        Json t = fresh.at("track");
-        t.erase("progressions");
-        const Json& style = preset(tpl.at("style").get<std::string>());
-        t["tags"] = style.at("tags");
-        t["bpm"] = tpl.at("bpm");
-        t["key"] = Json::object({ { "root", tpl.at("root") }, { "mode", tpl.at("mode") } });
-        t["meter"] = Json::array({ 4, 4 });
-        t["timbre"] = Json::object();
-        t["fullness"] = 0.5;
-        t["seed"] = 1;
-        t["jobs"]["chords"] = "barre";
-        t["jobs"]["lead"] = "melody";
-        Json sections = Json::array();
-        size_t length = 0;
-        for (const Json& p : tpl.at("parts")) {
-            Json part = Json::object({ { "type", p.at("type") }, { "bars", p.at("bars") }, { "transition", "none" }, { "crash", false } });
-            if (p.contains("level")) part["level"] = p.at("level");
-            sections.push_back(std::move(part));
-            length += p.at("bars").get<size_t>();
-        }
-        Json bars = Json::array();
-        const Json& chords = tpl.at("chords");
-        for (size_t i = 0; i < length; ++i)
-            bars.push_back(Json::object({ { "chord", Json::object({ { "root", chords.at(i % chords.size()).at(0) }, { "quality", chords.at(i % chords.size()).at(1) } }) }, { "beats", 4 } }));
-        t["bars"] = std::move(bars);
-        t["length"] = length;
-        Json feel = music().at("form").at("feelDefaults");
-        feel["pauses"] = 0;
-        t["form"] = Json::object({ { "sections", std::move(sections) }, { "feel", std::move(feel) } });
-        for (auto it = t["layers"].begin(); it != t["layers"].end(); ++it) it.value() = false;
+        const Json fresh = startState(1); // the sample's levels: none of the session's (its band's levels)
+        Json t = probeTrack(tpl);
         Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
         const bool full = m.namSettings.value("quality", "") == "full";
         for (const Json& layer : tpl.at("layers")) {

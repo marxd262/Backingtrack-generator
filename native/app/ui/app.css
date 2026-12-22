@@ -1286,3 +1286,74 @@ select {
 .amp-nam-note { flex: 1 1 100%; margin: 0; font-size: 12px; }
 .amp-nam-note:empty { display: none; }
 .amp-knobs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; justify-items: center; margin-top: 6px; }
+
+/* Synth nach Model-D-Art (synth-panel.js; Skizze .superpowers/synth-skizze/b2.html): das Fenster mit der ganzen Front in der Reihenfolge des Geräts,
+   oben der Weg des Signals 1 bis 5, Holzwangen links und rechts; im Modul Anzeige und Schnellregler. Nur senkrecht scrollbar. */
+.synth-panel { width: min(74rem, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 4px; color: var(--ink); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.45); overflow-x: hidden; overflow-y: auto; }
+.synth-panel::backdrop { background: rgb(0 0 0 / 0.45); }
+.synth-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1.5px dotted var(--dots); }
+.synth-head h2 { margin: 0; font-size: 17px; white-space: nowrap; }
+.synth-preset { display: flex; align-items: center; gap: 3px; }
+.synth-preset select { min-width: 15rem; height: 32px; padding: 0 10px; border: 0; border-radius: 3px; font: 15px var(--mono); color: var(--lcd-ink); background: var(--lcd); }
+.synth-arrow { width: 28px; height: 32px; border: 0; border-radius: 3px; background: var(--key); color: var(--paper); cursor: pointer; }
+.synth-arrow:disabled { opacity: 0.4; cursor: default; }
+.synth-changed, .synth-auto { font-size: 12px; color: var(--pink); }
+.synth-auto { color: var(--teal); }
+.synth-spacer { flex: 1; }
+.synth-probe { height: 32px; padding: 0 12px; border: 0; border-radius: 3px; background: var(--teal); color: #fff; font: 500 14px var(--sans); cursor: pointer; }
+.synth-more-wrap { position: relative; }
+.synth-menu { position: absolute; top: 100%; left: 0; z-index: 2; display: flex; flex-direction: column; min-width: 10rem; padding: 4px; border-radius: 3px; background: var(--paper); box-shadow: 0 4px 14px rgb(0 0 0 / 0.3); }
+.synth-menu[hidden] { display: none; }
+.synth-menu button { padding: 6px 10px; border: 0; background: none; text-align: left; font: 14px var(--sans); color: var(--ink); cursor: pointer; }
+.synth-menu button:is(:hover, :focus-visible) { background: var(--panel); }
+.synth-edit { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1.5px dotted var(--dots); }
+.synth-edit[hidden] { display: none; }
+.synth-edit input { height: 30px; padding: 0 8px; font: 14px var(--sans); }
+.synth-tabs { display: flex; gap: 6px; padding: 10px 16px 0; }
+.synth-tab { padding: 4px 11px; border: 0; border-radius: 13px; font: 500 13px var(--sans); background: var(--paper); box-shadow: inset 0 0 0 1px var(--panel-edge); color: var(--ink); cursor: pointer; }
+.synth-tab.on { background: var(--ink); color: var(--paper); box-shadow: none; }
+.synth-flow, .synth-front { display: grid; grid-template-columns: 13.5rem 21rem 12rem minmax(0, 1fr) 6.5rem; margin: 0 26px; }
+.synth-flow { margin-top: 14px; }
+.synth-flow > div { position: relative; display: flex; align-items: center; gap: 7px; padding: 0 12px 8px 18px; font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft, var(--ink)); }
+.synth-flow > div:not(:last-child)::after { content: ""; position: absolute; right: -6px; top: 4px; border-left: 7px solid var(--dots); border-block: 6px solid transparent; }
+.synth-num { flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: 11px; letter-spacing: 0; }
+.synth-front { position: relative; margin-bottom: 20px; border-radius: 3px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--panel-edge); }
+.synth-front::before, .synth-front::after { content: ""; position: absolute; top: 0; bottom: 0; width: 12px; background: linear-gradient(90deg, #5a391f, #7a4f2e 50%, #5a391f); }
+.synth-front::before { left: -12px; border-radius: 4px 0 0 4px; }
+.synth-front::after { right: -12px; border-radius: 0 4px 4px 0; }
+.synth-col { display: flex; flex-direction: column; gap: 14px; padding: 14px 12px; border-right: 1px solid var(--panel-edge); min-width: 0; }
+.synth-col:last-child { border-right: 0; }
+.synth-group { display: flex; flex-direction: column; gap: 8px; }
+.synth-group + .synth-group { padding-top: 12px; border-top: 1.5px dotted var(--dots); }
+.synth-glabel { display: flex; align-items: center; gap: 6px; font: 600 12px var(--sans); }
+.synth-glabel svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.synth-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.synth-spread { justify-content: space-between; flex-wrap: nowrap; }
+.synth-pair { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; }
+.synth-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.synth-note { font-size: 11.5px; line-height: 1.3; }
+.synth-knob { width: auto; min-width: 3.6rem; }
+.synth-value { font: 11px var(--mono); color: var(--lcd-ink); background: var(--lcd); padding: 0 5px; border-radius: 2px; min-width: 2.8rem; text-align: center; }
+.synth-seg { display: inline-flex; border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--panel-edge); }
+.synth-group > .synth-seg { align-self: flex-start; }
+.synth-seg-btn { display: grid; place-items: center; min-width: 30px; padding: 4px 6px; border: 0; border-left: 1px solid var(--panel-edge); background: var(--paper); font: 12px var(--mono); color: var(--ink); cursor: pointer; }
+.synth-seg-btn:first-child { border-left: 0; }
+.synth-seg-btn.on { background: var(--lcd); color: var(--lcd-ink); }
+.synth-seg-btn svg { width: 19px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.synth-led { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: none; font: 12.5px var(--sans); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.synth-led i { width: 10px; height: 10px; border-radius: 50%; background: var(--led-off); flex: none; }
+.synth-led.on i { background: var(--pink); box-shadow: 0 0 0 3px rgb(227 70 94 / 0.22); }
+.synth-osc { display: grid; grid-template-columns: 26px minmax(0, 1fr) 64px; gap: 8px 10px; align-items: center; padding: 10px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--panel-edge); }
+.synth-badge { grid-row: span 2; align-self: start; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--paper); font: 600 13px var(--sans); }
+.synth-side { grid-row: span 2; display: flex; flex-direction: column; align-items: center; }
+.synth-sub { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; font-size: 11px; }
+.synth-ref { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; text-align: center; }
+.synth-ref i { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 2px dashed var(--panel-edge); font: normal 11px var(--mono); }
+.synth-env { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--panel-edge); }
+.synth-env-shape { width: 100%; height: 46px; display: block; }
+.synth-env-shape path { fill: none; stroke: var(--teal); stroke-width: 2.2; vector-effect: non-scaling-stroke; }
+.synth-env .synth-row:last-child { justify-content: space-between; flex-wrap: nowrap; }
+.synth-chip { z-index: 1; }
+.amp-chip[hidden] { display: none; } /* die Amp-Anzeige beim Synth, die Synth-Anzeige ohne ihn (display: inline-flex nähme hidden sonst die Wirkung) */
+/* das Lead mit dem Synth: die Aufgabe in Zeile 1, die Schnellregler in Zeile 2 */
+.instrument.plays-synth .inst-knobs > .inst-job { grid-area: 1 / 1 / 2 / -1; }

@@ -29,6 +29,7 @@ const SoundData& soundData() {
         }
         out.kitPan = j.at("kitPan").get<std::map<std::string, double>>();
         out.uses = j.at("uses").get<std::map<std::string, std::map<std::string, std::set<std::string>>>>();
+        out.synth = j.value("synth", json::object()).dump();
         if (const auto amps = j.find("amps"); amps != j.end()) {
             const auto filters = [](const json& list) {
                 std::vector<AmpFilter> f;

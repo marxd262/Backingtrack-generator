@@ -104,7 +104,10 @@ export function createKnob(input, { origin = 'start', size = 'm', kind = 'black'
     if (input.disabled) return;
     if (input.dataset.reset) return document.getElementById(input.dataset.reset)?.click();
     const { min, max } = range();
-    set(resetValue ?? (origin === 'center' ? (min + max) / 2 : min));
+    // resetValue: eine Zahl, oder eine Funktion, die die Stellung gibt (null: kein Zurücksetzen; der Synth: der Wert seines Presets)
+    const to = typeof resetValue === 'function' ? resetValue() : resetValue;
+    if (to === null) return;
+    set(to ?? (origin === 'center' ? (min + max) / 2 : min));
   });
 
   input.addEventListener('input', draw); // Tastatur und Programm zeichnen sofort, auch beim Ziehen

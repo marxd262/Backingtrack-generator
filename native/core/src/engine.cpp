@@ -131,6 +131,7 @@ struct Engine::Impl {
     std::atomic<bool> limiterOn { true };
     std::atomic<int> note { -1 }; // playNote's layer until the next block takes it
     VoiceState noteState;         // audio side: a standing note's own voice state, fresh for each (the web's audition builds its voice anew per note)
+    VoiceState auditions[layerCount]; // audio side: a Model D layer's standing notes, one state each (they share its slot: a new note goes on from the last)
     float trim[layerCount]; // synth.js, LAYER_AUDIO
     bool roomLayer[layerCount]; // LAYER_AUDIO room: the layer goes into the reverb through roomSend
     bool echoLayer[layerCount]; // LAYER_AUDIO echo: the layer feeds the echo
@@ -248,6 +249,7 @@ struct Engine::Impl {
     bool wetClosed = false;                     // a stop's fade is over: the wet returns stay at 0 until playing resumes
     bool quiet = false;                         // stopped, faded, no tone and the layer chains drained: the chain is skipped
     float buffers[2][layerCount][2][CHUNK];     // [generation][layer][channel]: what each generation's tones and chains make
+    float monoOut[CHUNK];                       // one Model D synth's chunk before it is added to its layer's buffer
     float mixed[2][CHUNK], reverbIn[2][CHUNK], reverbOut[2][CHUNK], roomIn[2][CHUNK], roomOut[2][CHUNK], shelved[2][CHUNK];
 
     Impl() {
@@ -444,8 +446,9 @@ struct Engine::Impl {
             if (atStart) { // an organ chain counts as long as it is busy (its tones or its tail)
                 const auto sounds = [l, g](const auto& t) { return t.active && t.layer == l && t.gen == g; };
                 const auto rings = [l, g](const detail::OrganChain& chain) { return chain.busy() && chain.layer == l && chain.gen == g; };
+                const auto synthRings = [l, g](const detail::MonoSlot& s) { return s.live && s.synth.busy() && s.layer == l && s.gen == g; }; // a Model D that still sounds
                 if (std::any_of(tones.all.begin(), tones.all.end(), sounds) || std::any_of(tones.synth.begin(), tones.synth.end(), sounds)
-                    || std::any_of(tones.chains.begin(), tones.chains.end(), rings))
+                    || std::any_of(tones.chains.begin(), tones.chains.end(), rings) || std::any_of(tones.monos.begin(), tones.monos.end(), synthRings))
                     tones.gen[l] = static_cast<uint8_t>(g = 1 - g);
                 guitar[g][l].reset();
                 guitar[g][l].set(setup->fx[l], true);
@@ -503,12 +506,20 @@ struct Engine::Impl {
 
     // Audio thread: layers whose voice changed (all: when playing starts) begin with the state of a voice just built. The organ chain the
     // old state held rings out as an orphan (the web's old chain, on the old `out` or in the old voice's closure).
+    // A layer's held audition slot (Model D) rings out and is freed.
+    void giveUpAudition(int l) {
+        VoiceState& a = auditions[l];
+        if (a.mono >= 0 && tones.monos[static_cast<size_t>(a.mono)].serial == a.monoSerial) tones.monos[static_cast<size_t>(a.mono)].orphan = true;
+        a = VoiceState {};
+    }
     void restart(bool all) {
+        if (all) for (int l = 0; l < layerCount; ++l) giveUpAudition(l); // a start: the standing notes' slots ring out
         for (int l = 0; l < layerCount; ++l) {
             const uint64_t serial = setup ? setup->serial[l] : 0;
             if (!all && states[l].serial == serial) continue;
             const Voice* voice = setup ? setup->voice[l].get() : nullptr;
             if (states[l].chain >= 0) tones.chains[static_cast<size_t>(states[l].chain)].orphan = true;
+            if (states[l].mono >= 0 && tones.monos[static_cast<size_t>(states[l].mono)].serial == states[l].monoSerial) tones.monos[static_cast<size_t>(states[l].mono)].orphan = true;
             states[l] = VoiceState {};
             states[l].rng = voice ? voice->startRng : Rng(1);
             states[l].serial = serial;
@@ -794,6 +805,7 @@ void Engine::prepare(double sampleRate) {
     for (SynthTone& t : m.tones.synth) { t.active = false; t.hold = nullptr; }
     m.tones.noise = detail::synthNoise(sampleRate); // allocates
     for (detail::OrganChain& c : m.tones.chains) c.prepare(sampleRate); // allocates: the Leslie's delays; every chain given up
+    for (detail::MonoSlot& s : m.tones.monos) { s.synth.prepare(sampleRate); s.live = false; } // allocates: the decimator
     m.restart(true);
     for (int l = 0; l < layerCount; ++l) {
         m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l];
@@ -863,6 +875,8 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 m.retiredSetup = std::move(m.setup);
                 m.setup = std::move(m.pendingSetup);
                 m.restart(false);
+                // a layer whose voice goes on (only fine values changed) hands them to what its state holds: a Model D note goes on with them
+                for (int l = 0; l < layerCount; ++l) if (m.setup->voice[l]) m.setup->voice[l]->retune(m.states[l], m.tones);
                 if (first) { // the places, the gain, the shelf and the sends at once, not a sweep from the middle
                     for (int l = 0; l < layerCount; ++l) m.panNow[l] = m.panTarget(l);
                     m.settleSum();
@@ -892,6 +906,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     if (m.wasPlaying && (!block.playing || restarted)) {
         for (Tone& t : m.tones.all) if (t.active) { if (t.delay > 0) t.active = false; else t.choke(0, 0.015, sr); }
         for (SynthTone& t : m.tones.synth) if (t.active) { if (t.delay > 0) t.active = false; else t.choke(0, 0.015, sr); }
+        for (detail::MonoSlot& s : m.tones.monos) if (s.live) s.synth.choke();
         if (m.wetFadeLeft < 0) m.wetFadeLeft = m.wetFadeFrames;
     }
     // The start logic fires once, at the first block of a play (the first block of its lead, when it has one); the song's place is taken at
@@ -917,6 +932,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 if (t.delay > 0) t.active = false;
                 else if (t.layer != drums && t.layer != percussion) t.release(sr);
             }
+            for (detail::MonoSlot& s : m.tones.monos) if (s.live) { s.synth.cancelPending(); s.synth.release(); }
         }
         if (jumped || m.startPending || m.reseek) {
             // After a jump or a start, what lies less than a frame before the new place belongs to its first frame (a loop wraps up
@@ -976,7 +992,8 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         }
     } else if (const auto active = [](const auto& t) { return t.active; };
                !m.quiet && m.wetFadeLeft < 0 && std::none_of(m.tones.all.begin(), m.tones.all.end(), active) && std::none_of(m.tones.synth.begin(), m.tones.synth.end(), active)
-               && std::none_of(m.tones.chains.begin(), m.tones.chains.end(), [](const detail::OrganChain& c) { return c.busy(); }) && m.drained()) {
+               && std::none_of(m.tones.chains.begin(), m.tones.chains.end(), [](const detail::OrganChain& c) { return c.busy(); })
+               && std::none_of(m.tones.monos.begin(), m.tones.monos.end(), [](const detail::MonoSlot& s) { return s.live && s.synth.busy(); }) && m.drained()) {
         for (detail::Biquad& f : m.shelf) clear(f);
         m.glue.reset();
         m.limiter.reset();
@@ -998,11 +1015,20 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         m.tones.late = 0.0;
         if (block.playing) noteVoice->play(e, 0, 1.0, m.states[asked], m.tones); // as a note of the song on the layer: it moves the layer's variation on
         else { // standing: a fresh state, its organ chain (if it takes one) orphaned at once, so that it rings out and is freed
-            m.noteState = VoiceState {};
-            m.noteState.rng = noteVoice->startRng;
-            m.noteState.serial = m.setup->serial[asked];
-            noteVoice->play(e, 0, 1.0, m.noteState, m.tones);
-            if (m.noteState.chain >= 0) m.tones.chains[static_cast<size_t>(m.noteState.chain)].orphan = true;
+            // a Model D layer's notes (a knob turned while it stands, every 0.3 s) share one slot: each goes on from the last with the new values, none
+            // piles up or cuts another; the slot is given up at the next start, or when the layer's voice changes
+            VoiceState& audition = m.auditions[asked];
+            const uint64_t serial = m.setup->serial[asked];
+            if (audition.mono >= 0 && audition.serial == serial) noteVoice->play(e, 0, 1.0, audition, m.tones);
+            else {
+                m.giveUpAudition(asked);
+                m.noteState = VoiceState {};
+                m.noteState.rng = noteVoice->startRng;
+                m.noteState.serial = serial;
+                noteVoice->play(e, 0, 1.0, m.noteState, m.tones);
+                if (m.noteState.chain >= 0) m.tones.chains[static_cast<size_t>(m.noteState.chain)].orphan = true;
+                if (m.noteState.mono >= 0) audition = m.noteState; // the Model D: its slot stays held for the next note
+            }
         }
     }
 
@@ -1067,6 +1093,18 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             if (c.busy() || (block.playing && !c.orphan)) c.process(m.buffers[c.gen][c.layer][0], m.buffers[c.gen][c.layer][1], count, m.tones.quantum);
             if (c.busy()) sounding[c.gen][c.layer] = true;
             else if (c.orphan) c.live = false;
+        }
+        // The Model D synths, each into its layer's buffer of its generation, the same on both channels (the voice is mono, and a mono layer without
+        // effects or amp takes its right channel from the tones themselves); an orphan that has rung out is free.
+        for (detail::MonoSlot& s : m.tones.monos) {
+            if (!s.live) continue;
+            if (s.synth.busy()) {
+                s.synth.render(m.monoOut, count);
+                float* const left = m.buffers[s.gen][s.layer][0];
+                float* const right = m.buffers[s.gen][s.layer][1];
+                for (int i = 0; i < count; ++i) { left[i] += m.monoOut[i]; right[i] += m.monoOut[i]; }
+                sounding[s.gen][s.layer] = true;
+            } else if (s.orphan) s.live = false;
         }
         m.tones.quantum = (m.tones.quantum + count) % 128;
         // The distortion chains hear the sum of the layer's tones, before mute, fader and trim (synth.js: voice -> fx.input), the modulation

@@ -330,7 +330,7 @@ test('Knopfraster und Anzeige: Verzerrer, Vibrato, Chorus und Zurücksetzen in j
   expect(Math.abs(resets[0][1] - chorus[1])).toBeLessThanOrEqual(1); // gleiche Zeile wie Chorus
   expect(Math.abs(resets[0][0] - distortion[0])).toBeLessThanOrEqual(1); // gleiche Spalte wie Distortion
   // Tab-Reihenfolge = Leserichtung im Raster
-  const order = await page.locator('.instrument[data-layer="bass"] .inst-knobs input').evaluateAll((els) => els.map((el) => el.id.replace('timbre-bass-', '')));
+  const order = await page.locator('.instrument[data-layer="bass"] .inst-knobs .knob-cell:not(.synth-quick) input').evaluateAll((els) => els.map((el) => el.id.replace('timbre-bass-', '')));
   expect(order).toEqual(['sub', 'pluck', 'roundness', 'cutoff', 'resonance', 'fuzz', 'overdrive', 'distortion', 'vibrato', 'chorus']);
 
   // Anzeige über dem Knopf: Wert bei bedienbaren, "ohne Wirkung" bei ausgegrauten (Sample-Bass benutzt Sub nicht)

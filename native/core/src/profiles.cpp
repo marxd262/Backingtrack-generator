@@ -8,6 +8,7 @@
 #include "harmony.h"
 #include "sound_data.h"
 #include "sound_model.h"
+#include "synth_values.h"
 
 #include <algorithm>
 #include <cctype>
@@ -400,6 +401,7 @@ private:
             }
         }
         if (const Json* amps = member(f, "amps")) { if (validAmps(*amps)) out["amps"] = *amps; else bad(); }
+        if (const Json* synths = member(f, "synths")) { if (const auto n = normalizedSynths(*synths)) out["synths"] = *n; else bad(); } // another front's values: filled in
         const Json* timbre = member(f, "timbre");
         if (timbre == nullptr) return;
         if (!timbre->is_object()) return bad();
@@ -709,6 +711,7 @@ Json captureParts(const Json& session, const Json& ids) {
             const Json* organ = member(session, "organ");
             if (organ != nullptr && truthy(*organ)) part["organ"] = *organ; // organ is missing in sessions without those knobs
             if (const Json* amps = member(session, "amps"); amps != nullptr && truthy(*amps)) part["amps"] = *amps;
+            if (const Json* synths = member(session, "synths"); synths != nullptr && truthy(*synths)) part["synths"] = *synths;
         } else if (id == "voices") {
             // complete (the defaults too): loading mixes per key, an empty object could never bring the default back
             part["voices"] = completeVoices(orNull(member(t, "voices"))); part["jobs"] = completeJobs(orNull(member(t, "jobs")));
@@ -820,6 +823,15 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     if (sound != nullptr && has(*sound, "amps")) {
         const Json over = spreadValue(*member(*sound, "amps"));
         for (auto it = over.begin(); it != over.end(); ++it) merged(s["amps"], it.key().c_str(), it.value());
+    }
+    // the Model D synth: a layer the profile names takes its values (a copy: the preset need not exist any more)
+    if (sound != nullptr && has(*sound, "synths")) {
+        const Json over = spreadValue(*member(*sound, "synths"));
+        for (auto it = over.begin(); it != over.end(); ++it) {
+            Json l = it.value();
+            if (l.is_object() && l.contains("values")) l["values"] = normalizeSynthValues(l.at("values")); // the front's keys, in its order
+            s["synths"][it.key()] = std::move(l);
+        }
     }
     if (voices != nullptr) {
         if (has(*voices, "voices")) merged(t, "voices", *member(*voices, "voices"));
@@ -1074,7 +1086,7 @@ Json factoryParts(const std::string& styleId) {
 
 namespace {
 const std::vector<std::string>& sessionFields() {
-    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "progressions", "held" };
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
     return f;
 }
 } // namespace

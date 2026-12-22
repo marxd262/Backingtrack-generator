@@ -238,6 +238,7 @@ export function initAmps() {
       if (!holds(r.select) && amp && r.select.value !== value) r.select.value = value;
       setFlag(r.select, 'disabled', !plays);
       setFlag(r.chip, 'disabled', !plays);
+      setFlag(r.chip, 'hidden', v.id === 'modeld'); // der Synth nach Model D hat an dieser Stelle seine eigene Anzeige (synth-panel.js)
       const off = !plays || r.select.value === 'off';
       for (const { input } of Object.values(r.cells)) setFlag(input, 'disabled', off);
       // die Anzeige im Modul: der Name, bei einem Profil von TONE3000 mit dem T3K-Zeichen

@@ -20,6 +20,7 @@ import { initJobs } from './jobs-panel.js';
 import { initAmps } from './amp-panel.js';
 import { initNamManager } from './nam-manager.js';
 import { initOrgan } from './organ-panel.js';
+import { initSynths } from './synth-panel.js';
 import { initRhythm } from './rhythm.js';
 import { initProgressionCode, letterOf } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
@@ -333,9 +334,10 @@ function build() {
   const renderAmps = initAmps(); // ebenso: der Amp unter der Stimme (Akkorde, Lead, Bass)
   const renderNamManager = initNamManager(); // die NAM-Sammlung, über die Kopfleiste und „Verwalten …“
   const renderOrgan = initOrgan(); // ebenso: Leslie und Zerre der Orgel im Akkord-Modul
+  const renderSynths = initSynths(); // ebenso: der Synth nach Model D auf Bass und Lead (Anzeige, Schnellregler, Fenster)
   const renderGuide = initChordGuide(); // die Liste zum Anfügen eines Akkords (hinter "+" der Folge)
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
 }
 
 // --- Darstellung ---

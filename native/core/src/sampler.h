@@ -229,6 +229,8 @@ struct VoiceState {
     int openHat = -1;                     // format-1 kits: index in Tones::all of the last open hat's tone, and that tone's serial
     uint64_t openHatSerial = 0;           // (a reused tone is not choked)
     int chain = -1;                       // the organ: its chain's slot in Tones::chains (organ.js `let chain`), -1 none yet
+    int mono = -1;                        // the Model D synth: its slot in Tones::monos, -1 none yet
+    uint64_t monoSerial = 0;              // that slot's serial when it was taken (a slot taken over since is not this state's)
     uint8_t turns[128][9] = {};           // the string voices' round robin by key and velocity step (string.js `turns`)
 };
 
@@ -248,6 +250,9 @@ public:
     // Control thread: what the voice's tones hold while they play (the string model's buffers), so that the engine can keep it after the
     // voice is gone until no tone holds it (engine.cpp, Impl::keep); nullptr: nothing.
     virtual std::shared_ptr<const void> held() const { return nullptr; }
+    // Audio thread: the voice's values reach what its state holds, where the engine takes a setup whose voice for the layer has the same
+    // serial (only fine values changed: the Model D synth takes them without a new note). Default: nothing.
+    virtual void retune(VoiceState& state, Tones& tones) const { (void)state, (void)tones; }
     Rng startRng { 1 }; // what state.rng starts from: Rng(1).fork("voice-<layer>")
     Tuned tuned {};
     std::shared_ptr<const Pack> pack;
@@ -266,6 +271,7 @@ std::shared_ptr<Voice> organVoice(const std::string& key, const Tuning& tuning, 
 std::shared_ptr<Voice> drumsVoice(const Tuning& tuning, const Timbre& timbre, double kit);         // voices/drums.cpp; kit as kitBalance
 std::shared_ptr<Voice> percussionVoice();                                                          // voices/percussion.cpp
 std::shared_ptr<Voice> stringVoice(Engine::Layer layer, const std::string& key, const Tuning& tuning, const Timbre& timbre); // voices/string.cpp
+std::shared_ptr<Voice> modelDVoice(Engine::Layer layer, const std::string& key, const Tuning& tuning);                    // voices/modeld.cpp
 // Tests only: how the string voices' play() found the buffer of a note, counted over the whole program (on the audio thread): the exact one,
 // one of the same midi, velocity step and dur but another turn, one of another dur (the nearest), none (the set has no buffer of that midi
 // and velocity step: no tone).

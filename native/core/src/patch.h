@@ -9,6 +9,7 @@
 #include "osc.h"
 #include "param.h"
 #include "sampler.h"
+#include "modeld.h"
 #include "voices/organ_chain.h"
 
 #include <array>
@@ -32,6 +33,17 @@ static_assert(SYNTH_FRAMES == CHAIN_FRAMES, "an organ chain processes the chunk 
 // The organ chain slots (phase 5 ruling 2, eight since its fix wave): one voice instance's and seven ringing out.
 // shortcut: a ninth organ instance ringing at once still cuts the oldest chain's tones in one frame, upgrade: fade the taken chain's tones
 constexpr int CHAINS = 8;
+// The Model D synth slots (voices/modeld.cpp): one per layer that plays it (bass, lead), the rest for those that ring out after a voice
+// switch and for standing audition notes.
+constexpr int MONOS = 6;
+struct MonoSlot {
+    ModelD synth;
+    bool live = false;   // taken and not freed
+    bool orphan = false; // no voice instance holds it any more: it rings out and is then free
+    Engine::Layer layer = Engine::bass;
+    uint8_t gen = 0;     // the generation of its layer's chains it rings through
+    uint64_t serial = 0; // in the order of takes (Tones::serial)
+};
 
 enum class Filter : uint8_t { lowpass, highpass, bandpass }; // the BiquadFilterNode types of the synth voices
 
@@ -117,6 +129,7 @@ struct Tones {
                                        // a part below 1/2048 as 0: engine.cpp lateOf)
     uint8_t gen[Engine::layerCount] = {}; // per layer, the generation of its chains (0 or 1) a tone started now rings through (engine.cpp)
     std::array<OrganChain, CHAINS> chains; // the organ chains of the voice instances (VoiceState::chain) and of those that ring out
+    std::array<MonoSlot, MONOS> monos;     // the Model D synths of the voice instances (VoiceState::mono) and of those that ring out
     std::vector<float> noise;          // synthNoise(sr) (Engine::prepare)
 
     Tone* start(const Note& n);
@@ -129,6 +142,9 @@ struct Tones {
     // given up less than its held tones plus 0.3 s before; with one organ layer every other busy chain is an orphan then, without one the
     // oldest chain goes); -1 before the chains are prepared.
     int takeChain();
+    // A Model D slot for a voice instance: one that is not live, else an orphan that has rung out, else the oldest orphan (cut), else the
+    // oldest slot; live and held afterwards, its synth reset. -1 before the slots are prepared.
+    int takeMono(Engine::Layer layer);
 };
 
 // Control thread (allocates): the synth voices' noise at `sampleRate`, synth.js 60: noiseBuffer(ctx, createRng(1).fork('noise'), 1), one

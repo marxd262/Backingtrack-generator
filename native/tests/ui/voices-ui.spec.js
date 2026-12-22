@@ -213,7 +213,7 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await voice(page, 'bass').focus();
   await page.keyboard.press('ArrowUp');
   await answered(page); // die Auswahl zeigt die Hand bis zur Antwort
-  await expect(voice(page, 'bass')).toHaveValue('synth/classic');
+  await expect(voice(page, 'bass')).toHaveValue('modeld/mono'); // der Synth nach Model D: der letzte der Synths, direkt über den Samples
   await expect(kind(page, 'bass')).toHaveText('SYN');
   await page.keyboard.press('ArrowDown');
   await answered(page);

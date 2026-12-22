@@ -379,6 +379,24 @@ SynthTone& Tones::startSynth(Engine::Layer layer, double delay, uint64_t voice, 
     return *tone;
 }
 
+int Tones::takeMono(Engine::Layer layer) {
+    if (!monos[0].synth.prepared()) return -1; // before Engine::prepare: no rate, no decimator
+    int taken = -1;
+    for (int i = 0; i < MONOS && taken < 0; ++i) if (!monos[static_cast<size_t>(i)].live || (monos[static_cast<size_t>(i)].orphan && !monos[static_cast<size_t>(i)].synth.busy())) taken = i;
+    if (taken < 0) { // all busy: the oldest orphan goes, else the oldest
+        const auto rank = [&](int k) { return std::pair(!monos[static_cast<size_t>(k)].orphan, monos[static_cast<size_t>(k)].serial); };
+        for (int i = 0; i < MONOS; ++i) if (taken < 0 || rank(i) < rank(taken)) taken = i;
+    }
+    MonoSlot& slot = monos[static_cast<size_t>(taken)];
+    slot.synth.reset();
+    slot.live = true;
+    slot.orphan = false;
+    slot.layer = layer;
+    slot.gen = gen[layer];
+    slot.serial = ++serial;
+    return taken;
+}
+
 int Tones::takeChain() {
     if (!chains[0].prepared()) return -1;
     int taken = -1;

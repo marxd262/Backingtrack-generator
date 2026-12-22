@@ -23,6 +23,7 @@
 // is printed. The string model calls sin, cos, exp, pow and sqrt per partial and per sample, the C runtime's where the web calls V8's; the
 // one case close on MSVC (task-24-report.md) differs from the web because one sin returns the other neighbour of a value that lies within
 // 1.2e-20 of the midpoint of two doubles, and with V8's results in place of the C runtime's the core's samples are the web's bit for bit.
+#include "../src/synth_values.h"
 #include "../src/nam_amp.h"
 #include "../src/convolver.h"
 #include "../src/form_internal.h"
@@ -1840,6 +1841,8 @@ int main(int argc, char** argv) {
     // stored); addNam chooses one of its playable entries for a layer and keeps its origin in nam.json (once: an origin stays); setAmp chooses a preset again,
     // setAmpNam the profile, on any layer; a chosen profile the collection no longer has stays chosen and is named in derived().ampMissing (the engine plays the
     // preset then); namWithTone finds a profile by its TONE3000 tone.
+    // the sessions here and in the synth checks start on variant 2: Funk rolls a synth bass on variant 1 (the style's synth, Task 6 of
+    // docs/superpowers/plans/2026-12-20-synth-model-d.md), and these checks need the sampled bass and its amp
     int namWrong = 0, namChecks = 0;
     try {
         const auto check = [&](bool ok, const std::string& what) { ++namChecks; if (!ok) { std::printf("FAIL: nam: %s\n", what.c_str()); ++namWrong; } };
@@ -1855,7 +1858,7 @@ int main(int argc, char** argv) {
         const Json a2Entry = { { "path", "Bass/A2 Beispiel.nam" }, { "id", id }, { "name", "A2 Beispiel" }, { "group", "Bass" }, { "arch", "SlimmableContainer" }, { "playable", true } };
         const Json broken = { { "path", "kaputt.nam" }, { "id", "42" }, { "name", "kaputt" }, { "group", "" }, { "arch", "" }, { "playable", false } };
         const Json origin = { { "source", "tone3000" }, { "toneId", "124356" }, { "creator", "AmalgamAudio" }, { "license", "t3k" } };
-        act({ { "action", "start" }, { "variant", 1 } });
+        act({ { "action", "start" }, { "variant", 2 } });
         const auto listed = act({ { "action", "setNamLibrary" }, { "entries", Json::array({ broken, a2Entry }) } });
         check(listed.sound && derived().at("nam").size() == 2 && derived().at("nam")[1].value("group", "") == "Bass" && derived().at("nam")[0].value("playable", true) == false,
               "setNamLibrary does not list the entries, or says nothing to the player");
@@ -1908,14 +1911,14 @@ int main(int argc, char** argv) {
         SequenceStorage old;
         old.files["nam.json"] = R"([1, {"id": 2}, {"id": "5", "name": "ok", "kind": "guitar", "origin": {"source": "tone3000", "toneId": "77"}}, null])";
         btg::Session fromOld(old);
-        fromOld.apply(R"({"action":"start","variant":1})");
+        fromOld.apply(R"({"action":"start","variant":2})");
         fromOld.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ { { "path", "ok.nam" }, { "id", "5" }, { "name", "ok" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } } }) } }).dump());
         check(!fromOld.derived().empty() && fromOld.namWithTone("77") == "5", "an older nam.json loses its origin or breaks derived()");
         // a write that fails: nothing is taken
         SequenceStorage failing;
         failing.failName = "nam.json";
         btg::Session withFailing(failing);
-        withFailing.apply(R"({"action":"start","variant":1})");
+        withFailing.apply(R"({"action":"start","variant":2})");
         withFailing.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ a2Entry }) } }).dump());
         withFailing.apply(Json({ { "action", "addNam" }, { "id", id }, { "layer", "chords" }, { "origin", origin } }).dump());
         check(!Json::parse(withFailing.state()).at("amps").at("chords").contains("nam") && withFailing.namWithTone("124356").empty(), "a failed write of nam.json is taken");
@@ -1947,12 +1950,12 @@ int main(int argc, char** argv) {
         check(derived().at("namSettings") == Json({ { "quality", "full" }, { "auto", false }, { "probe", "riff" } }), "two settings at once");
         // a new session reads them back; an old list keeps its origin and gets the new form at the next write; a damaged one breaks nothing
         btg::Session again(storage);
-        again.apply(R"({"action":"start","variant":1})");
+        again.apply(R"({"action":"start","variant":2})");
         check(Json::parse(again.derived()).at("namSettings").value("probe", "") == "riff", "the settings are not read back");
         SequenceStorage asList;
         asList.files["nam.json"] = R"([{"id": "5", "name": "ok", "kind": "guitar", "origin": {"source": "tone3000", "toneId": "77"}}])";
         btg::Session fromList(asList);
-        fromList.apply(R"({"action":"start","variant":1})");
+        fromList.apply(R"({"action":"start","variant":2})");
         fromList.apply(Json({ { "action", "setNamLibrary" }, { "entries", Json::array({ { { "path", "ok.nam" }, { "id", "5" }, { "name", "ok" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } } }) } }).dump());
         fromList.apply(Json({ { "action", "setNamTags" }, { "id", "5" }, { "tags", Json::array({ "warm" }) } }).dump());
         const Json written = Json::parse(asList.files.at("nam.json"));
@@ -1960,7 +1963,7 @@ int main(int argc, char** argv) {
         SequenceStorage damaged;
         damaged.files["nam.json"] = R"({"profiles": 5, "settings": {"quality": 3}})";
         btg::Session fromDamaged(damaged);
-        fromDamaged.apply(R"({"action":"start","variant":1})");
+        fromDamaged.apply(R"({"action":"start","variant":2})");
         check(!fromDamaged.derived().empty() && Json::parse(fromDamaged.derived()).at("namSettings").value("quality", "") == "lite", "a damaged nam.json breaks derived() or its settings");
         // the dice roll a variant under the style's colour: the same variant with the same colour is the same song, whichever colour stood when it was
         // rolled (start variant 3091, sevenths, next variant gave Asus2 on the one where variant 3092 with sevenths gives Am7; the user's choice 2026-12-20)
@@ -1984,7 +1987,7 @@ int main(int argc, char** argv) {
             SequenceStorage cut;
             cut.files["nam.json"] = text;
             btg::Session fromCut(cut);
-            fromCut.apply(R"({"action":"start","variant":1})");
+            fromCut.apply(R"({"action":"start","variant":2})");
             fromCut.apply(R"({"action":"setNamSettings","quality":"full"})");
             check(cut.files.count("nam.damaged.json") && cut.files.at("nam.damaged.json") == text, "a damaged nam.json is written over without being kept");
             check(Json::parse(cut.files.at("nam.json")).at("settings").value("quality", "") == "full", "the settings are not stored over a damaged nam.json");
@@ -2174,6 +2177,292 @@ int main(int argc, char** argv) {
                   && from("[]", "Fender Tweed Bassman") == Json::array(), "bass tags");
     } catch (const std::exception& e) { std::printf("FAIL: the nam check threw: %s\n", e.what()); ++namWrong; }
     std::printf("nam: %d of %d checks wrong\n", namWrong, namChecks);
+    // The Model D synth in the session (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 4): the voice brings the first preset of its kind,
+    // values change one at a time and are checked against sound.json synth.values, the player gets them as numbers only, the preset comes back,
+    // another voice keeps them for the way back, profiles carry them (also with a preset the app no longer has), a profile with the voice but
+    // without values plays the first preset.
+    int synthWrong = 0, synthChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++synthChecks; if (!ok) { std::printf("FAIL: synth: %s\n", what.c_str()); ++synthWrong; } };
+        SequenceStorage storage;
+        btg::Session session(storage);
+        session.apply(R"({"action":"start","variant":2})");
+        const auto act = [&](const Json& a) { return session.apply(a.dump()); };
+        const auto state = [&] { return Json::parse(session.state()); };
+        const auto derived = [&] { return Json::parse(session.derived()); };
+        const auto tuning = [&] { return Json::parse(session.tuning()); };
+        const Json& presets = btg::detail::synthData().at("presets");
+        const Json bassPreset = *std::find_if(presets.begin(), presets.end(), [](const Json& p) { return p.at("kind") == "bass"; });
+        check(!tuning().contains("synth/bass") && derived().contains("synthState") && derived().at("synthUser").is_array(), "the synth before its voice, or derived without its fields");
+        const auto voiced = act({ { "action", "setVoice" }, { "layer", "bass" }, { "id", "modeld" }, { "variant", "mono" } });
+        const Json bass = state().at("synths").at("bass");
+        check(voiced.sound && bass.at("preset").at("id") == bassPreset.at("id") && bass.at("preset").at("source") == "factory" && bass.at("values") == bassPreset.at("values"),
+              "the voice does not bring the first bass preset");
+        const Json t = tuning().at("synth/bass");
+        bool numbers = t.size() == btg::detail::synthData().at("values").size();
+        for (auto it = t.begin(); it != t.end(); ++it) if (!it.value().is_number()) numbers = false;
+        const Json& ranges = std::find_if(btg::detail::synthData().at("values").begin(), btg::detail::synthData().at("values").end(), [](const Json& v) { return v.at("key") == "osc1Range"; })->at("choices");
+        const auto rangeAt = std::find(ranges.begin(), ranges.end(), bassPreset.at("values").at("osc1Range")) - ranges.begin();
+        check(numbers && t.at("osc1Range") == rangeAt, "the player does not get every value as a number, or a range not as its index");
+        const auto cut = act({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "cutoff" }, { "value", 2 } });
+        Json want = bassPreset.at("values");
+        want["cutoff"] = 2;
+        check(cut.sound && state().at("synths").at("bass").at("values") == want && derived().at("synthState").at("bass").value("changed", false), "setSynthValue changes more, or not its value");
+        act({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "osc1Wave" }, { "value", "narrow" } });
+        check(tuning().at("synth/bass").at("osc1Wave") == 5, "a wave does not reach the player as its index");
+        const Json before = state();
+        for (const Json& bad : { Json::object({ { "key", "nope" }, { "value", 1 } }), Json::object({ { "key", "cutoff" }, { "value", 99 } }),
+                                 Json::object({ { "key", "osc1Wave" }, { "value", "foo" } }), Json::object({ { "key", "glideOn" }, { "value", 1 } }),
+                                 Json::object({ { "key", "octave" }, { "value", 0.5 } }), Json::object({ { "key", "cutoff" }, { "value", "2" } }) }) {
+            Json a = bad;
+            a["action"] = "setSynthValue";
+            a["layer"] = "bass";
+            act(a);
+        }
+        act({ { "action", "setSynthValue" }, { "layer", "pad" }, { "key", "cutoff" }, { "value", 1 } });
+        check(state().at("synths") == before.at("synths"), "a wrong value, key or layer is taken");
+        const auto reset = act({ { "action", "resetSynth" }, { "layer", "bass" } });
+        check(reset.sound && state().at("synths").at("bass").at("values") == bassPreset.at("values") && !derived().at("synthState").at("bass").value("changed", true), "resetSynth does not bring the preset back");
+        const Json lead = *std::find_if(presets.begin(), presets.end(), [](const Json& p) { return p.at("kind") == "lead"; });
+        act({ { "action", "setSynthPreset" }, { "layer", "bass" }, { "id", lead.at("id") }, { "source", "factory" } });
+        check(state().at("synths").at("bass").at("values") == lead.at("values") && state().at("synths").at("bass").at("preset").at("id") == lead.at("id"), "setSynthPreset does not take another kind's preset");
+        act({ { "action", "setSynthPreset" }, { "layer", "bass" }, { "id", "nope" }, { "source", "factory" } });
+        check(state().at("synths").at("bass").at("preset").at("id") == lead.at("id"), "setSynthPreset takes a preset that does not exist");
+        act({ { "action", "setVoice" }, { "layer", "bass" }, { "id", "sample" }, { "variant", "finger" } });
+        check(!tuning().contains("synth/bass") && state().at("synths").at("bass").at("preset").at("id") == lead.at("id"), "another voice drops the synth's values");
+        act({ { "action", "setVoice" }, { "layer", "bass" }, { "id", "modeld" }, { "variant", "mono" } });
+        check(state().at("synths").at("bass").at("preset").at("id") == lead.at("id"), "the way back does not find the values");
+        check(!btg::detail::playsAmp(state().at("track").at("voices"), "bass"), "an amp plays on the Model D");
+        // profiles: save, change, load
+        act({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "emphasis" }, { "value", 7 } });
+        const Json saved = state().at("synths");
+        act({ { "action", "saveProfile" }, { "name", "S" }, { "folder", nullptr }, { "parts", btg::detail::PART_IDS() }, { "id", "s" } });
+        act({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "emphasis" }, { "value", 1 } });
+        act({ { "action", "profileSelect" }, { "key", "s" } });
+        act({ { "action", "loadProfile" } });
+        check(nlohmann::json::parse(state().at("synths").dump()) == nlohmann::json::parse(saved.dump()), "a profile does not bring the synth back"); // key by key, any order
+        // a file with a preset this app does not have; a file with the voice but no values; a file with broken values
+        const auto import = [&](const Json& parts, const char* id) {
+            SequenceStorage st;
+            auto s = std::make_unique<btg::Session>(st);
+            s->apply(R"({"action":"start","variant":2})");
+            s->apply(R"({"action":"profileSelect","key":"mine"})");
+            s->apply(Json { { "action", "importProfile" }, { "from", "text" }, { "text", Json::object({ { "format", "backingtrack-profile" }, { "version", 2 }, { "name", "X" }, { "parts", parts } }).dump() },
+                            { "ids", Json::array({ id }) } }.dump());
+            s->apply(Json { { "action", "profileSelect" }, { "key", id } }.dump());
+            s->apply(R"({"action":"loadProfile"})");
+            return s;
+        };
+        const Json voices = Json::object({ { "voices", Json::object({ { "bass", Json::object({ { "id", "modeld" }, { "variant", "mono" } }) } }) } });
+        Json gone = saved;
+        gone["bass"]["preset"] = Json::object({ { "id", "gone" }, { "source", "user" }, { "name", "Weg" } });
+        const auto missing = import(Json::object({ { "sound", Json::object({ { "timbre", Json::object() }, { "synths", gone } }) }, { "voices", voices } }), "x1");
+        const Json m = Json::parse(missing->derived()).at("synthState").at("bass");
+        const auto sameValues = [](const Json& x, const Json& y) { return nlohmann::json::parse(x.dump()) == nlohmann::json::parse(y.dump()); }; // key by key, any order
+        check(sameValues(Json::parse(missing->state()).at("synths").at("bass").at("values"), gone.at("bass").at("values")) && m.value("missing", false) && !m.value("changed", true),
+              "a profile with a preset the app does not have does not play its values");
+        const Json beforeReset = Json::parse(missing->state()).at("synths");
+        missing->apply(R"({"action":"resetSynth","layer":"bass"})");
+        check(Json::parse(missing->state()).at("synths") == beforeReset, "resetSynth takes a preset that does not exist");
+        const auto bare = import(Json::object({ { "voices", voices } }), "x2");
+        check(Json::parse(bare->tuning()).contains("synth/bass") && Json::parse(bare->tuning()).at("synth/bass") == btg::detail::synthTuningValues(bassPreset.at("values")),
+              "a profile with the voice but no values does not play the first bass preset");
+        Json broken = saved;
+        broken["bass"]["values"]["cutoff"] = "x";
+        const auto bad = import(Json::object({ { "sound", Json::object({ { "timbre", Json::object() }, { "synths", broken } }) } }), "x3");
+        check(!Json::parse(bad->state()).contains("synths") || Json::parse(bad->state()).at("synths") != broken, "a profile with broken synth values is taken");
+        // a session from before the synth loads without it
+        SequenceStorage old;
+        btg::Session plain(old);
+        plain.apply(R"({"action":"start","variant":2})");
+        check(!Json::parse(plain.state()).contains("synths") && !Json::parse(plain.tuning()).contains("synth/bass"), "a new session starts with a synth");
+        // own presets in synth.json (Task 5): save, read back, overwrite (songs keep their copy), rename, delete, names, a damaged file, a failed write
+        {
+            SequenceStorage st;
+            auto s = std::make_unique<btg::Session>(st);
+            const auto a = [&](const Json& j) { return s->apply(j.dump()); };
+            const auto stt = [&] { return Json::parse(s->state()); };
+            const auto der = [&] { return Json::parse(s->derived()); };
+            a({ { "action", "start" }, { "variant", 2 } });
+            a({ { "action", "setVoice" }, { "layer", "bass" }, { "id", "modeld" }, { "variant", "mono" } });
+            a({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "emphasis" }, { "value", 7 } });
+            a({ { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", "  Mein Bass " } });
+            const Json file = st.files.count("synth.json") ? Json::parse(st.files.at("synth.json")) : Json();
+            check(file.is_object() && file.at("presets").size() == 1 && file.at("presets")[0].at("id") == "u1" && file.at("presets")[0].at("name") == "Mein Bass"
+                  && file.at("presets")[0].at("kind") == "bass" && file.at("presets")[0].at("values").at("emphasis") == 7, "saveSynthPreset does not write synth.json");
+            check(stt().at("synths").at("bass").at("preset") == Json::object({ { "id", "u1" }, { "source", "user" }, { "name", "Mein Bass" } })
+                  && der().at("synthUser").size() == 1 && der().at("synthUser")[0].at("id") == "u1" && der().at("synthUser")[0].at("name") == "Mein Bass"
+                  && der().at("synthUser")[0].at("kind") == "bass" && !der().at("synthState").at("bass").value("changed", true),
+                  "the saved preset is not the layer's, or not in derived");
+            auto again = std::make_unique<btg::Session>(st);
+            again->apply(R"({"action":"start","variant":2})");
+            again->apply(R"({"action":"setVoice","layer":"lead","id":"modeld","variant":"mono"})");
+            again->apply(R"({"action":"setSynthPreset","layer":"lead","id":"u1","source":"user"})");
+            check(Json::parse(again->derived()).at("synthUser").size() == 1 && Json::parse(again->state()).at("synths").at("lead").at("values").at("emphasis") == 7,
+                  "synth.json is not read back, or its preset not chosen");
+            // overwrite: the other layer keeps its copy and shows it as changed
+            a({ { "action", "setVoice" }, { "layer", "lead" }, { "id", "modeld" }, { "variant", "mono" } });
+            a({ { "action", "setSynthPreset" }, { "layer", "lead" }, { "id", "u1" }, { "source", "user" } });
+            a({ { "action", "setSynthValue" }, { "layer", "bass" }, { "key", "emphasis" }, { "value", 3 } });
+            a({ { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", "Mein Bass" }, { "id", "u1" } });
+            check(Json::parse(st.files.at("synth.json")).at("presets").size() == 1 && Json::parse(st.files.at("synth.json")).at("presets")[0].at("values").at("emphasis") == 3
+                  && stt().at("synths").at("lead").at("values").at("emphasis") == 7 && der().at("synthState").at("lead").value("changed", false), "overwriting changes a song's copy, or adds a preset");
+            a({ { "action", "renameSynthPreset" }, { "id", "u1" }, { "name", "Neu" } });
+            check(der().at("synthUser")[0].at("name") == "Neu" && stt().at("synths").at("bass").at("preset").at("name") == "Neu", "renameSynthPreset does not rename");
+            const size_t before = der().at("synthUser").size();
+            a({ { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", "   " } });
+            a({ { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", std::string(41, 'x') } });
+            a({ { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", "x" }, { "id", "u9" } });
+            check(der().at("synthUser").size() == before, "an empty or long name, or an unknown id, is taken");
+            a({ { "action", "deleteSynthPreset" }, { "id", "u1" } });
+            check(der().at("synthUser").empty() && der().at("synthState").at("bass").value("missing", false) && Json::parse(st.files.at("synth.json")).at("presets").empty(),
+                  "deleteSynthPreset does not delete");
+        }
+        for (const char* text : { "{", R"({"presets": 5})" }) { // a damaged synth.json is kept once, before the first write over it
+            SequenceStorage st;
+            st.files["synth.json"] = text;
+            btg::Session s(st);
+            s.apply(R"({"action":"start","variant":2})");
+            s.apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            s.apply(R"({"action":"saveSynthPreset","layer":"bass","name":"A"})");
+            check(st.files.count("synth.damaged.json") && st.files.at("synth.damaged.json") == text && Json::parse(st.files.at("synth.json")).at("presets").size() == 1,
+                  "a damaged synth.json is written over without being kept");
+            st.files["synth.damaged.json"] = "first";
+            s.apply(R"({"action":"saveSynthPreset","layer":"bass","name":"B"})");
+            check(st.files.at("synth.damaged.json") == "first", "a damaged synth.json is kept again");
+        }
+        {
+            SequenceStorage failing;
+            failing.failName = "synth.json";
+            btg::Session s(failing);
+            s.apply(R"({"action":"start","variant":2})");
+            s.apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            s.apply(R"({"action":"saveSynthPreset","layer":"bass","name":"A"})");
+            check(Json::parse(s.derived()).at("synthUser").empty() && Json::parse(s.state()).at("synths").at("bass").at("preset").at("source") == "factory",
+                  "a failed write of synth.json is taken");
+        }
+        // the style chooses a synth (Task 6): with the variant (the same variant, the same choice), about the style's chance, a miss brings the voice
+        // back, a hand choice holds until the next style, the automatic choice off rolls nothing, the song's other rolls stay as they were
+        {
+            const auto fresh = [](double variant, bool automatic) {
+                auto st = std::make_shared<SequenceStorage>();
+                if (!automatic) st->files["nam.json"] = R"({"profiles": [], "settings": {"auto": false}})";
+                auto s = std::make_shared<btg::Session>(*st);
+                s->apply(Json { { "action", "start" }, { "variant", variant } }.dump());
+                return std::make_pair(st, s);
+            };
+            const auto bassOf = [](btg::Session& s) { return btg::detail::completeVoices(Json::parse(s.state()).at("track").at("voices")).at("bass"); };
+            int hits = 0, hitVariant = -1, missVariant = -1;
+            bool same = true, othersSame = true;
+            for (int v = 1; v <= 400; ++v) {
+                auto [st, s] = fresh(v, true);
+                const bool hit = bassOf(*s).at("id") == "modeld";
+                hits += hit;
+                if (hit && hitVariant < 0) hitVariant = v;
+                if (!hit && missVariant < 0) missVariant = v;
+                if (v <= 20) {
+                    auto [st2, again] = fresh(v, true);
+                    if (bassOf(*again) != bassOf(*s)) same = false;
+                    auto [st3, off] = fresh(v, false);
+                    const Json a = Json::parse(s->state()), b = Json::parse(off->state());
+                    if (a.at("progressions") != b.at("progressions") || a.at("track").at("bars") != b.at("track").at("bars") || a.at("amps") != b.at("amps")) othersSame = false;
+                    if (bassOf(*off).at("id") == "modeld") othersSame = false;
+                }
+            }
+            std::printf("synth: funk rolls a synth bass in %d of 400 variants\n", hits);
+            check(hits >= 96 && hits <= 144 && same && othersSame, "the synth roll is not the style's chance, not the variant's, or moves the song's other rolls");
+            if (hitVariant > 0 && missVariant > 0) {
+                auto [st, s] = fresh(hitVariant, true);
+                check(Json::parse(s->state()).at("synths").at("bass").value("auto", false), "a rolled synth is not marked as the style's");
+                s->apply(Json { { "action", "newVariant" }, { "variant", missVariant } }.dump());
+                check(bassOf(*s) == Json::object({ { "id", "sample" }, { "variant", "finger" } }), "a miss does not bring the voice back");
+                // a hand choice holds over new variants, not over a new style
+                s->apply(R"({"action":"setVoice","layer":"bass","id":"sample","variant":"pick"})");
+                s->apply(Json { { "action", "newVariant" }, { "variant", hitVariant } }.dump());
+                check(bassOf(*s).at("variant") == "pick", "a new variant takes the hand choice");
+                s->apply(R"({"action":"setStyle","style":"rock","from":"play"})"); // the same style again would change nothing
+                s->apply(R"({"action":"setStyle","style":"funk","from":"play"})");
+                check(bassOf(*s).at("id") == "modeld", "a new style keeps the hand choice from rolling");
+            }
+            auto [stOff, off] = fresh(hitVariant > 0 ? hitVariant : 1, false);
+            check(bassOf(*off).at("id") != "modeld", "the automatic choice off still rolls a synth");
+        }
+        // the sound sample of a layer's synth (Task 8): a short song on that layer alone, on the Model D with the session's values and sound; nothing changes
+        {
+            SequenceStorage st;
+            btg::Session s(st);
+            s.apply(R"({"action":"start","variant":2})");
+            s.apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            s.apply(R"({"action":"setSynthValue","layer":"bass","key":"cutoff","value":1.5})");
+            const std::string before = s.state();
+            const btg::Session::Probe p = s.probe(R"({"synth":"bass"})");
+            const Json track = p.track.empty() ? Json() : Json::parse(p.track), tuning = p.tuning.empty() ? Json() : Json::parse(p.tuning);
+            bool alone = track.is_object();
+            if (alone) for (auto it = track.at("layers").begin(); it != track.at("layers").end(); ++it) if (it.value().get<bool>() != (it.key() == "bass")) alone = false;
+            check(alone && track.at("voices").at("bass") == Json::object({ { "id", "modeld" }, { "variant", "mono" } }) && !track.at("bars").empty(), "the synth's sample is not the bass alone on the Model D");
+            check(tuning.is_object() && tuning.at("synth/bass") == Json::parse(s.tuning()).at("synth/bass"), "the synth's sample does not play the session's values");
+            check(!p.sound.empty() && s.state() == before, "the synth's sample has no sound, or changes the session");
+            check(s.probe(R"({"synth":"pad"})").track.empty() && s.probe(R"({"synth":7})").track.empty(), "a sample for a layer without a synth");
+            const btg::Session::Probe lead = s.probe(R"({"synth":"lead"})");
+            check(!lead.track.empty() && Json::parse(lead.track).at("voices").at("lead").at("id") == "modeld" && Json::parse(lead.tuning).contains("synth/lead"),
+                  "the lead's sample does not play the Model D (its values: the first lead preset)");
+        }
+        // the final review's findings (2026-12-20): an own preset's id is never given again; a value turned on a synth the style chose holds over new
+        // variants; a saved preset of an earlier or later front (a key missing, a key unknown) loads with the front's defaults and its text is kept; a
+        // layer without values takes no value; every factory preset sits at the same volume (its level is its trim)
+        {
+            SequenceStorage st;
+            auto s = std::make_unique<btg::Session>(st);
+            s->apply(R"({"action":"start","variant":2})");
+            s->apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            for (const char* n : { "A", "B" }) s->apply(Json { { "action", "saveSynthPreset" }, { "layer", "bass" }, { "name", n } }.dump());
+            s->apply(R"({"action":"deleteSynthPreset","id":"u2"})");
+            s->apply(R"({"action":"saveSynthPreset","layer":"bass","name":"C"})");
+            const Json ids = Json::parse(s->derived()).at("synthUser");
+            check(ids.size() == 2 && ids[1].at("id") == "u3", "a deleted preset's id is given again");
+            auto again = std::make_unique<btg::Session>(st);
+            again->apply(R"({"action":"start","variant":2})");
+            again->apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            again->apply(R"({"action":"saveSynthPreset","layer":"bass","name":"D"})");
+            check(Json::parse(again->derived()).at("synthUser").back().at("id") == "u4", "the id counter does not survive a restart");
+            again->apply(R"({"action":"setVoice","layer":"lead","id":"sample","variant":"guitar"})");
+            const Json leadBefore = Json::parse(again->state()).at("synths").at("lead");
+            again->apply(R"({"action":"setSynthValue","layer":"lead","key":"cutoff","value":1})");
+            again->apply(R"({"action":"resetSynth","layer":"lead"})");
+            check(Json::parse(again->state()).at("synths").at("lead") == leadBefore, "a layer without values takes a value");
+        }
+        {
+            SequenceStorage st;
+            btg::Session s(st);
+            s.apply(R"({"action":"start","variant":1})"); // Funk rolls a synth bass on variant 1
+            s.apply(R"({"action":"setSynthValue","layer":"bass","key":"cutoff","value":-2.5})");
+            for (const int v : { 10, 2, 11 }) s.apply(Json { { "action", "newVariant" }, { "variant", v } }.dump()); // hits and a miss
+            const Json bass = Json::parse(s.state()).at("synths").at("bass");
+            check(btg::detail::completeVoices(Json::parse(s.state()).at("track").at("voices")).at("bass").at("id") == "modeld" && bass.at("values").at("cutoff") == -2.5,
+                  "a value turned on a synth the style chose is lost on a new variant");
+        }
+        {
+            SequenceStorage st;
+            Json values = btg::detail::firstSynthPreset("bass").at("values");
+            values.erase("drive");
+            values["future"] = 1;
+            const std::string text = Json::object({ { "presets", Json::array({ Json::object({ { "id", "u1" }, { "kind", "bass" }, { "name", "Alt" }, { "values", values } }) }) } }).dump();
+            st.files["synth.json"] = text;
+            btg::Session s(st);
+            s.apply(R"({"action":"start","variant":2})");
+            const Json user = Json::parse(s.derived()).at("synthUser");
+            check(user.size() == 1 && user[0].at("values").contains("drive") && !user[0].at("values").contains("future"), "a preset of another front is dropped or not filled in");
+            s.apply(R"({"action":"setVoice","layer":"bass","id":"modeld","variant":"mono"})");
+            s.apply(R"({"action":"saveSynthPreset","layer":"bass","name":"Neu"})");
+            check(st.files.count("synth.damaged.json") && st.files.at("synth.damaged.json") == text, "the text of a preset of another front is not kept");
+        }
+        {
+            bool same = true;
+            for (const Json& p : btg::detail::synthData().at("presets")) if (p.at("values").at("volume") != btg::detail::synthData().at("presets")[0].at("values").at("volume")) same = false;
+            check(same, "the factory presets' volumes differ (their level belongs in their trim)");
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: the synth check threw: %s\n", e.what()); ++synthWrong; }
+    std::printf("synth: %d of %d checks wrong\n", synthWrong, synthChecks);
     // Progressions from blocks (docs/superpowers/specs/2026-12-06-folgen-bausteine-design.md): a pattern, a layout, an ending and a spice, named by a code of four numbers
     int blocksWrong = 0;
     try {
@@ -6299,7 +6588,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || namWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

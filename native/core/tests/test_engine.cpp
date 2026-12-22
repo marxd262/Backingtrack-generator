@@ -13,6 +13,7 @@
 #include "../src/patch.h"
 #include "../src/sampler.h"
 #include "../src/sound_data.h"
+#include "../src/synth_values.h"
 
 #include <nlohmann/json.hpp>
 
@@ -1697,6 +1698,248 @@ int main(int argc, char** argv) {
         CHECK(std::fabs(dry.first / plain.first - 1) < 0.01);
         CHECK(std::fabs(20 * std::log10(hotter.first / driven.first)) < 3.0);
         CHECK(synthAmp.first == synthPlain.first && none.first == plain.first);
+    }
+
+    // The Model D voice (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 3): the funk bass on it plays, the same twice and at
+    // other block sizes, bounded; a fine value while a note sounds goes on without a new attack and without a step; a wave switch ducks
+    // without overshoot; a new rate while it sounds stays finite; a stop is silent within 100 ms; a voice switch lets it ring out; a lead
+    // note with a scoop's lead starts on its event; bass and lead each take their own slot.
+    {
+        using btg::detail::Json;
+        // a held bass of its own (not a factory preset, which may change): the front's defaults, oscillator 1 on 32' played as written, a contour
+        Json bassValues = Json::object();
+        for (const Json& v : btg::detail::synthData().at("values")) bassValues[v.at("key").get<std::string>()] = v.at("default");
+        bassValues["octave"] = 2;
+        bassValues["osc1Range"] = "32";
+        bassValues["cutoff"] = -1.5;
+        bassValues["contour"] = 3;
+        bassValues["fDecay"] = 400;
+        bassValues["aDecay"] = 800;
+        bassValues["volume"] = 2;
+        const auto tuningWith = [&](const Json& values) { return Json::object({ { "synth/bass", btg::detail::synthTuningValues(values) } }).dump(); };
+        const char* modeld = R"({"bass":{"id":"modeld","variant":"mono"}})";
+        const auto engineOn = [&](const std::string& tuning) {
+            auto e = std::make_unique<btg::Engine>();
+            e->setPackSource(source);
+            e->setSound(DRY);
+            e->setTrack(track);
+            e->setVoices(modeld);
+            e->setTuning(tuning);
+            e->setMuted(btg::Engine::drums, true);
+            e->setLimiter(false);
+            e->prepare(rate);
+            return e;
+        };
+        auto a = engineOn(tuningWith(bassValues));
+        btg::Transport ta;
+        ta.play(64.0, a->bpm());
+        const Result first = render(*a, ta, 4.0, 256);
+        auto b = engineOn(tuningWith(bassValues));
+        btg::Transport tb;
+        tb.play(64.0, b->bpm());
+        const Result again = render(*b, tb, 4.0, 64);
+        std::printf("modeld bass: rms %.4f, peak %.3f, same at 64 and 256 frames: %s\n", first.rms, first.peak, first.left == again.left ? "yes" : "no");
+        // every factory preset plays the same at any block size (the funk bass once did not: found 2026-12-20)
+        for (const Json& p : btg::detail::synthData().at("presets")) {
+            if (p.at("kind") != "bass") continue;
+            auto x = engineOn(tuningWith(p.at("values"))), y = engineOn(tuningWith(p.at("values")));
+            btg::Transport tx, ty;
+            tx.play(64.0, x->bpm());
+            ty.play(64.0, y->bpm());
+            const Result rx = render(*x, tx, 4.0, 256), ry = render(*y, ty, 4.0, 64);
+            size_t firstDiff = rx.left.size();
+            for (size_t i = 0; i < std::min(rx.left.size(), ry.left.size()); ++i) if (rx.left[i] != ry.left[i]) { firstDiff = i; break; }
+            if (firstDiff < rx.left.size()) std::printf("modeld preset %s: differs at 64 and 256 frames from frame %zu\n", p.at("id").get<std::string>().c_str(), firstDiff);
+            CHECK(firstDiff == rx.left.size());
+        }
+        CHECK(first.finite && first.rms > 0.005 && first.peak <= 1.0 && first.left == again.left && a->voiceStatus().find(R"("bass":"ready")") != std::string::npos);
+        const auto changed = [&](const Json& to) {
+            auto ref = engineOn(tuningWith(bassValues)), chg = engineOn(tuningWith(bassValues));
+            btg::Transport tr, tc;
+            tr.play(64.0, ref->bpm());
+            tc.play(64.0, chg->bpm());
+            Result r1 = render(*ref, tr, 1.0, 256), c1 = render(*chg, tc, 1.0, 256);
+            ref->setTuning(tuningWith(bassValues));
+            chg->setTuning(tuningWith(to));
+            const Result r2 = render(*ref, tr, 0.2, 256), c2 = render(*chg, tc, 0.2, 256);
+            r1.left.insert(r1.left.end(), r2.left.begin(), r2.left.end());
+            c1.left.insert(c1.left.end(), c2.left.begin(), c2.left.end());
+            return std::make_pair(r1.left, c1.left);
+        };
+        Json cut = bassValues;
+        cut["cutoff"] = bassValues.at("cutoff").get<double>() + 1.5;
+        const auto [ref, cont] = changed(cut);
+        const size_t at = static_cast<size_t>(rate), ms = static_cast<size_t>(rate / 1000);
+        double step = 0, top = 0;
+        for (size_t i = at; i < at + ms; ++i) step = std::max(step, static_cast<double>(std::fabs((cont[i] - ref[i]) - (cont[i - 1] - ref[i - 1]))));
+        for (float v : ref) top = std::max(top, static_cast<double>(std::fabs(v)));
+        std::vector<float> diff(cont.size());
+        for (size_t i = 0; i < cont.size(); ++i) diff[i] = cont[i] - ref[i];
+        const double heard = rmsOf(diff, at + 20 * ms, at + 150 * ms) / rmsOf(ref, at + 20 * ms, at + 150 * ms);
+        std::printf("modeld retune: step of the difference in 1 ms %.4f of the peak, the change heard afterwards %.2f of the level\n", step / top, heard);
+        CHECK(step <= 0.01 * top && heard > 0.05);
+        Json wave = bassValues;
+        wave["osc1Wave"] = "narrow";
+        const auto [ref2, sw] = changed(wave);
+        double around = 0, settled = 0, before = 0;
+        for (size_t i = at - 40 * ms; i < at; ++i) before = std::max(before, static_cast<double>(std::fabs(sw[i])));
+        for (size_t i = at; i < at + 10 * ms; ++i) around = std::max(around, static_cast<double>(std::fabs(sw[i])));
+        for (size_t i = at + 20 * ms; i < at + 60 * ms; ++i) settled = std::max(settled, static_cast<double>(std::fabs(sw[i])));
+        std::vector<float> diff2(sw.size());
+        for (size_t i = 0; i < sw.size(); ++i) diff2[i] = sw[i] - ref2[i];
+        CHECK(around <= 1.1 * std::max(before, settled) && rmsOf(diff2, at + 20 * ms, at + 150 * ms) > 0.05 * rmsOf(ref2, at + 20 * ms, at + 150 * ms));
+        auto c = engineOn(tuningWith(bassValues));
+        btg::Transport tc;
+        tc.play(64.0, c->bpm());
+        render(*c, tc, 0.5, 256);
+        c->prepare(44100);
+        const Result after = render(*c, tc, 1.0, 256, 44100);
+        CHECK(after.finite && after.rms > 0.001);
+        auto d = engineOn(tuningWith(bassValues));
+        btg::Transport td;
+        td.play(64.0, d->bpm());
+        render(*d, td, 0.6, 256);
+        td.stop();
+        const Result stopped = render(*d, td, 0.3, 256);
+        double tail = 0;
+        for (size_t i = static_cast<size_t>(0.1 * rate); i < stopped.left.size(); ++i) tail = std::max(tail, static_cast<double>(std::fabs(stopped.left[i])));
+        std::printf("modeld stop: loudest after 100 ms %.6f\n", tail);
+        CHECK(tail < 1e-4);
+        // standing notes every 0.3 s (a knob turned while nothing plays, synth-panel.js): one slot goes on from note to note, nothing piles up or is
+        // cut (found by the final review 2026-12-20: each note took a slot of its own, and from the sixth one a ringing one was cut)
+        {
+            auto st = engineOn(tuningWith(bassValues));
+            btg::Transport ts; // never playing
+            std::vector<float> all;
+            for (int k = 0; k < 12; ++k) {
+                st->playNote(btg::Engine::bass);
+                const Result r = render(*st, ts, 0.3, 256);
+                all.insert(all.end(), r.left.begin(), r.left.end());
+            }
+            const size_t third = static_cast<size_t>(0.3 * rate);
+            double firstPeak = 0, laterPeak = 0, jump = 0;
+            for (size_t i = 0; i < all.size(); ++i) (i < third ? firstPeak : laterPeak) = std::max(i < third ? firstPeak : laterPeak, static_cast<double>(std::fabs(all[i])));
+            for (size_t i = third; i < all.size(); ++i) jump = std::max(jump, static_cast<double>(std::fabs(all[i] - all[i - 1])));
+            std::printf("modeld standing notes: peak of the first %.4f, of the later %.4f, largest step after the first %.4f\n", firstPeak, laterPeak, jump);
+            CHECK(firstPeak > 0.001 && laterPeak <= 1.3 * firstPeak && jump <= 0.2 * firstPeak);
+        }
+        auto f = engineOn(tuningWith(bassValues));
+        btg::Transport tf;
+        tf.play(64.0, f->bpm());
+        render(*f, tf, 0.55, 256);
+        f->setVoices(R"({"bass":{"id":"none","variant":"none"}})");
+        const Result rings = render(*f, tf, 0.05, 256);
+        CHECK(rmsOf(rings.left, 0, rings.left.size() / 2) > 1e-4);
+    }
+    // The factory presets (Task 7): every key of the front, names in both languages and without "Moog", 6 to 8 of each kind; playing the funk song's
+    // line on their layer they sound (within 24 dB of their kind's mean: a slow attack hardly speaks on this short loop's notes) and never go above full
+    // scale. Their level against the real sampled voices (bass:
+    // finger, lead: guitar) is set and checked with the real packs by native/tools/synth-levels.mjs (these tests' packs are synthetic).
+    {
+        using btg::detail::Json;
+        std::string withLead = track;
+        {
+            Json t = Json::parse(track);
+            t["layers"]["lead"] = true;
+            t["jobs"]["lead"] = "melody";
+            withLead = t.dump();
+        }
+        const auto rmsOn = [&](const char* layer, const std::string& voices, const std::string& tuning) {
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(withLead);
+            e.setVoices(voices);
+            e.setTuning(tuning);
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), std::string(btg::detail::LAYER_NAMES[l]) != layer);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 8.0, 512);
+            return std::make_pair(r.rms, r.peak);
+        };
+        bool allKeys = true, named = true, level = true, bounded = true;
+        std::map<std::string, std::vector<std::pair<std::string, double>>> levels;
+        int bassCount = 0, leadCount = 0;
+        for (const Json& p : btg::detail::synthData().at("presets")) {
+            const std::string kind = p.at("kind").get<std::string>();
+            (kind == "bass" ? bassCount : leadCount) += 1;
+            if (!btg::detail::validSynthValues(p.at("values"))) allKeys = false;
+            const std::string de = p.at("name").value("de", ""), en = p.at("name").value("en", "");
+            if (de.empty() || en.empty() || de.find("Moog") != std::string::npos || en.find("Moog") != std::string::npos) named = false;
+            const std::string voices = Json::object({ { kind, Json::object({ { "id", "modeld" }, { "variant", "mono" } }) } }).dump();
+            const std::string tuning = Json::object({ { "synth/" + kind, btg::detail::synthTuningValues(p.at("values")) } }).dump();
+            const auto [rms, top] = rmsOn(kind.c_str(), voices, tuning);
+            levels[kind].emplace_back(p.at("id").get<std::string>(), 20 * std::log10(rms));
+            if (!(top <= 1.0)) bounded = false;
+        }
+        for (const auto& [kind, list] : levels) {
+            double mean = 0;
+            for (const auto& [id, db] : list) mean += db / static_cast<double>(list.size());
+            for (const auto& [id, db] : list) {
+                std::printf("preset %-12s %-5s %+6.2f dB against its kind's mean\n", id.c_str(), kind.c_str(), db - mean);
+                if (!(db - mean >= -24.0)) level = false;
+            }
+        }
+        // both ears: a lead without effects plays as loud on the right as on the left (found by the user 2026-12-20: only the left one)
+        {
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(withLead);
+            e.setVoices(R"({"lead":{"id":"modeld","variant":"mono"}})");
+            e.setTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(btg::detail::firstSynthPreset("lead").at("values")) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::lead);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 4.0, 512);
+            std::printf("modeld lead: rms left %.4f, right %.4f\n", r.rms, r.rmsRight);
+            CHECK(r.rms > 0.001 && std::fabs(r.rmsRight / r.rms - 1) < 0.05);
+        }
+        CHECK(allKeys && named && bassCount >= 6 && bassCount <= 8 && leadCount >= 6 && leadCount <= 8);
+        CHECK(level && bounded);
+    }
+    {
+        using btg::detail::Json;
+        const Json& presets = btg::detail::synthData().at("presets");
+        const btg::detail::Tuning tuning = btg::detail::parseTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(presets.at(1).at("values")) },
+                                                                                  { "synth/bass", btg::detail::synthTuningValues(presets.at(0).at("values")) } }).dump());
+        const btg::detail::Timbre timbre = btg::detail::completeTimbre("{}");
+        auto tones = std::make_unique<btg::detail::Tones>();
+        tones->sr = rate;
+        for (auto& slot : tones->monos) slot.synth.prepare(rate);
+        const auto lead = btg::detail::makeVoice(btg::Engine::lead, "lead/modeld/mono", nullptr, tuning, timbre, rate);
+        const auto bass = btg::detail::makeVoice(btg::Engine::bass, "bass/modeld/mono", nullptr, tuning, timbre, rate);
+        CHECK(lead && bass);
+        if (lead && bass) {
+            btg::detail::VoiceState leadState, bassState;
+            btg::detail::PlayEvent e;
+            e.layer = btg::Engine::lead;
+            e.midi = 69;
+            e.vel = 0.8;
+            e.leadBeats = 0.5;   // a scoop's lead: half a beat before its event
+            e.durBeats = 2.0;    // the lead in it
+            e.art = btg::detail::Art::scoop;
+            lead->play(e, 0, 0.5, leadState, *tones); // half a second a beat: the event lies 0.25 s in
+            btg::detail::PlayEvent n = e;
+            n.layer = btg::Engine::bass;
+            n.midi = 40;
+            n.leadBeats = 0.0;
+            n.art = btg::detail::Art::none;
+            bass->play(n, 0, 0.5, bassState, *tones);
+            CHECK(leadState.mono >= 0 && bassState.mono >= 0 && leadState.mono != bassState.mono);
+            if (leadState.mono >= 0) {
+                auto& slot = tones->monos[static_cast<size_t>(leadState.mono)];
+                std::vector<float> x(static_cast<size_t>(rate * 0.4));
+                slot.synth.render(x.data(), static_cast<int>(x.size()));
+                const double early = rmsOf(x, 0, static_cast<size_t>(rate * 0.24)), late = rmsOf(x, static_cast<size_t>(rate * 0.27), static_cast<size_t>(rate * 0.35));
+                std::printf("modeld scoop: before the event %.6f, after %.4f\n", early, late);
+                CHECK(early == 0.0 && late > 0.001);
+            }
+        }
     }
 
     // NAM models as a layer's amp (nam_amp.h; the tuning's amp/<layer> "nam": the model's id, Engine::setNamModel): with the model given, the bass

@@ -39,6 +39,7 @@ struct SoundData {
     std::set<std::string> namBassTags;                            // those of them that are a bass's
     std::map<std::string, std::string> presetTags;                // an amp preset -> the sound tag a style that chooses it looks for
     std::string namRecommended;                                   // the recommended amps of TONE3000, as JSON text (tables() NAM_RECOMMENDED)
+    std::string synth;                                            // the Model D synth: { values, presets }, as JSON text (synth_values.cpp synthData)
     std::string namProbes;                                        // the sound samples, as JSON text: id -> { kinds, guitar?, bass? } (session.cpp namProbes)
 };
 const SoundData& soundData(); // parsed on first use
