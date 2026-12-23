@@ -9,6 +9,7 @@
 #include "../src/convolver.h"
 #include "../src/echo.h"
 #include "../src/generator_internal.h"
+#include "../src/loudness.h"
 #include "../src/mod_fx.h"
 #include "../src/patch.h"
 #include "../src/sampler.h"
@@ -1952,6 +1953,7 @@ int main(int argc, char** argv) {
         const std::string idText = std::to_string(id);
         const auto& amps = btg::detail::soundData().amps;
         const std::string drive = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; }) - amps.begin());
+        const std::string highgain = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "highgain"; }) - amps.begin());
         const auto withNam = [&](const std::string& tuning, bool give, int sampleRate = rate) {
             btg::Engine engine;
             engine.setPackSource(source);
@@ -1981,6 +1983,38 @@ int main(int argc, char** argv) {
         CHECK(namAlone == viaNam);
         CHECK(std::fabs(namDryRms / plain.first - 1) < 0.01);
         CHECK(std::fabs(20 * std::log10(at44 / namAlone)) < 1.0);
+        // a guitar is as loud with an amp as without, at any gain (K-weighted, in the song): with the level its real pack reaches the amp with
+        // (amps.level), to which this test's pack is brought first
+        nlohmann::json withGuitar = nlohmann::json::parse(track);
+        withGuitar["layers"]["chords"] = true;
+        float amplitude = 0.3f;
+        const auto guitar = [&](const std::string& amp) {
+            btg::Engine engine;
+            engine.setPackSource([&](const std::string& pack) { return pack == "chords-green" ? tonePack(57, amplitude, 0.3) : source(pack); });
+            engine.setSound(DRY);
+            engine.setTrack(withGuitar.dump());
+            engine.setVoices(R"({"chords":{"id":"sample","variant":"funk"}})");
+            engine.setTuning(R"({"amp/chords":{)" + amp + "}}");
+            for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::chords);
+            engine.setLimiter(false);
+            engine.prepare(rate);
+            CHECK(engine.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            const std::vector<float> x = render(engine, t, 5.0, 480).left;
+            const auto reached = nlohmann::json::parse(engine.takeAmpInput());
+            return std::pair(btg::detail::kLevelDb(x.data(), x.size(), rate), reached.contains("chords") ? 20 * std::log10(reached["chords"]["rms"].get<double>()) : 0.0);
+        };
+        const std::string nam = R"("nam":)" + idText;
+        const double level = btg::detail::soundData().ampLevel.at("chords/sample/funk");
+        amplitude *= static_cast<float>(std::pow(10.0, (level - guitar(nam).second) / 20));
+        const double dry = guitar("").first;
+        CHECK(std::fabs(guitar(nam).second - level) < 0.1 && dry > -60);
+        for (const std::string& amp : { nam, nam + R"(,"gain":-12)", nam + R"(,"gain":12)", R"("preset":)" + highgain }) {
+            const double wet = guitar(amp).first;
+            std::printf("amp: chords {%s} %+.1f LU against dry\n", amp.c_str(), wet - dry);
+            CHECK(std::fabs(wet - dry) < 6); // a plain tone is no guitar: up to 5; without the voice's level 9 to 10
+        }
         btg::Engine engine;
         CHECK(!engine.setNamModel(1, "{"));
         // the ids a tuning names (what the shell hands setNamModel): every layer's, once each; a key that is no amp, a missing or negative id and

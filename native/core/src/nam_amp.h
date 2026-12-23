@@ -4,7 +4,7 @@
 // model's JSON text where allocating is allowed (make); played without allocating or locking (set, process). The input is the layer's signal as
 // the amp hears it; it is lifted to the level the model was trained at where the model says that level (input_level_dbu), and by the gain knob.
 // Where the device runs at another rate than the model, the model runs at its own rate between two resamplers. Its output level per gain is
-// measured once at make (levelDb), so that the engine can bring it to the level of the dry signal, as it does with the presets' gainLevels.
+// measured once at make (makeupDb), so that the engine can bring it to the loudness of the dry signal, as it does with the presets' gainLevels.
 
 #include "amp_model.h" // AmpEq
 
@@ -60,14 +60,18 @@ private:
 class NamRun {
 public:
     // The model of `json` for a device at sampleRate, blocks of at most maxBlock frames. nullptr and `error` when the text is no model it can play.
-    // `levelsFrom`: a run of the same model whose measured levels it takes (the measuring plays 18 s of audio through the model), else it measures.
-    // `full`: an A2 model at its full size (about 3.5 times the time of the small one, Lite), else the smallest
-    static std::unique_ptr<NamRun> make(const std::string& json, double sampleRate, int maxBlock, std::string& error, const NamRun* levelsFrom = nullptr, bool full = false);
+    // `levelsFrom`: a run of the same model whose measured levels it takes (the measuring plays 22 s of audio through the model), else it measures.
+    // `full`: an A2 model at its full size (about 3.5 times the time of the small one, Lite), else the smallest. `bass`: for a bass, whose
+    // makeup stays the one of before 2026-12-23 (plain RMS, from the probe's third note on): half of it plays dry beside the amp, and it sits right against the drums as it is
+    static std::unique_ptr<NamRun> make(const std::string& json, double sampleRate, int maxBlock, std::string& error, const NamRun* levelsFrom = nullptr, bool full = false, bool bass = false);
     ~NamRun();
+    static const NamRun& unmeasured(); // for `levelsFrom`: a run whose levels nobody asks for (makeupDb 0)
     void set(double gainDb, const AmpEq& eq); // the knobs; the state stays
     void process(const float* in, float* out, int n); // mono, n <= maxBlock
     int latency() const { return latency_; }          // frames at the device's rate (the resamplers'; 0 at the model's own rate)
-    double levelDb(double gainDb) const;              // output RMS minus input RMS for the reference signal at this gain knob, dB
+    // dB to add to the output so that a voice that reaches the amp at voiceDb (RMS, dBFS) is as loud (K-weighted) as it is dry, at this gain knob
+    // and with the treble turned by so much (the profile may start with less: session.cpp putNam)
+    double makeupDb(double voiceDb, double gainDb, double trebleDb) const;
     double modelRate() const { return modelRate_; }
 
 private:
@@ -79,8 +83,19 @@ private:
     StreamResampler up_, down_;
     std::vector<float> a_, b_; // scratch at the model's rate
     AmpEqFilters eq_;
-    std::vector<std::pair<double, double>> levels_; // gain knob dB -> levelDb
+    std::vector<std::pair<double, double>> levels_; // dB into the model above the probe's level -> the output's loudness against the probe's, dB
+    std::shared_ptr<const std::vector<float>> heard_; // the output at about a guitar's level in the app, on which makeupDb hears the treble knob
     void run(const float* in, float* out, int n);   // the model at its rate on n frames, lifted by inputGain_ * gain_
 };
+
+// What a profile is by itself, for the start of its knobs (docs/superpowers/specs/2026-12-23-schrille-amps-design.md), measured with the guitar-like
+// signal at a guitar's usual level in the app: `clean`, the highest gain (dB, 0 down to -24, in steps of 3) at which what it adds to its own quiet
+// sound stays below NAM_CLEAN_DB, for the loudest guitars too (AMP_LOUD_DB); `highs`, the share of 4 to 7 kHz (K-weighted, dB) at that gain, and `drivenHighs` at gain 0. The architecture is
+// empty for a text the engine cannot play (namPlayable). Builds the model: 0.1 to 0.6 s for an A2 model, up to 3 s for a large old one.
+struct NamSound { std::string architecture; double clean = 0.0, highs = 0.0, drivenHighs = 0.0; };
+NamSound namSound(const std::string& text);
+inline constexpr double NAM_CLEAN_DB = -12.0;
+// the share of the output that is not the amp's quiet sound, dB, for a voice that reaches it at voiceDb (a run at 48 kHz, blocks of 256)
+double namDirt(NamRun& run, double gainDb, double voiceDb);
 
 } // namespace btg::detail

@@ -2,6 +2,7 @@
 
 #include "btg/transport.h"
 
+#include <array>
 #include <functional>
 #include <cstdint>
 #include <memory>
@@ -46,6 +47,9 @@ public:
     void keepNamModels(const std::vector<uint64_t>& ids); // forgets every model given with another id (one the collection no longer has): from the next setTuning, setSound or setTrack a layer that chose it plays its preset
     static uint64_t namModelId(const std::string& text);        // the id of a model's text (FNV-1a over its bytes, the lower 48 bits)
     static std::string namArchitecture(const std::string& text); // the architecture of a model the engine can play, empty for any other text
+    // The same, and what the model sounds like, for the start of its knobs (Session, setNamLibrary's `sound`): the highest gain (dB, 0 to -24) at which a
+    // guitar stays clean through it, the share of its highs (4 to 7 kHz, dB) there, and at gain 0. Plays up to 16 s of audio through it: 0.1 to 3 s.
+    static std::string namSound(const std::string& text, std::array<double, 3>& sound);
     static std::vector<uint64_t> namModelsOf(const std::string& tuningJson); // the ids a tuning's amp/<layer> {"nam": id} name, once each, in key order; none for text that is no valid JSON
     std::string voiceStatus() const;              // {"drums":"ready","bass":"error: bass-pick: <reason>","chords":"silent",...}, layers in enum order
     double lengthBeats() const;

@@ -587,7 +587,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 - **Sitzung:** `state.synths.<bass|lead>` (Kopie aller Werte, Preset, `auto`, `hand`, `before`), Aktionen `setSynthPreset`, `setSynthValue`, `resetSynth`, `saveSynthPreset`, `renameSynthPreset`, `deleteSynthPreset`; `derived()` `synthUser`, `synthState` (changed, missing); `tables()` `SYNTH`; eigene Presets in `synth.json` (beschädigt: `synth.damaged.json`). Profile nehmen `synths` im Teil „sound“ mit. `Session::probe({synth})`: die Schicht allein mit den Werten, dem Klang und dem Tuning der Sitzung.
 - **Wahl durch den Stil:** `music.json` `styles[].synth` (Chance und Presets je Schicht; Funk Bass 0,30, Psych Lead 0,35, Dreamy Lead 0,30 / Bass 0,15, Reggae Bass 0,15, Blues Lead 0,10, Rock/Hardrock/Pop-Punk/Country Lead 0,05), gewürfelt mit der Variante vor jedem `pickAmps`; ein Treffer merkt die ersetzte Stimme, ein Fehlwurf gibt sie zurück; eine Hand-Wahl hält bis zum nächsten Stil. Schalter: `nam.json` `settings.auto` (Amps und Synth). Die UI-Tests starten mit ihm aus (`fixture.js`).
 - **Oberfläche:** `native/app/ui/synth-panel.js` (Anzeige im Modul statt der Amp-Anzeige, Schnellregler statt der Klangknöpfe, Fenster `#synth-panel`); Tests `synth-panel.spec.js`.
-- **Werkzeuge:** `native/tools/synth-levels.mjs [--write]` misst und setzt den Abgleich (`trim`) der Presets gegen Finger-Bass und Gitarre mit den echten Packs (2026-12-20: alle auf 0,05 dB); `native/tools/synth-ab.mjs` schreibt Hörpaare nach `.superpowers/synth-ab`.
+- **Werkzeuge:** `native/tools/synth-levels.mjs [--write]` misst und setzt den Abgleich (`trim`) der Presets gegen Finger-Bass und Gitarre mit den echten Packs (seit 2026-12-23 gehörrichtig und je Stil, siehe „Schrille Amps und stumme Synth-Bässe“); `native/tools/synth-ab.mjs` schreibt Hörpaare nach `.superpowers/synth-ab`.
 
 **Offen beim Nutzer:** das Hörurteil über die 16 Presets (`.superpowers/synth-ab/index.html`; danach löschen) und über den Klang des Synths überhaupt. Die Presets sind ohne Hören aus den Patch Sheets gewählt.
 
@@ -641,3 +641,26 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 **Meine Setzungen:** eine Kopie, die man überschreibt, ist ein gewöhnliches Profil; Mitte und hintere Kanäle gehen mit −3 dB in den Stereomix, der Basskanal gar nicht; ein Ziehen in der Spur ist erst ab der halben Länge dessen, was es als Schleife setzen würde, ein Ziehen; ein Sprung hinter das Ende der Schleife löst sie.
 
 **Offen beim Nutzer:** das Hörurteil (Songs mit Halbtakt-Akkorden, gezupfte Gitarre in 6/8, das Ende eines Exports, ein verlangsamter eigener Track, eine 5.1-Datei).
+
+## Schrille Amps und stumme Synth-Bässe (2026-12-23, Branch `fix/harsh-amps-synth-bass`)
+
+**Auftrag:** „ja, setz alle vier um und mach hörpaare“, nach seinem Hörurteil: „ein hoher aggresiver ton. im funk gefühlt fast kreischend“, weniger Drive half; Töne der Model-D-Bässe waren kaum zu hören. Entwurf mit den verworfenen Wegen: `docs/superpowers/specs/2026-12-23-schrille-amps-design.md`.
+
+1. **Drive:** ein NAM-Profil mit dem Klang-Tag „Clean“ startet beim höchsten Drive, bei dem es noch sauber spielt. Gemessen wird beim Einlesen (`namSound`), gerechnet in `namStartKnobs`.
+2. **Höhen:** ein Profil, das deutlich heller ist als echte Gitarren, startet mit weniger Höhen. Von seinen 31 Profilen betrifft Drive eines (Engelic Clean, 19 %), die Höhen zwei (Roland JC-120 14 %, SD-1 + Big Muff 28 %).
+3. **Synth-Bass:** Druck- und Hüpf-Bass öffnen ihr Filter so, dass auch Töne von 150 ms klingen; alle acht Bässe sind gehörrichtig abgeglichen.
+4. **Lautstärke:** Akkorde und Lead sind mit jedem Amp so laut wie ohne, bei jedem Drive. Vorher machte der Amp sie bis zu 12,6 LU lauter. Der Bass behält genau seinen Abgleich von vorher, er lag gegen das Schlagzeug richtig.
+
+**Regel für die Regler:** Drive und Höhen folgen dem Profil nur, solange sie dort stehen, wo sie mit dem Profil davor gestartet sind (`Step::putNam`, `amps[layer].start`). Ein Song von vorher behält seine Regler, seine nächste Variante startet mit den neuen; der Doppelklick auf den Knopf führt zum Startwert. Von Hand Gestelltes, gespeicherte Songs und Profile behalten ihre Werte; lauter oder leiser werden sie durch Punkt 4 trotzdem.
+
+**Erster Start danach:** `nam-cache.json` hat drei Werte mehr je Profil; alte Zeilen werden einmal neu gemessen, auf mehreren Threads.
+
+**Werkzeuge:** `native/tools/amp-levels.mjs --write` misst `amps.level` und die Tabellen der Gitarren-Presets neu, `native/tools/synth-levels.mjs --write` die Synth-Presets (`--only bass|lead`). Nach einer neuen Stimme oder einem neuen Preset laufen lassen.
+
+**Eingefrorene Werte:** `logic/session.json` 141 von 293 und `logic/tables.json`; ein Bau mit den alten Synth-Presets zeigt keinen einzigen Unterschied, es sind also nur deren Werte.
+
+**Gegenprüfung:** eine unabhängige Durchsicht fand sieben Punkte, behoben sind: Startwerte blieben hängen, wenn das Profil davor weg oder anders getaggt war; in Songs von vorher startete auch jede neue Variante mit vollem Drive; der Bass-Abgleich wich bis zu 2 dB vom alten ab; der Doppelklick führte in die Mitte; „sauber“ galt nicht für die lautesten Gitarren; ein Profil, das bei viel Drive keine Zahlen spielt, bekam keine Lautstärke. Weil das erste Einlesen jetzt länger dauert, hielt die Seite außerdem eine gerade gelesene Gruppe für die eben angelegte (`nam-manager.js`), auch behoben.
+
+**Bleibt so:** Bei ganz auf- oder zugedrehten Höhen stimmt die Lautstärke nur auf etwa 3 dB. Fuzz-Profile sind noch rund 4 LU lauter als ohne Amp, die übrigen liegen zwischen −3 und +3 LU. Zwölfsaitige und Steelgitarre sind schon ohne Amp scharf (die Samples, nicht der Amp). Funk-, Blubber- und Luft-Bass haben über 300 Hz fast nichts und sind auf kleinen Lautsprechern schwer zu hören.
+
+**Offen beim Nutzer:** das Hörurteil, acht Paare in `.superpowers/klang-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Zusammenspiel der Band und eigene Spielweise je Instrument bekommen einen eigenen Entwurf, erst auf sein Wort.

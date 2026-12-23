@@ -6,12 +6,15 @@
 // --sound-of-track: the same, resolved by the core itself from the track's tags, variety, seed and timbre (what native/tools/sound-compare.mjs uses).
 // --tuning: fine values as Engine::setTuning takes them ({"bass/sample/finger":{"level":2}}), set before the track is built (before the timbre).
 // --nam: a folder of .nam files, each given to the engine under its id (namModelId of its text), so that the tuning's amp/<layer> {"nam": id} plays it.
-// --amp-input: prints what reached each layer's amp over the render (Engine::takeAmpInput) as a line "amp input: {...}".
+// --amp-input: prints what reached each layer's amp over the render (Engine::takeAmpInput, asked every 0.1 s) as a line "amp input: {...}": peak and
+// rms over all, and `playing`, the rms of the stretches no more than 10 dB below that (the voice while it plays, its rests left out).
 // --dry: no limiter (no glue compressor either). The file is always a 32-bit float WAV, so that nothing clips; for native/tools/sound-compare.mjs.
 #include "btg/engine.h"
 #include "btg/pack.h"
 #include "../src/nam_amp.h"
 #include "../src/timbre.h"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +25,7 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -94,6 +98,9 @@ int main(int argc, char** argv) {
         std::vector<float> left(block), right(block);
         std::vector<float> samples;
         double peak = 0.0, squares = 0.0;
+        struct Heard { double peak = 0.0; std::vector<double> squares; };
+        std::map<std::string, Heard> amps; // layer -> what reached its amp, per 0.1 s
+        int blocks = 0;
         // As the web renderer did (native/tools/web-render.mjs, at the tag web-final): the song once (the last block ends on its end, so nothing of the next lap starts),
         // then that render's tail with the clock standing at the end (playing, no advance, so no event), in which the tones ring out.
         btg::Transport::Block position;
@@ -108,6 +115,13 @@ int main(int argc, char** argv) {
                     peak = std::max(peak, static_cast<double>(std::fabs(x)));
                     squares += static_cast<double>(x) * x;
                     samples.push_back(x);
+                }
+            }
+            if (ampInput && ++blocks % 10 == 0) {
+                const nlohmann::json reached = nlohmann::json::parse(engine.takeAmpInput());
+                for (const auto& [layer, heard] : reached.items()) {
+                    amps[layer].peak = std::max(amps[layer].peak, heard.at("peak").get<double>());
+                    amps[layer].squares.push_back(heard.at("rms").get<double>() * heard.at("rms").get<double>());
                 }
             }
         }
@@ -125,7 +139,22 @@ int main(int argc, char** argv) {
         const double rms = std::sqrt(squares / static_cast<double>(samples.size()));
         const size_t frames = samples.size() / 2;
         std::printf("%zu frames, %.4f s, peak %.3f, rms %.4f (%.1f dBFS)\n", frames, static_cast<double>(frames) / rate, peak, rms, 20 * std::log10(std::max(rms, 1e-9)));
-        if (ampInput) std::printf("amp input: %s\n", engine.takeAmpInput().c_str());
+        if (ampInput) {
+            nlohmann::ordered_json out = nlohmann::ordered_json::object();
+            for (const auto& [layer, heard] : amps) {
+                const auto meanAbove = [&](double floor) {
+                    double sum = 0;
+                    int n = 0;
+                    for (const double s : heard.squares) if (s > floor) { sum += s; ++n; }
+                    return n > 0 ? sum / n : 0.0;
+                };
+                double all = 0;
+                for (const double s : heard.squares) all += s;
+                all /= static_cast<double>(heard.squares.size());
+                out[layer] = { { "peak", heard.peak }, { "rms", std::sqrt(all) }, { "playing", std::sqrt(meanAbove(all / 10)) } };
+            }
+            std::printf("amp input: %s\n", out.dump().c_str());
+        }
         return rms > 0.001 ? 0 : 1; // a silent render is a failure
     } catch (const std::exception& error) {
         std::printf("error: %s\n", error.what());

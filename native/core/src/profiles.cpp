@@ -1009,6 +1009,11 @@ bool validAmps(const Json& amps) {
             } else if (f.key() == "namName") { if (!f.value().is_string() || f.value().get<std::string>().size() > NAM_NAME_LIMIT) return false; }
             else if (f.key() == "full") { if (!f.value().is_boolean()) return false; }
             else if (f.key() == "auto") { if (!f.value().is_boolean()) return false; } // chosen by the style (the automatic choice)
+            else if (f.key() == "start") { // where the profile's knobs started, if not in the middle (session.cpp putNam)
+                if (!f.value().is_object()) return false;
+                for (auto k = f.value().begin(); k != f.value().end(); ++k)
+                    if ((k.key() != "gain" && k.key() != "tone") || !k.value().is_number() || k.value().get<double>() < 0 || k.value().get<double>() > 1) return false;
+            }
             else if (f.key() == "gain" || f.key() == "tone" || f.key() == "bass" || f.key() == "mid" || (f.key() == "mix" && it.key() == "bass")) { if (!f.value().is_number() || f.value().get<double>() < 0 || f.value().get<double>() > 1) return false; }
             else return false;
         }
@@ -1020,6 +1025,27 @@ bool namIdText(const Json& id) {
     if (!id.is_string()) return false;
     const std::string& t = id.get_ref<const std::string&>();
     return !t.empty() && t.size() <= 15 && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+AmpKnobs namStartKnobs(const Json& library, const Json& nams, const std::string& layer, const Json& id) {
+    AmpKnobs k;
+    if (layer == "bass" || !id.is_string()) return k;
+    const Json* entry = playableNam(library, id.get<std::string>());
+    const Json* sound = entry != nullptr ? member(*entry, "sound") : nullptr;
+    const auto known = std::find_if(nams.begin(), nams.end(), [&](const Json& n) { return n.value("id", "") == id.get<std::string>(); });
+    if (sound == nullptr || known == nams.end()) return k;
+    const Json tags = known->value("tags", Json::array());
+    const auto has = [&](std::initializer_list<const char*> any) { return std::any_of(any.begin(), any.end(), [&](const char* t) { return std::find(tags.begin(), tags.end(), t) != tags.end(); }); };
+    const auto percent = [](double x) { return jsRound(std::clamp(x, 0.0, 1.0) * 100) / 100; };
+    const bool clean = has({ "clean" }), quiet = clean || has({ "warm", "chime", "crunch" });
+    if (!quiet && !has({ "drive", "highgain", "fuzz" })) return k;
+    if (clean) k.gain = percent(0.5 + sound->at(0).get<double>() / 48);
+    // The share of 4 to 7 kHz measured of the user's 31 profiles (2026-12-23): clean to crunchy ones lie around -17 dB, driven ones around -14; those two
+    // and more than 3.5 dB above (a Roland JC-120, a Big Muff) are the ones sharper in a song than any real guitar measured. The shelf from 2 kHz on moves
+    // that band by three quarters of its own dB.
+    const double over = sound->at(clean ? 1 : 2).get<double>() - (quiet ? -17.0 : -14.0);
+    if (over > 3.5) k.tone = percent(0.5 - over / 0.75 / 24);
+    return k;
 }
 
 const Json* playableNam(const Json& library, const std::string& id) {

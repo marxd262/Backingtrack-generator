@@ -116,6 +116,11 @@ Json styleAmps(const std::string& styleId);
 bool validAmps(const Json& amps);
 bool playsAmp(const Json& voices, const std::string& layer);
 bool namIdText(const Json& id);                                  // a NAM profile's id as the session keeps it: a text of 1 to 15 digits
+// Where the drive and the treble knob (0..1, whole percents) start with a profile on a layer, from what the shell measured of it (the entry's `sound`: Engine::namSound)
+// and its sound tags (`nams`): a clean one at the highest gain at which it stays clean, one much brighter than real guitars with as much less treble;
+// the middle without a profile, without its measurement or its tags, and on the bass (docs/superpowers/specs/2026-12-23-schrille-amps-design.md)
+struct AmpKnobs { double gain = 0.5, tone = 0.5; };
+AmpKnobs namStartKnobs(const Json& library, const Json& nams, const std::string& layer, const Json& id);
 const Json* playableNam(const Json& library, const std::string& id); // the collection's first playable entry with that id, or nullptr
 Json knownNamTags(const Json& tags);                             // the known sound tags of a list, once each, in sound.json's order
 Json defaultNamSettings();                                        // { quality: "lite", auto: true, probe: "mix" }

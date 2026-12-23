@@ -9,6 +9,7 @@
 #include "convolver.h"
 #include "echo.h"
 #include "amp_model.h"
+#include "amp_probe.h"
 #include "nam_amp.h"
 #include "guitar_fx.h"
 #include "mod_fx.h"
@@ -164,7 +165,7 @@ struct Engine::Impl {
     // shortcut: a run is never freed while the rate stays (a model removed in the app keeps its runs, about 1 MB each); free unused ones in prepare when memory matters.
     std::map<uint64_t, std::string> namTexts;
     std::map<std::tuple<int, uint64_t, bool>, std::array<std::unique_ptr<detail::NamRun>, 2>> namRuns; // layer, id, full size
-    std::map<std::pair<uint64_t, bool>, std::unique_ptr<detail::NamRun>> namLevels; // per id and size a run whose levels the others take (never played; kept across rates)
+    std::map<std::tuple<uint64_t, bool, bool>, std::unique_ptr<detail::NamRun>> namLevels; // per id, size and bass or guitar a run whose levels the others take (never played; kept across rates)
     float namIn[CHUNK] = {}, namOut[CHUNK] = {};
     int namTail = 0; // frames a NAM amp rings after its input ends (its receptive field, about 0.13 s): its chain runs that much longer
     void meterAmpInput(int l, const float* x, int n) { // audio thread: plain loads and stores (only it writes), no lock
@@ -212,10 +213,11 @@ struct Engine::Impl {
         auto& runs = namRuns[{ l, id, full }];
         if (!runs[0]) {
             std::string error;
-            const auto measured = namLevels.find({ id, full }); // the levels are the model's, whatever the rate: measured once per size
-            runs[0] = detail::NamRun::make(text->second, rate, CHUNK, error, measured != namLevels.end() ? measured->second.get() : nullptr, full);
+            const bool low = l == bass;
+            const auto measured = namLevels.find({ id, full, low }); // the levels are the model's, whatever the rate: measured once per size
+            runs[0] = detail::NamRun::make(text->second, rate, CHUNK, error, measured != namLevels.end() ? measured->second.get() : nullptr, full, low);
             if (runs[0]) runs[1] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
-            if (runs[0] && measured == namLevels.end()) namLevels[{ id, full }] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
+            if (runs[0] && measured == namLevels.end()) namLevels[{ id, full, low }] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
             if (!runs[0] || !runs[1]) { namRuns.erase({ l, id, full }); return nullptr; }
         }
         static thread_local detail::NamRun* out[2];
@@ -315,15 +317,17 @@ struct Engine::Impl {
             if (chosenAmp != withTuning.end() && onVoices != sd.ampVoices.end() && onVoices->second.count(voices[l].key) > 0) {
                 const auto value = [&](const char* name, double fallback) { const auto v = chosenAmp->second.find(name); return v == chosenAmp->second.end() ? fallback : v->second; };
                 const double at = value("preset", -1.0);
-                const auto voiceTrim = sd.ampInput.find(voices[l].key);
+                const auto voiceTrim = sd.ampInput.find(voices[l].key), voiceLevel = sd.ampLevel.find(voices[l].key);
+                // so loud it reaches the amp, as loud it leaves it (a bass: as before, NamRun::make)
+                const double voiceDb = l == bass ? detail::AMP_PROBE_DB : voiceLevel != sd.ampLevel.end() ? voiceLevel->second : detail::AMP_VOICE_DB;
                 const double into = sd.trim.at(LAYER_NAMES[l]) * MASTER * std::pow(10.0, (voiceTrim != sd.ampInput.end() ? voiceTrim->second : 0.0) / 20.0); // the voice at the fit's level
                 const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0), mix = std::clamp(value("mix", 1.0), 0.0, 1.0);
                 const detail::AmpEq eq { std::clamp(value("bass", 0.0), -15.0, 15.0), std::clamp(value("mid", 0.0), -15.0, 15.0), std::clamp(value("tone", 0.0), -15.0, 15.0) };
                 if (detail::NamRun* const* runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5)) {
-                    made->amp[l] = { -1, offset, eq, mix, std::pow(10.0, -runs[0]->levelDb(offset) / 20.0), into, { runs[0], runs[1] } };
+                    made->amp[l] = { -1, offset, eq, mix, std::pow(10.0, runs[0]->makeupDb(voiceDb, offset, eq.treble) / 20.0), into, { runs[0], runs[1] } };
                 } else if (at >= 0 && at < static_cast<double>(sd.amps.size())) {
                     const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
-                    made->amp[l] = { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, (e.level + detail::ampGainLevel(e, offset)) / 20.0), into };
+                    made->amp[l] = { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, detail::ampMakeupDb(e, voiceDb, offset) / 20.0), into };
                 }
             }
         }
@@ -716,7 +720,7 @@ void Engine::keepNamModels(const std::vector<uint64_t>& ids) {
     // its tuning first, goes from one model to the other without the preset between them
     for (auto it = m.namTexts.begin(); it != m.namTexts.end();) {
         if (std::find(ids.begin(), ids.end(), it->first) != ids.end()) { ++it; continue; }
-        for (auto level = m.namLevels.begin(); level != m.namLevels.end();) level = level->first.first == it->first ? m.namLevels.erase(level) : std::next(level);
+        for (auto level = m.namLevels.begin(); level != m.namLevels.end();) level = std::get<0>(level->first) == it->first ? m.namLevels.erase(level) : std::next(level);
         it = m.namTexts.erase(it); // its runs stay in namRuns until prepare (the setup in force still points at them)
     }
 }
@@ -726,6 +730,12 @@ uint64_t Engine::namModelId(const std::string& text) { return detail::namModelId
 std::string Engine::namArchitecture(const std::string& text) {
     std::string architecture;
     return detail::namPlayable(text, architecture) ? architecture : std::string();
+}
+
+std::string Engine::namSound(const std::string& text, std::array<double, 3>& sound) {
+    const detail::NamSound s = detail::namSound(text);
+    sound = { s.clean, s.highs, s.drivenHighs };
+    return s.architecture;
 }
 
 std::vector<uint64_t> Engine::namModelsOf(const std::string& tuningJson) {

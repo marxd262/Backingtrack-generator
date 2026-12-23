@@ -1,5 +1,6 @@
 // The Model D style synth block alone (modeld.h; docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 1): pitch of every range and wave,
 // aliasing, the ladder's slope, self-oscillation that follows the keyboard, contours, glide, legato, extremes, smoothing, choke, determinism.
+#include "../src/loudness.h"
 #include "../src/modeld.h"
 #include "../src/sound_data.h"
 #include "../src/synth_values.h"
@@ -510,6 +511,45 @@ int main() {
         bool presetsComplete = true;
         for (const Json& pr : synthData().at("presets")) for (const std::string& k : keys) if (!pr.at("values").contains(k)) presetsComplete = false;
         CHECK(presetsComplete && synthData().at("presets").size() >= 2);
+    }
+    // ---------- the ear's weighting: the standard's own numbers (BS.1770-4: a 997 Hz sine reads 0.69 dB high, 48 kHz) and the same curve at 44.1 kHz ----------
+    {
+        const auto gain = [](double hz, double fs) {
+            std::vector<float> x(static_cast<size_t>(fs));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(std::sin(2 * PI * hz * static_cast<double>(i) / fs));
+            return kLevelDb(x.data(), x.size(), fs, x.size() / 2) + 10 * std::log10(2.0);
+        };
+        CHECK(std::fabs(gain(997, 48000) - 0.691) < 0.02 && std::fabs(gain(10000, 48000) - 4.0) < 0.1 && gain(20, 48000) < -10);
+        CHECK(std::fabs(gain(997, 44100) - gain(997, 48000)) < 0.02 && std::fabs(gain(40, 44100) - gain(40, 48000)) < 0.02);
+    }
+    // ---------- every bass of the factory sounds on a short note (funk: 150 ms) as it does on a long one, and none is lost beside the others ----------
+    {
+        std::vector<double> shorts;
+        for (const Json& pr : synthData().at("presets")) {
+            if (pr.at("kind") != "bass") continue;
+            const ModelDParams p = modelDParams(parseTuning(Json::object({ { "synth/bass", synthTuningValues(pr.at("values")) } }).dump()).at("synth/bass"));
+            const auto heard = [&](double seconds) { // the note's own time, over the low strings
+                double sum = 0;
+                for (const double midi : { 28.0, 33.0, 40.0 }) {
+                    ModelD m;
+                    m.prepare(FS);
+                    m.set(p);
+                    m.note(noteAt(midi, 0, static_cast<int>(FS * seconds)));
+                    const std::vector<float> x = run(m, static_cast<int>(FS * seconds));
+                    sum += std::pow(10.0, kLevelDb(x.data(), x.size(), FS) / 10);
+                }
+                return 10 * std::log10(sum / 3);
+            };
+            const double brief = heard(0.15), held = heard(1.0);
+            std::printf("bass preset %-12s 150 ms %6.1f dB, 1 s %6.1f dB\n", pr.at("id").get<std::string>().c_str(), brief, held);
+            CHECK(brief > held - 4);
+            shorts.push_back(brief);
+        }
+        std::vector<double> sorted = shorts;
+        std::sort(sorted.begin(), sorted.end());
+        const double middle = sorted[sorted.size() / 2];
+        CHECK(shorts.size() == 8);
+        for (const double x : shorts) CHECK(std::fabs(x - middle) < 6); // the sub bass, all below 100 Hz, stays the quietest
     }
     std::printf("modeld: %d of %d checks wrong\n", failures, checks);
     return failures == 0 ? 0 : 1;

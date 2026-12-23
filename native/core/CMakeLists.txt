@@ -83,6 +83,7 @@ add_library(btg_core STATIC
     src/compressor.cpp
     src/guitar_fx.cpp
     src/amp_model.cpp
+    src/amp_probe.cpp
     src/nam_amp.cpp
     src/mod_fx.cpp
     src/osc.cpp

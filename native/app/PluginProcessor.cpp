@@ -125,6 +125,7 @@ std::string BackingtrackProcessor::namEntries() {
         o->setProperty ("group", e.group);
         o->setProperty ("arch", e.arch);
         o->setProperty ("playable", e.playable);
+        if (e.playable) o->setProperty ("sound", juce::Array<juce::var> { e.sound[0], e.sound[1], e.sound[2] });
         entries.add (juce::var (o));
     }
     auto* a = new juce::DynamicObject();

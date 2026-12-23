@@ -2439,6 +2439,108 @@ int main(int argc, char** argv) {
             // a saved own profile brings its amps, automatic or not, and rolls nothing; the amps of a state with "auto" are valid
             check(btg::detail::validAmps(Json({ { "chords", { { "preset", "clean" }, { "nam", "101" }, { "namName", "Clean A" }, { "auto", true } } } })), "auto is not valid in saved amps");
         }
+        // where the drive and the treble start with a profile (docs/superpowers/specs/2026-12-23-schrille-amps-design.md): a clean one so low that it stays
+        // clean, one much brighter than real guitars with less treble; what a hand set stays, whatever comes after it
+        {
+            const auto entry = [](const char* id, const char* name, const Json& sound) {
+                Json e = { { "path", std::string(name) + ".nam" }, { "id", id }, { "name", name }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } };
+                if (!sound.is_null()) e["sound"] = sound; // clean from this gain on (dB), highs there, highs at gain 0 (Engine::namSound)
+                return e;
+            };
+            SequenceStorage store;
+            btg::Session s(store);
+            const auto go = [&](const Json& a) { return s.apply(a.dump()); };
+            const auto knobs = [&](const char* layer) { const Json l = Json::parse(s.state()).at("amps").at(layer); return std::pair(btg::detail::jsRound(l.at("gain").get<double>() * 100), btg::detail::jsRound(l.at("tone").get<double>() * 100)); };
+            const auto choose = [&](const char* layer, const char* id) { go({ { "action", "setAmpNam" }, { "layer", layer }, { "id", id } }); };
+            using Knobs = std::pair<double, double>;
+            go({ { "action", "start" }, { "variant", 7 } });
+            go({ { "action", "setNamLibrary" }, { "entries", Json::array({ entry("1", "Fine", { 0, -20, -20 }), entry("2", "Dirty", { -12, -18, -13 }), entry("3", "Bright", { 0, -11, -11 }),
+                                                                          entry("4", "Drive", { -24, -20, -13 }), entry("5", "Fuzz", { -24, -15, -9.5 }), entry("6", "Unmeasured", nullptr), entry("7", "No tags", { -12, -5, -5 }) }) } });
+            for (const auto& [id, tag] : std::map<std::string, std::string> { { "1", "clean" }, { "2", "clean" }, { "3", "clean" }, { "4", "drive" }, { "5", "fuzz" }, { "6", "clean" } })
+                go({ { "action", "setNamTags" }, { "id", id }, { "tags", Json::array({ tag }) } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } }); // chords with an amp, a bass with one
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+            check(knobs("chords") == Knobs(50, 50), "a preset does not start in the middle");
+            choose("chords", "2");
+            check(knobs("chords") == Knobs(25, 50), "a clean profile that distorts does not start 12 dB lower");
+            choose("chords", "3");
+            check(knobs("chords") == Knobs(50, 17), "a profile 6 dB too bright does not start with less treble, or keeps the drive of the one before");
+            choose("chords", "4");
+            check(knobs("chords") == Knobs(50, 50), "a drive is tamed, or keeps the treble of the one before");
+            choose("chords", "5");
+            check(knobs("chords") == Knobs(50, 25), "a screaming fuzz starts with its treble");
+            choose("chords", "1");
+            check(knobs("chords") == Knobs(50, 50), "a fine profile does not start in the middle");
+            choose("chords", "6");
+            check(knobs("chords") == Knobs(50, 50), "a profile without a measurement does not start in the middle");
+            choose("chords", "7");
+            check(knobs("chords") == Knobs(50, 50), "a profile without tags is judged");
+            // back to a preset: the middle again; the sound sample plays the profile as it would start
+            choose("chords", "2");
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+            check(knobs("chords") == Knobs(50, 50), "the preset keeps the profile's start");
+            const auto sample = Json::parse(s.probe(R"({"id":"3"})").tuning);
+            check(std::abs(sample.at("amp/chords").at("tone").get<double>() + 7.92) < 0.01 && sample.at("amp/chords").at("gain") == 0, "the sample plays another start: " + sample.at("amp/chords").dump());
+            // a knob turned by hand stays, the other one follows; a bass is left alone
+            choose("chords", "3");
+            go({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "tone" }, { "value", 40 } });
+            choose("chords", "2");
+            check(knobs("chords") == Knobs(25, 40), "a treble set by hand does not stay");
+            go({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "gain" }, { "value", 60 } });
+            choose("chords", "1");
+            check(knobs("chords") == Knobs(60, 40), "knobs set by hand do not stay");
+            choose("bass", "3");
+            check(knobs("bass") == Knobs(50, 50), "a bass starts with a guitar's treble");
+            // the automatic choice the same way, and it follows from song to song
+            go({ { "action", "setNamTags" }, { "id", "1" }, { "tags", Json::array() } });
+            go({ { "action", "setNamTags" }, { "id", "6" }, { "tags", Json::array() } });
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            std::set<std::string> seen;
+            for (int v = 1; v <= 20; ++v) {
+                go({ { "action", "newVariant" }, { "variant", v } });
+                const std::string id = Json::parse(s.state()).at("amps").at("chords").value("nam", "");
+                check(knobs("chords") == (id == "2" ? Knobs(25, 50) : Knobs(50, 17)), "the automatic choice starts elsewhere: " + id);
+                seen.insert(id);
+            }
+            check(seen == std::set<std::string> { "2", "3" }, "the automatic choice does not roll between both");
+            // the knobs also follow when the profile before is no longer what it was: tagged otherwise, or gone from the collection; and in a song saved before
+            // there were start values, where they stand at 50 with any profile (the same as one without a measurement)
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+            choose("chords", "2");
+            go({ { "action", "setNamTags" }, { "id", "2" }, { "tags", Json::array({ "crunch" }) } });
+            check(knobs("chords") == Knobs(25, 50), "a tag moves the knobs of the song that plays");
+            choose("chords", "1");
+            check(knobs("chords") == Knobs(50, 50), "the drive of a profile tagged otherwise since then stays");
+            go({ { "action", "setNamTags" }, { "id", "2" }, { "tags", Json::array({ "clean" }) } });
+            choose("chords", "2");
+            go({ { "action", "setAmpKnob" }, { "layer", "chords" }, { "knob", "gain" }, { "value", 50 } });
+            go({ { "action", "setNamTags" }, { "id", "4" }, { "tags", Json::array({ "clean" }) } }); // it starts at 0
+            choose("chords", "4");
+            check(knobs("chords") == Knobs(50, 50), "a drive set to the middle by hand does not stay");
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            const auto only = [&](const Json& entries) { go({ { "action", "setNamLibrary" }, { "entries", entries } }); };
+            only(Json::array({ entry("2", "Dirty", { -12, -18, -13 }) }));
+            go({ { "action", "newVariant" }, { "variant", 21 } });
+            check(knobs("chords") == Knobs(25, 50), "the only clean profile does not start low");
+            only(Json::array());
+            go({ { "action", "newVariant" }, { "variant", 22 } });
+            check(!Json::parse(s.state()).at("amps").at("chords").contains("nam") && knobs("chords") == Knobs(50, 50), "the preset keeps the drive of a profile that is gone");
+            go({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "start" } });
+            only(Json::array({ entry("2", "Dirty", nullptr) }));
+            go({ { "action", "newVariant" }, { "variant", 23 } });
+            check(knobs("chords") == Knobs(50, 50), "a profile without a measurement moves the knobs");
+            only(Json::array({ entry("2", "Dirty", { -12, -18, -13 }) }));
+            check(knobs("chords") == Knobs(50, 50), "the measurement changes the song that plays");
+            go({ { "action", "newVariant" }, { "variant", 24 } });
+            check(knobs("chords") == Knobs(25, 50), "the next song keeps the drive from before the measurement");
+            // where they started is kept with the amps, and checked like the rest
+            const Json kept = Json::parse(s.state()).at("amps");
+            check(kept.at("chords").at("start") == Json({ { "gain", 0.25 } }) && btg::detail::validAmps(kept), "the start is not kept: " + kept.at("chords").dump());
+            for (const Json& wrong : { Json(0.25), Json({ { "gain", 2 } }), Json({ { "mix", 0.5 } }) }) check(!btg::detail::validAmps(Json({ { "chords", { { "preset", "clean" }, { "start", wrong } } } })), "a wrong start is valid: " + wrong.dump());
+            // a wrong measurement is no entry
+            const auto taken = [&](const Json& sound) { go({ { "action", "setNamLibrary" }, { "entries", Json::array({ entry("9", "New", sound) }) } }); return Json::parse(s.derived()).at("nam").at(0).at("id") == "9"; };
+            check(!taken({ 1, 2 }) && !taken("x") && !taken({ 0, "a", 0 }) && taken({ 0, -20, -20 }), "an invalid measurement is taken, or a valid one not");
+        }
         // "Weitermachen" and a loaded profile bring the amps as they were saved: a layer they name keeps nothing of the one before (found 2026-12-22: the profile the
         // automatic choice had put there after the start stayed, and played instead of the saved preset; so did bass and mid, which a saved layer has only once turned)
         {

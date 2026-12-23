@@ -7,6 +7,7 @@
 
 #include <juce_core/juce_core.h>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -17,6 +18,7 @@ struct NamEntry {
     juce::String path, name, group, arch; // path: relative to the folder with "/" (an old profile not yet moved in: its full path)
     uint64_t id = 0;
     bool playable = false;
+    std::array<double, 3> sound {}; // a playable one's: Engine::namSound
     juce::File file;
 };
 
@@ -45,14 +47,14 @@ public:
     std::vector<uint64_t> migrate (const juce::File& storageFolder, const std::string& namJson);
     // the old profiles that did not move are read with the folder (ungrouped, named from nam.json), so that they still play
     void alsoRead (const juce::File& storageFolder, const std::string& namJson);
-    // What the readings learned (full path, size, time → id, architecture), as a text to keep across starts: a known file is not read again (reading
-    // one builds its model, about 0.1 to 0.3 s). takeCacheChanged: whether a reading learned something since the last call.
+    // What the readings learned (full path, size, time → id, architecture, sound), as a text to keep across starts: a known file is not read again (reading
+    // one builds its model and plays through it, 0.2 to 3 s; new ones are read on several threads). takeCacheChanged: whether a reading learned something since the last call.
     std::string cacheText() const;
     void loadCache (const std::string& text);
     bool takeCacheChanged();
 
 private:
-    struct Known { juce::int64 size = 0; juce::Time modified; uint64_t id = 0; juce::String arch; };
+    struct Known { juce::int64 size = 0; juce::Time modified; uint64_t id = 0; juce::String arch; std::array<double, 3> sound {}; };
     juce::File root, oldFolder;
     std::string oldIndex;
     bool trash, learned = false;
@@ -61,5 +63,6 @@ private:
     std::map<juce::String, Known> known; // full path → what its last reading gave
     const NamEntry* entryAt (const juce::String& path) const;
     juce::File groupFolder (const juce::String& group) const;
+    void learn (const juce::Array<juce::File>& files); // reads those that are not known, or changed
     bool read (const juce::File& file, NamEntry& entry);
 };

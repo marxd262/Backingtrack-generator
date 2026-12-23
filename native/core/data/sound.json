@@ -3074,29 +3074,8 @@
         "id": "clean",
         "kind": "guitar",
         "gain": -6.75,
-        "level": -7.24,
-        "gainLevels": [
-          [
-            -24,
-            -1.77
-          ],
-          [
-            -12,
-            -1.84
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            6.27
-          ],
-          [
-            24,
-            14.26
-          ]
-        ],
+        "level": -7.68,
+        "gainLevels": [[-36,-3.08],[-30,-3.09],[-24,-3.13],[-18,-3.22],[-12,-3.14],[-6,-2.49],[0,0],[6,3.46],[12,7.04],[18,10.74],[24,14.59]],
         "params": {
           "pre": [
             {
@@ -3184,29 +3163,8 @@
         "id": "cleanjc",
         "kind": "guitar",
         "gain": -9,
-        "level": -2.29,
-        "gainLevels": [
-          [
-            -24,
-            -1
-          ],
-          [
-            -12,
-            -1
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            5.08
-          ],
-          [
-            24,
-            14.47
-          ]
-        ],
+        "level": -4.2,
+        "gainLevels": [[-36,-0.11],[-30,-0.11],[-24,-0.11],[-18,-0.11],[-12,-0.1],[-6,-0.1],[0,0],[6,2.62],[12,7.1],[18,11.86],[24,16.74]],
         "params": {
           "pre": [
             {
@@ -3294,29 +3252,8 @@
         "id": "warm",
         "kind": "guitar",
         "gain": 0,
-        "level": -0.03,
-        "gainLevels": [
-          [
-            -24,
-            -10.32
-          ],
-          [
-            -12,
-            -8.04
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            10.65
-          ],
-          [
-            24,
-            21.89
-          ]
-        ],
+        "level": 2.45,
+        "gainLevels": [[-36,-13.53],[-30,-13.52],[-24,-13.35],[-18,-12.42],[-12,-10.07],[-6,-5.4],[0,0],[6,5.49],[12,11.06],[18,16.69],[24,22.38]],
         "params": {
           "pre": [
             {
@@ -3404,29 +3341,8 @@
         "id": "chime",
         "kind": "guitar",
         "gain": 0,
-        "level": 0.33,
-        "gainLevels": [
-          [
-            -24,
-            -13.5
-          ],
-          [
-            -12,
-            -8.79
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            10.88
-          ],
-          [
-            24,
-            22.32
-          ]
-        ],
+        "level": 3.78,
+        "gainLevels": [[-36,-16.42],[-30,-16.22],[-24,-15.38],[-18,-13.38],[-12,-10.2],[-6,-5.53],[0,0],[6,5.6],[12,11.26],[18,16.98],[24,22.75]],
         "params": {
           "pre": [
             {
@@ -3514,29 +3430,8 @@
         "id": "crunch",
         "kind": "guitar",
         "gain": 0,
-        "level": 1.02,
-        "gainLevels": [
-          [
-            -24,
-            -13.51
-          ],
-          [
-            -12,
-            -8.98
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            11.01
-          ],
-          [
-            24,
-            22.43
-          ]
-        ],
+        "level": 4.42,
+        "gainLevels": [[-36,-17.74],[-30,-17.4],[-24,-16.46],[-18,-14.32],[-12,-10.81],[-6,-5.63],[0,0],[6,5.69],[12,11.43],[18,17.21],[24,23.03]],
         "params": {
           "pre": [
             {
@@ -3624,29 +3519,8 @@
         "id": "drive",
         "kind": "guitar",
         "gain": 0,
-        "level": 3.48,
-        "gainLevels": [
-          [
-            -24,
-            -19.08
-          ],
-          [
-            -12,
-            -10.54
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            11.54
-          ],
-          [
-            24,
-            23.33
-          ]
-        ],
+        "level": 9.45,
+        "gainLevels": [[-36,-26.87],[-30,-25.12],[-24,-21.81],[-18,-17.17],[-12,-11.79],[-6,-5.94],[0,0],[6,5.95],[12,11.91],[18,17.88],[24,23.86]],
         "params": {
           "pre": [
             {
@@ -3734,29 +3608,8 @@
         "id": "highgain",
         "kind": "guitar",
         "gain": 0,
-        "level": 6.16,
-        "gainLevels": [
-          [
-            -24,
-            -16.63
-          ],
-          [
-            -12,
-            -9.56
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            11.05
-          ],
-          [
-            24,
-            22.54
-          ]
-        ],
+        "level": 9.43,
+        "gainLevels": [[-36,-22.33],[-30,-20.84],[-24,-18.27],[-18,-14.87],[-12,-10.81],[-6,-5.63],[0,0],[6,5.68],[12,11.39],[18,17.14],[24,22.92]],
         "params": {
           "pre": [
             {
@@ -3844,29 +3697,8 @@
         "id": "metal",
         "kind": "guitar",
         "gain": 0,
-        "level": 3.4,
-        "gainLevels": [
-          [
-            -24,
-            -18.79
-          ],
-          [
-            -12,
-            -10.39
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            11.5
-          ],
-          [
-            24,
-            23.31
-          ]
-        ],
+        "level": 7.43,
+        "gainLevels": [[-36,-25.34],[-30,-23.73],[-24,-20.8],[-18,-16.61],[-12,-11.55],[-6,-5.92],[0,0],[6,5.95],[12,11.91],[18,17.88],[24,23.86]],
         "params": {
           "pre": [
             {
@@ -3954,29 +3786,8 @@
         "id": "fuzz",
         "kind": "guitar",
         "gain": 0,
-        "level": 6.16,
-        "gainLevels": [
-          [
-            -24,
-            -17.37
-          ],
-          [
-            -12,
-            -10.01
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            11.31
-          ],
-          [
-            24,
-            22.98
-          ]
-        ],
+        "level": 8.17,
+        "gainLevels": [[-36,-23.3],[-30,-22.06],[-24,-19.67],[-18,-16.06],[-12,-11.43],[-6,-5.82],[0,0],[6,5.86],[12,11.75],[18,17.66],[24,23.59]],
         "params": {
           "pre": [
             {
@@ -4065,28 +3876,7 @@
         "kind": "bass",
         "gain": -6,
         "level": -7.68,
-        "gainLevels": [
-          [
-            -24,
-            -1.56
-          ],
-          [
-            -12,
-            -1.57
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            6.84
-          ],
-          [
-            24,
-            15.5
-          ]
-        ],
+        "gainLevels": [[-24,-1.56],[-12,-1.57],[0,0],[12,6.84],[24,15.5]],
         "params": {
           "pre": [
             {
@@ -4175,28 +3965,7 @@
         "kind": "bass",
         "gain": 0,
         "level": -1.63,
-        "gainLevels": [
-          [
-            -24,
-            -18.06
-          ],
-          [
-            -12,
-            -10.11
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            10.57
-          ],
-          [
-            24,
-            21.19
-          ]
-        ],
+        "gainLevels": [[-24,-18.06],[-12,-10.11],[0,0],[12,10.57],[24,21.19]],
         "params": {
           "pre": [
             {
@@ -4285,28 +4054,7 @@
         "kind": "bass",
         "gain": 0,
         "level": -1.54,
-        "gainLevels": [
-          [
-            -24,
-            -14.77
-          ],
-          [
-            -12,
-            -9.38
-          ],
-          [
-            0,
-            0
-          ],
-          [
-            12,
-            10.72
-          ],
-          [
-            24,
-            21.36
-          ]
-        ],
+        "gainLevels": [[-24,-14.77],[-12,-9.38],[0,0],[12,10.72],[24,21.36]],
         "params": {
           "pre": [
             {
@@ -4401,6 +4149,26 @@
       "bass/sample/meat": -0.6,
       "bass/sample/legacyfinger": -3.1,
       "bass/sample/legacypick": -3.1
+    },
+    "level": {
+      "chords/string/electric": -21.3,
+      "chords/epiano/rhodes": -20.5,
+      "chords/sample/guitar": -26.7,
+      "chords/sample/epiano": -23.1,
+      "chords/sample/muted": -24.9,
+      "chords/sample/jazz": -29.3,
+      "chords/sample/funk": -26.3,
+      "chords/sample/steel": -26.5,
+      "chords/sample/nylon": -28,
+      "chords/sample/twelve": -27.2,
+      "chords/sample/freepats": -27.2,
+      "chords/sample/freepatsjazz": -28.2,
+      "chords/sample/wurli": -22.6,
+      "chords/sample/cp80": -22.7,
+      "chords/sample/legacyguitar": -30.1,
+      "chords/sample/legacyfunk": -27.7,
+      "chords/sample/legacyjazz": -27.9,
+      "lead/sample/guitar": -23.9
     },
     "tags": ["clean", "warm", "chime", "crunch", "drive", "highgain", "fuzz", "basswarm", "bassgrowl", "bassdrive"],
     "bassTags": ["basswarm", "bassgrowl", "bassdrive"],
@@ -4510,14 +4278,14 @@
       {"key": "trim", "law": "linear", "min": -40, "max": 20, "default": 0, "step": 0.01}
     ],
     "presets": [
-      {"id":"funk-bass","kind":"bass","name":{"de":"Funk-Bass","en":"Funk bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":9.5,"modLeft":"osc3","modRight":"lfo","lfoRate":4,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"2","osc1Wave":"narrow","osc2Range":"16","osc2Freq":0,"osc2Wave":"narrow","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":9,"mix2On":true,"mix3":9.5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-4,"emphasis":7,"contour":6,"kbd1":false,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":4,"aAttack":10,"aDecay":800,"aSustain":9.5,"decayOn":false,"volume":7,"trim":7.91}},
-      {"id":"air-bass","kind":"bass","name":{"de":"Luft-Bass","en":"Airy bass"},"values":{"tune":0,"octave":2,"glide":3,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"saw","osc3Range":"16","osc3Freq":0,"osc3Wave":"narrow","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":2,"mix2On":true,"mix3":3,"mix3On":true,"noise":1.5,"noiseOn":true,"noisePink":false,"drive":0.5,"driveOn":false,"cutoff":-3,"emphasis":3,"contour":6,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":150,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":9.5,"decayOn":true,"volume":7,"trim":1.11}},
-      {"id":"saw-bass","kind":"bass","name":{"de":"Säge-Bass","en":"Saw bass"},"values":{"tune":0,"octave":2,"glide":1,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":9,"lfoShape":"tri","modAmount":100,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"saw","osc3Range":"32","osc3Freq":0,"osc3Wave":"revsaw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":9,"driveOn":true,"cutoff":-4.5,"emphasis":7,"contour":8,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":5000,"fSustain":0,"aAttack":10,"aDecay":5000,"aSustain":9,"decayOn":true,"volume":7,"trim":-5.05}},
-      {"id":"push-bass","kind":"bass","name":{"de":"Druck-Bass","en":"Punch bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"tri","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":8,"driveOn":true,"cutoff":-3,"emphasis":0,"contour":5,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":30,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":8.5,"decayOn":true,"volume":7,"trim":-1.5}},
-      {"id":"bubble-bass","kind":"bass","name":{"de":"Blubber-Bass","en":"Bubble bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"narrow","osc2Range":"32","osc2Freq":0,"osc2Wave":"wide","osc3Range":"32","osc3Freq":0,"osc3Wave":"square","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":5,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-5,"emphasis":6.5,"contour":8,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":1000,"fSustain":0,"aAttack":10,"aDecay":800,"aSustain":9,"decayOn":true,"volume":7,"trim":-3.69}},
-      {"id":"bounce-bass","kind":"bass","name":{"de":"Hüpf-Bass","en":"Bounce bass"},"values":{"tune":0,"octave":2,"glide":6,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"trisaw","osc3Range":"lo","osc3Freq":4.5,"osc3Wave":"tri","osc3Kbd":false,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-4,"emphasis":6,"contour":8,"kbd1":true,"kbd2":true,"fAttack":500,"fDecay":10,"fSustain":2,"aAttack":10,"aDecay":1000,"aSustain":10,"decayOn":false,"volume":7,"trim":7.86}},
-      {"id":"sub-bass","kind":"bass","name":{"de":"Sub-Bass","en":"Sub bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":1,"lfoShape":"tri","modAmount":100,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":5,"emphasis":0,"contour":0,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":10,"aSustain":10,"decayOn":true,"volume":7,"trim":-6.99}},
-      {"id":"soft-bass","kind":"bass","name":{"de":"Weicher Rez-Bass","en":"Soft resonant bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"16","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":5,"contour":5,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":2,"aAttack":10,"aDecay":200,"aSustain":10,"decayOn":true,"volume":7,"trim":8.57}},
+      {"id":"funk-bass","kind":"bass","name":{"de":"Funk-Bass","en":"Funk bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":9.5,"modLeft":"osc3","modRight":"lfo","lfoRate":4,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"2","osc1Wave":"narrow","osc2Range":"16","osc2Freq":0,"osc2Wave":"narrow","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":9,"mix2On":true,"mix3":9.5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-4,"emphasis":7,"contour":6,"kbd1":false,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":4,"aAttack":10,"aDecay":800,"aSustain":9.5,"decayOn":false,"volume":7,"trim":9.67}},
+      {"id":"air-bass","kind":"bass","name":{"de":"Luft-Bass","en":"Airy bass"},"values":{"tune":0,"octave":2,"glide":3,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"saw","osc3Range":"16","osc3Freq":0,"osc3Wave":"narrow","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":2,"mix2On":true,"mix3":3,"mix3On":true,"noise":1.5,"noiseOn":true,"noisePink":false,"drive":0.5,"driveOn":false,"cutoff":-3,"emphasis":3,"contour":6,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":150,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":9.5,"decayOn":true,"volume":7,"trim":2.43}},
+      {"id":"saw-bass","kind":"bass","name":{"de":"Säge-Bass","en":"Saw bass"},"values":{"tune":0,"octave":2,"glide":1,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":9,"lfoShape":"tri","modAmount":100,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"saw","osc3Range":"32","osc3Freq":0,"osc3Wave":"revsaw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":9,"driveOn":true,"cutoff":-4.5,"emphasis":7,"contour":8,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":5000,"fSustain":0,"aAttack":10,"aDecay":5000,"aSustain":9,"decayOn":true,"volume":7,"trim":-3.67}},
+      {"id":"push-bass","kind":"bass","name":{"de":"Druck-Bass","en":"Punch bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"tri","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":8,"driveOn":true,"cutoff":1,"emphasis":0,"contour":8,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":120,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":8.5,"decayOn":true,"volume":7,"trim":-7.5}},
+      {"id":"bubble-bass","kind":"bass","name":{"de":"Blubber-Bass","en":"Bubble bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"narrow","osc2Range":"32","osc2Freq":0,"osc2Wave":"wide","osc3Range":"32","osc3Freq":0,"osc3Wave":"square","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":5,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-5,"emphasis":6.5,"contour":8,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":1000,"fSustain":0,"aAttack":10,"aDecay":800,"aSustain":9,"decayOn":true,"volume":7,"trim":1.13}},
+      {"id":"bounce-bass","kind":"bass","name":{"de":"Hüpf-Bass","en":"Bounce bass"},"values":{"tune":0,"octave":2,"glide":6,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"trisaw","osc3Range":"lo","osc3Freq":4.5,"osc3Wave":"tri","osc3Kbd":false,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":6,"contour":8,"kbd1":true,"kbd2":true,"fAttack":60,"fDecay":200,"fSustain":3,"aAttack":10,"aDecay":1000,"aSustain":10,"decayOn":false,"volume":7,"trim":-5.38}},
+      {"id":"sub-bass","kind":"bass","name":{"de":"Sub-Bass","en":"Sub bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":1,"lfoShape":"tri","modAmount":100,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":5,"emphasis":0,"contour":0,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":10,"aSustain":10,"decayOn":true,"volume":7,"trim":-5.59}},
+      {"id":"soft-bass","kind":"bass","name":{"de":"Weicher Rez-Bass","en":"Soft resonant bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"16","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":5,"contour":5,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":2,"aAttack":10,"aDecay":200,"aSustain":10,"decayOn":true,"volume":7,"trim":9.97}},
       {"id":"flute-lead","kind":"lead","name":{"de":"Flöten-Lead","en":"Flute lead"},"values":{"tune":0,"octave":-2,"glide":4.5,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"2","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":0,"contour":1,"kbd1":true,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":10,"decayOn":true,"volume":7,"trim":5.62}},
       {"id":"classic-lead","kind":"lead","name":{"de":"Klassik-Lead","en":"Classic lead"},"values":{"tune":0,"octave":-1,"glide":5,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":2,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"4","osc1Wave":"square","osc2Range":"16","osc2Freq":0,"osc2Wave":"tri","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":3,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":6,"contour":5,"kbd1":false,"kbd2":true,"fAttack":10,"fDecay":10,"fSustain":6,"aAttack":10,"aDecay":600,"aSustain":8,"decayOn":true,"volume":7,"trim":9.66}},
       {"id":"violin-lead","kind":"lead","name":{"de":"Geigen-Lead","en":"Violin lead"},"values":{"tune":0,"octave":-1,"glide":2,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"4","osc1Wave":"saw","osc2Range":"4","osc2Freq":0,"osc2Wave":"narrow","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":2,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":1.5,"contour":3,"kbd1":true,"kbd2":false,"fAttack":70,"fDecay":350,"fSustain":6,"aAttack":80,"aDecay":1200,"aSustain":6,"decayOn":true,"volume":7,"trim":3.35}},

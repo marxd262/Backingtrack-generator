@@ -4,6 +4,8 @@
 #include <btg/engine.h>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -45,17 +47,46 @@ void NamLibrary::setFolder (juce::File folder) {
     groupNames.clear();
 }
 
-bool NamLibrary::read (const juce::File& file, NamEntry& entry) {
-    auto& k = known[file.getFullPathName()];
-    if (k.id == 0 || k.size != file.getSize() || k.modified != file.getLastModificationTime()) {
-        const auto text = load (file);
-        if (! text) return false;
-        k = { file.getSize(), file.getLastModificationTime(), btg::Engine::namModelId (*text), juce::String (btg::Engine::namArchitecture (*text)) };
+void NamLibrary::learn (const juce::Array<juce::File>& files) {
+    std::vector<std::pair<juce::File, Known>> fresh;
+    for (const auto& f : files) {
+        const auto k = known.find (f.getFullPathName());
+        if (k == known.end() || k->second.size != f.getSize() || k->second.modified != f.getLastModificationTime()) fresh.push_back ({ f, {} });
+    }
+    std::atomic<size_t> next { 0 };
+    const auto work = [&] {
+        for (size_t i; (i = next++) < fresh.size();) {
+            auto& [file, k] = fresh[i];
+            try {
+                const auto text = load (file);
+                if (! text) continue;
+                Known read { file.getSize(), file.getLastModificationTime(), btg::Engine::namModelId (*text), {}, {} };
+                read.arch = juce::String (btg::Engine::namSound (*text, read.sound));
+                k = read;
+            } catch (...) {} // out of memory: not read this time
+        }
+    };
+    std::vector<std::thread> helpers;
+    for (size_t n = std::min<size_t> (fresh.size(), std::max (1u, std::thread::hardware_concurrency() / 2)); n > 1; --n) helpers.emplace_back (work);
+    work();
+    for (auto& h : helpers) h.join();
+    for (auto& [file, k] : fresh) {
+        known.erase (file.getFullPathName());
+        if (k.id == 0) continue;
+        known[file.getFullPathName()] = std::move (k);
         learned = true;
     }
+}
+
+bool NamLibrary::read (const juce::File& file, NamEntry& entry) {
+    learn ({ file });
+    const auto at = known.find (file.getFullPathName());
+    if (at == known.end()) return false;
+    const auto& k = at->second;
     entry.id = k.id;
     entry.arch = k.arch;
     entry.playable = k.arch.isNotEmpty();
+    entry.sound = k.sound;
     entry.file = file;
     return true;
 }
@@ -67,7 +98,9 @@ juce::Result NamLibrary::scan() {
     if (root.isDirectory()) {
         for (const auto& dir : root.findChildFiles (juce::File::findDirectories, true)) groupNames.add (groupOf (dir, root));
         groupNames.sortNatural();
-        for (const auto& file : root.findChildFiles (juce::File::findFiles, true, "*.nam")) {
+        const auto files = root.findChildFiles (juce::File::findFiles, true, "*.nam");
+        learn (files);
+        for (const auto& file : files) {
             NamEntry e;
             if (! read (file, e)) continue;
             e.path = file.getRelativePathFrom (root).replaceCharacter ('\\', '/');
@@ -222,7 +255,8 @@ std::string NamLibrary::cacheText() const {
     for (const auto& e : list) { // only the files of the last reading: one that went is forgotten
         const auto k = known.find (e.file.getFullPathName());
         if (k == known.end()) continue;
-        out->setProperty (k->first, juce::Array<juce::var> { k->second.size, k->second.modified.toMilliseconds(), juce::String (static_cast<juce::int64> (k->second.id)), k->second.arch });
+        out->setProperty (k->first, juce::Array<juce::var> { k->second.size, k->second.modified.toMilliseconds(), juce::String (static_cast<juce::int64> (k->second.id)), k->second.arch,
+                                                                k->second.sound[0], k->second.sound[1], k->second.sound[2] });
     }
     return juce::JSON::toString (all, true).toStdString();
 }
@@ -231,9 +265,9 @@ void NamLibrary::loadCache (const std::string& text) {
     const auto all = juce::JSON::parse (juce::String::fromUTF8 (text.data(), static_cast<int> (text.size())));
     if (const auto* o = all.getDynamicObject())
         for (const auto& [path, v] : o->getProperties()) {
-            if (! v.isArray() || v.size() != 4) continue;
+            if (! v.isArray() || v.size() != 7) continue; // 4: from before the sound was measured, read again
             const auto id = static_cast<uint64_t> (v[2].toString().getLargeIntValue());
-            if (id != 0) known[path.toString()] = { static_cast<juce::int64> (v[0]), juce::Time (static_cast<juce::int64> (v[1])), id, v[3].toString() };
+            if (id != 0) known[path.toString()] = { static_cast<juce::int64> (v[0]), juce::Time (static_cast<juce::int64> (v[1])), id, v[3].toString(), { static_cast<double> (v[4]), static_cast<double> (v[5]), static_cast<double> (v[6]) } };
         }
 }
 

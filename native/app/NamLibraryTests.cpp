@@ -6,6 +6,8 @@
 
 #include <btg/engine.h>
 
+#include <array>
+#include <cmath>
 #include <cstdio>
 
 #if JUCE_WINDOWS
@@ -188,6 +190,18 @@ void cacheAcrossStarts() {
     second.loadCache (first.cacheText());
     second.scan();
     check (second.entries().at (0).id == before, "a second start reads a file its cache knows");
+    // the sound measured is kept with it (as text, so to a millionth), and is a sound: the engine's own
+    std::array<double, 3> sound {};
+    btg::Engine::namSound (model ("wavenet.nam"), sound);
+    const auto close = [&] (const NamEntry& e) { for (size_t i = 0; i < 3; ++i) if (std::abs (e.sound[i] - sound[i]) > 1e-6) return false; return true; };
+    check (sound[1] < 0 && close (first.entries().at (0)) && close (second.entries().at (0)), "the measured sound is not the engine's, or is lost across a start");
+    // a cache of before the sound was measured: the file is read again
+    NamLibrary old (folder, false);
+    auto rows = juce::JSON::parse (juce::String (first.cacheText()));
+    for (auto& [path, v] : rows.getDynamicObject()->getProperties()) v.getArray()->removeRange (4, 3);
+    old.loadCache (juce::JSON::toString (rows).toStdString());
+    old.scan();
+    check (old.entries().at (0).id != before, "a cache without sounds keeps the file unmeasured");
     folder.deleteRecursively();
 }
 

@@ -1,7 +1,8 @@
 // Amp je Schicht im Instrument-Modul (Akkorde, Lead, Bass; tables().AMPS): oben links im Modul eine kleine Anzeige („Amp Drive“), die ein
 // Fenster öffnet (Popover, wie das der Profile): ein Wähler (Aus oder ein Preset der Art der Schicht) und kleine Knöpfe Gain (wie stark der Amp
 // anzerrt; die Mitte ist der Startwert des Presets, die Lautstärke bleibt), Bass, Mitten und Höhen (der EQ hinter dem Amp, je ±12 dB; Höhen
-// ist das Feld `tone` von früher), beim Bass dazu Mix (Anteil des Amps neben dem trockenen Bass). So bleibt jedes Modul so hoch wie die
+// ist das Feld `tone` von früher), beim Bass dazu Mix (Anteil des Amps neben dem trockenen Bass). Mit einem NAM-Profil starten Gain und Höhen
+// manchmal tiefer (`start` der Schicht), der Doppelklick führt dorthin zurück. So bleibt jedes Modul so hoch wie die
 // anderen. Gesperrt, solange die Stimme keine ist, auf der ein Amp spielt (tables().AMP_VOICES: Orgel, Synths). Die Wahl ist die Aktion setAmp
 // oder setAmpKnob; den Klang gibt die Hülle dem Player mit tuning() (amp/<Schicht>).
 // Dazu NAM-Profile (derived().nam): im Wähler unter den Presets, geladen mit „NAM-Datei laden …“, durch Ablegen einer .nam-Datei auf das Fenster
@@ -166,7 +167,7 @@ export function initAmps() {
       name.dataset.i18n = `amp.knob.${knob}`;
       cell.append(input, name);
       knobs.append(cell);
-      createKnob(input, { origin: knob === 'mix' ? 'start' : 'center', size: 's', resetValue: 50 });
+      createKnob(input, { origin: knob === 'mix' ? 'start' : 'center', size: 's', resetValue: () => Math.round((session.state.amps?.[layer]?.start?.[knob] ?? 0.5) * 100) });
       input.addEventListener('input', () => {
         send({ action: 'setAmpKnob', layer, knob, value: Number(input.value) }, input);
         show(layer);

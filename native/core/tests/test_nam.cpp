@@ -5,7 +5,10 @@
 #include "NAM/get_dsp.h"
 #include "NAM/slimmable.h"
 
+#include "../src/amp_probe.h"
+#include "../src/loudness.h"
 #include "../src/nam_amp.h"
+#include "../src/sound_data.h"
 #include "json.hpp"
 
 #include <chrono>
@@ -104,8 +107,6 @@ void namRun(const std::filesystem::path& dir) {
     std::printf("eq: bass +12 at 80 Hz %+.1f dB (at 6 kHz %+.1f), mid -12 at 800 Hz %+.1f dB, treble -6 at 6 kHz %+.1f dB\n", low, lowElsewhere, mid, high);
     check(low > 6 && std::abs(lowElsewhere) < 1.5 && mid < -6 && high < -3, "the EQ's bands do not act where they belong");
     at48->set(0, {});
-    const double l0 = at48->levelDb(0), l24 = at48->levelDb(24);
-    std::printf("levels: %.1f dB at gain 0, %.1f dB at +24\n", l0, l24);
     // the full size of an A2 model: another network, finite, another sound
     const auto full = NamRun::make(a2, 48000, 256, error, nullptr, true);
     check(full != nullptr, "A2 at full size does not load");
@@ -116,7 +117,93 @@ void namRun(const std::filesystem::path& dir) {
         std::printf("A2 full against lite: %.1f dB RMS, largest difference %.3f\n", db(rms(big, 4800)), diff);
         check(std::isfinite(rms(big, 4800)) && diff > 1e-3, "A2 at full size plays as the small one");
     }
-    check(std::isfinite(l0) && std::isfinite(l24) && l24 - l0 < 24, "the measured levels are not finite or do not saturate");
+}
+
+// A guitar is as loud with the amp as without, whatever the voice's level and the gain knob say (docs/superpowers/specs/2026-12-23-schrille-amps-design.md):
+// the guitar-like signal at a voice's level through a profile and through every preset, with the makeup, K-weighted against itself
+void sameLoudness(const std::filesystem::path& dir) {
+    using namespace btg::detail;
+    const double rate = 48000;
+    const auto at = [](std::vector<float> x, double dB) { for (float& v : x) v *= static_cast<float>(std::pow(10.0, dB / 20)); return x; };
+    const std::vector<float> probe = ampProbe(rate);
+    check(std::abs(db(rms(probe)) - AMP_PROBE_DB) < 0.01 && std::abs(db(rms(ampProbe(rate, true))) - AMP_PROBE_DB) < 0.01, "a probe is not at its level");
+    std::string error;
+    double worst = 0;
+    for (const char* name : { "A2.nam", "wavenet_a1_standard.nam" }) {
+        const auto run = NamRun::make(text(dir / name), rate, 256, error);
+        check(run != nullptr, name);
+        if (!run) continue;
+        for (const double voice : { -33.0, -25.0 })
+            for (const auto& [gain, treble] : { std::pair(-12.0, 0.0), { 0.0, 0.0 }, { 12.0, 0.0 }, { 0.0, -9.0 }, { 0.0, 6.0 } }) {
+                const auto x = at(probe, voice - AMP_PROBE_DB);
+                const auto silence = through(*run, std::vector<float>(24000)); // the last take's tail
+                run->set(gain, { 0, 0, treble });
+                const auto y = through(*run, x);
+                worst = std::max(worst, std::abs(kLevelDb(y.data(), y.size(), rate) + run->makeupDb(voice, gain, treble) - kLevelDb(x.data(), x.size(), rate)));
+            }
+    }
+    std::printf("same loudness: a profile's makeup is off by at most %.2f dB\n", worst);
+    check(worst < 1, "a profile is louder or quieter than the dry voice");
+    // a bass keeps the makeup of before 2026-12-23: the plain RMS from the probe's third note on, against the probe's level
+    for (const char* name : { "A2.nam", "wavenet_a1_standard.nam" })
+        for (const double gain : { -12.0, 0.0, 12.0 }) {
+            const auto run = NamRun::make(text(dir / name), rate, 256, error, nullptr, false, true);
+            const auto x = ampProbe(rate, true);
+            if (run) run->set(gain, {});
+            const auto y = run ? through(*run, x) : x;
+            const double was = AMP_PROBE_DB - db(rms(y, x.size() / 4)), now = run ? run->makeupDb(AMP_PROBE_DB, gain, 0) : 1e9;
+            std::printf("bass makeup: %s at gain %+.0f %.2f dB, before %.2f\n", name, gain, now, was);
+            check(std::abs(now - was) < 0.1, "a bass's makeup is not the one of before");
+        }
+    // a model that plays no numbers when it is driven hard: the makeup stays a number (the example does so from +18 dB on)
+    if (const auto run = NamRun::make(text(dir / "wavenet_a2_feature_test.nam"), rate, 256, error))
+        for (const double gain : { 0.0, 24.0 }) check(std::isfinite(run->makeupDb(AMP_PROBE_DB, gain, 0)), "a makeup that is no number");
+    else check(false, "wavenet_a2_feature_test.nam does not load");
+    for (const AmpEntry& e : soundData().amps) {
+        if (e.kind == "bass") continue;
+        const auto& x = probe;
+        const auto table = ampPresetMakeup(e); // what sound.json must hold (native/tools/amp-levels.mjs --write puts it there)
+        double off = std::abs(table.first - e.level);
+        for (const auto& [gain, dB] : table.second) off = std::max(off, std::abs(dB - ampGainLevel(e, gain)));
+        const AmpPreset preset = makeAmpPreset(e.params, rate);
+        double heard = 0;
+        for (const double gain : { -12.0, 0.0, 12.0 }) {
+            const double voice = -29;
+            AmpRun run;
+            run.set(&preset, e.gain + gain, {}, rate);
+            auto y = at(x, voice - AMP_PROBE_DB);
+            const double dry = kLevelDb(y.data(), y.size(), rate);
+            for (float& v : y) v = run.process(v);
+            heard = std::max(heard, std::abs(kLevelDb(y.data(), y.size(), rate) + ampMakeupDb(e, voice, gain) - dry));
+        }
+        std::printf("same loudness: preset %-10s table off by %.2f dB, heard off by %.2f dB\n", e.id.c_str(), off, heard);
+        check(off < 0.1 && heard < 1, ("the preset is louder or quieter than the dry voice: " + e.id).c_str());
+    }
+}
+
+// What a profile is by itself (namSound): how far down its gain must go to play clean, and how bright it is
+void sound(const std::filesystem::path& dir) {
+    using namespace btg::detail;
+    const auto linear = [](const char* weights, int field) {
+        return R"({"version":"0.5.4","architecture":"Linear","config":{"receptive_field":)" + std::to_string(field) + R"(,"bias":false},"weights":)" + weights + R"(,"sample_rate":48000})";
+    };
+    const NamSound wire = namSound(linear("[1.0]", 1)), bright = namSound(linear("[-0.9,1.0]", 2)); // y = x, y = x - 0.9 x one frame before
+    std::printf("sound: a wire %s: clean from %.0f dB, highs %.1f dB (driven %.1f); one that lifts the highs %.1f dB\n", wire.architecture.c_str(), wire.clean, wire.highs, wire.drivenHighs, bright.highs);
+    check(wire.architecture == "Linear" && wire.clean == 0 && std::abs(wire.highs - wire.drivenHighs) < 0.1 && wire.highs < -18, "a wire is not clean and dark");
+    check(bright.clean == 0 && bright.highs > wire.highs + 8, "highs lifted by the model are not heard");
+    // the gain found is where the profile turns clean: 3 dB more is not (a model that is clean as it stands needs none)
+    const std::string amp = text(dir / "wavenet_a1_standard.nam");
+    const NamSound found = namSound(amp);
+    std::printf("sound: wavenet_a1_standard: clean from %.0f dB, highs %.1f dB, driven %.1f dB\n", found.clean, found.highs, found.drivenHighs);
+    check(found.architecture == "WaveNet" && found.clean <= 0 && found.clean >= -24 && std::isfinite(found.highs) && std::isfinite(found.drivenHighs), "the example's sound");
+    std::string error;
+    const auto run = NamRun::make(amp, 48000, 256, error);
+    // (for the loudest guitars of the app, a lead at -24 dBFS)
+    check(run && (found.clean == 0 || (namDirt(*run, found.clean, -24) <= NAM_CLEAN_DB && namDirt(*run, found.clean + 3, -24) > NAM_CLEAN_DB)), "the clean gain is not the highest clean one");
+    check(run && namDirt(*run, 12, -24) > namDirt(*run, -12, -24), "more gain is not dirtier");
+    const NamSound broken = namSound(linear("[1e39]", 1)); // it plays no numbers: the shell writes the sound as JSON, which has none for that
+    check(std::isfinite(broken.clean) && std::isfinite(broken.highs) && std::isfinite(broken.drivenHighs), "a model that plays no numbers gives none either");
+    check(namSound("{}").architecture.empty() && namSound("no json").architecture.empty(), "a text that is no model has a sound");
 }
 
 // the resampler alone: 44.1 kHz to 48 kHz and back gives the sine again, a little later
@@ -169,6 +256,8 @@ int main() try {
         }
     }
     namRun(dir);
+    sameLoudness(dir);
+    sound(dir);
     resampler();
     std::printf("nam: %d failures\n", failures);
     return failures ? 1 : 0;

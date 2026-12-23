@@ -226,7 +226,8 @@ export function initNamManager() {
     const before = new Set(namLibrary.groups);
     const answer = await ask('namGroupAdd', { name });
     if (!answer.error) {
-      const made = namLibrary.groups.find((g) => !before.has(g)) ?? name; // die Hülle ersetzt Zeichen, die ein Ordner nicht haben kann
+      // die Hülle ersetzt Zeichen, die ein Ordner nicht haben kann; neu sind auch die Gruppen einer Sammlung, die gerade erst gelesen ist
+      const made = namLibrary.groups.includes(name) ? name : namLibrary.groups.find((g) => !before.has(g)) ?? name;
       if (from === 'add') wantTarget = made;
       else group = made;
     }

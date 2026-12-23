@@ -110,6 +110,8 @@ test('NAM: eine Datei laden legt sie in die Sammlung und wählt sie; ein Preset 
   // die Datei liegt in der Sammlung (BTG_NAM_DIR der Tests), oben ohne Gruppe
   expect(existsSync(join(app.folder, 'nam', 'A2.nam'))).toBe(true);
   expect((await fromSession(page, 'derived')).nam.map((e) => [e.path, e.group, e.playable])).toEqual([['A2.nam', '', true]]);
+  // what the shell measured of it is with it: where its knobs start (Engine::namSound)
+  expect((await fromSession(page, 'derived')).nam[0].sound).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
   // im Explorer gelöscht: beim nächsten Öffnen fehlt sie, die Wahl bleibt, es spielt das Preset
   rmSync(join(app.folder, 'nam', 'A2.nam'));
   await page.keyboard.press('Escape');
@@ -177,6 +179,29 @@ test('NAM: eine Datei, die kein Profil ist, wird abgelehnt und gemeldet; nichts 
   await open(page, 'chords');
   await expect(page.locator('label[for="amp-chords-file"]')).toHaveText('Load NAM file …');
   await expect(page.locator('#amp-pop-chords .amp-nam-note')).toHaveText('This file is not a NAM profile the app can play.');
+});
+
+// ein Clean-Profil, das in der Mitte verzerrt, startet mit weniger Gain; der Doppelklick auf den Knopf führt dorthin zurück, nicht in die Mitte
+test('NAM: Gain startet beim Clean-Profil tiefer, der Doppelklick stellt ihn dorthin zurück', async ({ page }) => {
+  await open(page, 'chords');
+  await page.locator('#amp-chords-file').setInputFiles(join(exampleNam, '../wavenet_a1_standard.nam'));
+  await expect.poll(async () => (await amps(page)).chords.nam, { timeout: 10_000 }).toMatch(/^\d+$/);
+  const id = (await amps(page)).chords.nam, gain = page.locator('#amp-chords-gain');
+  await page.evaluate(async (a) => (await import('./session.js')).send(a), { action: 'setNamTags', id, tags: ['clean'] });
+  await page.locator('#amp-chords').selectOption('crunch');
+  await answered(page);
+  await expect(gain).toHaveValue('50');
+  await page.locator('#amp-chords').selectOption(`nam:${id}`);
+  await answered(page);
+  const start = Math.round((await amps(page)).chords.gain * 100);
+  expect(start).toBeLessThan(40);
+  await expect(gain).toHaveValue(String(start));
+  await gain.fill('70');
+  await answered(page);
+  await expect(gain).toHaveValue('70');
+  await page.locator('.knob-cell', { has: gain }).locator('.knob').dblclick();
+  await answered(page);
+  await expect(gain).toHaveValue(String(start));
 });
 
 test('EQ: Gain, Bass, Mitten und Höhen; Bass und Mitten gehen an die Sitzung, je ±12 dB', async ({ page }) => {

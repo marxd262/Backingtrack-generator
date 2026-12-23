@@ -2,6 +2,7 @@
 // the gain it starts with (fit/gain-defaults.json, the user's ears), the level that puts it as loud as the dry voice, and the level that keeps a
 // turned gain as loud (both measured by btg_amp on our voices of the input files: the mean square over every material of its kind); and the
 // voices an amp plays on (the guitars, the electric pianos, the lead guitar; the basses).
+// Afterwards run native/tools/amp-levels.mjs --write: the levels here are of 2026-12-06, by plain RMS at the level of the fit; that tool sets them by ear.
 //   node native/tools/amp-presets.mjs [renders folder]     default: C:\dev\samples-raw\amp-renders
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

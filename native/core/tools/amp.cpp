@@ -1,12 +1,15 @@
 // An amp preset (src/amp_model.h) on a raw file, for native/tools/amp-fit.mjs:
 //   btg_amp <params.json> <in.f32> <out.f32> <rate>
+//   btg_amp --makeup      prints what sound.json must hold for each of its guitar presets (amp_probe.h): {"clean":{"level":..,"gainLevels":[[dB,dB],..]},..}
 // in and out: mono, 32-bit float, little endian. params.json: one preset { pre, post, drive, bias, knee, out, sag…, and the knobs gain and tone in
 // dB (0: as fitted) } or a list of them; for a list
 // the outputs follow one another in out.f32 (each as long as the input). The model's latency is taken out: output frame i belongs to input frame i.
 #include "../src/amp_model.h"
+#include "../src/amp_probe.h"
 
 #include <nlohmann/json.hpp>
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -38,6 +41,19 @@ btg::detail::AmpParams paramsOf(const nlohmann::json& j) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--makeup") {
+        nlohmann::ordered_json all;
+        const auto rounded = [](double dB) { return std::round(dB * 100) / 100; };
+        for (const btg::detail::AmpEntry& amp : btg::detail::soundData().amps) {
+            if (amp.kind == "bass") continue;
+            const auto [level, more] = btg::detail::ampPresetMakeup(amp);
+            nlohmann::ordered_json table = nlohmann::ordered_json::array();
+            for (const auto& [gain, dB] : more) table.push_back({ gain, rounded(dB) });
+            all[amp.id] = { { "level", rounded(level) }, { "gainLevels", table } };
+        }
+        std::printf("%s\n", all.dump().c_str());
+        return 0;
+    }
     if (argc != 5) { std::printf("usage: btg_amp <params.json> <in.f32> <out.f32> <rate>\n"); return 2; }
     try {
         std::ifstream pf(argv[1]);

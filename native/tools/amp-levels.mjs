@@ -3,16 +3,19 @@
 // -6 dBFS (native/tools/amp-input.mjs); in the app a voice reaches its amp at its own level. Per voice: songs of several styles (variant 17,
 // 32 bars, as native/tools/style-ab.mjs makes them) with only that layer on and an amp on it, rendered by btg_render --amp-input; the RMS and
 // peak at the amp's input, against the RMS of the same voice's clip in the fitting input (sections.json beside it). The difference is the trim
-// that brings the voice to the level of the fit (sound.json amps.input, dB per voice).
+// that brings the voice to the level of the fit (sound.json amps.input, dB per voice). And `level`: the RMS at the amp while the voice plays (its
+// rests left out, the mean of the styles, the trim in force), from which the engine knows how much an amp adds to a guitar-like voice (amps.level); the
+// guitar presets' own tables (level, gainLevels) come from btg_amp --makeup (docs/superpowers/specs/2026-12-23-schrille-amps-design.md).
 //   node native/tools/amp-levels.mjs [--write] [--only <layer>] [--input <folder of gitarre-eingang.wav, bass-eingang.wav, sections.json>]
-// --write: puts the trims into native/core/data/sound.json (amps.input); a voice without a clip in the fit gets the median of its layer's kind.
+// --write: puts the levels and the presets' tables into native/core/data/sound.json, and the basses' trims (amps.input; a voice without a clip in the
+// fit gets the median); after a change of the trims run it again: the level is measured behind them.
 // --only: measures (and writes) that layer's voices only. Measured 2026-12-18: the basses reach their amp 3 to 6 dB hotter than the fit, the
 // guitar-like voices 0 to 7 dB quieter; only the basses are trimmed (raising the guitars would drive them harder, against the user's complaint).
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { trackFor } from './style-ab.mjs';
 
@@ -56,43 +59,73 @@ const sound = JSON.parse(readFileSync(SOUND, 'utf8'));
 const presets = sound.amps.presets;
 const work = join(tmpdir(), 'btg-amp-levels');
 mkdirSync(work, { recursive: true });
-const rows = [];
+const rows = [], jobs = [];
 for (const [layer, voices] of Object.entries(sound.amps.voices)) {
   if (only && layer !== only) continue;
   const preset = presets.findIndex((p) => p.id === (layer === 'bass' ? 'basswarm' : 'clean'));
-  const tuning = join(work, `${layer}.tuning.json`);
-  writeFileSync(tuning, JSON.stringify({ [`amp/${layer}`]: { preset } }));
+  writeFileSync(join(work, `${layer}.tuning.json`), JSON.stringify({ [`amp/${layer}`]: { preset } }));
   for (const key of voices) {
-    const [, id, variant] = key.split('/');
-    let sum = 0, n = 0, peak = 0;
-    for (const style of STYLES) {
-      const steps = [JSON.stringify({ action: 'setVoice', layer, id, variant })];
-      if (layer === 'lead') steps.push(JSON.stringify({ action: 'setJob', layer: 'lead', job: 'melody' }));
-      const track = trackFor(BIN, work, style, 17, steps);
-      for (const l of Object.keys(track.layers)) track.layers[l] = l === layer;
-      const file = join(work, `${style}.track.json`);
-      writeFileSync(file, JSON.stringify(track));
-      const ran = spawnSync(join(BIN, 'btg_render.exe'), [file, join(repo, 'native/assets/samples'), join(work, 'out.wav'), '48000', '--dry', '--layers', '--tuning', tuning, '--amp-input'], { encoding: 'utf8' });
-      if (ran.status !== 0) throw new Error(`btg_render ${key} ${style}: ${ran.stdout}${ran.stderr}`);
-      const line = ran.stdout.split('\n').find((x) => x.startsWith('amp input: '));
-      const heard = JSON.parse(line.slice(11))[layer];
-      if (!heard || heard.rms <= 0) continue;
-      sum += heard.rms ** 2; n++;
-      peak = Math.max(peak, heard.peak);
-    }
-    const rms = n ? db(Math.sqrt(sum / n)) : NaN;
-    const clip = fit[`${layer}-${id}-${variant}`], now = sound.amps.input?.[key] ?? 0; // the meter hears the trim in force: the new one is it plus what is left
-    rows.push({ layer, key, rms, peak: db(peak), clip, trim: clip === undefined ? undefined : now + clip - rms });
-    console.log(`${key.padEnd(30)} app ${rms.toFixed(1)} dB RMS, peak ${db(peak).toFixed(1)} dBFS; fit ${clip === undefined ? '  –  ' : clip.toFixed(1)} dB RMS; trim ${clip === undefined ? '–' : (now + clip - rms).toFixed(1)} dB`);
+    const row = { layer, key, heard: [] };
+    rows.push(row);
+    for (const style of STYLES) jobs.push({ row, style });
   }
+}
+const run = ({ row, style }) => new Promise((done, fail) => {
+  const { layer, key } = row, [, id, variant] = key.split('/');
+  const dir = join(work, `${key.replaceAll('/', '-')}-${style}`);
+  mkdirSync(dir, { recursive: true });
+  const steps = [JSON.stringify({ action: 'setVoice', layer, id, variant })];
+  if (layer === 'lead') steps.push(JSON.stringify({ action: 'setJob', layer: 'lead', job: 'melody' }));
+  const track = trackFor(BIN, dir, style, 17, steps);
+  for (const l of Object.keys(track.layers)) track.layers[l] = l === layer;
+  const file = join(dir, 'track.json');
+  writeFileSync(file, JSON.stringify(track));
+  const ran = spawn(join(BIN, 'btg_render.exe'), [file, join(repo, 'native/assets/samples'), join(dir, 'out.wav'), '48000', '--dry', '--layers', '--tuning', join(work, `${layer}.tuning.json`), '--amp-input']);
+  let said = '';
+  ran.stdout.on('data', (d) => { said += d; });
+  ran.stderr.on('data', (d) => { said += d; });
+  ran.on('error', fail);
+  ran.on('close', (status) => {
+    if (status !== 0) return fail(new Error(`btg_render ${key} ${style}: ${said}`));
+    const heard = JSON.parse(said.split('\n').find((x) => x.startsWith('amp input: ')).slice(11))[layer];
+    if (heard && heard.rms > 0) row.heard.push(heard);
+    rmSync(dir, { recursive: true });
+    done();
+  });
+});
+await Promise.all(Array.from({ length: Math.max(2, availableParallelism() >> 1) }, async () => { for (let job; (job = jobs.shift());) await run(job); }));
+for (const row of rows) {
+  const { layer, key, heard } = row, [, id, variant] = key.split('/');
+  row.rms = heard.length ? db(Math.sqrt(heard.reduce((q, h) => q + h.rms ** 2, 0) / heard.length)) : NaN;
+  row.peak = db(Math.max(0, ...heard.map((h) => h.peak)));
+  const playing = heard.map((h) => db(h.playing));
+  row.level = playing.reduce((a, b) => a + b, 0) / playing.length;
+  row.clip = fit[`${layer}-${id}-${variant}`];
+  const now = sound.amps.input?.[key] ?? 0; // the meter hears the trim in force: the new one is it plus what is left
+  row.trim = row.clip === undefined ? undefined : now + row.clip - row.rms;
+  console.log(`${key.padEnd(30)} app ${row.rms.toFixed(1)} dB RMS, peak ${row.peak.toFixed(1)} dBFS, playing ${row.level.toFixed(1)} dB (${Math.min(...playing).toFixed(1)} to ${Math.max(...playing).toFixed(1)}); trim ${row.trim === undefined ? '–' : row.trim.toFixed(1)} dB`);
 }
 // a voice without a clip in the fit: the median trim of its kind (guitar-like or bass)
 const kindOf = (layer) => (layer === 'bass' ? 'bass' : 'guitar');
 const medians = {};
 for (const kind of ['guitar', 'bass']) if (rows.some((r) => kindOf(r.layer) === kind)) medians[kind] = median(rows.filter((r) => kindOf(r.layer) === kind && r.trim !== undefined && Number.isFinite(r.trim)).map((r) => r.trim));
 console.log(`median trim: ${Object.entries(medians).map(([k, v]) => `${k} ${v.toFixed(1)} dB`).join(', ')}`);
-if (write) {
-  sound.amps.input = Object.fromEntries([...Object.entries(sound.amps.input ?? {}).filter(([k]) => !rows.some((r) => r.key === k)), ...rows.filter((r) => Number.isFinite(r.rms)).map((r) => [r.key, +(r.trim ?? medians[kindOf(r.layer)]).toFixed(1)])]);
-  writeFileSync(SOUND, `${JSON.stringify(sound, null, 2)}\n`);
-  console.log(`written: amps.input in ${SOUND}`);
+const makeup = spawnSync(join(BIN, 'btg_amp.exe'), ['--makeup'], { encoding: 'utf8' });
+if (makeup.status !== 0) throw new Error(`btg_amp --makeup: ${makeup.stdout}${makeup.stderr}`);
+if (write) { // in the file's own layout: only the two lists and the presets' numbers change
+  let text = readFileSync(SOUND, 'utf8');
+  const measured = rows.filter((r) => Number.isFinite(r.rms));
+  const list = (name, values) => `"${name}": {\n${Object.entries(values).map(([k, v]) => `      "${k}": ${v}`).join(',\n')}\n    }`;
+  const amps = text.indexOf('"amps": {'), at = text.indexOf('    "input": {', amps), end = text.indexOf('    "tags": [', at);
+  const input = { ...sound.amps.input, ...Object.fromEntries(measured.filter((r) => r.layer === 'bass').map((r) => [r.key, +(r.trim ?? medians.bass).toFixed(1)])) };
+  const level = { ...sound.amps.level, ...Object.fromEntries(measured.filter((r) => r.layer !== 'bass').map((r) => [r.key, +r.level.toFixed(1)])) };
+  text = `${text.slice(0, at)}    ${list('input', input)},\n    ${list('level', level)},\n${text.slice(end)}`;
+  for (const [id, m] of Object.entries(JSON.parse(makeup.stdout))) {
+    const row = new RegExp(`("id": "${id}",\\s+"kind": "\\w+",\\s+"gain": [-0-9.]+,\\s+)"level": [-0-9.]+,\\s+"gainLevels": \\[[-0-9.,\\s\\[\\]]*\\],(\\s+"params")`);
+    assert.ok(row.test(text), `sound.json has no preset ${id} in the known layout`);
+    text = text.replace(row, `$1"level": ${m.level},\n        "gainLevels": ${JSON.stringify(m.gainLevels)},$2`);
+  }
+  JSON.parse(text);
+  writeFileSync(SOUND, text);
+  console.log(`written: amps.input (basses), amps.level and the presets' levels in ${SOUND}`);
 }
