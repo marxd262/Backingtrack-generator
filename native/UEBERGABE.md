@@ -664,3 +664,28 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 **Bleibt so:** Bei ganz auf- oder zugedrehten Höhen stimmt die Lautstärke nur auf etwa 3 dB. Fuzz-Profile sind noch rund 4 LU lauter als ohne Amp, die übrigen liegen zwischen −3 und +3 LU. Zwölfsaitige und Steelgitarre sind schon ohne Amp scharf (die Samples, nicht der Amp). Funk-, Blubber- und Luft-Bass haben über 300 Hz fast nichts und sind auf kleinen Lautsprechern schwer zu hören.
 
 **Offen beim Nutzer:** das Hörurteil, acht Paare in `.superpowers/klang-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Zusammenspiel der Band und eigene Spielweise je Instrument bekommen einen eigenen Entwurf, erst auf sein Wort.
+
+## Bässe und Gitarren setzen auf dem Schlag ein (2026-12-23, Branch `fix/sample-lead-in`, von `develop`)
+
+**Auftrag:** „ja, behebe den versatz der samples für alle stile“, nachdem Stufe 1 des Zusammenspiels (Branch `feat/band-plan`) gezeigt hatte, dass Gitarre und Bass 20 bis 60 ms nach der Kick klingen, obwohl die Noten stimmen.
+
+**Ursache:** viele Aufnahmen beginnen vor dem Anschlag, im Mittel 20 bis 25 ms (Fingerbass, Plektrumbass, E-Gitarren), bei Steelgitarre und Zwölfsaitiger 56 ms. Der Sampler spielte jedes Sample von seinem ersten Frame an.
+
+**Was sich ändert:** beim Laden misst `leadInOf` (`pack.cpp`) je Sample, wo der Anschlag liegt; gezupfte und angeschlagene Stimmen (`SampleNotes::plucked`: Bass, Akkorde, Lead-Gitarre) beginnen 4 ms davor, damit die Einblendung von 3 ms vorbei ist. Ein neues Pack braucht dafür nichts. Flächen, Flöte, Sax und Synth-Lead schwellen und bleiben, das Schlagzeug (0 bis 5 ms) auch. Kein Schalter und kein Merkmal am Song: gespeicherte Songs setzen auch genauer ein.
+
+**Gemessen:** jede der 24 gezupften und angeschlagenen Stimmen trifft ihre Note auf höchstens 3,5 ms (vorher 15 Stimmen 7 bis 68 ms zu spät). In ganzen Songs, vom Zeitpunkt der Note bis zum ersten Anschlag und bis zur lautesten Stelle:
+
+| | vorher | nachher |
+|---|---|---|
+| erster Anschlag | 19 bis 54 ms | 0 bis 12 ms |
+| lauteste Stelle | 26 bis 88 ms | 13 bis 65 ms |
+
+Der Rest gehört zum Instrument: bei einem über fünf oder sechs Saiten gestrichenen Akkord liegt die lauteste Stelle 31 bis 61 ms nach der Note (die erste Saite sitzt auf dem Schlag), tiefe Saiten schwingen langsam an. Die Mischung wird höchstens 0,2 LU lauter, einzelne Bässe bis 1,8 LU. Gedämpfte Schläge behalten ihr Verhältnis zu den offenen.
+
+**Amp-Pegel:** `amp-levels.mjs` nachgemessen, nicht geschrieben: `amps.level` und `amps.input` weichen höchstens 1 dB ab (Plektrumbass 1,0, gedämpfte Gitarre und Zwölfsaitige 0,9).
+
+**Tests:** `leadInChecks` in `test_engine.cpp` (ein künstliches Sample mit 30 ms Vorlauf und alle gezupften Stimmen der App).
+
+**Eingefrorene Werte:** 96 Fälle in neun Dateien unter `golden/sound` (`band`, `echo`, `fx`, `mix`, `mod`, `samples`, `sends`, `timbre`, `wet`), alle mit gesampeltem Bass oder gesampelter Gitarre. E-Piano, Orgel, Flächen, Flöte, Sax, Synths und Schlagzeug sind Bit für Bit gleich.
+
+**Offen beim Nutzer:** das Hörurteil, fünf Paare in `.superpowers/lead-in-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Kommt der Zweig nach `feat/band-plan`, dort den Satz über den nicht behobenen Versatz streichen und die eingefrorenen Werte zusammen neu annehmen.

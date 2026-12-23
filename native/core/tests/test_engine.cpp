@@ -198,7 +198,7 @@ static double rmsOf(const std::vector<float>& x, size_t from, size_t to) {
 
 // One note (midi `midi`, velocity 1, `seconds` long, one beat a second) of the voice `layer` builds with `timbre` from `pack`, rendered
 // on the left for `frames` frames: the voice alone, no engine.
-static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, const btg::detail::Timbre& timbre, int midi, double seconds, int frames, const char* tuning = "{}") {
+static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, const btg::detail::Timbre& timbre, int midi, double seconds, int frames, const char* tuning = "{}", double vel = 1.0) {
     using namespace btg::detail;
     const auto voice = makeVoice(layer, key, std::move(pack), parseTuning(tuning), timbre, rate);
     auto tones = std::make_unique<Tones>();
@@ -208,7 +208,7 @@ static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std:
     PlayEvent e;
     e.layer = layer;
     e.midi = midi;
-    e.vel = 1.0;
+    e.vel = vel;
     e.durBeats = seconds;
     voice->play(e, 0, 1.0, state, *tones);
     std::vector<float> left(static_cast<size_t>(frames)), right(static_cast<size_t>(frames));
@@ -280,7 +280,60 @@ static void organChunk(btg::detail::Tones& tones, size_t at, int count, Slots& o
     tones.quantum = (tones.quantum + count) % 128;
 }
 
+// ms from the note to its stroke: where the level of the signal's steps (2 ms) first passes a fifth of its maximum in the first 150 ms.
+static double strokeAt(const std::vector<float>& x) {
+    const size_t window = rate / 500, end = rate * 15 / 100;
+    std::vector<double> level;
+    for (size_t at = 1; at + window < end; at += rate / 2000) {
+        double sum = 0;
+        for (size_t i = at; i < at + window; ++i) { const double d = static_cast<double>(x[i]) - x[i - 1]; sum += d * d; }
+        level.push_back(std::sqrt(sum));
+    }
+    const double top = *std::max_element(level.begin(), level.end());
+    return 0.5 * static_cast<double>(std::find_if(level.begin(), level.end(), [&](double l) { return l > 0.2 * top; }) - level.begin());
+}
+
+// Many recorded basses and guitars begin 20 to 56 ms before the string is struck. A note of theirs has to sound on its time, as the kick does.
+static void leadInChecks() {
+    using btg::Engine;
+    // a sample of its own: 30 ms of quiet noise, then the stroke; as 16-bit PCM through the loader
+    const auto made = [](int quiet) {
+        std::string pcm;
+        unsigned int noise = 11;
+        for (int i = 0; i < 22050; ++i) {
+            noise = noise * 1664525u + 1013904223u;
+            const double x = (static_cast<double>(noise >> 8) / 8388608.0 - 1.0) * (i < quiet ? 0.02 : 0.8 * std::exp(-(i - quiet) / 4000.0));
+            const short v = static_cast<short>(x * 32767);
+            pcm.push_back(static_cast<char>(v & 0xff));
+            pcm.push_back(static_cast<char>((v >> 8) & 0xff));
+        }
+        return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,"frames":22050,"rate":22050}],"zones":[{"sample":0,"rootKey":45,"release":0.2}]})",
+                                                               reinterpret_cast<const unsigned char*>(pcm.data()), pcm.size()));
+    };
+    const btg::detail::Timbre timbre;
+    const auto strokeOf = [&](Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, int midi) { return strokeAt(noteOf(layer, key, std::move(pack), timbre, midi, 1.0, rate / 4)); };
+    const double bass = strokeOf(Engine::bass, "bass/sample/finger", made(662), 45), guitar = strokeOf(Engine::chords, "chords/sample/funk", made(662), 45),
+                 solo = strokeOf(Engine::lead, "lead/sample/guitar", made(662), 45), low = strokeOf(Engine::bass, "bass/sample/finger", made(662), 33);
+    std::printf("lead-in: a stroke 30 ms into its sample sounds after %.1f (bass), %.1f (guitar), %.1f (lead guitar), %.1f ms (an octave lower)\n", bass, guitar, solo, low);
+    CHECK(bass < 6 && guitar < 6 && solo < 6 && low < 9 && bass > 1); // some of it stays, so that the tone's fade-in (3 ms) is over
+    // a pad and a wind instrument swell: they play from the sample's beginning; and a sample without a lead-in is left as it is
+    CHECK(strokeOf(Engine::pad, "pad/sample/strings", made(662), 45) > 27 && strokeOf(Engine::lead, "lead/sample/flute", made(662), 45) > 27);
+    CHECK(strokeOf(Engine::bass, "bass/sample/finger", made(0), 45) < 1);
+    // the app's own plucked voices
+    for (const auto& [key, id] : btg::detail::soundData().packs) {
+        const Engine::Layer layer = key.rfind("bass/", 0) == 0 ? Engine::bass : key.rfind("chords/", 0) == 0 ? Engine::chords : Engine::lead;
+        if (layer == Engine::lead && key != "lead/sample/guitar") continue;
+        const auto pack = btg::loadPackFiles(BTG_SAMPLES, id);
+        std::vector<double> times;
+        for (const double vel : { 0.45, 0.8 }) for (int midi = layer == Engine::bass ? 28 : 45; midi <= (layer == Engine::bass ? 50 : 72); midi += 2) times.push_back(strokeAt(noteOf(layer, key.c_str(), pack, timbre, midi, 1.0, rate / 4, "{}", vel)));
+        std::sort(times.begin(), times.end());
+        std::printf("lead-in: %-28s %4.1f ms in the middle, %4.1f at most\n", key.c_str(), times[times.size() / 2], times.back());
+        CHECK(times[times.size() / 2] <= 6 && times.back() <= 12);
+    }
+}
+
 int main(int argc, char** argv) {
+    leadInChecks();
     // The organ's waves (Task 20; organ.js waveFor, built at makeVoice for every key, rawWave keeping only the ranges a key's tone reads),
     // first, so that the cache is cold: every key 0 to 127 of the four presets reads at its wheels' frequency (as Oscillator::constant
     // computes it) the same pair of tables and the same crossfade as from a full build of its partials (customWave: every range), bit for

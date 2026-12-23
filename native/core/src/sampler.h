@@ -160,6 +160,7 @@ struct Note { // what playNote gets; the defaults are playNote's. Build it with 
     double lead = 0.0;             // s the tone starts before its event (glides)
     const Eq* eq = nullptr;         // none; the tone copies what it needs
     bool oneShot = false, ring = false;
+    int skip = 0;                   // frames of the sample left out at its beginning (Pack::Sample::leadIn)
     int delay = 0;
     Engine::Layer layer = Engine::drums;
     uint64_t voice = 0;             // serial of the voice that starts it

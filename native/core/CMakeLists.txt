@@ -200,7 +200,7 @@ get_filename_component(btg_samples "${PROJECT_SOURCE_DIR}/assets/samples" ABSOLU
 
 add_executable(btg_engine_tests tests/test_engine.cpp)
 target_link_libraries(btg_engine_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
-target_compile_definitions(btg_engine_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+target_compile_definitions(btg_engine_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models" BTG_SAMPLES="${btg_samples}")
 # On CI (GitHub sets CI) the engine test prints its load and does not assert it; told by an argument (std::getenv warns under MSVC).
 if(DEFINED ENV{CI})
     set(btg_on_ci --ci)

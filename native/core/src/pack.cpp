@@ -12,6 +12,26 @@
 
 namespace btg {
 
+namespace {
+
+// Many recordings begin 20 to 56 ms before the string is struck. The stroke is where the level of the signal's steps (2 ms) first passes a fifth of its
+// maximum in the first 150 ms; the lead-in ends 4 ms before it, so that a tone's fade-in of 3 ms is over by then.
+int leadInOf(const float* x, int channels, int frames, double rate) {
+    const int window = std::max(1, static_cast<int>(0.002 * rate)), hop = std::max(1, static_cast<int>(0.0005 * rate)), end = std::min(frames, static_cast<int>(0.15 * rate));
+    std::vector<double> level;
+    double top = 0;
+    for (int at = 1; at + window <= end; at += hop) {
+        double sum = 0;
+        for (int i = at * channels; i < (at + window) * channels; ++i) { const double d = static_cast<double>(x[i]) - x[i - channels]; sum += d * d; }
+        level.push_back(sum);
+        top = std::max(top, sum);
+    }
+    const auto stroke = std::find_if(level.begin(), level.end(), [&](double sum) { return sum > 0.04 * top; }); // squares: a fifth of the level
+    return stroke == level.end() ? 0 : std::max(0, static_cast<int>(stroke - level.begin()) * hop + window - static_cast<int>(0.004 * rate));
+}
+
+} // namespace
+
 Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) {
     using json = nlohmann::json;
     const json j = json::parse(text);
@@ -52,6 +72,7 @@ Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) 
         if (loopStart < 0 || loopStart > frames || loopEnd < 0 || loopEnd > frames) throw std::runtime_error("pack: loop points lie outside their sample");
         sample.loopStart = static_cast<int>(loopStart);
         sample.loopEnd = static_cast<int>(loopEnd);
+        sample.leadIn = leadInOf(pack.audio.data() + static_cast<size_t>(offset) * pack.channels, pack.channels, sample.frames, sample.rate);
         pack.samples.push_back(sample);
     }
     const int count = static_cast<int>(pack.samples.size());
