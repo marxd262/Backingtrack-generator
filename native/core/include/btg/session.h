@@ -91,13 +91,13 @@ private:
 std::string chordDisplays(const std::string& requestJson);
 
 // What the page for the user's own songs shows of a song's analysis and the user's corrections (PROTOKOLL.md section 4c): `requestJson` is { analysis, seconds, shift, tempo,
-// edits }, the analysis as the app gives it to the page (btg::toJson); the answer the beats as counted, the tempo's text by the number of beats up to the playhead, the bars,
+// edits, earlier }, the analysis as the app gives it to the page (btg::toJson); the answer the beats as counted, the tempo's text by the number of beats up to the playhead, the bars,
 // the chord changes, the repeating parts and the legend, as that page computed them up to Task 32f (native/tools/session-reference.mjs, trackView, at the tag web-final). Bound to no session: any
 // thread may call it. Empty for a request that is not valid and where that page threw (an analysis without chords); never throws.
 std::string trackView(const std::string& requestJson);
 
 // The user's corrections of his own songs (PROTOKOLL.md section 4d), as the page for them held them up to Task TC-1: per song, tied to its file's name and its length in whole
-// seconds, the "one" moved, the tempo counted at half or double, the chords entered in bars and the scale chosen; kept in the storage as tracks.json. The shell gives the song it
+// seconds, the "one" moved, the tempo counted at half or double, the chords entered in bars, the scale and the key chosen; kept in the storage as tracks.json. The shell gives the song it
 // loaded (load), sends the page's inputs as actions (apply) and hands the page view(). Bound to no Session, on the same Storage. Not thread-safe, nor is the Storage: the shell
 // makes every call under the lock that covers the session's calls on that Storage (native/PROTOKOLL.md section 7). Never throws.
 class Corrections {
@@ -110,7 +110,7 @@ public:
     void load(const std::string& name, double seconds, const std::string& analysisJson);
     bool apply(const std::string& actionJson);  // true: the corrections changed (or the take-over ran), view() is new; an action that is not valid changes nothing
     std::string view() const;                   // what the page draws from: the corrections, the scale in force, the storage, the take-over, trackView's answer
-    // chordDisplays with the request's scale the one in force (the corrected one, else the analysis's); without a song the request as it is
+    // chordDisplays with the request's scale the one in force (the corrected one, else the analysis's) and its key the corrected one, if any; without a song the request as it is
     std::string displays(const std::string& requestJson) const;
 
 private:

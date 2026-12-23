@@ -273,7 +273,8 @@ try {
   }
   // the input after the corrections above (back to none) gets its own answer, and the page shows it
   const edited = await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length);
-  await page.locator('#reset').click();
+  await page.locator('#reset').click(); // asks first
+  await page.locator('#reset-yes').click();
   await corrected(page);
   await sleep(300);
   result.reset = { sent: await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length) - edited, fix: (await lastView(page))?.fix };
@@ -327,6 +328,7 @@ try {
   await corrected(page);
   result.quick.edit = { firsts, edited: Object.keys((await lastView(page)).fix.edits).map(Number) }; // the core's corrections: the bar it found at the place sent
   await page.locator('#reset').click(); // the song as analysed for the steps below
+  await page.locator('#reset-yes').click();
   await corrected(page);
   await sleep(300);
   if (JSON.stringify(result.quick.edit.edited) !== JSON.stringify([result.quick.edit.firsts[1]]))

@@ -198,7 +198,7 @@ inline bool guitarVariant(const std::string& variant) {
 }
 std::vector<int> chordVoicing(const Track& track, const Chord& chord);    // src/core/music.js: MIDI = 12 * (octave + 1) + pitch class + interval
 // Led chords: a sampled guitar, the chords' job "led", and a style whose comping sits on the high strings (Comping "high": funk, latin, ballad,
-// reggae, country). Elsewhere the job changes nothing.
+// reggae, country, a shuffle with the tag funky). Elsewhere the job changes nothing.
 bool ledChords(const Track& track);
 // Sets every bar's tones and secondTones before the layers play. Not led: chordVoicing. Led: each chord's shape from the one before (a half-bar
 // chord's second from its first), from startShape at the start and after a bar of a part without the chords; a chord without a shape strikes

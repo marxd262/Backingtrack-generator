@@ -741,6 +741,15 @@ Json sanitizeParts(const Json& raw) {
     } catch (const std::exception&) { return Json::object({ { "parts", Json::object() }, { "skipped", 1 } }); }
 }
 
+namespace {
+// an amp layer's start values: no amp, the knobs in the middle
+Json ampStart(const std::string& layer) {
+    Json a = Json::object({ { "preset", "off" }, { "gain", 0.5 }, { "tone", 0.5 } });
+    if (layer == "bass") a["mix"] = 0.5;
+    return a;
+}
+} // namespace
+
 Json applyParts(const Json& session, const Json& partsGiven) {
     if (!session.is_object() || !isObject(orNull(member(session, "track")))) throw std::invalid_argument("applyParts: no session");
     Json s = session;
@@ -819,10 +828,11 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         target[key] = std::move(base);
     };
     if (sound != nullptr && has(*sound, "organ")) merged(s, "organ", *member(*sound, "organ"));
-    // older profiles without amps leave them as they are; a layer the profile names takes its values over the ones it had
+    // older profiles without amps leave them as they are; a layer the profile names is as it was saved: over its start values (a field left out was not set then),
+    // never over the ones it has now (a NAM profile there would play on instead of the saved preset)
     if (sound != nullptr && has(*sound, "amps")) {
         const Json over = spreadValue(*member(*sound, "amps"));
-        for (auto it = over.begin(); it != over.end(); ++it) merged(s["amps"], it.key().c_str(), it.value());
+        for (auto it = over.begin(); it != over.end(); ++it) { s["amps"][it.key()] = ampStart(it.key()); merged(s["amps"], it.key().c_str(), it.value()); }
     }
     // the Model D synth: a layer the profile names takes its values (a copy: the preset need not exist any more)
     if (sound != nullptr && has(*sound, "synths")) {
@@ -964,8 +974,8 @@ Json styleAmps(const std::string& styleId) {
         for (const std::string& layer : ampLayers()) {
             const Json* chosen = amps != nullptr ? member(*amps, layer) : nullptr;
             const std::vector<std::string> choices = ampChoices(layer);
-            Json a = Json::object({ { "preset", chosen != nullptr && oneOf(*chosen, choices) ? *chosen : Json("off") }, { "gain", 0.5 }, { "tone", 0.5 } });
-            if (layer == "bass") a["mix"] = 0.5;
+            Json a = ampStart(layer);
+            if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
             out[layer] = std::move(a);
         }
     }

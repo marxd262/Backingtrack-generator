@@ -110,7 +110,7 @@ try {
   result.whole = await load(source);
   await sleep(400);
   result.shown = {
-    title: await text('title'), tempo: await text('tempo'), key: await text('key'), scale: await page.locator('#scale').inputValue(),
+    title: await text('title'), tempo: await text('tempo'), key: (await page.locator('#key-root, #key-mode').evaluateAll((s) => s.map((x) => x.selectedOptions[0]?.textContent))).join(' '), scale: await page.locator('#scale').inputValue(),
     patterns: await page.locator('#sections button').allInnerTexts(),
     fretboardNotes: await page.locator('#fretboard svg .fret-note').count(),
     wheelDrawn: await page.evaluate(() => { const c = document.getElementById('wheel'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n > 1000; }),
@@ -278,6 +278,7 @@ try {
   await sleep(300);
   result.shift.after = (await parts()).slice(0, 3);
   await page.locator('#reset').click();
+  await page.locator('#reset-yes').click();
   await sleep(300);
   result.shift.reset = (await parts()).slice(0, 3);
   // counting at half the tempo: the tempo shown halves, the bars get twice as long; reset brings it back
@@ -292,6 +293,7 @@ try {
   await sleep(300);
   result.count.double = await tempoShown();
   await page.locator('#reset').click();
+  await page.locator('#reset-yes').click();
   await sleep(300);
   result.count.reset = await tempoShown();
   if (Math.abs(result.count.half * 2 - result.count.tempo) > 1.5 || Math.abs(result.count.double - 2 * result.count.tempo) > 3 /* the tempo shown is rounded and local */ || result.count.reset !== result.count.tempo) problems.push('counting at half or double tempo does not show');

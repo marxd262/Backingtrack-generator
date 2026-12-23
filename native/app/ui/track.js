@@ -1,6 +1,6 @@
 // Page for a loaded track (track.html). The app decodes and analyses the file and plays it; this page shows
 // the result in sync with the playback and sends the user's corrections (the "one" moved, the tempo counted at half or double,
-// a chord entered in a bar, the scale) to the core, which holds and stores them (native/PROTOKOLL.md section 4d).
+// a chord entered in a bar, the key, the scale) to the core, which holds and stores them (native/PROTOKOLL.md section 4d).
 // Fretboard, chord wheel, their texts and the remembered choices (language, labels, fret spacing) are the
 // generator's own (this folder), so both pages look and behave alike. What the page shows comes from the core: the bars,
 // chord changes, repeating parts and the tempo of the analysis with the corrections (the corrections' view, sections 4c and 4d),
@@ -27,6 +27,12 @@ let track = null;                       // { name, version, seconds, analysis, p
 // bars, the chord changes, the parts; empty until it came for this song
 let corrected = null;
 let gridBeats = [], tempos = [], bars = [], changes = [], sections = [];
+const keyInForce = () => corrected?.fix?.key ?? track.analysis.key; // the one chosen, else the analysis's
+function showKey() { // a key chosen again since shows the hand until its answer
+  const { root, mode } = keyInForce();
+  if (!holds($('key-root'))) $('key-root').value = root === 'C#' ? 'Db' : root; // the analysis's one name the select spells otherwise
+  if (!holds($('key-mode'))) $('key-mode').value = mode;
+}
 let loop = null;                        // { start, end } in seconds
 let rate = 1;
 
@@ -81,6 +87,7 @@ on('corrections', (m) => {
   if (!m.json || (track && m.version !== track.version)) return; // nothing changed, or another song's: the page keeps what it shows
   corrected = JSON.parse(m.json);
   if (corrected.scale && !holds($('scale'))) $('scale').value = corrected.scale; // a scale chosen again since shows the hand until its answer
+  if (track) showKey();
   showStorage();
   let legend;
   ({ beats: gridBeats, tempo: tempos, bars, changes, sections, legend } = corrected.view ?? { beats: [], tempo: [], bars: [], changes: [], sections: [], legend: [] });
@@ -107,6 +114,7 @@ function showStorage() {
 const fixTrack = (action, control) => track && correct(action, control, { version: track.version }).then((json) => {
   if (json || !control || holds(control)) return;
   if (control === $('scale') && corrected?.scale) $('scale').value = corrected.scale;
+  showKey();
   shown.state = null; // draw() sets #edit from the bar at the playhead
 });
 // a chord into the bar of the place last sought (the core finds the bar): a seek and an entry at once are two
@@ -244,7 +252,7 @@ new ResizeObserver(() => { if (track) setZoom(pxPerSec); else drawLane(); }).obs
 // shortcut: tables() comes with the whole sync (about 1 MB of the session's texts this page ignores), and as sync is queued, hello and so the
 // analysis wait behind any queued session job, upgrade: a message for tables() alone when the load of this page is measured as slow
 function build() {
-  const { STANDARD_TUNING, FRETS, SCALES, BAR_CHORDS } = session.tables;
+  const { STANDARD_TUNING, FRETS, ROOTS, SCALES, BAR_CHORDS } = session.tables;
   fretboard = createFretboardModule($('mod-fretboard'), {
     layout: () => layout,
     choose(attr, value) { layout = { ...layout, [attr]: value }; saveLayout(layoutStorage, layout); showBoard(); },
@@ -255,6 +263,9 @@ function build() {
   new ResizeObserver(() => fretboard.resize()).observe($('fretboard'));
   $('edit').append(...BAR_CHORDS.map((c) => Object.assign(document.createElement('option'), { value: c, textContent: c })));
   $('scale').append(...SCALES.map((id) => Object.assign(document.createElement('option'), { value: id })));
+  $('key-root').append(...ROOTS.map((root) => Object.assign(document.createElement('option'), { value: root, textContent: root })));
+  $('key-mode').append(...['major', 'minor', 'dorian'].map((id) => Object.assign(document.createElement('option'), { value: id }))); // the modes the analysis knows
+  $('key-root').selectedIndex = $('key-mode').selectedIndex = -1; // no key before a track
   if (corrected?.scale) $('scale').value = corrected.scale; // a view that came before the lists: its scale, now that the select has it
   shown.state = null; // draw() sets the bar's chord in its select, now that it has them
   language(lang);
@@ -263,7 +274,20 @@ function build() {
 // the corrections' rules are the core's (PROTOKOLL.md section 4d); a select shows the hand until the answer to its last input
 $('edit').addEventListener('change', () => editBar($('edit').value, $('edit')));
 $('scale').addEventListener('change', () => fixTrack({ action: 'setScale', scale: $('scale').value }, $('scale')));
-for (const [id, action] of [['one-back', 'oneBack'], ['one-on', 'oneOn'], ['tempo-half', 'tempoHalf'], ['tempo-double', 'tempoDouble'], ['reset', 'reset']]) $(id).addEventListener('click', () => fixTrack({ action }));
+for (const id of ['key-root', 'key-mode']) $(id).addEventListener('change', () => fixTrack({ action: 'setKey', key: { root: $('key-root').value, mode: $('key-mode').value } }, $(id)));
+for (const [id, action] of [['one-back', 'oneBack'], ['one-on', 'oneOn'], ['tempo-half', 'tempoHalf'], ['tempo-double', 'tempoDouble'], ['reset-yes', 'reset']]) $(id).addEventListener('click', () => fixTrack({ action }));
+// "Korrekturen verwerfen" asks first, when there is one: the entered chords cannot be brought back
+function askReset(asking) {
+  $('reset').hidden = asking;
+  $('reset-ask').hidden = !asking;
+}
+$('reset').addEventListener('click', () => {
+  const { shift, tempo, edits, ...others } = corrected?.fix ?? { edits: {} };
+  if (!shift && (tempo ?? 1) === 1 && !Object.keys(edits).length && !Object.keys(others).length) return;
+  askReset(true);
+  $('reset-no').focus();
+});
+for (const id of ['reset-yes', 'reset-no']) $(id).addEventListener('click', () => { askReset(false); $('reset').focus(); });
 // the picture takes room above the lane; the user may put it away (remembered)
 const videoWanted = () => { try { return localStorage.getItem('btg.video') !== 'off'; } catch { return true; } };
 function showVideo(on) {
@@ -322,8 +346,8 @@ on('analysis', (m) => {
   delete $('title').dataset.i18n; // from here on the name of the file
   $('title').textContent = m.name;
   $('tempo').textContent = `${Math.round(a.bpm)} bpm · ${a.meter}`;
-  $('key').textContent = `${a.key.root} ${tr(`mode.${a.key.mode}`)}`;
-  for (const id of ['play', 'one-back', 'one-on', 'tempo-half', 'tempo-double', 'reset', 'zoom-in', 'zoom-out', 'zoom-all', 'edit', 'scale', 'rate']) $(id).disabled = false;
+  for (const id of ['play', 'one-back', 'one-on', 'tempo-half', 'tempo-double', 'reset', 'zoom-in', 'zoom-out', 'zoom-all', 'edit', 'key-root', 'key-mode', 'scale', 'rate']) $(id).disabled = false;
+  askReset(false);
   loop = null;
   send('loop', { start: 0, end: 0 });
   // a video file: its picture runs along, muted (the sound is the engine's, so speed and loop apply)
@@ -344,6 +368,7 @@ on('analysis', (m) => {
   }
   wished = null; // what the page asked for on the song before counts for none of this one
   corrected = null;
+  showKey();
   gridBeats = tempos = bars = changes = sections = []; // the song without bars, changes and parts until the core's view of it comes (with the analysis)
   $('sections').replaceChildren();
   shown.state = null;
@@ -382,8 +407,8 @@ function draw() {
   if (shown.state !== state) {
     shown.state = state;
     const s = sections[part]; // its pattern, when it repeats
-    // the fretboard and the wheel show the core's answer for the chord at the playhead, the next one and the chords of the part, in the scale in force (chordDisplays)
-    ask({ key: track.analysis.key, chords: s ? s.used : [], current: chord, next: next?.chord ?? null });
+    // the fretboard and the wheel show the core's answer for the chord at the playhead, the next one and the chords of the part, in the key and scale in force (chordDisplays)
+    ask({ key: keyInForce(), chords: s ? s.used : [], current: chord, next: next?.chord ?? null });
     set('pattern-label', s?.pattern ? tr('track.patternAt', { name: s.name, turn: bars[bar].turn, repeats: s.repeats }) : tr('track.noPattern'));
     $('pattern').replaceChildren(...(s?.pattern ?? []).map((p, i) => Object.assign(document.createElement('li'), { textContent: p, className: i === bars[bar].place ? 'on' : '' })));
     [...$('sections').children].forEach((b) => b.classList.toggle('on', b.dataset.name === s?.name));
@@ -414,7 +439,7 @@ function language(next) {
   for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = tr(el.dataset.i18n);
   for (const el of document.querySelectorAll('[data-i18n-label]')) el.setAttribute('aria-label', tr(el.dataset.i18nLabel));
   for (const option of $('scale').options) option.textContent = tr(`scale.${option.value}`);
-  if (track) $('key').textContent = `${track.analysis.key.root} ${tr(`mode.${track.analysis.key.mode}`)}`;
+  for (const option of $('key-mode').options) option.textContent = tr(`mode.${option.value}`);
   showStorage();
   for (const id of Object.keys(shown)) delete shown[id]; // draw() writes the rest anew
   send('language', { lang }); // the strip shows the choice

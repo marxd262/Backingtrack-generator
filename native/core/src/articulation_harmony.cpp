@@ -57,6 +57,9 @@ GuitarProfile guitarProfile(const std::string& p) {
     return P; // shuffle, latin, country: nothing
 }
 
+// Where the chord that sounds at a step ends: where a half-bar chord starts, else at the bar's end. The rules of the chords hold no tone past it.
+double chordEnd(const Bar& b, int step) { return b.changeStep >= 0 && step < b.changeStep ? b.start + b.changeStep * b.stepSec : b.end; }
+
 } // namespace
 
 // Rhythm guitar, sample guitars only (keys have their own rules). Per bar: the direction of the strum by profile
@@ -78,10 +81,10 @@ void chordRules(Env& env) {
         const int s = env.stepOf(*e);
         playing.insert(e->bar);
         if (e->strum) stabs[e->bar].add(s, e);
-        // picked tones ring on to the end of the bar (ballad, psych, quiet verse); a stop stays silent
+        // picked tones ring on to the end of the bar or of their chord (ballad, psych, quiet verse); a stop stays silent
         else if ((P.arpRing || psych || (c.verse && c.energy < 0.45)) && !c.stop) {
             e->ring = true;
-            e->dur = r6(std::max(e->dur, b.end - e->t));
+            e->dur = r6(std::max(e->dur, chordEnd(b, s) - e->t));
         }
     }
     for (auto& entry : stabs) {
@@ -89,12 +92,13 @@ void chordRules(Env& env) {
         Stabs& bySteps = entry.second;
         const Bar& b = env.bars[index];
         const Context& c = env.ctx[index];
-        // band rule 2 (only one fills): under the drum fill (the last two beats) the guitar is silent, the last stab before rings out
+        // band rule 2 (only one fills): under the drum fill (the last two beats) the guitar is silent, the last stab before rings out; a
+        // half-bar chord that starts there is struck once and rings out itself
         const double fillFrom = c.fill ? b.steps - 2 * b.sub : infinity;
         const std::vector<int> before = bySteps.sorted();
         for (size_t k = 1; k < before.size(); ++k) {
             const int s = before[k];
-            if (s < fillFrom) continue;
+            if (s < fillFrom || (s >= b.changeStep && before[k - 1] < b.changeStep)) continue;
             for (Event* e : bySteps.at(s)) env.out.erase(std::find(env.out.begin(), env.out.end(), e));
             bySteps.erase(s);
         }
@@ -154,7 +158,8 @@ void chordRules(Env& env) {
             }
             const std::vector<Event*>& stab = bySteps.at(s);
             const bool last = k + 1 == order.size(), onBeat = s % b.sub == 0;
-            const double until = last ? b.end : bySteps.at(order[k + 1])[0]->t;
+            const bool changes = b.changeStep >= 0 && s < b.changeStep && (last || order[k + 1] > b.changeStep); // the chord changes before the next stab
+            const double until = last || changes ? chordEnd(b, s) : bySteps.at(order[k + 1])[0]->t;
             std::string art = stab[0]->art;
             if (art.empty() && last && fillFrom < infinity) art = "letRing";
             else if (art.empty() && std::find(backbeat.begin(), backbeat.end(), s) != backbeat.end()) {
@@ -221,12 +226,13 @@ void keyRules(Env& env) {
             e->dur = r6(std::min(e->dur, 15 / track.bpm));
             continue;
         }
-        // pedal (per bar, from the plan): the tone holds to the end of the bar; where the chord changes there, the pedal
-        // lifts 20 to 50 ms before. A stop stays silent
+        // pedal (per bar, from the plan): the tone holds to the end of the bar or of its chord; where the chord changes there, the
+        // pedal lifts 20 to 50 ms before. A stop stays silent
         if (pedal > 0 && !c.stop && env.roll(c, "keys", "pedal") < env.p(pedal)) {
-            const double lift = c.nextChange ? 0.02 + 0.03 * env.roll(c, "keys", "lift") : 0;
+            const double end = chordEnd(b, env.stepOf(*e));
+            const double lift = end < b.end || c.nextChange ? 0.02 + 0.03 * env.roll(c, "keys", "lift") : 0;
             e->art = "pedal";
-            e->dur = r6(std::max(0.02, b.end - lift - e->t));
+            e->dur = r6(std::max(0.02, end - lift - e->t));
         } else if (staccato && e->strum) { // short stabs, a sixteenth to an eighth
             e->art = "staccato";
             e->dur = r6(std::min(e->dur, (15 / track.bpm) * (1 + env.roll(c, "keys", "staccato"))));

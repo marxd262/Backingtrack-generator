@@ -13,7 +13,7 @@
   .track-page { display: flex; flex-direction: column; gap: 3px; padding: 3px; min-height: 100dvh; }
   .track-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--panel-edge); }
   .track-head .field { flex: none; }
-  .track-head .grow { flex: 1 1 14rem; min-width: 0; }
+  .track-head .grow { flex: 1 1 10rem; min-width: 0; }
   .btn { min-height: var(--target); padding: 0 14px; border: 1.5px solid var(--black); border-radius: 4px; background: var(--key); color: var(--key-ink); font: 600 14px var(--sans); cursor: pointer; }
   .btn:disabled { opacity: 0.4; cursor: default; }
   .btn:focus-visible, select:focus-visible, input:focus-visible, .lane:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
@@ -61,7 +61,7 @@
     <div class="field grow"><span class="lbl" data-i18n="track.track"></span><span id="title" data-i18n="track.none"></span></div>
     <div class="field"><span class="lbl" data-i18n="track.tempo"></span><span class="lcd" id="tempo">–</span></div>
     <div class="field"><label class="lbl" for="rate"><span data-i18n="track.speed"></span> <output id="rate-out">100 %</output></label><input class="plain" type="range" id="rate" min="50" max="125" step="5" value="100" disabled></div>
-    <div class="field"><span class="lbl" data-i18n="track.key"></span><span class="lcd" id="key">–</span></div>
+    <div class="field"><label class="lbl" for="key-root" data-i18n="track.key"></label><span><select class="pick" id="key-root" disabled></select> <select class="pick" id="key-mode" data-i18n-label="track.keyMode" disabled></select></span></div>
     <div class="field"><label class="lbl" for="scale" data-i18n="track.scale"></label><select class="pick" id="scale" disabled></select></div>
     <button class="btn" id="video-toggle" aria-pressed="true" data-i18n="track.video" hidden></button>
     <button class="btn" id="generator" data-i18n="track.generator"></button>
@@ -104,6 +104,7 @@
       <div class="field"><span class="lbl" data-i18n="track.shift"></span><span><button class="btn" id="one-back" disabled data-i18n-label="track.shiftBack">◀</button> <button class="btn" id="one-on" disabled data-i18n-label="track.shiftOn">▶</button></span></div>
       <div class="field"><span class="lbl" data-i18n="track.count"></span><span><button class="btn" id="tempo-half" disabled data-i18n-label="track.countHalf">÷2</button> <button class="btn" id="tempo-double" disabled data-i18n-label="track.countDouble">×2</button></span></div>
       <button class="btn" id="reset" data-i18n="track.reset" disabled></button>
+      <span id="reset-ask" role="group" aria-labelledby="reset-question" hidden><span id="reset-question" data-i18n="track.resetAsk"></span> <button class="btn" id="reset-yes" data-i18n="track.resetYes"></button> <button class="btn" id="reset-no" data-i18n="nam.cancel"></button></span>
       <p class="hint" data-i18n="track.hint"></p>
     </div>
     <div class="sections" id="sections" data-i18n-label="track.sectionsLabel"></div>

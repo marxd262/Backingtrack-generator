@@ -1263,6 +1263,37 @@ int main(int argc, char** argv) {
         }
         if (!wrong.empty()) { std::printf("FAIL: the guitar comps with whole shapes or too few strokes:%s\n", wrong.c_str()); ++styleWrong; }
     }
+    // A shuffle with the tag funky: chordVoicing leaves the low strings and the root out, so the comping keeps to the chord's high tones; its boogie took the lowest of
+    // them for the root (found 2026-12-22: C# over Am7 in 7 of 10 bars). Without the tag the boogie stays: a sixth over the root between the beats.
+    try {
+        struct Case { const char* name; const char* style; const char* then; bool boogie; };
+        for (const Case& c : { Case { "funk in 12/8", "funk", R"({"action":"setMeter","meter":"12/8"})", false },
+                               Case { "funk with swing", "funk", R"({"action":"toggleTag","category":"rhythm","tag":"swing"})", false },
+                               Case { "blues with funky", "blues", R"({"action":"toggleTag","category":"rhythm","tag":"funky"})", false },
+                               Case { "blues", "blues", "", true } }) {
+            int tones = 0, foreign = 0, sixths = 0;
+            for (int variant = 1; variant <= 8; ++variant) {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}");
+                session.apply(std::string(R"({"action":"setStyle","from":"start","style":")") + c.style + "\"}");
+                if (*c.then) session.apply(c.then);
+                const std::vector<btg::Event> events = btg::buildEvents(session.track());
+                std::map<std::pair<int, double>, Chord> chords; // (bar, beat) -> the chord that starts there
+                for (const btg::Event& e : events) if (e.type == btg::Event::Type::chord) chords[{ e.bar, *e.beat }] = { e.chordRoot, e.chordQuality };
+                for (const btg::Event& e : events) {
+                    if (e.type != btg::Event::Type::note || e.layer != "chords") continue;
+                    const Chord& chord = std::prev(chords.upper_bound({ e.bar, *e.beat + 1e-6 }))->second;
+                    const std::vector<int> own = chordTones(chord, 3);
+                    ++tones;
+                    if (std::any_of(own.begin(), own.end(), [&](int m) { return (m - e.midi) % 12 == 0; })) continue;
+                    if ((e.midi - noteToPc(chord.root)) % 12 == 9) ++sixths; else ++foreign;
+                }
+            }
+            std::printf("shuffle comping, %s: %d of %d tones outside the chord, %d sixths\n", c.name, foreign, tones, sixths);
+            if (tones == 0 || foreign > 0 || (sixths > 0) != c.boogie) { std::printf("FAIL: the guitar of %s strikes tones outside its chord, or lost the boogie\n", c.name); ++styleWrong; }
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: the shuffle comping check threw: %s\n", e.what()); ++styleWrong; }
     // A half-bar chord: a bar's second chord from a beat on (bars[i].change). It has its chord event, and every tone the chords strike belongs
     // to the chord that sounds then; a change on the bar's first beat or past its end is no valid track.
     {
@@ -1387,6 +1418,49 @@ int main(int argc, char** argv) {
             }
         } catch (const std::exception& e) { std::printf("FAIL: the half-bar check threw: %s\n", e.what()); ++styleWrong; }
     }
+    // What lengthens a tone of the chords (the pedal, the picked tones, letRing) ends where a half-bar chord starts, not at the bar's end (found 2026-12-22: Dreamy's CP-80
+    // held the first chord 1.5 s over the second). Every bar gets a second chord a tritone off its own; the first one still sounds up to it, the second up to the bar's end.
+    // Where the bass plays on past the second chord's start (else the band stops there) a strummed guitar strikes that chord too, also under a drum fill (nothing of the first rings over it any more).
+    try {
+        const char* roots[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        struct Case { const char* name; const char* style; std::vector<const char*> then; bool holds = true, strums = false; };
+        for (const Case& c : { Case { "dreamy", "dreamy", {} }, Case { "psych", "psych", {} }, Case { "blues", "blues", {}, true, true }, Case { "reggae", "reggae", {}, false, true }, // reggae chokes
+                               Case { "rock, arpeggio", "rock", { R"({"action":"toggleTag","category":"synths","tag":"arpeggio"})" } },
+                               Case { "rock, e-piano", "rock", { R"({"action":"setVoice","layer":"chords","id":"sample","variant":"epiano"})" } } }) {
+            int first = 0, over = 0, upTo = 0, toEnd = 0, silent = 0;
+            for (int variant = 1; variant <= 6; ++variant) {
+                SequenceStorage storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}");
+                session.apply(std::string(R"({"action":"setStyle","from":"start","style":")") + c.style + "\"}");
+                for (const char* a : c.then) session.apply(a);
+                Json track = Json::parse(session.track());
+                for (Json& bar : track["bars"])
+                    bar["change"] = Json::object({ { "at", 2 }, { "chord", Json::object({ { "root", roots[(noteToPc(bar.at("chord").at("root").get<std::string>()) + 6) % 12] }, { "quality", "maj" } }) } });
+                const double half = 2 * 60 / track.at("bpm").get<double>();
+                const std::vector<btg::Event> events = btg::buildEvents(btg::normalizeTrack(track.dump()));
+                std::map<int, double> changeAt;
+                for (const btg::Event& e : events) if (e.type == btg::Event::Type::chord && *e.beat > 0) changeAt[e.bar] = e.t;
+                std::set<int> firstHalf, secondHalf, playsOn; // the bars the chords play in, and the bass past the change
+                for (const btg::Event& e : events) {
+                    if (e.type != btg::Event::Type::note) continue;
+                    if (e.layer == "chords") (*e.beat >= 2 - 1e-6 ? secondHalf : firstHalf).insert(e.bar);
+                    if (e.layer == "bass" && *e.beat > 2 + 1e-6) playsOn.insert(e.bar);
+                }
+                for (const int bar : firstHalf) if (playsOn.count(bar) && !secondHalf.count(bar)) ++silent;
+                for (const btg::Event& e : events) {
+                    if (e.type != btg::Event::Type::note || e.layer != "chords") continue;
+                    const double change = changeAt.at(e.bar), end = e.t + e.dur;
+                    if (*e.beat >= 2 - 1e-6) { if (std::fabs(end - (change + half)) < 0.06) ++toEnd; continue; }
+                    ++first;
+                    if (end > change + 0.03) ++over;
+                    if (std::fabs(end - change) < 0.06) ++upTo;
+                }
+            }
+            std::printf("half-bar chord, %s: %d of %d tones of the first chord over the second, %d up to it; %d of the second up to the bar's end; %d bars without the second\n", c.name, over, first, upTo, toEnd, silent);
+            if (first == 0 || over > 0 || upTo == 0 || (c.holds && toEnd == 0) || (c.strums && silent > 0)) { std::printf("FAIL: half-bar chord, %s: the first chord rings into the second, nothing is held, or the second is not struck\n", c.name); ++styleWrong; }
+        }
+    } catch (const std::exception& e) { std::printf("FAIL: the check of the tones held over a half-bar chord threw: %s\n", e.what()); ++styleWrong; }
     // The lead follows a half-bar chord (known since 2026-12-04, fixed 2026-12-20): every bar of the funk track gets a second chord a tritone off its own
     // from beat 3; no lead tone from there rubs against it (a semitone off one of its tones without being one), for every lead job and ten seeds; the
     // riff's root tones there are the second chord's root.
@@ -1467,7 +1541,7 @@ int main(int argc, char** argv) {
             if (ones == 0 || changes == 0 || wrongOne > 0 || wrongChange > 0) { std::printf("FAIL: the bass does not start a chord on its root\n"); ++styleWrong; }
         } catch (const std::exception& e) { std::printf("FAIL: the bass root check threw: %s\n", e.what()); ++styleWrong; }
     }
-    std::printf("style: %d of 19 checks wrong\n", styleWrong);
+    std::printf("style: %d of 29 checks wrong\n", styleWrong);
     // Shapes of the rhythm guitar (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): generated on D, G, B, e from rules, each
     // the nearest to the shape before. "xx2210" is the fret per string from the low E, x muted.
     int shapesWrong = 0;
@@ -2096,6 +2170,43 @@ int main(int argc, char** argv) {
             check(Json::parse(later.state()).at("amps").at("chords").value("nam", "") == first, "a later reading changes the choice");
             // a saved own profile brings its amps, automatic or not, and rolls nothing; the amps of a state with "auto" are valid
             check(btg::detail::validAmps(Json({ { "chords", { { "preset", "clean" }, { "nam", "101" }, { "namName", "Clean A" }, { "auto", true } } } })), "auto is not valid in saved amps");
+        }
+        // "Weitermachen" and a loaded profile bring the amps as they were saved: a layer they name keeps nothing of the one before (found 2026-12-22: the profile the
+        // automatic choice had put there after the start stayed, and played instead of the saved preset; so did bass and mid, which a saved layer has only once turned)
+        {
+            const Json lib = Json::array({ Json({ { "path", "Clean A.nam" }, { "id", "101" }, { "name", "Clean A" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } }) });
+            const auto started = [&](SequenceStorage& store) { // Reggae, whose chords wish for a clean amp
+                auto s = std::make_unique<btg::Session>(store);
+                s->apply(R"({"action":"start","variant":2})");
+                s->apply(R"({"action":"setStyle","style":"reggae","from":"start"})");
+                return s;
+            };
+            const auto chordsOf = [](const btg::Session& s) { return Json::parse(s.state()).at("amps").at("chords"); };
+            SequenceStorage store;
+            const auto yesterday = started(store);
+            yesterday->apply(R"({"action":"setAmp","layer":"chords","preset":"crunch"})");
+            yesterday->apply(R"({"action":"rememberSession","bar":0,"at":0})");
+            const Json saved = chordsOf(*yesterday);
+            check(saved.at("preset") == "crunch" && !saved.contains("nam"), "the amp to be saved: " + saved.dump());
+            const auto today = started(store);
+            today->apply(Json({ { "action", "setNamLibrary" }, { "entries", lib } }).dump());
+            today->apply(Json({ { "action", "setNamTags" }, { "id", "101" }, { "tags", Json::array({ "clean" }) } }).dump());
+            today->apply(R"({"action":"newVariant","variant":7})");
+            today->apply(R"({"action":"setAmpKnob","layer":"chords","knob":"bass","value":100})");
+            check(chordsOf(*today).value("nam", "") == "101" && chordsOf(*today).value("bass", 0.0) == 1, "the automatic choice after the start: " + chordsOf(*today).dump());
+            today->apply(R"({"action":"resume","playing":null})");
+            check(chordsOf(*today) == saved, "resume mixes the saved amp with the one before: " + chordsOf(*today).dump() + ", saved " + saved.dump());
+            // a profile the same way, and one that names no amps (from before them) leaves them; an old layer without a value takes its start value
+            const auto applied = [&](const Json& amps) {
+                Json session = Json::parse(today->state());
+                session["amps"]["bass"] = Json({ { "preset", "off" }, { "gain", 0.9 }, { "tone", 0.9 }, { "mix", 0.9 }, { "nam", "101" }, { "auto", true } });
+                Json sound = Json::object({ { "timbre", Json::object() } });
+                if (!amps.is_null()) sound["amps"] = amps;
+                return btg::detail::applyParts(session, Json::object({ { "sound", sound } })).at("session").at("amps");
+            };
+            const Json named = applied(Json({ { "bass", { { "preset", "basswarm" }, { "gain", 0.25 } } } })), kept = applied(Json());
+            check(named.at("bass") == Json({ { "preset", "basswarm" }, { "gain", 0.25 }, { "tone", 0.5 }, { "mix", 0.5 } }) && named.at("chords") == saved, "a profile's layer: " + named.dump());
+            check(kept.at("bass").value("nam", "") == "101" && kept.at("bass").value("gain", 0.0) == 0.9, "a profile without amps changes them: " + kept.dump());
         }
         // the sound sample (Session::probe): a fixed track through the profile on its layers, with fine values of its own (neutral knobs, the settings' quality)
         {
@@ -6558,9 +6669,110 @@ int main(int argc, char** argv) {
             c.apply(act("setScale", { { "scale", "blues" } }));
             check(c.displays(request.dump()) == btg::chordDisplays(blues.dump()) && c.displays(request.dump()) != btg::chordDisplays(request.dump()), "displays with the scale chosen");
         }
+        // the chords entered move with their bars when the "one" or the tempo is moved, and the way back restores them
+        const auto labels = [&](const btg::Corrections& c) { // { <first beat of a bar>: its label }
+            const json view = shown(c).at("view");
+            json out = json::object();
+            for (const json& b : view.at("bars")) out[std::to_string(b.at("first").get<int>())] = b.at("label");
+            return out;
+        };
+        {
+            SequenceStorage st;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            const auto after = [&](const char* name) { c.apply(act(name)); return labels(c); };
+            const auto enter = [&](double at, const char* chord) { c.apply(act("enterChord", { { "at", at }, { "chord", chord } })); };
+            const json plain = labels(c);
+            enter(3, "E");
+            const json entered = shown(c).at("fix"), withE = labels(c);
+            json moved = after("oneOn");
+            check(moved.at("5") == "E" && moved.at("1") == "Am F" && moved.at("9") == "C G" && moved.at("0") == "Am", "the \"one\" moved on: " + moved.dump());
+            check(shown(c).at("fix") == json { { "shift", 1 }, { "edits", json::object() }, { "earlier", { entered } } } && stored(st).at(0).at("fix") == shown(c).at("fix"),
+                  "the \"one\" moved on, stored: " + shown(c).at("fix").dump());
+            { btg::Corrections again(st); again.load("a.mp3", 16.4, A); check(labels(again) == moved && shown(again).at("fix") == shown(c).at("fix"), "read back: " + again.view().substr(0, 300)); }
+            moved = after("oneBack");
+            check(moved == withE && shown(c).at("fix") == entered, "the \"one\" moved on and back: " + shown(c).at("fix").dump());
+            moved = after("oneBack");
+            check(moved.at("3") == "E" && moved.at("7") == "F C", "the \"one\" moved back: " + moved.dump());
+            moved = after("oneBack");
+            check(moved.at("2") == "E", "the \"one\" moved back twice: " + moved.dump());
+            after("oneBack");
+            moved = after("oneBack");
+            check(moved == withE, "the \"one\" moved a whole bar round: " + moved.dump());
+            c.apply(act("reset"));
+            check(labels(c) == plain && shown(c).at("fix") == none, "discarded: " + shown(c).at("fix").dump());
+            enter(3, "E");
+            moved = after("tempoHalf");
+            check(moved.at("0") == "Am E" && moved.at("4") == "C G", "counted at half: " + moved.dump());
+            moved = after("tempoDouble");
+            check(moved == withE && shown(c).at("fix") == json { { "shift", 0 }, { "tempo", 1 }, { "edits", { { "4", "E" } } } }, "at half and back: " + shown(c).at("fix").dump());
+            moved = after("tempoDouble");
+            check(moved.at("8") == "E" && moved.at("12") == "E" && moved.at("4") == "Am" && moved.at("16") == "C", "counted at double: " + moved.dump());
+            enter(3, "B"); // over the first half of the bar entered before
+            check(labels(c).at("8") == "B" && labels(c).at("12") == "E", "entered over an earlier one: " + labels(c).dump());
+            moved = after("oneOn");
+            check(moved.at("9") == "B" && moved.at("13") == "E", "two layers moved: " + moved.dump());
+            c.apply(act("reset"));
+            for (const char* name : { "oneOn", "tempoDouble", "oneBack", "tempoHalf" }) c.apply(act(name));
+            check(!shown(c).at("fix").contains("earlier"), "moved without a chord entered: " + shown(c).at("fix").dump());
+            json dropped = json::parse(A); // a beat dropped in the second bar: the bars after it lie a beat earlier, and the chord still fills one bar
+            dropped["bars"] = { 0, 4, 7, 11, 15, 19, 23, 27 };
+            c.load("d.mp3", 16.4, dropped.dump());
+            enter(4.2, "E"); // the bar from beat 7 on
+            check(labels(c).at("7") == "E", "entered after a dropped beat: " + labels(c).dump());
+            moved = after("oneBack");
+            check(moved.at("3") == "Am F" && moved.at("7") == "E" && moved.at("10").get<std::string>().find('E') == std::string::npos, "moved back after a dropped beat: " + moved.dump());
+        }
+        for (const char* bad : { "5", "[5]", R"([{"shift":0.5,"edits":{"4":"E"}}])", R"([{"shift":0,"tempo":3,"edits":{"4":"E"}}])", R"([{"shift":0,"edits":{"x":"E"}}])", R"([{"shift":0,"edits":{"4":5}}])" }) {
+            SequenceStorage st;
+            st.files["tracks.json"] = text((std::string(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{},"earlier":)") + bad + "}}").c_str());
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix") == none, std::string("earlier chords that are none (") + bad + "): " + shown(c).at("fix").dump());
+        }
+        {   // the key chosen: the scale follows its mode, the chords stay; the recognised key chosen again is none
+            SequenceStorage st;
+            btg::Corrections c(st);
+            const auto setKey = [&](const char* root, const char* mode) { return c.apply(act("setKey", { { "key", { { "root", root }, { "mode", mode } } } })); };
+            c.load("a.mp3", 16.4, A);
+            const json before = labels(c);
+            check(!setKey("A", "minor") && st.log.empty(), "the recognised key chosen: " + st.log.dump());
+            const bool chosen = setKey("C", "major") && shown(c).at("fix") == json { { "shift", 0 }, { "edits", json::object() }, { "key", { { "root", "C" }, { "mode", "major" } } } }
+                                && shown(c).at("scale") == "majorPentatonic" && labels(c) == before && stored(st).at(0).at("fix") == shown(c).at("fix");
+            check(chosen, "a key chosen: " + c.view().substr(0, 300));
+            { btg::Corrections again(st); again.load("a.mp3", 16.4, A); check(again.view() == c.view(), "the key read back: " + again.view().substr(0, 300)); }
+            const json request = { { "key", { { "root", "A" }, { "mode", "minor" } } }, { "scale", "minorPentatonic" }, { "chords", { "Am", "C" } }, { "current", "Am" }, { "next", "C" } };
+            json inC = request;
+            inC["key"] = { { "root", "C" }, { "mode", "major" } };
+            inC["scale"] = "majorPentatonic";
+            check(c.displays(request.dump()) == btg::chordDisplays(inC.dump()), "displays in the key chosen");
+            check(!setKey("C", "major"), "the key in force chosen again");
+            check(setKey("D", "dorian") && shown(c).at("scale") == "dorian", "a dorian key: " + c.view().substr(0, 300));
+            check(setKey("E", "minor") && shown(c).at("scale") == "minorPentatonic", "a minor key: " + c.view().substr(0, 300));
+            c.apply(act("setScale", { { "scale", "blues" } }));
+            check(setKey("G", "minor") && shown(c).at("scale") == "blues", "a scale chosen, another root: " + c.view().substr(0, 300));
+            check(setKey("G", "major") && shown(c).at("scale") == "majorPentatonic" && !shown(c).at("fix").contains("scale"), "a scale chosen, another mode: " + c.view().substr(0, 300));
+            check(setKey("A", "minor") && shown(c).at("fix") == none, "back to the recognised key: " + c.view().substr(0, 300));
+            setKey("C", "major");
+            c.apply(act("oneOn"));
+            check(shown(c).at("fix").at("key").at("root") == "C", "the key after the \"one\" moved: " + c.view().substr(0, 300));
+            c.apply(act("reset"));
+            check(shown(c).at("fix") == none && shown(c).at("scale") == "minorPentatonic", "the key discarded: " + c.view().substr(0, 300));
+            const std::string held = c.view();
+            bool refused = !setKey("H", "minor") && !setKey("C#", "minor") && !setKey("C", "phrygian") && !setKey("C", "x") && !c.apply(act("setKey"));
+            for (const json& bad : { json(5), json("C"), json { { "root", "C" } }, json { { "root", 5 }, { "mode", "major" } } }) refused = refused && !c.apply(act("setKey", { { "key", bad } }));
+            check(refused && c.view() == held, "a key that is none: " + c.view().substr(0, 300));
+            json sharp = json::parse(A);
+            sharp["key"]["root"] = "C#"; // the analysis's spelling; the page's select has Db
+            c.load("s.mp3", 16.4, sharp.dump());
+            check(!setKey("Db", "minor") && setKey("D", "minor") && setKey("Db", "minor") && shown(c).at("fix") == none, "the recognised key by its other name: " + c.view().substr(0, 300));
+            st.files["tracks.json"] = text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{},"key":{"root":"H","mode":"minor"}}})");
+            c.load("a.mp3", 16.4, A);
+            check(shown(c).at("fix") == none, "a stored key that is none: " + shown(c).at("fix").dump());
+        }
     } catch (const std::exception& error) { std::printf("FAIL: the check of the corrections' storage threw: %s\n", error.what()); ++tracksWrong; }
     std::printf("tracks: %d of %d checks wrong (the corrections of the own songs' page in tracks.json: stored at each change, read back, songs kept apart, failed writes, unreadable,"
-                " damaged and newer texts, the take-over, displays)\n", tracksWrong, tracksChecks);
+                " damaged and newer texts, the take-over, displays, the chords through a move of the \"one\" and the tempo, the key)\n", tracksWrong, tracksChecks);
     // the replace check ran inside the sequences (playSession); a key it never met was not proven
     std::set<std::string> kinds; // setTimbre/<path> and setRhythmKnob/<knob> by their action, editPart's by field
     for (const std::string& key : replaceMet) kinds.insert(key.rfind("editPart/", 0) == 0 ? key : key.substr(0, key.find('/')));

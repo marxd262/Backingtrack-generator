@@ -553,7 +553,8 @@ struct ChordPattern { // one of the two is set
 // How a guitar comps (sample guitars only; keys strike their voicing). The real rhythm guitars strike the whole shape seldom (13 to 16 % of
 // their strokes in the realism study, the generator 32 to 45 %): on the one and where a half-bar chord starts mostly, else a part of it.
 // part: "high" two or three high strings (funk, country, reggae, ballad), "low" root and fifth (rock), "boogie" root and fifth on the beat,
-// root and sixth between (shuffle, slow blues), "chug" the root alone (power chords: metal). drive: straight eighths (rock with the tag driving).
+// root and sixth between (shuffle, slow blues; with the tag funky "high": its chords have no root to build on, chordVoicing), "chug" the root alone
+// (power chords: metal). drive: straight eighths (rock with the tag driving).
 struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
@@ -561,7 +562,7 @@ Comping compingOf(const Track& track) {
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
     if (profile == "funk") return { 0.15, "high", false };
     if (profile == "rock") return { 0.2, power ? "chug" : "low", track.tag("drums", "driving") };
-    if (profile == "shuffle" || profile == "slowBlues") return { 0.2, "boogie", false };
+    if (profile == "shuffle" || profile == "slowBlues") return { 0.2, track.tag("rhythm", "funky") ? "high" : "boogie", false };
     return { 0.4, "high", false };
 }
 
