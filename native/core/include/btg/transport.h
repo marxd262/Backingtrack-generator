@@ -43,7 +43,10 @@ public:
     bool playing() const { return playing_ && ended_ != starts_; }
     bool standing() const { return standing_; } // playing, but in the lead: the clock stands at the start place (as of the last block)
     double bpm() const { return bpm_; }
-    double beats() const { return beats_; }
+    double beats() const { // the place, or the one a seek the audio thread has not taken yet goes to
+        const double seek = seek_;
+        return seek == seek ? seek : beats_.load();
+    }
 
     struct Block {
         bool playing = false;

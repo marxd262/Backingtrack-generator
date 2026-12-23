@@ -264,6 +264,23 @@ int main() {
         std::filesystem::remove(broken);
     }
 
+    // More than two channels: the centre and the surrounds join both sides or their own at -3 dB, the bass effects channel stays out, nothing over full scale.
+    {
+        const auto mixed = [](std::vector<float> frame) {
+            btg::AudioClip c;
+            c.channels = static_cast<int>(frame.size());
+            c.samples = std::move(frame);
+            return btg::stereoOf(std::move(c)).samples;
+        };
+        const auto near2 = [](const std::vector<float>& x, double l2, double r2) { return x.size() == 2 && std::fabs(x[0] - l2) < 1e-4 && std::fabs(x[1] - r2) < 1e-4; };
+        CHECK(near2(mixed({ 0.1f, 0.2f, 0.4f, 0.9f, 0.2f, 0.0f }), 0.1 + 0.2828 + 0.1414, 0.2 + 0.2828)); // 5.1: L R C LFE Ls Rs
+        CHECK(near2(mixed({ 0.0f, 0.0f, 0.0f, 0.0f, 0.2f, 0.0f, 0.0f, 0.4f }), 0.1414, 0.2828)); // 7.1: two more at the sides
+        CHECK(near2(mixed({ 0.1f, 0.2f, 0.4f, 0.0f }), 0.1 + 0.2828, 0.2)); // four: L R Ls Rs
+        CHECK(near2(mixed({ 0.1f, 0.2f, 0.4f }), 0.1 + 0.2828, 0.2 + 0.2828)); // three: L R C
+        CHECK(near2(mixed({ 1.0f, 0.5f, 1.0f, 0.0f, 0.0f, 0.0f }), 1.0, 1.2071 / 1.7071)); // over full scale: all of it lower
+        CHECK(near2(mixed({ 0.3f, 0.4f }), 0.3, 0.4) && mixed({ 0.3f }).size() == 1);
+    }
+
     // File player: one beat of the transport is one second of the clip.
     auto clip = std::make_shared<btg::AudioClip>();
     clip->channels = 1;
@@ -280,6 +297,9 @@ int main() {
     CHECK(std::fabs(l.back() - 0.525f) < 0.002f); // second 2.1 of 4
     CHECK(l == r);
     transport.stop();
+    transport.seek(3.25); // the place it was sent to counts at once, before a block has taken it (the shell keeps a page's place)
+    CHECK(transport.beats() == 3.25);
+    transport.seek(block.beats + block.frames * block.beatsPerFrame);
     const auto stopped = transport.advance(4800, 48000.0);
     player.render(l.data(), r.data(), stopped.frames, stopped);
     CHECK(l.back() == 0.0f);
@@ -310,9 +330,79 @@ int main() {
     for (size_t i = 960; i < 3360; ++i) early += heard[i] * heard[i];
     early = std::sqrt(early / 2400);
     std::printf("level 20 to 70 ms after the start: %.3f (the tone has 0.354)\n", early);
-    CHECK(early > 0.25);
+    CHECK(early > 0.33);
     CHECK(std::abs(cycles - 440) <= 6);
     CHECK(std::fabs(half.beats() - (1.0 + 3 * 0.75)) < 1e-6);
+
+    // No click where the sound changes: at a loop's wrap, a jump, another speed, another clip and a stop the old place fades out while the new one
+    // fades in. A sine of 220 Hz at 0.8 moves at most 0.023 from one frame to the next; two that fade over each other stay below 0.06.
+    const auto sine = [&](double hz, double level) {
+        auto c = std::make_shared<btg::AudioClip>();
+        c->channels = 1;
+        c->rate = 48000.0;
+        for (int i = 0; i < 48000 * 8; ++i) c->samples.push_back(static_cast<float>(level * std::sin(2 * pi * hz * i / 48000.0)));
+        return c;
+    };
+    const auto a220 = sine(220, 0.8), b220 = sine(220, 0.8);
+    for (const double bpm : { 60.0, 45.0 }) {
+        for (const char* what : { "loop", "jump", "speed", "clip", "stop" }) {
+            const std::string kind = what;
+            btg::FilePlayer p;
+            p.prepare(48000.0);
+            p.setClip(a220);
+            btg::Transport t;
+            t.play(1.0, bpm);
+            if (kind == "loop") t.setLoop(1.0, 2.003);
+            float last = 0.0f, most = 0.0f;
+            double end = 0.0, quietest = 1.0; // of the blocks of 10 ms from the second one on
+            for (int k = 0; k < 480; ++k) { // 4.8 s in blocks of 10 ms
+                double power = 0.0;
+                if (k == 101 && kind == "jump") t.seek(3.0013);
+                if (k == 101 && kind == "speed") t.setTempo(bpm == 60.0 ? 45.0 : 60.0);
+                if (k == 101 && kind == "clip") { p.setClip(b220); t.seek(0.5007); }
+                if (k == 101 && kind == "stop") t.stop();
+                for (int done = 0; done < 480;) {
+                    const auto piece = t.advance(480 - done, 48000.0);
+                    p.render(l.data(), r.data(), piece.frames, piece);
+                    for (int i = 0; i < piece.frames; ++i) { most = std::max(most, std::fabs(l[i] - last)); last = l[i]; power += l[i] * l[i]; if (k >= 400) end += l[i] * l[i]; }
+                    done += piece.frames;
+                }
+                if (k > 0) quietest = std::min(quietest, std::sqrt(power / 480));
+            }
+            std::printf("%s at %.0f %%: the greatest step from frame to frame %.3f, the quietest 10 ms %.2f\n", what, bpm / 0.6, most, quietest);
+            CHECK(most < 0.06f);
+            CHECK(kind == "stop" || quietest > 0.2); // no hole either (the sine has 0.57)
+            CHECK(kind == "stop" ? end == 0.0 : std::sqrt(end / 38400) > 0.5);
+        }
+    }
+
+    // A loud song slowed down stays below full scale: the stretching gives its peaks other phases, up to twice as high.
+    {
+        auto loud = std::make_shared<btg::AudioClip>();
+        loud->channels = 1;
+        loud->rate = 44100.0;
+        for (int i = 0; i < 44100 * 5; ++i) {
+            const double t = i / 44100.0, beat = std::fmod(t, 0.5), hit = std::exp(-12 * beat);
+            const double x = 0.35 * std::sin(2 * pi * 55 * t) + 0.2 * (std::sin(2 * pi * 220 * t) + std::sin(2 * pi * 277.2 * t) + std::sin(2 * pi * 329.6 * t)) + 1.2 * hit * std::sin(2 * pi * 60 * beat);
+            loud->samples.push_back(static_cast<float>(0.98 * std::tanh(2 * x)));
+        }
+        btg::FilePlayer p;
+        p.prepare(48000.0);
+        p.setClip(loud);
+        btg::Transport t;
+        t.play(0.5, 45.0);
+        int over = 0;
+        double sum = 0.0;
+        for (int k = 0; k < 500; ++k) {
+            const auto piece = t.advance(480, 48000.0);
+            p.render(l.data(), r.data(), piece.frames, piece);
+            for (int i = 0; i < 480; ++i) { over += std::fabs(l[i]) > 1.0f; sum += l[i] * l[i]; }
+        }
+        const double db = 10 * std::log10(sum / 240000);
+        std::printf("a loud song at 75 %%: %d of 240000 frames over full scale, %.1f dB\n", over, db);
+        CHECK(over < 100);
+        CHECK(db > -9.0); // and it stays loud
+    }
 
     std::printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;

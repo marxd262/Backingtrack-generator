@@ -48,12 +48,23 @@ test('1600 × 960 im Zustand Einstellen: Seite scrollt nicht, Visualisierung und
   expect(ids).toEqual(['mod-harmony', 'mod-progression', 'mod-rhythm', 'mod-character', 'rack-instruments', 'mod-mixer', 'mod-master']);
 });
 
-test('1366 × 768: Griffbrett, Display und Spuren ganz sichtbar, die Seite scrollt nicht, das Rack schon', async ({ page }) => {
+// eine Spur ist so hoch, dass man sieht, wie voll sie spielt (26 px, darin die Balken); unter ihr endet das Modul
+const laneRoom = (page) => page.evaluate(() => {
+  const lanes = document.getElementById('lanes').getBoundingClientRect(), module = document.getElementById('mod-song').getBoundingClientRect();
+  return { lane: lanes.height / document.querySelectorAll('.lane-buttons > *').length, inside: lanes.bottom <= module.bottom };
+});
+
+test('1366 × 768: Griffbrett, Display und Spuren ganz sichtbar, keine Spur gestaucht; die Seite scrollt nur senkrecht, das Rack auch', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
   for (const id of ['.play-head', '#fretboard', '#now-lcd', '#lanes']) await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
-  expect(await pageScroll(page)).toEqual({ y: 0, x: 0 });
+  const room = await laneRoom(page);
+  expect(room.lane).toBeGreaterThanOrEqual(26);
+  expect(room.inside).toBe(true);
+  const scroll = await pageScroll(page);
+  expect(scroll.x).toBe(0);
+  expect(scroll.y).toBeLessThan(80);
   expect(await rack(page).evaluate((el) => ({ down: el.scrollHeight > el.clientHeight, across: el.scrollWidth > el.clientWidth }))).toEqual({ down: true, across: false });
   const boxes = await Promise.all(['.play-head', '#mod-fretboard', '#mod-now', '#mod-song'].map((s) => page.locator(s).boundingBox()));
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j]), `${i} ${j}`).toBe(false);
@@ -165,11 +176,15 @@ test('Kopfleiste: genau eine h2 auf der Spielseite, Module mit Titeln, Sprachtas
   await expect(page.locator('[data-lang="en"]')).toHaveCount(1);
 });
 
-test('1280 × 720 im Zustand Einstellen: die Seite scrollt nicht, das Rack hat mindestens 150 px, das Griffbrett behält seine 240 px', async ({ page }) => {
+test('1280 × 720 im Zustand Einstellen: die Seite scrollt nur senkrecht, das Rack hat mindestens 150 px, das Griffbrett behält seine 240 px, die Spuren ihre 26', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
-  expect(await pageScroll(page)).toEqual({ y: 0, x: 0 });
+  const scroll = await pageScroll(page), room = await laneRoom(page);
+  expect(scroll.x).toBe(0);
+  expect(scroll.y).toBeLessThan(130);
+  expect(room.lane).toBeGreaterThanOrEqual(26);
+  expect(room.inside).toBe(true);
   expect((await rack(page).boundingBox()).height).toBeGreaterThanOrEqual(150);
   expect((await page.locator('#fretboard').boundingBox()).height).toBeGreaterThanOrEqual(240);
   // die Kopfleiste bleibt eine Zeile (sonst fehlt dem Rack die Höhe)

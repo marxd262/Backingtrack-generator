@@ -46,7 +46,22 @@ test('Export… öffnet den Dialog: MP4 mit Auflösung bis 4K, MP3 mit Qualität
   await expect(dialog).toBeHidden();
 });
 
+// Spitzen je 20 ms der MP3, 30 ab 0,2 s vor dem Songende (2 s vor dem Ende der Datei)
+const endPeaks = (page, bytes) => page.evaluate(async (text) => {
+  const audio = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer);
+  const x = audio.getChannelData(0), from = audio.length - 2.2 * 48000;
+  return Array.from({ length: 30 }, (_, i) => x.subarray(from + i * 960, from + (i + 1) * 960).reduce((most, v) => Math.max(most, Math.abs(v)), 0));
+}, bytes.toString('base64'));
+const alone = async (page, wanted) => { // nur diese Schicht klingt
+  await page.evaluate(async (only) => {
+    const { send, session } = await import('./session.js');
+    for (const [layer, on] of Object.entries(session.state.track.layers)) if (on !== (layer === only)) await send({ action: 'toggleMute', layer });
+  }, wanted);
+  await answered(page);
+};
+
 test('MP3: der Fortschritt läuft bis „Gespeichert.“, im Ordner liegt genau die MP3 mit dem Namen des Stils und der Tonart', async ({ page, app }) => {
+  await alone(page, 'pad'); // ihr letzter Ton klingt nach dem letzten Takt aus
   await page.locator('#play-export').click();
   await page.locator('[data-format="mp3"]').click();
   await page.locator('#export-go').click();
@@ -60,6 +75,21 @@ test('MP3: der Fortschritt läuft bis „Gespeichert.“, im Ordner liegt genau 
   const bytes = readFileSync(join(app.saved, names[0]));
   expect(bytes.length).toBeGreaterThan(500_000);
   expect(bytes.subarray(0, 3).toString() === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)).toBe(true);
+  // nach dem letzten Takt klingt der letzte Ton aus, statt abzubrechen
+  const peaks = await endPeaks(page, bytes);
+  const before = Math.max(...peaks.slice(0, 10)), after = Math.max(...peaks.slice(13, 16)); // 60 bis 120 ms danach (die MP3 kommt etwa 25 ms später)
+  expect(after, `Spitzen je 20 ms um das Songende: ${peaks.map((p) => p.toFixed(2)).join(' ')}`).toBeGreaterThan(before * 0.45);
+});
+
+test('MP3: nach dem letzten Takt schlägt nichts mehr an, auch nicht die Eins des nächsten Durchlaufs', async ({ page, app }) => {
+  await alone(page, 'drums');
+  await page.locator('#play-export').click();
+  await page.locator('[data-format="mp3"]').click();
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-phase')).toHaveText('Gespeichert.', { timeout: 120_000 });
+  const peaks = await endPeaks(page, readFileSync(join(app.saved, files(app)[0])));
+  const strikes = peaks.filter((p, i) => i > 10 && p > 1.5 * Math.max(...peaks.slice(i - 3, i)) + 0.05); // ein Anschlag: lauter als die 60 ms davor
+  expect(strikes, `Spitzen je 20 ms um das Songende: ${peaks.map((p) => p.toFixed(2)).join(' ')}`).toEqual([]);
 });
 
 test('MP4 in 720p: gespeichert als MP4 (ftyp), mit Bild und Ton', async ({ page, app }) => {
@@ -90,4 +120,18 @@ test('Abbrechen hält einen laufenden Export an: „Abgebrochen.“, keine Datei
   await page.locator('#play-export').click();
   await expect(page.locator('#export-progress')).toBeHidden();
   await expect(page.locator('#export-go')).toBeEnabled();
+});
+
+test('Abbrechen, bevor der Export läuft, gilt auch: kein Export, keine Datei; bis der Speicherort feststeht, sagt der Dialog das', async ({ page, app }) => {
+  await page.locator('#play-export').click();
+  const said = await page.evaluate(() => { // beides, bevor die Hülle antwortet
+    document.getElementById('export-go').click();
+    const phase = document.getElementById('export-phase').textContent;
+    document.getElementById('export-cancel').click();
+    return phase;
+  });
+  expect(said).toBe('Speicherort wählen …');
+  await expect(page.locator('#export-phase')).toHaveText('Abgebrochen.', { timeout: 10_000 });
+  await expect(page.locator('#export-go')).toBeEnabled();
+  expect(files(app)).toEqual([]);
 });

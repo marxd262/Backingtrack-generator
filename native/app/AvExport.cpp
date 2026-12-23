@@ -87,7 +87,8 @@ juce::String AvExport::exportSong() {
     // the song once and its tail, as 16-bit stereo, with the loudest sample of each of the waveform's columns
     const double bpm = engine.bpm(), length = engine.lengthBeats();
     if (bpm <= 0.0 || length <= 0.0) return "the song has no length";
-    const auto songFrames = static_cast<juce::int64> (std::ceil (length * 60.0 / bpm * rate));
+    // one frame short of the end: where a block reaches it, the engine starts the next lap's first beat
+    const auto songFrames = static_cast<juce::int64> (std::floor (length * 60.0 / bpm * rate)) - 1;
     const auto total = songFrames + static_cast<juce::int64> (tailSeconds * rate);
     const auto fadeFrames = static_cast<juce::int64> (0.2 * rate); // the tail's last 0.2 s fade out, so the file never ends on a click
     std::vector<juce::int16> pcm (static_cast<size_t> (total) * 2);
@@ -96,12 +97,13 @@ juce::String AvExport::exportSong() {
     transport.play (0.0, bpm);
     constexpr int block = 512;
     std::vector<float> left (block), right (block);
+    btg::Transport::Block position;
     for (juce::int64 at = 0; at < total;) {
         if (threadShouldExit()) return "cancelled";
-        if (at == songFrames)
-            for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted (static_cast<btg::Engine::Layer> (l), true);
         const int want = static_cast<int> (std::min<juce::int64> (block, (at < songFrames ? songFrames : total) - at));
-        const auto position = transport.advance (want, rate);
+        // after the last bar the clock stands where it ended, as in core/tools/render.cpp: the tones ring out and nothing of the next lap starts
+        position = at < songFrames ? transport.advance (want, rate)
+                                   : btg::Transport::Block { true, position.beats + position.frames * position.beatsPerFrame, 0.0, want, position.starts };
         engine.render (left.data(), right.data(), position.frames, position);
         for (int i = 0; i < position.frames; ++i, ++at) {
             const float gain = at >= total - fadeFrames ? static_cast<float> (total - at) / static_cast<float> (fadeFrames) : 1.0f;
@@ -161,7 +163,6 @@ juce::String AvExport::exportSong() {
             const double seconds = static_cast<double> (i) / s.fps;
             const double beats = std::min (seconds * bpm / 60.0, length - 1e-6); // the tail stands at the song's end
             const auto now = parsed (job.session->position (beats));
-            if (auto* o = now.getDynamicObject(); o != nullptr && seconds * bpm / 60.0 >= length) o->setProperty ("countdown", juce::var()); // the tail: no next chord comes
             if (const auto name = now["name"].toString(); name != lastName) { // a change of chord: the one before fades out
                 if (last.isObject()) changedAt = seconds;
                 before = last;

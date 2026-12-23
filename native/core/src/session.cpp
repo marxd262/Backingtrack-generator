@@ -503,8 +503,10 @@ void roll(Json& s, const Json& choice, const Json* previous, double salt) {
 void rollNewForm(Json& s, bool reroll) {
     Json& t = trackOf(s);
     if (!hasForm(t)) return;
-    const Json previous = t.at("form");
-    roll(s, formChoice(t), &previous, reroll ? numberOf(s.at("formSalt")) + 1 : 0);
+    const Json previous = t.at("form"), choice = formChoice(t);
+    if (!reroll) return roll(s, choice, &previous, 0);
+    // a roll that gives the form as it stands is none: after a resume the count of the rolls begins again (a form without another one stops the search)
+    for (int tries = 0; tries < 8 && detail::normalizeForm(trackOf(s).at("form")) == detail::normalizeForm(previous); ++tries) roll(s, choice, &previous, numberOf(s.at("formSalt")) + 1);
 }
 
 void setFormTemplate(Json& s, const std::string& choice) {
@@ -805,7 +807,7 @@ struct Step {
     Json& namSettings;              // the NAM settings (Memory::namSettings), taken when the action's writes hold
     Json& synthUser;                // the user's synth presets (Memory::synthUser), taken when the action's writes hold
     int& synthNext;                 // Memory::synthNext, taken with it
-    void writeNams() { pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }
+    void writeNams() { if (problems.value("nam", Json()) != "unreadable") pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }; one that could not be read stays as it is, the change holds for the session
     void writeSynths() { pending.write("synth.json", detail::stringify(Json::object({ { "presets", synthUser }, { "next", synthNext } }))); } // synth.json: { presets, next }
     Pending pending {};
     std::optional<Json> newTree {}, newUndo {}; // a commit's tree and undo, taken when its write holds
@@ -858,6 +860,12 @@ struct Step {
                 l->erase("before");
             }
         }
+    }
+    void byHand(const std::string& synthLayer) { // the layer's voice is a choice by hand: the style's roll leaves it until the next style
+        Json& l = s["synths"][synthLayer];
+        l["hand"] = true;
+        l.erase("auto");
+        l.erase("before");
     }
     // The automatic choice (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): per amp layer whose voice plays an amp and whose amp the style chose
     // (`auto`, or no profile and the style's own preset: a hand choice is another preset or a profile without `auto`), a profile of the collection with the
@@ -1229,7 +1237,10 @@ const std::map<std::string, Handler>& handlers() {
         { "toggleMute", { [](const Json&, const Json& a) { return oneOf(field(a, "layer"), layerIds()); },
                           [](Step& x) { Json& on = x.t()["layers"][x.a.at("layer").get<std::string>()]; on = !truthy(on); x.c.mix = true; } } },
         { "toggleAllVoices", { [](const Json&, const Json&) { return true; },
-                               [](Step& x) { x.t()["voices"] = setAllVoices(voiceKind(x.t().at("voices")) == "sample" ? "synth" : "sample"); x.c.voices = true; } } },
+                               [](Step& x) {
+                                   x.t()["voices"] = setAllVoices(voiceKind(x.t().at("voices")) == "sample" ? "synth" : "sample");
+                                   for (const std::string& layer : synthLayers()) x.byHand(layer);
+                                   x.c.voices = true; } } },
         { "setVoice", { [](const Json&, const Json& a) {
                 const Json& layer = field(a, "layer");
                 const Json& id = field(a, "id");
@@ -1250,12 +1261,7 @@ const std::map<std::string, Handler>& handlers() {
                     x.s["synths"][layer]["values"] = p.at("values");
                     x.s["synths"][layer]["preset"] = Json::object({ { "id", p.at("id") }, { "source", "factory" }, { "name", p.at("name") } });
                 }
-                if (oneOf(Json(layer), synthLayers())) {
-                    Json& l = x.s["synths"][layer];
-                    l["hand"] = true;
-                    l.erase("auto");
-                    l.erase("before");
-                }
+                if (oneOf(Json(layer), synthLayers())) x.byHand(layer);
             },
             [](const Json& s, const Json& a) { // voices-panel.js 100: the select shows `${id}/${variant}`
                 const Json voice = detail::completeVoices(s.at("track").at("voices")).at(a.at("layer").get<std::string>());
@@ -1309,7 +1315,7 @@ const std::map<std::string, Handler>& handlers() {
                                  if (!entries.is_array() || entries.size() > 5000) return false;
                                  const auto text = [](const Json& e, const char* k, size_t most) { const Json& v = field(e, k); return v.is_string() && v.get<std::string>().size() <= most; };
                                  return std::all_of(entries.begin(), entries.end(), [&](const Json& e) {
-                                     return e.is_object() && text(e, "path", 2000) && text(e, "name", 500) && text(e, "group", 2000) && text(e, "arch", 100) && field(e, "playable").is_boolean()
+                                     return e.is_object() && text(e, "path", 2000) && text(e, "name", detail::NAM_NAME_LIMIT) && text(e, "group", 2000) && text(e, "arch", 100) && field(e, "playable").is_boolean()
                                             && detail::namIdText(field(e, "id"));
                                  }); },
                              [](Step& x) {
@@ -1718,8 +1724,10 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
         { "loadProfile", { [](const Step& x) { return kindIs(x, { "factory", "profile" }); },
                            [](Step& x) {
                                const Chosen c = chosen(x.s, x.tree);
-                               if (c.kind == "factory") {
-                                   applyStyle(x.s, c.styleId);
+                               const Json* style = c.kind == "profile" ? detail::member(c.node.at("parts"), "style") : nullptr;
+                               const bool copied = style != nullptr && style->value("factory", false); // a factory profile's copy as it was made (overwriting ends it)
+                               if (c.kind == "factory" || copied) {
+                                   applyStyle(x.s, copied ? style->at("style").get<std::string>() : c.styleId);
                                    x.pickSynths(); x.pickAmps();
                                    x.applyLive(true, true);
                                    say(x, Json::array({ msg("ui.profileLoaded") }));
@@ -1844,7 +1852,9 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                       [](Step& x) {
                           const Json old = x.last;
                           if (!x.a.at("playing").is_null()) remember(x, x.a.at("playing"));
-                          const Json r = detail::applyParts(detail::readSession(x.s), old.at("parts"));
+                          Json open = detail::readSession(x.s);
+                          if (old.value("noForm", false)) open["track"].erase("form");
+                          const Json r = detail::applyParts(open, old.at("parts"));
                           if (r.at("ok") != true) { x.s["errors"] = r.at("errors"); return true; } // 231; no stored entry is known to reach it
                           const Json form = x.t().value("form", Json());
                           writeSession(x.s, r.at("session"), x.pending);
@@ -2055,7 +2065,9 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
             m.keep = std::move(loaded.keep);
         } catch (...) { m.tree = detail::newTree(); m.storage["profiles"] = "unreadable"; }
         try { // the NAM profiles' list; a text that is no list counts as none
-            const std::optional<std::string> nams = storage_.read("nam.json");
+            const Stored stored = readStored(storage_, "nam.json");
+            if (stored.unreadable) m.storage["nam"] = "unreadable";
+            const std::optional<std::string>& nams = stored.text;
             Json list = Json::array();
             if (nams) try { list = detail::parsedText(*nams); } catch (...) { list = Json(); }
             // { profiles, settings }; before: the list of profiles alone. A damaged one keeps its sound parts: objects with a text id (their object origin,
@@ -2079,7 +2091,9 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
             }
         } catch (...) {}
         try { // the user's synth presets: synth.json { presets }; a text that is not that is kept before the first write over it (synth.damaged.json)
-            if (const std::optional<std::string> text = storage_.read("synth.json")) {
+            const Stored stored = readStored(storage_, "synth.json");
+            if (stored.unreadable) m.storage["synth"] = "unreadable";
+            if (const std::optional<std::string>& text = stored.text) {
                 Json f;
                 try { f = detail::parsedText(*text); } catch (...) { f = Json(); }
                 const Json* presets = f.is_object() ? detail::member(f, "presets") : nullptr;
@@ -2226,7 +2240,11 @@ Session::Change Session::apply(const std::string& actionJson) {
         // PROTOKOLL.md section 3a: after a profiles.json that could not be read, an action that would write it is refused and changes nothing (no text the session could not
         // read is written over)
         const auto& texts = step.pending.texts;
-        if (m.storage.at("profiles") == "unreadable" && std::any_of(texts.begin(), texts.end(), [](const auto& w) { return w.first == detail::PROFILES_NAME; })) return {};
+        const auto unread = [&](const std::string& name) {
+            const char* field = name == detail::PROFILES_NAME ? "profiles" : name == "synth.json" ? "synth" : nullptr;
+            return field != nullptr && m.storage.value(field, Json()) == "unreadable";
+        };
+        if (std::any_of(texts.begin(), texts.end(), [&](const auto& w) { return unread(w.first); })) return {};
         // the writes, in the order the web makes them, when everything else of the action is done: a tree that is not stored is not taken (Review Focus 3), the
         // session's other texts are, as in the web, which goes on without them, and state().storage names them. Dropping the action for a failed profiles.json is all or
         // nothing because the one action that writes profiles.json and another name (importLegacy) writes the tree first: the loop stops before the others
@@ -2535,12 +2553,10 @@ std::string Session::tables() {
                 const auto on = detail::soundData().ampVoices.find(layer);
                 ampVoices[layer] = on != detail::soundData().ampVoices.end() ? Json(std::vector<std::string>(on->second.begin(), on->second.end())) : Json::array();
             }
-            Json barChords = Json::array(); // native/app/web/track.js 19-20: the names the analysis gives the twelve roots, major, then minor
-            for (const bool minor : { false, true }) for (int root = 0; root < 12; ++root) barChords.push_back(btg::chordName(root, minor));
             return detail::stringify(Json::object({ { "ROOTS", music().at("roots") }, { "SCALE_NAMES", scaleNames() }, { "SCALES", keysOf(music().at("scales")) },
                                        { "LAYER_IDS", layerIds() }, { "VOICE_LAYERS", voiceLayers() }, { "VOICES", voices },
                                        { "jobsFor", jobs }, { "METERS", music().at("meterGrid") }, { "groovesFor", grooves }, { "CHORD_COLORS", keysOf(music().at("chordColors").at("table")) },
-                                       { "CHORD_GROUPS", music().at("chordGroups") }, { "CHORDS", chords }, { "MAX_CHORDS", MAX_CHORDS }, { "MAX_PROGRESSIONS", detail::MAX_PROGRESSIONS }, { "BAR_CHORDS", barChords }, { "STYLE_PRESETS", styles }, { "TAG_CATEGORIES", music().at("tags") },
+                                       { "CHORD_GROUPS", music().at("chordGroups") }, { "CHORDS", chords }, { "MAX_CHORDS", MAX_CHORDS }, { "MAX_PROGRESSIONS", detail::MAX_PROGRESSIONS }, { "STYLE_PRESETS", styles }, { "TAG_CATEGORIES", music().at("tags") },
                                        { "DEFAULT_TIMBRE", timbre }, { "LESLIE_MODES", music().at("organ").at("leslieModes") }, { "DEFAULT_ORGAN", music().at("organ").at("default") },
                                        { "PART_TYPES", form.at("partTypes") }, { "TRANSITIONS", form.at("transitions") }, { "ATTACKS", form.at("attacks") }, { "TEMPLATE_IDS", form.at("templateIds") },
                                        { "TARGET_SIZES", form.at("targetSizes") }, { "FEEL_DEFAULTS", form.at("feelDefaults") }, { "DYNAMICS_MAX", form.at("dynamicsMax") },
@@ -2672,6 +2688,7 @@ std::vector<std::string> pieces(const std::string& text) { // text.split(' ')
         from = cut + 1;
     }
 }
+size_t rootOf(const std::string& chord) { return chord.empty() || chord[0] < 'A' || chord[0] > 'G' ? 0 : chord.size() > 1 && (chord[1] == '#' || chord[1] == 'b') ? 2 : 1; } // the length of its root's name
 // track.js 66 (plain): each name of a label by its root and minor third only ("Gm7 C" is "Gm C", "Cmaj7" is "C"); a name without a root stays as it is
 std::string plain(const std::string& label) {
     const std::vector<std::string> names = pieces(label);
@@ -2679,8 +2696,8 @@ std::string plain(const std::string& label) {
     for (size_t k = 0; k < names.size(); ++k) {
         const std::string& c = names[k];
         if (k) out += ' ';
-        if (c.empty() || c[0] < 'A' || c[0] > 'G') { out += c; continue; }
-        const size_t root = c.size() > 1 && (c[1] == '#' || c[1] == 'b') ? 2 : 1; // /^([A-G][#b]?)(m(?!aj))?/
+        const size_t root = rootOf(c); // /^([A-G][#b]?)(m(?!aj))?/
+        if (root == 0) { out += c; continue; }
         out += c.substr(0, root);
         if (root < c.size() && c[root] == 'm' && c.compare(root + 1, 2, "aj") != 0) out += 'm';
     }
@@ -3177,15 +3194,32 @@ struct Corrections::Memory {
             for (const auto& [scale, of] : music().at("scaleModes").items()) if (of == mode) return scale;
         return field(analysis, "scale");
     }
-    Json request() const { // track.js 87: the request derive() sent
+    // A chord's name with its root as the key in force spells it: the analysis names the twelve roots one way (chordName), the wheel the key's, and the view compares names
+    Json spelled(const Json& chord) const {
+        const Json& key = keyInForce();
+        const size_t root = chord.is_string() ? rootOf(chord.get_ref<const std::string&>()) : 0;
+        if (root == 0 || !detail::isValidKeyValue(key)) return chord;
+        const std::string& read = chord.get_ref<const std::string&>();
+        return detail::spelledNames(key)[detail::noteToPcOf(read.substr(0, root))] + read.substr(root);
+    }
+    Json request() const { // track.js 87: the request derive() sent, its chords' names in the key's spelling
         Json r = Json::object({ { "analysis", analysis }, { "seconds", seconds }, { "shift", fix.at("shift") } });
         if (const Json* tempo = detail::member(fix, "tempo")) r["tempo"] = *tempo;
         r["edits"] = fix.at("edits");
         if (const Json* earlier = detail::member(fix, "earlier")) r["earlier"] = *earlier;
+        if (field(analysis, "chords").is_array())
+            for (Json& c : r["analysis"]["chords"]) if (detail::member(c, "chord") != nullptr) c["chord"] = spelled(c.at("chord"));
+        for (Json& chord : r["edits"]) chord = spelled(chord);
+        if (r.contains("earlier")) for (Json& e : r["earlier"]) for (Json& chord : e["edits"]) chord = spelled(chord);
         return r;
     }
+    Json barChords() const { // the chords the page offers for a bar: the twelve roots, major, then minor
+        Json out = Json::array();
+        for (const bool minor : { false, true }) for (int root = 0; root < 12; ++root) out.push_back(spelled(chordName(root, minor)));
+        return out;
+    }
     void rebuild() {
-        const Json head = Json::object({ { "fix", loaded ? fix : Json() }, { "scale", loaded ? scaleInForce() : Json() },
+        const Json head = Json::object({ { "fix", loaded ? fix : Json() }, { "scale", loaded ? scaleInForce() : Json() }, { "barChords", loaded ? barChords() : Json() },
                                          { "storage", Json::object({ { "tracks", problem }, { "version", version }, { "notStored", notStored } }) }, { "legacy", legacy } });
         const std::string shown = loaded ? viewOf(request()) : "";
         std::string text = detail::stringify(head);

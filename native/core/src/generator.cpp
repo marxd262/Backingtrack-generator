@@ -625,7 +625,7 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
             const double t = at(b, s, rng, params.swing);
             const double vel = humanVel(s % b.sub ? 0.7 : 0.85, rng);
             const std::array<int, 4>& notes = b.changeStep >= 0 && s >= b.changeStep ? notesSecond : notesFirst;
-            events.push_back(tone(s, t, notes[(*v.arp)[(s / g.arpStep) % 8]], vel, g.arpStep * b.stepSec));
+            events.push_back(tone(s, t, notes[(*v.arp)[static_cast<size_t>(s / g.arpStep) % v.arp->size()]], vel, g.arpStep * b.stepSec));
         }
         return;
     }
@@ -655,8 +655,9 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         if (left > 0 && (lone.next() < 0.6 * left || shape.size() < 3)) return { comp.part == "high" || keys ? shape[shape.size() - (lone.next() < 0.5 ? 1 : 2)] : root };
         if (keys) return { shape[1], shape.back() }; // the third with the seventh, in a triad with the fifth
         if (comp.part == "chug") return { root };
-        if (comp.part == "low") return { root, root + 7 };
-        if (comp.part == "boogie") return { root, root + (s % b.sub ? 9 : 7) };
+        const int fifth = CHORD_BASS.at(chordAt(b, s).quality).first; // the chord's own, as the bass plays it
+        if (comp.part == "low") return { root, root + fifth };
+        if (comp.part == "boogie") return { root, root + (s % b.sub ? 9 : fifth) };
         // high: the three highest strings, or the two below the highest (two on the highest two read as one high tone and sound thin)
         return own.next() < 0.5 ? std::vector<int>(shape.end() - 3, shape.end()) : std::vector<int>(shape.end() - 3, shape.end() - 1);
     };

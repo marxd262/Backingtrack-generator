@@ -41,6 +41,10 @@
   .sections button { min-height: 28px; padding: 0 8px; border: 1.5px solid var(--panel-edge); border-radius: 4px; background: var(--field); font: 12px var(--mono); color: var(--ink); cursor: pointer; }
   .sections button.on { border-color: var(--black); background: var(--pink-soft); }
   .lane-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 8px; }
+  #edit-field { min-width: 14rem; } /* the label's two texts have different lengths: nothing beside it moves */
+  #loading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  #loading[hidden] { display: none; }
+  #loading-text { flex: 1 1 auto; overflow-wrap: anywhere; }
   .lane-tools .hint { flex: 1 1 16rem; margin: 0; font-size: 12px; color: var(--ink-soft); }
   /* the lane scrolls in itself, sideways; the page never does */
   .lane { position: relative; height: 136px; overflow-x: auto; overflow-y: hidden; background: var(--lcd); border: 1.5px solid var(--black); scrollbar-width: thin; }
@@ -71,6 +75,7 @@
   <section class="module" id="loading" hidden>
     <span class="lbl" id="loading-text"></span>
     <progress id="progress" max="1" value="0"></progress>
+    <button class="btn" id="loading-close" data-i18n="export.close" hidden></button>
   </section>
   <div class="track-top">
     <section class="module" id="mod-now" data-i18n-label="track.chord">
@@ -100,7 +105,7 @@
     <div class="lane-tools">
       <span><button class="btn" id="zoom-out" data-i18n-label="track.zoomOut" disabled>−</button> <button class="btn" id="zoom-in" data-i18n-label="track.zoomIn" disabled>+</button> <button class="btn" id="zoom-all" data-i18n="track.zoomAll" disabled></button></span>
       <button class="btn" id="loop-off" data-i18n="track.loopOff" disabled></button>
-      <div class="field"><label class="lbl" for="edit" data-i18n="track.edit"></label><select class="pick" id="edit" disabled></select></div>
+      <div class="field" id="edit-field"><label class="lbl" id="edit-label" for="edit" data-i18n="track.edit"></label><select class="pick" id="edit" disabled></select></div>
       <div class="field"><span class="lbl" data-i18n="track.shift"></span><span><button class="btn" id="one-back" disabled data-i18n-label="track.shiftBack">◀</button> <button class="btn" id="one-on" disabled data-i18n-label="track.shiftOn">▶</button></span></div>
       <div class="field"><span class="lbl" data-i18n="track.count"></span><span><button class="btn" id="tempo-half" disabled data-i18n-label="track.countHalf">÷2</button> <button class="btn" id="tempo-double" disabled data-i18n-label="track.countDouble">×2</button></span></div>
       <button class="btn" id="reset" data-i18n="track.reset" disabled></button>

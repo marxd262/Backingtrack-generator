@@ -129,7 +129,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             p.playsFile = true; // the page sets and clears the loop itself
             p.sessionPlays = false;
             if (message.hasProperty ("rate")) p.fileRate = juce::jlimit (0.25, 2.0, (double) message["rate"]);
-            p.transport.play ((double) message["from"], 60.0 * p.fileRate); // one beat = one second of the track
+            p.transport.play ((double) message["from"], 60.0 * p.fileRate, 0.0, p.trackState().seconds); // one beat = one second of the track; it stops at the end
         } else if (type == "fileRate") { // speed of the loaded track, 1 = as recorded
             p.fileRate = juce::jlimit (0.25, 2.0, (double) message["rate"]);
             if (p.playsFile) p.transport.setTempo (60.0 * p.fileRate);
@@ -202,7 +202,7 @@ public:
             addAndMakeVisible (leads[i]);
             leads[i].onClick = [this, i] {
                 const auto to = leadsTo[i];
-                leave();
+                leave (to);
                 shows (to);
                 browser.goToURL (juce::WebBrowserComponent::getResourceProviderRoot() + pageFiles[static_cast<int> (to)]);
             };
@@ -247,10 +247,10 @@ private:
     // The strip's own texts in the language chosen.
     juce::String text (const char* german, const char* inEnglish) const { return juce::String::fromUTF8 (english ? inEnglish : german); }
 
-    // The page that shows is left: its sound stops, in order with the queued transport messages, and a file it played gives the engine back the
-    // output (the track page's next playFile takes it again).
-    void leave() {
-        processor.loader.addJob ([&p = processor] { p.stopTransport(); p.playsFile = false; });
+    // The page that shows is left for another: its sound stops, in order with the queued transport messages, and a file it played gives the engine
+    // back the output (the track page's next playFile takes it again).
+    void leave (Page to) {
+        processor.loader.addJob ([&p = processor, from = shown, to] { p.leavePage (from == Page::track, to == Page::track); });
         lastKey.clear(); // a job between two steps of one knob: neither is dropped
     }
 
@@ -270,7 +270,7 @@ private:
         const auto type = message["type"].toString();
         if (type == "sync") {
             if (const auto loaded = pageNamed (message["page"].toString()); loaded != shown) { // another page than the one that showed loaded: the browser went there itself (back, forward)
-                leave();
+                leave (loaded);
                 shows (loaded);
             }
         }
@@ -353,7 +353,9 @@ private:
         } else if (type == "exportAv") exportAv (message);
         else if (type == "exportAvCancel") {
             if (exporter != nullptr) exporter->cancel();
-        } else if (type == "hello") {
+            else exportCancelled = true; // while its file is chosen or its session copied: it does not start (runExport)
+        } else if (type == "trackErrorSeen") processor.forgetTrackError();
+        else if (type == "hello") {
             sentTrack = -1; // a page that just opened gets the analysis of the loaded track again
         } else if (type == "buffer") { // measurement only: another buffer size of the audio device
             if (auto* devices = deviceManager()) {
@@ -541,6 +543,7 @@ private:
             exportAnswer (message["seq"], "failed", 0.0f, "busy");
             return;
         }
+        exportCancelled = false;
         auto name = legalFileName (message["file"].toString());
         if (! name.endsWithIgnoreCase (extension)) name += extension;
         if (saveDir.isNotEmpty()) {
@@ -576,6 +579,10 @@ private:
 
     void runExport (AvExport::Job job, const juce::var& message, const juce::File& file) {
         exportStarting = false;
+        if (exportCancelled) {
+            exportAnswer (message["seq"], "cancelled");
+            return;
+        }
         auto& s = job.settings;
         s.video = message["format"].toString() == "mp4";
         s.audioKbps = juce::jlimit (128, 320, static_cast<int> (message["kbps"]));
@@ -656,9 +663,10 @@ private:
         }
         const auto track = processor.trackState();
         auto* file = new juce::DynamicObject();
-        file->setProperty ("loading", processor.trackLoading.load());
+        const bool loading = processor.trackLoading;
+        file->setProperty ("loading", loading);
         file->setProperty ("progress", processor.trackProgress.load());
-        file->setProperty ("name", track.name);
+        file->setProperty ("name", loading ? processor.loadingName() : track.name);
         file->setProperty ("error", track.error);
         state->setProperty ("file", juce::var (file));
         browser.emitEventIfBrowserIsVisible ("engine", juce::var (state));
@@ -760,6 +768,7 @@ private:
     // status the page has
     std::unique_ptr<juce::FileChooser> exportDialog;
     bool exportStarting = false;
+    bool exportCancelled = false; // exportAvCancel came before the exporter was there
     std::unique_ptr<AvExport> exporter;
     juce::var exportSeq;
     int sentExport = -1;

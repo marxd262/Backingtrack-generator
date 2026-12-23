@@ -54,11 +54,11 @@ function envPath(a, d, s) {
 export function initSynths() {
   const { SYNTH } = session.tables;
   const spec = Object.fromEntries(SYNTH.values.map((s) => [s.key, s]));
-  let layer = 'bass', tab = 'bass', playing = false, lastNote = 0, probing = false, heard = false, probeSeq = 7000, editing = null, menu = false;
+  let layer = 'bass', tab = 'bass', playing = false, lastNote = 0, probing = false, heard = false, probeSeq = 7000, editing = null, editOf = '', menu = false;
   on('engine', (m) => {
     playing = !!m.playing;
     if (!probing) return;
-    if (m.playing) heard = true;
+    if (m.playing && m.preview === probeSeq) heard = true; // vorher kann noch der Song davor spielen
     else if (heard) { probing = false; render(); }
   });
   on('probe', (m) => { if (probing && m.seq === probeSeq && !m.started) { probing = false; render(); } });
@@ -89,9 +89,18 @@ export function initSynths() {
     const show = (v) => { setText(out, valueText(s, v)); setAttr(input, 'aria-valuetext', valueText(s, v)); };
     input.addEventListener('input', () => { const v = l.from(Number(input.value)); show(v); drawEnvelopes(key, v); setValue(layer, key, v, input); });
     controls[key] = { render: (v) => { if (!holds(input)) { const pos = String(l.to(v)); if (input.value !== pos) input.value = pos; } show(holds(input) ? l.from(Number(input.value)) : v); } };
-    if (!label) setAttr(input, 'aria-label', ''); // der Name kommt aus aria-labelledby der Karte (render setzt ihn)
+    if (!label) input.dataset.i18nAria = name.dataset.i18n;
     return cell;
   }
+  // Pfeiltasten wie in einer Radiogruppe: der nächste Knopf ist gewählt und hat den Fokus
+  const arrows = (box, buttons) => box.addEventListener('keydown', (e) => {
+    const dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    const next = buttons[(buttons.indexOf(e.target) + dir + buttons.length) % buttons.length];
+    next.click();
+    next.focus();
+  });
   function segment(key, labels) {
     const s = spec[key];
     const group = el('div', { className: 'synth-seg', role: 'radiogroup', id: `synth-${key}` });
@@ -105,15 +114,7 @@ export function initSynths() {
       return b;
     });
     group.append(...buttons);
-    // Pfeiltasten wie in einer Radiogruppe
-    group.addEventListener('keydown', (e) => {
-      const i = s.choices.indexOf(values()[key] ?? s.default), dir = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!dir) return;
-      e.preventDefault();
-      const next = s.choices[(i + dir + s.choices.length) % s.choices.length];
-      setValue(layer, key, next, group);
-      buttons[s.choices.indexOf(next)].focus();
-    });
+    arrows(group, buttons);
     controls[key] = { render: (v) => buttons.forEach((b) => { const on = b.dataset.value === v; setAttr(b, 'aria-checked', String(on)); b.tabIndex = on ? 0 : -1; b.classList.toggle('on', on); }) };
     return group;
   }
@@ -137,6 +138,7 @@ export function initSynths() {
       return btn;
     });
     group.append(...buttons);
+    arrows(group, buttons);
     controls.kbd = { render: () => { const v = values(); const at = (v.kbd1 ? 1 : 0) + (v.kbd2 ? 2 : 0); buttons.forEach((b, i) => { setAttr(b, 'aria-checked', String(i === at)); b.classList.toggle('on', i === at); b.tabIndex = i === at ? 0 : -1; }); } };
     return group;
   }
@@ -214,6 +216,7 @@ export function initSynths() {
   const menuItem = (key, act) => { const b = el('button', { type: 'button', role: 'menuitem' }); b.dataset.i18n = key; b.addEventListener('click', act); menuBox.append(b); return b; };
   const probe = el('button', { type: 'button', className: 'synth-probe', id: 'synth-probe' });
   const close = el('button', { type: 'button', className: 'chip synth-close', id: 'synth-close', textContent: '×' });
+  const storage = el('p', { className: 'synth-storage', role: 'status' });
   const editBox = el('div', { className: 'synth-edit', hidden: true });
   const editInput = el('input', { type: 'text', id: 'synth-name', maxLength: 40 });
   const editLabel = el('label', { htmlFor: editInput.id, className: 'lbl' });
@@ -244,7 +247,7 @@ export function initSynths() {
       envelope('f', 'synth.g.fenv'), envelope('a', 'synth.g.aenv', led('decayOn'))),
     column(group('out', 'synth.g.out', knob('volume', { size: 'm' }))),
   );
-  dialog.append(head, editBox, tabs, flow, front);
+  dialog.append(head, storage, editBox, tabs, flow, front);
   document.body.append(dialog);
   // noisePink ist ein Schalter; als Wahl „weiß · rosa“ gezeigt
   {
@@ -254,6 +257,7 @@ export function initSynths() {
       seg.dataset.i18nAria = 'synth.k.noisePink';
       const opts = [false, true].map((pink) => { const b = el('button', { type: 'button', className: 'synth-seg-btn', role: 'radio' }); b.dataset.i18n = pink ? 'synth.noise.pink' : 'synth.noise.white'; b.addEventListener('click', () => setValue(layer, 'noisePink', pink, seg)); return b; });
       seg.append(...opts);
+      arrows(seg, opts);
       dialog.querySelector('.synth-col:nth-child(3) .synth-group').append(seg);
       controls.noisePink = { render: (v) => opts.forEach((b, i) => { const on = !!v === (i === 1); setAttr(b, 'aria-checked', String(on)); b.classList.toggle('on', on); b.tabIndex = on ? 0 : -1; }) };
     }
@@ -273,7 +277,8 @@ export function initSynths() {
     presetSelect.dispatchEvent(new Event('change'));
   });
   reset.addEventListener('click', () => send({ action: 'resetSynth', layer }, reset));
-  const startEdit = (kind) => { editing = kind; menu = false; editInput.value = kind === 'rename' ? nameOf(session.state.synths?.[layer]?.preset) : ''; render(); editInput.focus(); };
+  const presetKey = () => { const p = session.state.synths?.[layer]?.preset; return p ? `${p.source}:${p.id}` : ''; };
+  const startEdit = (kind) => { editing = kind; editOf = presetKey(); menu = false; editInput.value = kind === 'rename' ? nameOf(session.state.synths?.[layer]?.preset) : ''; render(); editInput.focus(); };
   saveAs.addEventListener('click', () => startEdit('save'));
   const endEdit = () => { editing = null; render(); saveAs.focus(); };
   const commitEdit = () => {
@@ -294,7 +299,7 @@ export function initSynths() {
   more.addEventListener('click', () => { menu = !menu; render(); if (menu) menuBox.querySelector('button')?.focus(); });
   menuItem('synth.rename', () => startEdit('rename'));
   menuItem('synth.overwrite', () => { const p = session.state.synths?.[layer]?.preset; menu = false; if (p?.source === 'user') send({ action: 'saveSynthPreset', layer, name: nameOf(p), id: p.id }, more); render(); more.focus(); });
-  menuItem('synth.delete', () => { menu = false; editing = 'delete'; render(); editOk.focus(); });
+  menuItem('synth.delete', () => { menu = false; editing = 'delete'; editOf = presetKey(); render(); editOk.focus(); });
   menuBox.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); menu = false; render(); more.focus(); } });
   probe.addEventListener('click', () => {
     if (probing) { probing = false; post('stop', {}); render(); return; }
@@ -361,6 +366,8 @@ export function initSynths() {
     if (!playsSynth(layer)) { dialog.close(); return; } // eine andere Stimme (von Hand, ein Wurf der neuen Variante): das Fenster hat nichts mehr zu zeigen
     // das Fenster
     const st = session.state.synths?.[layer], state = session.derived.synthState?.[layer] ?? {};
+    const unread = session.state.storage?.synth;
+    setText(storage, unread ? t(`ui.storage.synth.${unread}`) : '');
     setText(title, t('synth.title', { layer: t(`layer.${layer}`) }));
     setText(presetLabel, t('synth.preset'));
     for (const b of tabButtons) {
@@ -370,7 +377,8 @@ export function initSynths() {
       b.classList.toggle('on', k === tab);
     }
     const list = tab === 'user' ? userPresets().map((p) => ['user', p]) : SYNTH.presets.filter((p) => p.kind === tab).map((p) => ['factory', p]);
-    const current = st?.preset ? `${st.preset.source}:${st.preset.id}` : '';
+    const current = presetKey();
+    if (editing && editing !== 'save' && editOf !== current) editing = null; // Umbenennen und Löschen meinen das Preset, bei dem sie geöffnet wurden
     const options = list.map(([source, p]) => ({ value: `${source}:${p.id}`, text: nameOf(p) }));
     if (current && !options.some((o) => o.value === current)) options.unshift({ value: current, text: nameOf(st.preset) + (state.missing ? ` ${t('synth.deleted')}` : '') });
     const key = JSON.stringify(options);

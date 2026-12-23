@@ -32,8 +32,9 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
                 c.stop = after == "stop" && i == last;
                 c.fill = sec.fillAtEnd && i == last;
                 c.roll = after == "roll" && i == last;
-                c.change = i > 0 && !(bars[i].chord == bars[i - 1].chord);
-                c.nextChange = i + 1 < static_cast<int>(bars.size()) && !(bars[i].next == bars[i].chord);
+                // against the chord a bar ends with: a half-bar chord's second
+                c.change = i > 0 && !(bars[i].chord == chordAt(bars[i - 1], bars[i - 1].steps));
+                c.nextChange = i + 1 < static_cast<int>(bars.size()) && !(bars[i].next == chordAt(bars[i], bars[i].steps));
                 ctx[i] = c;
             }
             ++phrase;

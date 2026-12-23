@@ -63,7 +63,7 @@ export function initExportDialog() {
     $('export-progress').hidden = report === null;
     if (report) {
       setText($('export-phase'), t(`export.phase.${report.phase}`, { error: report.error === 'busy' ? t('export.busy') : report.error ?? '' })
-        + (running() ? ` ${Math.round(report.progress * 100)} %` : ''));
+        + (running() && report.phase !== 'place' ? ` ${Math.round(report.progress * 100)} %` : ''));
       $('export-bar').value = report.phase === 'saved' ? 1 : report.progress;
     }
     $('export-go').disabled = running();
@@ -84,7 +84,7 @@ export function initExportDialog() {
   for (const s of dialog.querySelectorAll('select')) s.addEventListener('change', render);
   $('export-go').addEventListener('click', () => {
     const { file, ...words } = texts();
-    report = { phase: 'audio', progress: 0 };
+    report = { phase: 'place', progress: 0 }; // bis die Hülle antwortet: ihr Dialog fragt nach der Datei
     render();
     exportAv({
       format, file: `${file}.${format}`, ...words,

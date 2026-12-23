@@ -447,6 +447,8 @@ export default {
   'ui.storage.profiles.newer': 'The saved profiles come from a newer version of the app (format version {version}); what this version knows of them is shown. The next save keeps them as profiles.newer.json before it overwrites them.',
   'ui.storage.profiles.newerKept': 'The profiles of the newer version are kept in profiles.newer.json.',
   // the corrections of the page for own tracks (Corrections::view().storage, native/PROTOKOLL.md section 4d)
+  'ui.storage.nam.unreadable': 'The tags and settings of the NAM profiles could not be read. The app saves no changes to them until the next start.',
+  'ui.storage.synth.unreadable': 'Your synth presets could not be read. The app saves no new ones until the next start.',
   'ui.storage.tracks.unreadable': 'The saved corrections of your tracks could not be read. The app tries again each time a track is loaded and saves no corrections until then; yours apply until you load a track.',
   'ui.storage.tracks.damaged': 'The saved corrections of your tracks are damaged. The next save keeps them as tracks.damaged.json.',
   'ui.storage.tracks.damagedKept': 'The damaged corrections of your tracks are kept in tracks.damaged.json.',
@@ -1006,6 +1008,7 @@ export default {
   'export.start': 'Export…',
   'export.cancel': 'Cancel',
   'export.close': 'Close',
+  'export.phase.place': 'Choose where to save …',
   'export.phase.audio': 'Rendering the audio …',
   'export.phase.video': 'Making the video …',
   'export.phase.encode': 'Writing the MP3 …',

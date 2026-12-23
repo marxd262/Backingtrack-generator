@@ -597,7 +597,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 
 ## Fünf Fehler aus der Durchsicht (2026-12-23, Branch `fix/audit-top-five`)
 
-**Anlass:** eine Durchsicht von Generator, Analyse und Oberfläche am 2026-12-22 fand 92 Punkte, fünf davon schwer. Diese fünf sind hier behoben; die anderen 87 stehen mit Beleg und Vorschlag in `.superpowers/audit-2026-12-22/befunde.md` (nicht in Git), nichts davon ist beauftragt.
+**Anlass:** eine Durchsicht von Generator, Analyse und Oberfläche am 2026-12-22 fand 92 Punkte, fünf davon schwer. Diese fünf sind hier behoben; die anderen 87 stehen mit Beleg und Vorschlag in `.superpowers/audit-2026-12-22/befunde.md` (nicht in Git); die der Art „Fehler“ behebt der nächste Abschnitt.
 
 1. **Falsche Töne der Gitarre in funkigen Shuffles** (`compingOf`): Funk in 12/8, Funk mit `swing` und Blues mit `funky` spielten die Boogie-Figur (Grundton mit Quinte und Sexte) auf Griffen ohne Grundton im Bass, rund 15 bis 20 % der Töne lagen neben dem Akkord. Sie schlagen jetzt die hohen Saiten an, wie der gerade Funk; der Blues-Shuffle ohne `funky` behält die Figur. Damit gilt dort auch der Schalter „Griffe“ (geführte Akkorde).
 2. **Halbtakt-Akkorde verschwammen** (`articulation_harmony.cpp` `chordEnd`): klingende und vom Pedal gehaltene Töne reichten bis zum Taktende, also über den zweiten Akkord. Sie enden jetzt, wo er beginnt. Unter einem Drum-Fill schlägt die Gitarre den zweiten Akkord dafür einmal an und lässt ihn klingen (sonst wäre der halbe Takt leer).
@@ -608,3 +608,36 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 **Eingefrorene Werte:** `parity.json` ein Track (`edge-meter12-8-bpm400/funk/seed90`, nur Events der Akkordspur), `corrections.json` 65 der 97 Fälle, alle mit einem Akkord vor einer Verschiebung; gegen ein eigenes, unabhängig geschriebenes Modell der Regel geprüft (3211 Takte, keiner anders).
 
 **Meine Setzungen:** ein Akkord wandert auf dem kürzesten Weg (höchstens einen halben Takt); ein neuer Eintrag gilt für seinen ganzen Takt, auch über einen mitgezogenen; wechselt die Tonart den Modus, fällt eine gewählte Leiter weg, die nicht passt; der Titel im Kopf der Seite darf schmaler werden (10 statt 14 rem), damit der Kopf bei 1366 px in einer Zeile bleibt.
+
+## Die übrigen Fehler der Durchsicht (2026-12-23, Branch `fix/audit-bugs`, auf `fix/audit-top-five`)
+
+**Auftrag:** „fix die weiteren gefundenen fehler“. Meine Deutung: alle offenen Punkte der Art „Fehler“ in `befunde.md` (35) und die vier Funde der Durchsicht von `fix/audit-top-five`. Nicht angefasst sind die Punkte der Art „Problem“, „Oberfläche“ und „Ausbau“; sie sind nicht beauftragt.
+
+**Generator**
+- Der Lead hält bei Halbtakt-Akkorden keinen Ton mehr über den Wechsel, der nicht zum zweiten Akkord gehört (`lead.cpp`). Ob am Taktstrich der Akkord wechselt, vergleicht mit dem Akkord am Taktende (`change`, `nextChange`). Die angeschliffene Terz des E-Pianos gehört zum Akkord, der klingt.
+- Rock- und Blues-Gitarre spielen über verminderten und übermäßigen Akkorden deren Quinte, nicht die reine. Gezupfte Muster zählen in 6/8 und 12/8 in Dreiergruppen (`grooves.json`).
+
+**Speichern und Laden** (`profiles.cpp`, `session.cpp`, `PROTOKOLL.md` Abschnitte 3 und 3a)
+- „Weitermachen“ stellt einen Song ohne Form ohne Form wieder her (`noForm`), übernimmt keine Würfel-Merker des Synths vom offenen Song, und der erste Klick auf „Neu würfeln“ ändert danach die Form.
+- Eine geladene Bass- oder Lead-Stimme und „Alle Stimmen“ gelten als Wahl von Hand. Die Kopie eines Werksprofils lädt wie das Werksprofil (`style.factory`, bis sie überschrieben wird). „Harmonie“ allein mit anderer Taktart rechnet das Tempo um.
+- Eine gesperrte `nam.json` oder `synth.json` wird nicht mehr überschrieben (Änderungen an den NAM-Profilen gelten dann für die Sitzung, ein eigenes Synth-Preset lässt sich so lange nicht speichern). Ein langer NAM-Name (bis 1000 Bytes) löscht keine Amps mehr.
+
+**Wiedergabe und Export**
+- Eigener Track: die Schleife blendet über, statt zu knacken; langsamer gespielt übersteuert er nicht; er hält am Ende an; ein neuer blendet den alten aus und beginnt bei 0:00; mehrkanalige Dateien (5.1) werden auf Stereo gemischt (`stereoOf`). Scheitert das Laden, bleibt der Track davor.
+- Ein NAM-Profil, das man schnell hin und zurück wechselt, spielt keinen falschen Klang dazwischen.
+- Export: der letzte Anschlag klingt aus; „Abbrechen“ gilt auch, solange der Speicherort offen ist; das Video kündigt am Schluss keinen Akkord mehr an.
+
+**Seiten**
+- Eigener Track: die Akkordauswahl zeigt den Akkord des Takts, gilt für den Takt, in dem man sie öffnet, und nennt ihn; Akkordnamen folgen der Tonart; die Leertaste startet und stoppt nach einem Mausklick immer; ein verwackelter Klick setzt keine Schleife; beim Laden steht der neue Name; das Rad bleibt rund.
+- NAM-Manager: ein halb getippter Name bleibt stehen, „Anhören“ zeigt die laufende Probe, Gruppen mit Schrägstrich gehen. Synth-Fenster: Schalter mit der Tastatur, Namen an allen Knöpfen, „Umbenennen“ trifft das richtige Preset.
+- „Form & Spuren“ in niedrigen Fenstern: eine Spur ist immer mindestens 26 px hoch. **Dafür scrollt die Seite unter etwa 830 px Fensterhöhe senkrecht.** Das ersetzt die alte Regel „die Seite scrollt nie“ (Plan vom 2026-11-13); die Pläne vom 2026-12-06 und -07 erlauben senkrechtes Scrollen und verbieten das Verkleinern.
+
+**Eingefrorene Werte:** `parity.json` 7 von 1143 Tracks, nur Tonhöhen der Akkordspur (fünf mit gezupften Mustern in 6/8 und 12/8, zwei mit einem verminderten Akkord). `logic/`: `session` 172, `corrections` 97 (`barChords`, Namen in der Tonart), `factoryParts` 9, `saveLast` 2, `tables` 1 (`BAR_CHORDS` fällt weg); jedes Feld, das sich bewegt, ist einer der Änderungen oben zugeordnet.
+
+**Gegenprüfung:** eine unabhängige Durchsicht des Diffs fand fünf Fehler in diesen Korrekturen selbst, alle behoben. Der wichtigste: ohne die Stummschaltung am Songende schlug die Eins des nächsten Durchlaufs in den Ausklang des Exports, bei 188 von 201 Tempi. Der Export endet jetzt ein bis zwei Samples vor dem Ende des letzten Takts (`AvExport.cpp` `songFrames`).
+
+**Der unzuverlässige Video-Test** (`corrections.spec.js`, „Ein Video, das die Hülle nicht liefern kann …“) ist geklärt: die Seite bekommt ihre Antwort immer, Playwright hört von Anfragen, die die Hülle beantwortet, in etwa jedem fünften Lauf nichts. Er liest die Antwort jetzt in der Seite ab (40 von 40). `waitForResponse` taugt für solche Anfragen nicht.
+
+**Meine Setzungen:** eine Kopie, die man überschreibt, ist ein gewöhnliches Profil; Mitte und hintere Kanäle gehen mit −3 dB in den Stereomix, der Basskanal gar nicht; ein Ziehen in der Spur ist erst ab der halben Länge dessen, was es als Schleife setzen würde, ein Ziehen; ein Sprung hinter das Ende der Schleife löst sie.
+
+**Offen beim Nutzer:** das Hörurteil (Songs mit Halbtakt-Akkorden, gezupfte Gitarre in 6/8, das Ende eines Exports, ein verlangsamter eigener Track, eine 5.1-Datei).

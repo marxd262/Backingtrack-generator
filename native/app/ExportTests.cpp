@@ -193,6 +193,21 @@ void frame (const juce::File& fonts) {
                "as many chips as the sounding progression has bars" + size);
         expect (atTwo (1100, 705) == juce::Colour (0xffe9e9e6), "no chip of the progression that does not sound" + size);
         expect (drawn (second, 80, 200, 646, 692) > 0 && drawn (second, 1160, 1280, 646, 692) > 0, "two progressions: the letter of the sounding one and of the next one are drawn" + size);
+        // the song's last chord: the next one would be its first again, but the video ends there. Nothing of it is announced: the picture is the one without a next chord
+        const auto lastChord = [&] (const char* note, const char* next) {
+            juce::Image image (juce::Image::ARGB, width, height, true);
+            const auto text = juce::String (R"({"bar":3,"beat":14,"name":"E","span":{"from":12,"to":16},"playing":0,
+                "progressions":[[{"name":"Am","degree":"i","role":"ROLE"},{"name":"Dm","degree":"iv","role":"later"},{"name":"Am","degree":"i","role":"later"}],[{"name":"E","degree":"V","role":"later"}]],
+                "fretboard":[{"string":0,"fret":5,"pc":9,"name":"A","degree":"4","scale":true,"current":false,"next":NOTE,"root":false,"third":false,"seventh":false}],NEXT})")
+                .replace ("NOTE", note).replace ("ROLE", juce::String (note) == "true" ? "next" : "later").replace ("NEXT", next);
+            painter.paint (image, juce::JSON::parse (text), {}, 14.0, 7.0, 1.0);
+            return image;
+        };
+        const auto announced = lastChord ("true", R"("nextName":"Am","countdown":2,"upcoming":1)"), silent = lastChord ("false", R"("nextName":null,"countdown":null,"upcoming":null)");
+        int differ = 0;
+        for (int y = 0; y < height; y += 2)
+            for (int x = 0; x < width; x += 2) differ += announced.getPixelAt (x, y) != silent.getPixelAt (x, y);
+        expect (differ == 0, "nothing after the song's last chord is announced, not " + juce::String (differ) + " pixels" + size);
         // the second chip: four chips and three gaps of 30 in 1200 from x 80, so x 387.5 to 665, y 700 to 820: pink up to its middle (526), pink-soft after it
         expect (at (420, 705) == juce::Colour (0xffe3465e), "the bar's first half of the chip is pink" + size);
         expect (at (620, 705) == juce::Colour (0xfff8d6dc), "the bar's second half of the chip is pink-soft, not " + at (620, 705).toDisplayString (true) + size);

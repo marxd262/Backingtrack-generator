@@ -476,13 +476,19 @@ struct Engine::Impl {
         Setup::Amp& now = ampApplied[g][l];
         AmpFade& fade = ampFade[g][l];
         // another preset or model, or on or off, while the layer plays: fade (a knob turned is no switch; the state goes on)
-        if (!fresh && (wanted.preset != now.preset || wanted.nam[g] != now.nam[g])) {
-            fade.from = fade.left > 0 && fade.warm > 0 ? fade.from : now; // a switch during the warm-up: the one still heard stays the old one
-            fade.bank = fade.left > 0 && fade.warm > 0 ? fade.bank : ampBank[g][l];
-            fade.frames = fade.left = std::max(1, static_cast<int>(std::ceil(0.03 * tones.sr)));
-            fade.warm = wanted.nam[g] != nullptr ? namTail : 0;
-            ampBank[g][l] ^= 1;
-            for (auto& run : amp[ampBank[g][l]][g][l]) run.reset();
+        const auto differ = [g](const Setup::Amp& x, const Setup::Amp& y) { return x.preset != y.preset || x.nam[g] != y.nam[g]; };
+        if (!fresh && differ(wanted, now)) {
+            const bool warming = fade.left > 0 && fade.warm > 0; // a switch during the warm-up: the one still heard stays the old one
+            if (!warming) { fade.from = now; fade.bank = ampBank[g][l]; }
+            if (warming && !differ(wanted, fade.from)) { // back to the one still heard: it plays on (a model has one state, it cannot run twice)
+                ampBank[g][l] = fade.bank;
+                fade.left = fade.warm = 0;
+            } else {
+                fade.frames = fade.left = std::max(1, static_cast<int>(std::ceil(0.03 * tones.sr)));
+                fade.warm = wanted.nam[g] != nullptr ? namTail : 0;
+                ampBank[g][l] = 1 - fade.bank;
+                for (auto& run : amp[ampBank[g][l]][g][l]) run.reset();
+            }
         }
         for (auto& run : amp[ampBank[g][l]][g][l]) {
             if (fresh) run.reset();

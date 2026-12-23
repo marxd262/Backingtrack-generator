@@ -2022,6 +2022,43 @@ int main(int argc, char** argv) {
             std::printf("nam switched while playing: largest step at a switch %.4f, elsewhere %.4f\n", atSwitch, elsewhere);
             CHECK(atSwitch <= elsewhere * 1.05);
         }
+        // there and back before the other amp is warm (stepping through the presets): what was heard plays on, to the sample as if never switched
+        {
+            std::ifstream other(std::filesystem::path(BTG_NAM_EXAMPLES) / "wavenet_a1_standard.nam", std::ios::binary);
+            const std::string a1((std::istreambuf_iterator<char>(other)), std::istreambuf_iterator<char>());
+            const uint64_t id1 = btg::detail::namModelId(a1);
+            const std::string nam1 = R"({"amp/bass":{"nam":)" + std::to_string(id1) + "}}";
+            const auto thereAndBack = [&](const std::string& here, const std::string& there) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setTuning(here);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                CHECK(played.setNamModel(id, a2) && played.setNamModel(id1, a1));
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 1.0, 480);
+                played.setTuning(there);
+                auto out = render(played, t, 0.05, 480).left;
+                played.setTuning(here);
+                const auto after = render(played, t, 1.0, 480).left;
+                out.insert(out.end(), after.begin(), after.end());
+                return out;
+            };
+            const auto off = [&](const std::string& here, const std::string& there) {
+                const auto x = thereAndBack(here, there), y = thereAndBack(here, here);
+                double most = 0;
+                for (size_t i = 0; i < x.size(); ++i) most = std::max(most, static_cast<double>(std::fabs(x[i] - y[i])));
+                return most;
+            };
+            const double models = off(namOnly, nam1), presetAndModel = off(preset, namOnly);
+            std::printf("nam there and back before it is warm: models %.6f, preset and model %.6f off\n", models, presetAndModel);
+            CHECK(models == 0.0 && presetAndModel == 0.0);
+        }
         // switched while playing, the switch is heard: from the preset to the model (the preset stays beside it, as the app keeps it), and a knob
         // turned on the model (gain, then the treble). Each run plays 2 s as before, then 2 s after the change; the second half differs from the
         // run that kept the old values, by more than 1 dB somewhere in its rms per 0.1 s.

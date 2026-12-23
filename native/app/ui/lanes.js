@@ -50,23 +50,24 @@ export function drawLanes(canvas, events, positionSec, layers = {}) {
   const bw = width / bars;
   const gap = bw > 3 ? 1 : 0;
   const lh = height / LANES.length;
+  const edge = Math.min(8, lh / 4); // über und unter den Balken; in einer niedrigen Spur weniger, sonst bliebe von ihnen nur ein Strich
 
   LANES.forEach((lane, i) => {
     const y = i * lh;
     const dim = layers[lane] === false ? 0.3 : 1;
     ctx.globalAlpha = 1;
     ctx.fillStyle = c.staff;
-    ctx.fillRect(0, y + 4, width, lh - 8);
+    ctx.fillRect(0, y + edge / 2, width, lh - edge);
     ctx.fillStyle = c.accent2;
     for (let b = 0; b < bars; b++) {
       const n = s.counts[lane][b];
       if (!n) continue;
       // Block: Schicht spielt in diesem Takt; kräftiger Sockel: Dichte relativ zum vollsten Takt der Schicht
       ctx.globalAlpha = 0.25 * dim;
-      ctx.fillRect(b * bw, y + 8, bw - gap, lh - 16);
-      const dh = ((lh - 16) * n) / s.max[lane];
+      ctx.fillRect(b * bw, y + edge, bw - gap, lh - 2 * edge);
+      const dh = ((lh - 2 * edge) * n) / s.max[lane];
       ctx.globalAlpha = 0.9 * dim;
-      ctx.fillRect(b * bw, y + lh - 8 - dh, bw - gap, dh);
+      ctx.fillRect(b * bw, y + lh - edge - dh, bw - gap, dh);
     }
   });
 

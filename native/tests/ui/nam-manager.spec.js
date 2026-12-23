@@ -285,3 +285,71 @@ test('Meldungen: fehlender Ordner, gesperrte Datei; englisch ohne rohe Schlüsse
     expect(await manager(held).innerText()).not.toMatch(/\bnam\.[a-z]/);
   }
 });
+
+// die Probe geht nicht zur Hülle, und was die Engine meldet, sagt der Test (engineSays): `probe` heißt, sie spielt die Probe, die die Seite zuletzt wollte
+const holdProbe = (page) => page.evaluate(() => {
+  const backend = window.__JUCE__.backend, emit = backend.emitEvent.bind(backend), told = backend.emitByBackend.bind(backend);
+  let seq = 0;
+  backend.emitEvent = (name, m) => { if (m?.type !== 'probe') return emit(name, m); seq = m.seq; return undefined; };
+  backend.emitByBackend = (name, m) => { if (name !== 'engine') told(name, m); };
+  window.engineSays = (m) => told('engine', JSON.stringify(m === 'probe' ? { playing: true, preview: seq } : m));
+});
+const engineSays = (page, m) => page.evaluate((x) => window.engineSays(x), m);
+
+test('ein getippter Name bleibt stehen, wenn sich daneben etwas ändert: das Ende einer Probe, ein Amp von TONE3000', async ({ page, app }) => {
+  prepare(app);
+  await openManager(page, 'Wavenet');
+  await holdProbe(page);
+  await card(page, 'LSTM').locator('.nam-play').click();
+  await card(page, 'Wavenet').locator('.nam-more').click();
+  await card(page, 'Wavenet').locator('.nam-rename').click();
+  const field = manager(page).locator('.nam-rename-input');
+  await field.fill('Warmer Bass');
+  await field.evaluate((f) => f.setSelectionRange(3, 3));
+  await engineSays(page, 'probe');
+  await engineSays(page, { playing: false });
+  await expect(card(page, 'LSTM').locator('.nam-play')).toHaveText('▶ Anhören');
+  await expect(field).toHaveValue('Warmer Bass');
+  await expect(field).toBeFocused();
+  expect(await field.evaluate((f) => f.selectionStart)).toBe(3);
+  // ein geholter Amp kommt an
+  await page.evaluate((text) => window.__JUCE__.backend.emitByBackend('tone3000', JSON.stringify({ ok: true, toneId: '1', name: 'Geholt', text, group: '' })), readFileSync(join(examples, 'wavenet_a1_standard.nam'), 'utf8'));
+  await expect(card(page, 'Geholt')).toBeVisible();
+  await expect(field).toHaveValue('Warmer Bass');
+  await manager(page).locator('.nam-input-ok').click(); // auch ohne Enter
+  await expect(card(page, 'Warmer Bass')).toBeVisible();
+  await manager(page).locator('.nam-filter-new').click();
+  await manager(page).locator('.nam-group-input').fill('Le');
+  await act(page, { action: 'setNamSettings', probe: 'riff' });
+  await expect(manager(page).locator('#nam-probe')).toHaveValue('riff');
+  await expect(manager(page).locator('.nam-group-input')).toHaveValue('Le');
+});
+
+test('Anhören, während ein Song läuft: der Knopf bleibt „Stopp“, bis die Probe selbst zu Ende ist', async ({ page, app }) => {
+  prepare(app);
+  await openManager(page, 'Wavenet');
+  await holdProbe(page);
+  const play = card(page, 'Wavenet').locator('.nam-play');
+  await play.click();
+  await engineSays(page, { playing: true, beats: 12 }); // eine späte Meldung des Songs, den die Hülle gerade anhält
+  await engineSays(page, { playing: false });
+  await expect(play).toHaveAttribute('aria-pressed', 'true');
+  await engineSays(page, 'probe');
+  await expect(play).toHaveAttribute('aria-pressed', 'true');
+  await engineSays(page, { playing: false });
+  await expect(play).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('eine Gruppe mit Zeichen, die ein Ordner nicht haben kann: gewählt ist die angelegte', async ({ page, app }) => {
+  prepare(app);
+  await openManager(page, 'Wavenet');
+  await manager(page).locator('.nam-filter-new').click();
+  await manager(page).locator('.nam-group-input').fill('AC/DC');
+  await page.keyboard.press('Enter');
+  await expect(manager(page).locator('.nam-filter.on')).toHaveAttribute('data-group', 'AC_DC');
+  await page.locator('#nam-tab-add').click();
+  await page.locator('#nam-target').selectOption('__new');
+  await manager(page).locator('.nam-group-input').fill('Blues: warm');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#nam-target')).toHaveValue('Blues_ warm');
+});

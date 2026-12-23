@@ -53,7 +53,16 @@ function wish(type, fields, playing, beats) {
   const near = [engine, wished].some((e) => e && e.playing === playing && Math.abs(ran(e) - beats) < 0.5);
   wished = { playing, beats, at: performance.now(), near };
 }
-const seekTo = (beats) => wish('seek', { beats }, (wished ?? engine).playing, beats);
+function seekTo(beats) {
+  if (loop && beats >= loop.end) setLoop(null); // the transport would pull a place behind the loop back into it
+  wish('seek', { beats }, (wished ?? engine).playing, beats);
+}
+function setLoop(next) {
+  loop = next;
+  send('loop', loop ?? { start: 0, end: 0 });
+  $('loop-off').disabled = !loop;
+  drawLane();
+}
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // The fretboard module (labels, fret spacing, board, legend) is the generator's, with the choice it remembers:
 // names or degrees, real or even frets hold for both pages. Its strings and frets come with tables() (built then).
@@ -115,10 +124,21 @@ const fixTrack = (action, control) => track && correct(action, control, { versio
   if (json || !control || holds(control)) return;
   if (control === $('scale') && corrected?.scale) $('scale').value = corrected.scale;
   showKey();
-  shown.state = null; // draw() sets #edit from the bar at the playhead
+  shown.edit = null; // draw() sets #edit from its bar
 });
 // a chord into the bar of the place last sought (the core finds the bar): a seek and an entry at once are two
-const editBar = (chord, control) => fixTrack({ action: 'enterChord', at: intended(), chord }, control);
+const editBar = (chord, at = intended(), control = undefined) => fixTrack({ action: 'enterChord', at, chord }, control);
+// The bar #edit is for: the one at the playhead; from the moment the user opens it (or takes a key to it) the bar of that moment, named in the label,
+// so that a choice made while the song plays on is this bar's. Until a choice with the mouse, Escape, or until the select is left.
+let editAt = null; // in seconds, null: the playhead
+function showEdit(label) { // the names in the key's spelling; a bar with another chord (a seventh, two chords) has an entry of its own in front, so every name is a choice
+  if (holds($('edit'))) return false;
+  const names = corrected?.barChords ?? [];
+  const list = label === undefined || names.includes(label) ? names : [label, ...names];
+  if (list.join() !== [...$('edit').options].map((o) => o.value).join()) $('edit').replaceChildren(...list.map((c) => Object.assign(document.createElement('option'), { value: c, textContent: c })));
+  $('edit').value = label ?? '';
+  return true;
+}
 
 // The take-over, once the page can send: what this page kept in the WebView's storage up to Task TC-2 (btg.track.<name>.<seconds>) goes to the core.
 // Removed is what the core took or holds already; a key it could not take (failed) is sent again at the next load, one that is no correction
@@ -135,7 +155,7 @@ try {
 // ---------- the lane: parts, chords, waveform, bar lines; scrolls and zooms in itself ----------
 
 const lane = $('lane'), canvas = $('lane-canvas'), ctx = canvas.getContext('2d');
-let pxPerSec = 20, followAfter = 0, drag = null;
+let pxPerSec = 20, followAfter = 0, drag = null; // drag: { x, t, moved, loop (the one before) }
 let ROWS = { parts: [0, 18], chords: [18, 30], wave: [48, 100], ruler: [148, 22] }, laneHeight = 170;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const timeAt = (clientX) => (lane.scrollLeft + clientX - lane.getBoundingClientRect().left) / pxPerSec;
@@ -222,17 +242,19 @@ lane.addEventListener('wheel', (e) => { // the wheel moves the view, never the p
   followAfter = performance.now() + 4000;
 }, { passive: false });
 lane.addEventListener('scroll', drawLane);
-canvas.addEventListener('pointerdown', (e) => { if (track) { drag = { x: e.clientX, t: timeAt(e.clientX), moved: false }; canvas.setPointerCapture(e.pointerId); } });
+canvas.addEventListener('pointerdown', (e) => { if (track) { drag = { x: e.clientX, t: timeAt(e.clientX), moved: false, loop }; canvas.setPointerCapture(e.pointerId); } });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag) return;
   if (Math.abs(e.clientX - drag.x) > 5) drag.moved = true;
-  if (drag.moved) { const [a, b] = [drag.t, timeAt(e.clientX)].sort((p, q) => p - q); loop = { start: beatNear(a), end: beatNear(b) }; drawLane(); }
+  if (!drag.moved) return;
+  const [a, b] = [drag.t, timeAt(e.clientX)].sort((p, q) => p - q), [start, end] = [beatNear(a), beatNear(b)];
+  loop = end > start && b - a >= (end - start) / 2 ? { start, end } : drag.loop; // less than half of what it would loop is a click that shook
+  drawLane();
 });
 canvas.addEventListener('pointerup', (e) => {
   if (!drag) return;
-  if (!drag.moved) seekTo(Math.max(0, timeAt(e.clientX))); // a click jumps
-  else if (loop.end - loop.start > 0.2) { send('loop', { start: loop.start, end: loop.end }); seekTo(loop.start); } else loop = null; // a drag sets the loop
-  $('loop-off').disabled = !loop;
+  if (loop !== drag.loop) { setLoop(loop); seekTo(loop.start); } // a drag sets the loop
+  else seekTo(Math.max(0, drag.t)); // a click jumps, also one that shook: the loop before stays
   drag = null;
   drawLane();
 });
@@ -247,12 +269,12 @@ new ResizeObserver(() => { if (track) setZoom(pxPerSec); else drawLane(); }).obs
 
 // ---------- controls ----------
 
-// What needs the core's lists (the board's strings and frets, the scales, the chords of a bar's select) is built when tables() came with the
+// What needs the core's lists (the board's strings and frets, the scales) is built when tables() came with the
 // answer to the page's sync; then the app is asked for the loaded track's analysis.
 // shortcut: tables() comes with the whole sync (about 1 MB of the session's texts this page ignores), and as sync is queued, hello and so the
 // analysis wait behind any queued session job, upgrade: a message for tables() alone when the load of this page is measured as slow
 function build() {
-  const { STANDARD_TUNING, FRETS, ROOTS, SCALES, BAR_CHORDS } = session.tables;
+  const { STANDARD_TUNING, FRETS, ROOTS, SCALES } = session.tables;
   fretboard = createFretboardModule($('mod-fretboard'), {
     layout: () => layout,
     choose(attr, value) { layout = { ...layout, [attr]: value }; saveLayout(layoutStorage, layout); showBoard(); },
@@ -261,18 +283,25 @@ function build() {
   });
   showBoard();
   new ResizeObserver(() => fretboard.resize()).observe($('fretboard'));
-  $('edit').append(...BAR_CHORDS.map((c) => Object.assign(document.createElement('option'), { value: c, textContent: c })));
   $('scale').append(...SCALES.map((id) => Object.assign(document.createElement('option'), { value: id })));
   $('key-root').append(...ROOTS.map((root) => Object.assign(document.createElement('option'), { value: root, textContent: root })));
   $('key-mode').append(...['major', 'minor', 'dorian'].map((id) => Object.assign(document.createElement('option'), { value: id }))); // the modes the analysis knows
   $('key-root').selectedIndex = $('key-mode').selectedIndex = -1; // no key before a track
   if (corrected?.scale) $('scale').value = corrected.scale; // a view that came before the lists: its scale, now that the select has it
-  shown.state = null; // draw() sets the bar's chord in its select, now that it has them
   language(lang);
   send('hello'); // the app sends the analysis of the loaded track again
 }
 // the corrections' rules are the core's (PROTOKOLL.md section 4d); a select shows the hand until the answer to its last input
-$('edit').addEventListener('change', () => editBar($('edit').value, $('edit')));
+$('edit').addEventListener('change', () => {
+  editBar($('edit').value, editAt ?? intended(), $('edit'));
+  if (!$('edit').matches(':focus-visible')) editAt = null; // chosen with the mouse; with the keyboard the next key may be the next step through the list
+});
+$('edit').addEventListener('pointerdown', () => { if (track) editAt = intended(); });
+$('edit').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') editAt = null;
+  else if (track && !['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) editAt ??= intended();
+});
+$('edit').addEventListener('blur', () => { editAt = null; });
 $('scale').addEventListener('change', () => fixTrack({ action: 'setScale', scale: $('scale').value }, $('scale')));
 for (const id of ['key-root', 'key-mode']) $(id).addEventListener('change', () => fixTrack({ action: 'setKey', key: { root: $('key-root').value, mode: $('key-mode').value } }, $(id)));
 for (const [id, action] of [['one-back', 'oneBack'], ['one-on', 'oneOn'], ['tempo-half', 'tempoHalf'], ['tempo-double', 'tempoDouble'], ['reset-yes', 'reset']]) $(id).addEventListener('click', () => fixTrack({ action }));
@@ -310,18 +339,31 @@ $('play').addEventListener('click', () => { // starts or stops from what the pag
 $('zoom-in').addEventListener('click', () => setZoom(pxPerSec * 1.5));
 $('zoom-out').addEventListener('click', () => setZoom(pxPerSec / 1.5));
 $('zoom-all').addEventListener('click', () => setZoom(0));
-$('loop-off').addEventListener('click', () => { loop = null; send('loop', { start: 0, end: 0 }); $('loop-off').disabled = true; drawLane(); });
+$('loop-off').addEventListener('click', () => setLoop(null));
 $('rate').addEventListener('input', () => { rate = Number($('rate').value) / 100; $('rate-out').textContent = `${$('rate').value} %`; send('fileRate', { rate }); });
-addEventListener('keydown', (e) => { if (e.code === 'Space' && track && !['BUTTON', 'SELECT', 'INPUT'].includes(e.target.tagName)) { e.preventDefault(); $('play').click(); } });
+// the space key starts and stops, also after a click on a button or the speed; a button or a select reached with Tab keeps it
+let byTab = false; // not :focus-visible: the space key itself makes a clicked button match it
+addEventListener('pointerdown', () => { byTab = false; }, true);
+addEventListener('keydown', (e) => {
+  if (e.key === 'Tab') byTab = true;
+  if (e.code !== 'Space' || !track || (byTab && e.target.matches('button, select'))) return;
+  editAt = null; // the chord select, still focused after a choice, took the key for the start of another one
+  e.preventDefault();
+  $('play').click();
+});
 
 on('engine', (m) => {
   engine = { ...m, at: performance.now() };
   if (wished && ((!wished.near && m.playing === wished.playing && Math.abs(m.beats - ran(wished)) < 0.25) || engine.at - wished.at > 1000)) wished = null;
   const f = m.file ?? {};
   $('loading').hidden = !f.loading && !f.error;
-  $('loading-text').textContent = f.error ? tr('track.error', { error: f.error }) : tr('track.loading', { name: f.name ?? '', percent: Math.round(100 * (f.progress ?? 0)) });
+  $('loading-text').textContent = f.loading ? tr('track.loading', { name: f.name ?? '', percent: Math.round(100 * (f.progress ?? 0)) }) : tr('track.error', { error: f.error });
+  $('progress').hidden = !f.loading;
+  $('loading-close').hidden = f.loading;
   $('progress').value = f.progress ?? 0;
+  set('title', (f.loading ? f.name : track?.name) ?? tr('track.none')); // the file that loads, else the song the page shows
 });
+$('loading-close').addEventListener('click', () => send('trackErrorSeen')); // the shell forgets why the last load failed
 // Diagnosis, only when the app runs with BTG_POSITION_LOG=<file>: twice a second the engine says where it is, and
 // the page writes that next to the position it shows (half way through the round trip, so the error is at most half
 // of it), the age of the engine's last message and how the frames ran.
@@ -343,13 +385,11 @@ on('analysis', (m) => {
   const bytes = atob(m.peaks);
   track = { name: m.name, version: m.version, seconds: m.seconds, analysis: JSON.parse(m.json), peaks: Uint8Array.from(bytes, (c) => c.charCodeAt(0)), peakRate: m.peakRate };
   const a = track.analysis;
-  delete $('title').dataset.i18n; // from here on the name of the file
-  $('title').textContent = m.name;
   $('tempo').textContent = `${Math.round(a.bpm)} bpm · ${a.meter}`;
   for (const id of ['play', 'one-back', 'one-on', 'tempo-half', 'tempo-double', 'reset', 'zoom-in', 'zoom-out', 'zoom-all', 'edit', 'key-root', 'key-mode', 'scale', 'rate']) $(id).disabled = false;
   askReset(false);
-  loop = null;
-  send('loop', { start: 0, end: 0 });
+  editAt = null;
+  setLoop(null);
   // a video file: its picture runs along, muted (the sound is the engine's, so speed and loop apply)
   // The file is fetched whole and played from memory: the app's answers cannot be read in parts, and without
   // that a browser cannot jump inside a video.
@@ -372,7 +412,8 @@ on('analysis', (m) => {
   gridBeats = tempos = bars = changes = sections = []; // the song without bars, changes and parts until the core's view of it comes (with the analysis)
   $('sections').replaceChildren();
   shown.state = null;
-  setZoom(lane.clientWidth / (16 * 4 * 60 / a.bpm), 0, 0); // about sixteen bars in view; "Alles" shows the whole track
+  // about sixteen bars in view, with the playhead (a song found again after the generator stands where it was left); "Alles" shows the whole track
+  setZoom(lane.clientWidth / (16 * 4 * 60 / a.bpm), seconds(), lane.clientWidth * 0.15);
 });
 
 // ---------- display: follows the engine's position, writes only what changed ----------
@@ -412,8 +453,11 @@ function draw() {
     set('pattern-label', s?.pattern ? tr('track.patternAt', { name: s.name, turn: bars[bar].turn, repeats: s.repeats }) : tr('track.noPattern'));
     $('pattern').replaceChildren(...(s?.pattern ?? []).map((p, i) => Object.assign(document.createElement('li'), { textContent: p, className: i === bars[bar].place ? 'on' : '' })));
     [...$('sections').children].forEach((b) => b.classList.toggle('on', b.dataset.name === s?.name));
-    if (session.tables?.BAR_CHORDS.includes(bars[bar]?.label) && !holds($('edit'))) $('edit').value = bars[bar].label; // the lists come with the answer to sync
   }
+  const edited = editAt === null ? bar : bars.findIndex((b) => editAt < b.end);
+  set('edit-label', editAt === null || edited < 0 ? tr('track.edit') : tr('track.editBar', { bar: edited + 1 }));
+  const entry = `${edited}|${bars[edited]?.label}|${corrected?.barChords}`;
+  if (shown.edit !== entry && showEdit(bars[edited]?.label)) shown.edit = entry;
   if (!$('mod-video').hidden) { // the picture follows the engine: same place, same speed
     const video = $('video');
     if (video.playbackRate !== rate) video.playbackRate = rate;

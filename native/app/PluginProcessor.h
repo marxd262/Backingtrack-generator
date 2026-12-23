@@ -24,7 +24,7 @@ public:
     BackingtrackProcessor();
     ~BackingtrackProcessor() override;
 
-    void prepareToPlay (double sampleRate, int) override { engine.prepare (sampleRate); filePlayer.prepare (sampleRate); }
+    void prepareToPlay (double sampleRate, int frames) override { engine.prepare (sampleRate); filePlayer.prepare (sampleRate); fading.setSize (2, juce::jmax (1, frames)); }
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -62,13 +62,17 @@ public:
     // While playsFile is set, one beat of the transport is one second of the track.
     void loadTrack (const juce::File& file);
     struct TrackState {
-        juce::String name, error, analysis; // analysis: JSON of btg::toJson, empty until done
+        juce::String name, error, analysis; // analysis: JSON of btg::toJson, empty until done; error: why the last load failed (the rest is then still the track before)
         juce::String video;                 // path of the file when it has a picture (a video file), else empty
         juce::String peaks;                 // overview for the waveform: loudest sample of every 10 ms as a byte, base64
         double seconds = 0.0, loadMs = 0.0, analysisMs = 0.0;
-        int version = 0;                    // counts finished loads
+        int version = 0;                    // counts the tracks loaded
     };
     TrackState trackState() const { const juce::ScopedLock lock (trackLock); return track; }
+    void forgetTrackError() { const juce::ScopedLock lock (trackLock); track.error.clear(); }
+    juce::String loadingName() const { return trackFile.getFileName(); } // message thread: the file loaded last, also while it loads
+    // Loader thread: the page that showed is left. Its sound stops and the engine gets the output back; the track's place is kept while another page shows.
+    void leavePage (bool fromTrack, bool toTrack);
     std::atomic<float> trackProgress { 0.0f }; // 0..1 while loading, 1 when done
     std::atomic<bool> trackLoading { false }, playsFile { false };
     btg::FilePlayer filePlayer;
@@ -154,6 +158,9 @@ private:
     juce::var previewLayers;               // loader thread: the layers of the preview started last, until endPreview (mix mutes by them); void: none
 
     void run() override;
+    void giveClip (std::shared_ptr<btg::AudioClip> clip); // the loading thread: the new track to the file player, in order with the transport's messages
+    double trackPlace = 0.0;               // loader thread: where the user's track stands while another page shows
+    juce::AudioBuffer<float> fading;       // audio thread: what the file player lets fade out while the engine has the output again
 
     std::atomic<float>* master = parameters.getRawParameterValue ("master");
     std::atomic<juce::int64> controlAt { 0 };

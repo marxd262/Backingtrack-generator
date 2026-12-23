@@ -146,6 +146,7 @@ export function initNamManager() {
   const groups = () => ['', ...namLibrary.groups];
   const say = (answer) => { error = answer?.error && answer.error !== 'missing' ? answer.error : null; render(); };
   const ask = async (type, fields) => { editing = null; menuFor = null; const a = await namAsk(type, fields); say(a); return a; };
+  const add = async (fields) => { const a = await namAsk('namAdd', fields); say(a); return a; }; // kommt nebenher an: ein offenes Feld bleibt offen
   const stopProbe = () => { if (playing) { post('stop', {}); playing = null; } };
   function show(id) {
     current = id;
@@ -162,12 +163,12 @@ export function initNamManager() {
   close.addEventListener('click', () => dialog.close());
   // ein Klick neben ein offenes Menü schließt es
   dialog.addEventListener('click', (e) => { if (menuFor && !e.target.closest('.nam-card-menu, .nam-more')) { menuFor = null; render(); } });
-  // die Probe ist zu Ende, wenn die Engine sie spielte und nun steht (die Meldungen vor ihrem Start sagen noch „steht“)
+  // die Probe ist zu Ende, wenn die Engine sie spielte und nun nicht mehr (die Meldungen vor ihrem Start sagen noch „steht“ oder nennen den Song davor)
   // eine Probe, die nicht startet (die Hülle sagt es gleich): die Karte wird wieder frei
   on('probe', (m) => { if (playing && m.seq === probeSeq && !m.started) { playing = null; render(); } });
   on('engine', (m) => {
     if (!playing) return;
-    if (m.playing) heard = true;
+    if (m.playing && m.preview === probeSeq) heard = true;
     else if (heard) { playing = null; render(); }
   });
 
@@ -180,7 +181,7 @@ export function initNamManager() {
   const addFiles = async (list) => {
     for (const f of list) {
       const into = targetGroup();
-      const answer = await ask('namAdd', { text: await f.text(), name: f.name.replace(/\.nam$/i, '').slice(0, 200) || 'NAM', group: into });
+      const answer = await add({ text: await f.text(), name: f.name.replace(/\.nam$/i, '').slice(0, 200) || 'NAM', group: into });
       if (answer.added) added.unshift({ name: answer.added.name, group: into, id: answer.added.id, existed: answer.added.existed });
     }
     render();
@@ -198,7 +199,7 @@ export function initNamManager() {
     if (!r.ok && !r.toneId) getting.clear(); // das Fenster geschlossen: was noch wartete, wird nicht mehr geholt
     if (r.ok && r.text) {
       // ein empfohlener Amp bekommt die Tags der Liste, jeder andere die aus den Tags des Tones und seinem Namen
-      const answer = await ask('namAdd', { text: r.text, name: r.name, group: r.group ?? '', origin: r.origin, tagNames: r.tags ?? [], ...(listed ? { tags: listed.tags } : {}) });
+      const answer = await add({ text: r.text, name: r.name, group: r.group ?? '', origin: r.origin, tagNames: r.tags ?? [], ...(listed ? { tags: listed.tags } : {}) });
       if (answer.added) added.unshift({ name: answer.added.name, group: r.group ?? '', id: answer.added.id, existed: answer.added.existed });
       render();
     } else if (r.ok && r.existing) { if (!listed) error = 'existedTone'; render(); }
@@ -207,20 +208,25 @@ export function initNamManager() {
   });
   onNamLibrary(() => render());
 
-  // eine Eingabe: Enter nimmt, Escape bricht ab (ohne den Dialog zu schließen)
+  // eine Eingabe und ihr Knopf: Enter und der Knopf nehmen, Escape bricht ab (ohne den Dialog zu schließen); das Getippte übersteht einen Neubau
   const input = (className, value, done) => {
-    const box = el('input', { type: 'text', className, value, maxLength: 120 });
+    const box = el('input', { type: 'text', className, value: editing.text ?? value, maxLength: 120 });
+    const ok = el('button', { type: 'button', className: 'nam-input-ok', textContent: t('nam.done') });
+    const take = () => { if (box.value.trim()) done(box.value.trim()); };
+    box.addEventListener('input', () => { editing.text = box.value; });
     box.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && box.value.trim()) { e.preventDefault(); done(box.value.trim()); }
+      if (e.key === 'Enter') { e.preventDefault(); take(); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editing = null; render(); }
     });
-    return box;
+    ok.addEventListener('click', take);
+    return [box, ok];
   };
   let wantTarget = null; // eine eben angelegte Gruppe wird das Ziel
   const newGroup = async (name, from) => {
+    const before = new Set(namLibrary.groups);
     const answer = await ask('namGroupAdd', { name });
     if (!answer.error) {
-      const made = namLibrary.groups.find((g) => g === name) ?? name;
+      const made = namLibrary.groups.find((g) => !before.has(g)) ?? name; // die Hülle ersetzt Zeichen, die ein Ordner nicht haben kann
       if (from === 'add') wantTarget = made;
       else group = made;
     }
@@ -268,7 +274,7 @@ export function initNamManager() {
       art.append(menu);
     }
     const body = el('div', { className: 'nam-body' });
-    if (editing?.kind === 'rename' && editing.path === e.path) body.append(input('nam-rename-input', e.name, (v) => ask('namRename', { path: e.path, name: v })));
+    if (editing?.kind === 'rename' && editing.path === e.path) body.append(...input('nam-rename-input', e.name, (v) => ask('namRename', { path: e.path, name: v })));
     else body.append(el('div', { className: 'nam-name', textContent: e.name }));
     const meta = el('div', { className: 'nam-meta' });
     meta.textContent = fromT3k
@@ -347,7 +353,7 @@ export function initNamManager() {
       return b;
     };
     const list = [filter('*', t('nam.all')), ...groups().map((g) => filter(g, g || t('amp.nam.ungrouped')))];
-    if (editing?.kind === 'group' && editing.from === 'lib') list.push(input('nam-group-input', '', (v) => newGroup(v, 'lib')));
+    if (editing?.kind === 'group' && editing.from === 'lib') list.push(...input('nam-group-input', '', (v) => newGroup(v, 'lib')));
     else {
       const plus = el('button', { type: 'button', className: 'nam-filter nam-filter-new', textContent: t('nam.groupPlus') });
       plus.addEventListener('click', () => { editing = { kind: 'group', from: 'lib' }; render(); });
@@ -431,11 +437,11 @@ export function initNamManager() {
     options.push(el('option', { value: '__new', textContent: t('nam.groupNewOption') }));
     target.replaceChildren(...options);
     target.value = editing?.kind === 'group' && editing.from === 'add' ? '__new' : groups().includes(want) ? want : '';
-    targetRow.querySelector('.nam-group-input')?.remove();
+    for (const old of targetRow.querySelectorAll('.nam-group-input, .nam-input-ok')) old.remove();
     if (editing?.kind === 'group' && editing.from === 'add') {
-      const box = input('nam-group-input', '', (v) => newGroup(v, 'add'));
-      targetRow.append(box);
-      box.focus();
+      const parts = input('nam-group-input', '', (v) => newGroup(v, 'add'));
+      targetRow.append(...parts);
+      parts[0].focus();
     }
     recent.replaceChildren(...added.map((a) => {
       const e = entries().find((x) => x.id === a.id);
@@ -460,18 +466,21 @@ export function initNamManager() {
     setText(example, t('nam.autoExample', { style: t(`style.${session.state?.style}`), list: parts.join(' · ') }));
   }
 
-  // die Bedienelemente werden neu gebaut: das, das den Fokus hatte, bekommt ihn danach wieder (Karte, Art, Tag oder Gruppe)
+  // die Bedienelemente werden neu gebaut: das, das den Fokus hatte, bekommt ihn danach wieder (Karte, Art, Tag oder Gruppe), ein Feld mit seiner Schreibmarke
   const focusKey = () => {
     const a = document.activeElement;
     if (!a || !dialog.contains(a) || a === dialog) return null;
     const cls = [...a.classList].find((c) => c.startsWith('nam-'));
-    return cls ? { path: a.closest('.nam-card')?.dataset.path ?? null, cls, tag: a.dataset.tag ?? null, group: a.dataset.group ?? null } : null;
+    return cls ? { path: a.closest('.nam-card')?.dataset.path ?? null, cls, tag: a.dataset.tag ?? null, group: a.dataset.group ?? null, marks: a.type === 'text' ? [a.selectionStart, a.selectionEnd] : null } : null;
   };
   const refocus = (k) => {
-    if (!k || dialog.contains(document.activeElement) && document.activeElement !== dialog && document.activeElement !== document.body) return;
+    if (!k) return;
+    const now = document.activeElement, elsewhere = dialog.contains(now) && now !== dialog;
     for (const c of dialog.querySelectorAll(`.${k.cls}`)) {
       if ((c.closest('.nam-card')?.dataset.path ?? null) !== k.path || (c.dataset.tag ?? null) !== k.tag || (c.dataset.group ?? null) !== k.group) continue;
+      if (elsewhere && now !== c) return;
       c.focus();
+      if (k.marks) c.setSelectionRange(...k.marks);
       return;
     }
   };
@@ -484,7 +493,8 @@ export function initNamManager() {
 
   function draw() {
     const s = session.derived?.namSettings ?? {};
-    const now = JSON.stringify([getLanguage(), entries(), namLibrary, s, session.state?.amps, session.state?.style, current, group, search.value, menuFor, editing, error, playing, added, wantTarget, recTag, recSearch.value, [...getting]]);
+    const unread = session.state?.storage?.nam;
+    const now = JSON.stringify([getLanguage(), unread, entries(), namLibrary, s, session.state?.amps, session.state?.style, current, group, search.value, menuFor, editing, error, playing, added, wantTarget, recTag, recSearch.value, [...getting]]);
     if (now === key) return;
     key = now;
     setText(button, t('nam.title'));
@@ -523,7 +533,7 @@ export function initNamManager() {
     setText(autoLabel, t('nam.autoLabel'));
     setText(autoText, t('nam.auto'));
     setText(autoHint, t('nam.autoHint'));
-    setText(note, !error ? '' : error === 'noModel' || error === 'network' ? t(`amp.t3k.${error}`) : t(`nam.error.${error}`));
+    setText(note, !error ? (unread ? t(`ui.storage.nam.${unread}`) : '') : error === 'noModel' || error === 'network' ? t(`amp.t3k.${error}`) : t(`nam.error.${error}`));
     if (current === 'lib') renderLibrary();
     if (current === 'rec') renderRecommended();
     if (current === 'add') renderAdd();

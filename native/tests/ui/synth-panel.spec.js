@@ -184,3 +184,78 @@ test('die automatische Wahl: ein vom Stil gewürfelter Synth-Bass zeigt „vom S
   await page.locator('#synth-chip-bass').click();
   await expect(panel(page).locator('.synth-auto')).toHaveText('vom Stil gewählt');
 });
+
+test('jede Wahl mit den Pfeiltasten, jeder Regler mit einem Namen', async ({ page }) => {
+  await synthBass(page);
+  await page.locator('#synth-chip-bass').click();
+  const values = async () => (await fromSession(page, 'state')).synths.bass.values;
+  for (const [group, read] of [['#synth-kbd', (v) => `${v.kbd1} ${v.kbd2}`], ['#synth-noisePink', (v) => String(v.noisePink)]]) {
+    const was = read(await values());
+    await panel(page).locator(`${group} [aria-checked="true"]`).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => read(await values())).not.toBe(was);
+    await expect(panel(page).locator(`${group} [aria-checked="true"]`)).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(async () => read(await values())).toBe(was);
+  }
+  const nameless = await panel(page).locator('input[type=range]').evaluateAll((all) => all.filter((i) => !(i.getAttribute('aria-label') || i.labels[0]?.textContent)).map((i) => i.id));
+  expect(nameless).toEqual([]);
+  await expect(panel(page).locator('#synth-mix1')).toHaveAttribute('aria-label', 'Pegel Oszillator 1');
+});
+
+test('ein offenes „Umbenennen“ schließt, wenn ein anderes Preset gewählt wird; ein Name zum Speichern bleibt', async ({ page }) => {
+  await synthBass(page);
+  await page.locator('#synth-chip-bass').click();
+  for (const name of ['A', 'B']) {
+    await panel(page).locator('#synth-save').click();
+    await panel(page).locator('#synth-name').fill(name);
+    await page.keyboard.press('Enter');
+    await expect(panel(page).locator('#synth-preset option:checked')).toHaveText(name);
+  }
+  await panel(page).locator('#synth-more').click();
+  await panel(page).locator('.synth-menu button', { hasText: 'Umbenennen' }).click();
+  await expect(panel(page).locator('#synth-name')).toHaveValue('B');
+  await panel(page).locator('#synth-preset').selectOption({ label: 'A' });
+  await expect(panel(page).locator('.synth-edit')).toBeHidden();
+  await panel(page).locator('#synth-save').click();
+  await panel(page).locator('#synth-name').fill('C');
+  await panel(page).locator('#synth-preset').selectOption({ label: 'B' });
+  await answered(page);
+  await expect(panel(page).locator('#synth-name')).toHaveValue('C');
+  expect((await fromSession(page, 'derived')).synthUser.map((p) => p.name)).toEqual(['A', 'B']);
+});
+
+test('Anhören, während ein Song läuft: der Knopf bleibt „Stopp“, bis die Probe selbst zu Ende ist', async ({ page }) => {
+  await synthBass(page);
+  await page.locator('#synth-chip-bass').click();
+  await page.evaluate(() => { // die Probe geht nicht zur Hülle, und was die Engine meldet, sagt der Test
+    const backend = window.__JUCE__.backend, emit = backend.emitEvent.bind(backend), told = backend.emitByBackend.bind(backend);
+    backend.emitEvent = (name, m) => { if (m?.type !== 'probe') return emit(name, m); window.probeSeq = m.seq; return undefined; };
+    backend.emitByBackend = (name, m) => { if (name !== 'engine') told(name, m); };
+    window.says = (m) => told('engine', JSON.stringify(m));
+  });
+  const probe = panel(page).locator('#synth-probe');
+  await probe.click();
+  await page.evaluate(() => { window.says({ playing: true, beats: 12 }); window.says({ playing: false }); });
+  await expect(probe).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => window.says({ playing: true, preview: window.probeSeq }));
+  await expect(probe).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => window.says({ playing: false }));
+  await expect(probe).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('gesperrte Dateien: das Fenster sagt, dass die eigenen Presets nicht gelesen sind, die NAM-Verwaltung ihre Tags und Einstellungen', async ({ app }) => {
+  const { mkdirSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  for (const name of ['synth.json', 'nam.json']) { // ein Ordner dieses Namens: nicht lesbar
+    rmSync(join(app.folder, name), { force: true });
+    mkdirSync(join(app.folder, name));
+  }
+  const page = await app.restart();
+  await page.locator('#nam-manager-btn').click();
+  await expect(page.locator('#nam-manager .nam-note')).toContainText('ließen sich nicht lesen');
+  await page.keyboard.press('Escape');
+  await synthBass(page);
+  await page.locator('#synth-chip-bass').click();
+  await expect(panel(page).locator('.synth-storage')).toContainText('Synth-Presets ließen sich nicht lesen');
+});

@@ -97,6 +97,7 @@ export function createWheel(canvas, state, onPick) {
   }
 
   draw();
+  new ResizeObserver(draw).observe(canvas); // eine andere Größe: neu gezeichnet statt gedehnt
   document.fonts?.addEventListener('loadingdone', draw); // die LCD-Schrift der Mitte lädt erst beim ersten Zeichnen
   return {
     update(next) {

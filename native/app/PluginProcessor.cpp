@@ -527,6 +527,14 @@ void BackingtrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         else engine.render (left, right, block.frames, block);
         done += block.frames;
     }
+    // the output is the engine's again: what the file player played fades out (5 ms), not cut
+    for (int done = 0; ! file && done < frames && filePlayer.sounds();) {
+        btg::Transport::Block still;
+        still.frames = juce::jmin (frames - done, fading.getNumSamples());
+        filePlayer.render (fading.getWritePointer (0), fading.getWritePointer (1), still.frames, still);
+        for (int c = 0; c < 2; ++c) buffer.addFrom (c, done, fading, c, 0, still.frames);
+        done += still.frames;
+    }
     // the device clips there anyway; this keeps a fault in the chain from the speakers: a finite sample is limited to +-1, a non-finite one becomes 0
     for (int c = 0; c < 2; ++c) {
         auto* x = buffer.getWritePointer (c);
@@ -548,6 +556,25 @@ static juce::String peaksOf (const std::vector<float>& mono, double rate) {
         bytes.append (&value, 1);
     }
     return juce::Base64::toBase64 (bytes.getData(), bytes.getSize());
+}
+
+void BackingtrackProcessor::leavePage (bool fromTrack, bool toTrack) {
+    stopTransport();
+    if (fromTrack) trackPlace = transport.beats();
+    if (toTrack) transport.seek (trackPlace);
+    playsFile = false;
+}
+
+// The new track stands at its beginning. The track before, started again while this one loaded, stops; the generator's song plays on.
+void BackingtrackProcessor::giveClip (std::shared_ptr<btg::AudioClip> clip) {
+    loader.addJob ([this, clip = std::move (clip)] {
+        if (playsFile || ! transport.playing()) {
+            stopTransport();
+            transport.seek (0.0);
+        }
+        trackPlace = 0.0;
+        filePlayer.setClip (clip);
+    });
 }
 
 void BackingtrackProcessor::loadTrack (const juce::File& file) {
@@ -616,56 +643,38 @@ void BackingtrackProcessor::run() {
     };
     // WAV, FLAC and MP3 go through the core's decoder, the one btg_analyze measures with. Other formats: JUCE, and
     // what JUCE cannot read, the system may (M4A/AAC on Windows).
-    std::shared_ptr<btg::AudioClip> systemClip = btg::decodeFile (std::filesystem::path (trackFile.getFullPathName().toWideCharPointer()));
+    std::shared_ptr<btg::AudioClip> clip = btg::decodeFile (std::filesystem::path (trackFile.getFullPathName().toWideCharPointer()));
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
-    const std::unique_ptr<juce::AudioFormatReader> reader (systemClip ? nullptr : formats.createReaderFor (trackFile));
-    if (systemClip == nullptr && (reader == nullptr || reader->lengthInSamples <= 0)) {
+    const std::unique_ptr<juce::AudioFormatReader> reader (clip ? nullptr : formats.createReaderFor (trackFile));
+    if (clip == nullptr && (reader == nullptr || reader->lengthInSamples <= 0)) {
         auto decoded = btg::platform::decodeWithSystem (trackFile.getFullPathName().toStdString());
         if (decoded.error.empty()) {
-            systemClip = std::make_shared<btg::AudioClip>();
-            systemClip->channels = decoded.channels;
-            systemClip->rate = decoded.rate;
-            systemClip->samples = std::move (decoded.samples);
+            clip = std::make_shared<btg::AudioClip>();
+            clip->channels = decoded.channels;
+            clip->rate = decoded.rate;
+            clip->samples = std::move (decoded.samples);
         }
     }
-    if (systemClip != nullptr) {
-        const std::vector<float> mono = btg::monoOf (*systemClip);
-        trackProgress = 0.3f;
-        next.loadMs = juce::Time::getMillisecondCounterHiRes() - started;
-        const auto analysis = analyse (mono, systemClip->rate);
-        next.analysisMs = juce::Time::getMillisecondCounterHiRes() - started - next.loadMs;
-        if (threadShouldExit()) return;
-        if (analysis.isEmpty()) next.error = "Der Track ist zu kurz fuer die Analyse.";
-        else {
-            next.analysis = analysis;
-            next.peaks = peaksOf (mono, systemClip->rate);
-            next.seconds = systemClip->seconds();
-            filePlayer.setClip (std::move (systemClip));
-        }
-    } else if (reader == nullptr || reader->lengthInSamples <= 0) {
-        next.error = "Diese Datei kann nicht gelesen werden.";
-    } else {
-        const auto frames = static_cast<size_t> (reader->lengthInSamples);
-        const int channels = juce::jmin (2, static_cast<int> (reader->numChannels));
-        auto clip = std::make_shared<btg::AudioClip>();
-        clip->channels = 2;
+    if (clip == nullptr && reader != nullptr && reader->lengthInSamples > 0) { // JUCE reads it: Ogg, AIFF
+        const auto frames = static_cast<size_t> (reader->lengthInSamples), channels = static_cast<size_t> (reader->numChannels);
+        clip = std::make_shared<btg::AudioClip>();
+        clip->channels = static_cast<int> (channels);
         clip->rate = reader->sampleRate;
-        clip->samples.resize (frames * 2);
-        std::vector<float> mono (frames);
-        juce::AudioBuffer<float> chunk (channels, 1 << 16);
+        clip->samples.resize (frames * channels);
+        juce::AudioBuffer<float> chunk (static_cast<int> (channels), 1 << 16);
         for (size_t at = 0; at < frames && ! threadShouldExit(); at += static_cast<size_t> (chunk.getNumSamples())) {
             const int count = static_cast<int> (juce::jmin (frames - at, static_cast<size_t> (chunk.getNumSamples())));
-            reader->read (&chunk, 0, count, static_cast<juce::int64> (at), true, true);
-            const float* left = chunk.getReadPointer (0);
-            const float* right = chunk.getReadPointer (channels - 1);
-            for (int i = 0; i < count; ++i) {
-                clip->samples[2 * (at + static_cast<size_t> (i))] = left[i];
-                clip->samples[2 * (at + static_cast<size_t> (i)) + 1] = right[i];
-                mono[at + static_cast<size_t> (i)] = 0.5f * (left[i] + right[i]);
-            }
+            reader->read (chunk.getArrayOfWritePointers(), static_cast<int> (channels), static_cast<juce::int64> (at), count);
+            for (size_t c = 0; c < channels; ++c)
+                for (int i = 0; i < count; ++i) clip->samples[channels * (at + static_cast<size_t> (i)) + c] = chunk.getSample (static_cast<int> (c), i);
             trackProgress = 0.3f * static_cast<float> (at) / static_cast<float> (frames);
         }
+    }
+    if (clip == nullptr) next.error = "Diese Datei kann nicht gelesen werden.";
+    else {
+        const std::vector<float> mono = btg::monoOf (*clip);
+        trackProgress = 0.3f;
         next.loadMs = juce::Time::getMillisecondCounterHiRes() - started;
         const auto analysis = analyse (mono, clip->rate);
         next.analysisMs = juce::Time::getMillisecondCounterHiRes() - started - next.loadMs;
@@ -675,7 +684,7 @@ void BackingtrackProcessor::run() {
             next.analysis = analysis;
             next.peaks = peaksOf (mono, clip->rate);
             next.seconds = clip->seconds();
-            filePlayer.setClip (std::move (clip));
+            clip = std::make_shared<btg::AudioClip> (btg::stereoOf (std::move (*clip)));
         }
     }
     // the song's corrections first (PROTOKOLL.md section 7): when the page sees the analysis, the view is this song's, and an input it sent for the
@@ -688,8 +697,10 @@ void BackingtrackProcessor::run() {
     }
     {
         const juce::ScopedLock lock (trackLock);
-        track = next;
+        if (next.error.isEmpty()) track = next;
+        else track.error = next.error; // the track before stays: it still plays, and a page that loads gets it again
     }
+    if (next.error.isEmpty()) giveClip (clip); // after `track`: a play that comes in between ends at the old track's length, and this stops it
     trackProgress = 1.0f;
     trackLoading = false;
 }

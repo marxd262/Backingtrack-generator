@@ -312,7 +312,7 @@ void keyRulesB(Env& env) {
     for (const Stab& stab : stabs) {
         const Bar& b = env.bars[stab.bar];
         const Context& c = env.ctx[b.index];
-        const int s = stab.step, root = chordTones(b.chord, 3)[0];
+        const int s = stab.step, root = chordTones(chordAt(b, s), 3)[0];
         const auto shift = [&](Event& e, double d) {
             e.t = r6(e.t + d);
             e.beat = *e.beat + d / (b.stepSec * b.sub);

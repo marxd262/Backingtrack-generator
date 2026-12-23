@@ -149,7 +149,7 @@ void ExportFrame::paintNotes (juce::Graphics& g, const juce::var& fretboard, flo
     constexpr float r = 24;
     for (const auto& n : *notes) {
         const int fret = n["fret"];
-        const bool inScale = flag (n, "scale"), isCur = flag (n, "current"), isNext = flag (n, "next");
+        const bool inScale = flag (n, "scale"), isCur = flag (n, "current"), isNext = flag (n, "next") && nextStrength > 0.0f;
         if (fret > song.frets || (! inScale && ! isCur && ! isNext)) continue;
         const float x = noteX (fret), y = stringY (n["string"]);
         if (isCur && (flag (n, "root") || flag (n, "third") || flag (n, "seventh"))) { // the rings as in the app: root whole, third dashed, seventh dotted
@@ -197,7 +197,9 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
     const double barStart = song.barStarts.empty() ? 0.0 : song.barStarts[static_cast<size_t> (bar)];
     const double barEnd = song.barStarts.size() < 2 ? barStart + 4 : song.barStarts[static_cast<size_t> (bar + 1)];
     const double inBar = std::clamp (beats - barStart, 0.0, barEnd - barStart), beatFrac = beats - std::floor (beats);
-    const bool hasNext = now["countdown"].isInt() || now["countdown"].isDouble();
+    // position() looks on across the loop's seam; the video ends there, so a change at the song's end never comes: nothing of it is announced
+    const bool ends = now["span"].isObject() && ! song.barStarts.empty() && static_cast<double> (now["span"]["to"]) >= song.barStarts.back() - 1e-6;
+    const bool hasNext = ! ends && (now["countdown"].isInt() || now["countdown"].isDouble());
     const bool lastBeat = hasNext && static_cast<int> (now["countdown"]) == 1;
     const float pulseNext = static_cast<float> (std::sin (beatFrac * juce::MathConstants<double>::pi));
 
@@ -214,7 +216,7 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
     // 2. the tones: a change of chord fades in over 0.15 s; in the last beat before the next chord its tones grow stronger
     const float fade = static_cast<float> (std::min (1.0, sinceChange / 0.15));
     if (fade < 1.0f && before.isObject()) paintNotes (g, before["fretboard"], 1.0f - fade, 1.0f);
-    paintNotes (g, now["fretboard"], fade, lastBeat ? 0.75f + 0.25f * pulseNext : 0.55f);
+    paintNotes (g, now["fretboard"], fade, ends ? 0.0f : lastBeat ? 0.75f + 0.25f * pulseNext : 0.55f);
 
     // 3. the progression that sounds (position().progressions[playing]): the chip that sounds fills over its bar, the next one pulses in the last beat
     const auto* lists = now["progressions"].getArray();
@@ -226,7 +228,7 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
         g.setFont (font (46, true)); // the video's semibold: the mono face is too thin to read at a glance
         g.setColour (ink);
         text (g, letter (playing), chipsX, y, 80, juce::Justification::centredLeft);
-        if (now["upcoming"].isInt() && static_cast<int> (now["upcoming"]) >= 0 && static_cast<int> (now["upcoming"]) < lists->size()) {
+        if (! ends && now["upcoming"].isInt() && static_cast<int> (now["upcoming"]) >= 0 && static_cast<int> (now["upcoming"]) < lists->size()) {
             g.setColour (teal);
             text (g, letter (now["upcoming"]), right, y, 40, juce::Justification::centredRight);
             juce::Path arrow; // a triangle drawn, not the sign in the font: the video's fonts do not have it
@@ -245,7 +247,7 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
         for (int i = 0; i < n; ++i) {
             const auto& c = entries->getReference (i);
             const auto role = c["role"].toString();
-            const bool isNow = role == "now" || role == "hold", isNext = role == "next";
+            const bool isNow = role == "now" || role == "hold", isNext = role == "next" && ! ends;
             const juce::Rectangle<float> chip (chipsX + static_cast<float> (i) * (chipW + gap), chipY, chipW, chipHeight);
             const float corner = 14 * std::min (1.0f, k * 1.5f);
             g.setColour (isNow ? pinkSoft : chipBack);

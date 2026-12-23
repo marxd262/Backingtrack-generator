@@ -15,5 +15,6 @@ namespace btg {
 std::shared_ptr<AudioClip> decodeFile(const std::filesystem::path& file, std::string* error = nullptr);
 
 std::vector<float> monoOf(const AudioClip& clip); // the mean of all channels per frame
+AudioClip stereoOf(AudioClip clip); // more than two channels (5.1) as two, as the player plays them; one or two stay as they are
 
 } // namespace btg

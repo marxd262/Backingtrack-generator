@@ -279,7 +279,7 @@ body:not(:has(.play:not([hidden]))) main { flex: 1; display: flex; flex-directio
 .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0; }
 
 /* --- Spielseite: eine Spalte über die Fensterhöhe. Kopfleiste fest, Visualisierung in zwei Reihen, das Rack bekommt den Rest
-   und scrollt in sich (senkrecht und waagerecht); die Seite scrollt nie. Im Fokus füllt die Visualisierung die Höhe. --- */
+   und scrollt in sich; nur in einem niedrigen Fenster (unter etwa 830 px) scrollt auch die Seite, senkrecht. Im Fokus füllt die Visualisierung die Höhe. --- */
 body:has(.play:not([hidden])) .top { display: none; } /* die Sprachtasten hängen dann in der Kopfleiste (app.js) */
 body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: none; box-shadow: none; }
 .play { text-align: left; }
@@ -311,14 +311,14 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .mode-switch[aria-checked="false"] .mode-off, .mode-switch[aria-checked="true"] .mode-on { color: var(--ink); }
 
 /* Visualisierung: oben Tonart · Griffbrett · Akkorde, unten Form & Spuren. Im Zustand Einstellen haben die Reihen eine Wunschhöhe und schrumpfen
-   bis zu ihrem Minimum (oben: Griffbrett 240 px plus Modulrand und Tasten 76 px; unten: Streifen 52 px plus 6 Spuren zu 14 px plus Modulrand 28 px);
-   das Rack nimmt den Rest und gibt zuerst nach (bis 150 px). */
+   bis zu ihrem Minimum (oben: Griffbrett 240 px plus Modulrand und Tasten 76 px; unten: Streifen 56 px plus Wellenform 48 px plus 6 Spuren zu 26 px plus
+   Modulrand 28 px); das Rack nimmt den Rest und gibt zuerst nach (bis 150 px). Reicht das Fenster dafür nicht, scrollt die Seite. */
 .viz { flex: 0 1 auto; display: flex; flex-direction: column; gap: 3px; min-height: 0; }
 .viz-top, .viz-bottom { flex: 0 1 var(--u); }
 .viz-top { justify-content: space-between; } /* Tonart links, Akkorde rechts, das Griffbrett dazwischen */
-#play[data-mode="setup"] .viz { min-height: calc(316px + 168px + 3px); }
+#play[data-mode="setup"] .viz { min-height: calc(316px + 288px + 3px); }
 #play[data-mode="setup"] .viz-top { min-height: 316px; }
-#play[data-mode="setup"] .viz-bottom { min-height: 168px; }
+#play[data-mode="setup"] .viz-bottom { min-height: 288px; }
 .viz .module { display: flex; flex-direction: column; }
 #mod-key { flex: none; width: 14rem; justify-content: center; }
 /* Griffbrett höchstens 1440 px breit (Bünde nicht übermäßig weit); auf breiteren Monitoren liegt links und rechts davon leerer Rackplatz
@@ -343,7 +343,7 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
    Wie im echten Rack decken die Module die Schienen ab und sind an ihren vier Ecken darauf verschraubt (Schrauben: .module::before);
    zu sehen sind die Schienen (Lochreihe auf Höhe der Schrauben) nur dort, wo kein Modul sitzt. Jede Reihe ist genau --u hoch, auch die
    leeren: der Rack-Grund ist ein Muster aus leeren Reihen (Schiene oben, Schiene unten, 3 px Fuge), auf dem die Module liegen. */
-.rack { flex: 1 1 0%; min-height: 0; overflow: auto; overscroll-behavior: contain; background-color: var(--gap); background-attachment: local; }
+.rack { flex: 1 1 0%; min-height: 0; overflow: auto; background-color: var(--gap); background-attachment: local; }
 #play[data-mode="setup"] .rack { min-height: 150px; }
 .rack-row { flex-wrap: wrap; }
 .rack, .viz, .start { /* leere Rack-Reihen im Raster der Reihenhöhe */
@@ -813,8 +813,8 @@ select {
   color: var(--ink);
 }
 
-/* Akkordkreis (nur die Seite für eigene Tracks): quadratisch, so hoch wie das Modul */
-.wheel { display: block; flex: 1 1 0; width: auto; aspect-ratio: 1; min-height: 0; max-width: 100%; }
+/* Akkordkreis (nur die Seite für eigene Tracks): quadratisch, so breit wie das Modul, in dessen Mitte */
+.wheel { display: block; flex: none; width: 100%; max-width: 380px; height: auto; aspect-ratio: 1; margin: auto; }
 #progression [aria-current="true"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 /* Akkordfolge: Farbe nach Rolle (Text immer dunkel), darunter die römische Stufe aus data-degree */
 .chip[class*="role-"] { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 52px; padding: 0 10px; color: var(--on-accent); line-height: 1.15; box-shadow: 0 0 0 1px var(--ring); }
@@ -1198,7 +1198,7 @@ select {
 .nam-close { margin: 0 0 8px auto; min-width: var(--target); min-height: var(--target); border: 0; border-radius: 3px; color: var(--key-ink); background: var(--key); cursor: pointer; }
 .nam-panel { padding: 16px 18px 20px; }
 .nam-missing, .nam-note:not(:empty) { margin: 10px 18px 0; color: #b3261e; }
-.nam-note:empty { display: none; }
+.nam-note:empty, .synth-storage:empty { display: none; }
 /* die Knöpfe des Managers: schwarz wie die Tasten der App; :where hält die Regel schwach, die besonderen unten gewinnen */
 .nam-manager :where(button:not(.nam-tab, .nam-filter, .nam-tag-option, .nam-more, .nam-close)), .nam-pick { min-height: 34px; padding: 0 12px; border: 0; border-radius: 3px; font: 500 14px var(--sans); color: var(--key-ink); background: var(--key); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
 .nam-manager .nam-delete-no, .nam-manager .nam-tag-add, .nam-manager .nam-folder-reveal, .nam-pick { color: var(--ink); background: var(--field); box-shadow: inset 0 0 0 1px var(--panel-edge); }
@@ -1306,6 +1306,7 @@ select {
 .synth-menu[hidden] { display: none; }
 .synth-menu button { padding: 6px 10px; border: 0; background: none; text-align: left; font: 14px var(--sans); color: var(--ink); cursor: pointer; }
 .synth-menu button:is(:hover, :focus-visible) { background: var(--panel); }
+.synth-storage { margin: 10px 16px 0; font-size: 13px; color: #b3261e; }
 .synth-edit { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1.5px dotted var(--dots); }
 .synth-edit[hidden] { display: none; }
 .synth-edit input { height: 30px; padding: 0 8px; font: 14px var(--sans); }

@@ -238,14 +238,16 @@ void playLead(std::vector<Event>& events, const Bar& b, LeadState& v, Rng& rng, 
     else if (job == "melody") melody(events, b, v, rng, params, scale);
     else if (job == "callResponse") callResponse(events, b, v, rng, params, scale);
     else { riff(events, b, rng, params, track); return; } // it builds each beat on its own chord
-    // a half-bar chord: the tones from its start that are none of its tones (the arpeggio: of its chord tones) take the nearest that is
+    // a half-bar chord: the tones from its start that are none of its tones (the arpeggio: of its chord tones) take the nearest that is, those before
+    // it that are none end there
     if (b.changeStep < 0) return;
     const Tones second = tonesOf(b.second, scale);
     const std::vector<int>& pool = job == "arpeggio" ? second.chord : second.all;
     for (size_t k = before; k < events.size(); ++k) {
         Event& e = events[k];
-        if (e.layer != "lead" || !e.beat || *e.beat * b.sub < b.changeStep - 1e-9 || pool.empty()) continue;
-        if (std::find(pool.begin(), pool.end(), e.midi) == pool.end()) e.midi = nearest(pool, e.midi);
+        if (e.layer != "lead" || !e.beat || pool.empty() || std::find(pool.begin(), pool.end(), e.midi) != pool.end()) continue;
+        if (*e.beat * b.sub < b.changeStep - 1e-9) e.dur = r6(std::max(0.0, std::min(e.dur, b.start + b.changeStep * b.stepSec - e.t)));
+        else e.midi = nearest(pool, e.midi);
     }
     if (events.size() > before && events.back().layer == "lead") v.last = events.back().midi;
 }

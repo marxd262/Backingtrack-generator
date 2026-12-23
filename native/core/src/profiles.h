@@ -129,6 +129,7 @@ void writeSession(Json& state, const Json& session);
 
 // the names under which the shell stores them (the web: the keys backingtrack.profiles, backingtrack.session and backingtrack.mix; the mixer's is session.cpp's)
 inline constexpr const char* PROFILES_NAME = "profiles.json";
+inline constexpr size_t NAM_NAME_LIMIT = 1000; // bytes of a NAM profile's name: a file name (at most 255 characters)
 inline constexpr const char* SESSION_NAME = "session.json";
 inline constexpr const char* MIX_NAME = "mix.json";
 // 3 since the progression blocks (profile-store.js 10: 2): a stored profile may hold a chord outside the key, which a build before them drops; it names a tree of 3 newer and keeps it.

@@ -5,7 +5,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, chooseLanguage } from './fixture.js';
-import { renderSong } from '../../tools/render-song.mjs';
+import { song, trackPage, answered, view, parts, partsOf, load, seek } from './track-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
 import TEXT from '../../app/ui/track-text.js';
@@ -13,63 +13,6 @@ import TEXT from '../../app/ui/track-text.js';
 test.use({ locale: 'de-DE' });
 test.describe.configure({ timeout: 120_000 }); // a song rendered and analysed, some after a restart of the app
 
-// a song of `bars` bars (2.4 s each) in its own folder of the test's storage folder, named song.wav; with the length the app reads (frames over rate)
-function song(app, folder, bars) {
-  const dir = join(app.folder, folder);
-  mkdirSync(dir, { recursive: true });
-  const path = renderSong(dir, bars);
-  const b = readFileSync(path);
-  let rate = 0, block = 0;
-  for (let at = 12; at + 8 <= b.length;) {
-    const id = b.toString('ascii', at, at + 4), size = b.readUInt32LE(at + 4);
-    if (id === 'fmt ') { rate = b.readUInt32LE(at + 12); block = b.readUInt16LE(at + 20); }
-    if (id === 'data') return { path, key: `btg.track.song.wav.${Math.round(size / block / rate)}`, seconds: Math.round(size / block / rate) };
-    at += 8 + size + (size & 1);
-  }
-  throw new Error(`no data in ${path}`);
-}
-
-// Before every load of a page: what the shell sends it (window.got), the numbers of the inputs it sends (window.fixes), and the shell's events of
-// the kind window.hold names held back from the page (window.held)
-function record() {
-  if (window.got) return;
-  const backend = window.__JUCE__.backend;
-  window.got = { corrections: [], analysis: [], chordDisplays: [] };
-  for (const name of Object.keys(window.got)) backend.addEventListener(name, (m) => window.got[name].push(m));
-  window.fixes = [];
-  const emit = backend.emitEvent.bind(backend);
-  backend.emitEvent = (name, data) => { if (data?.type === 'fix') window.fixes.push(data.seq); return emit(name, data); };
-  window.hold = null;
-  window.held = [];
-  const fromShell = backend.emitByBackend.bind(backend);
-  backend.emitByBackend = (event, payload) => (event === window.hold ? window.held.push(event) : fromShell(event, payload));
-}
-// the own songs' page, built (the lists of its selects came with the answer to its sync)
-async function trackPage(page) {
-  await page.addInitScript(record);
-  await page.goto(new URL('/app/track.html', page.url()).href);
-  await page.waitForFunction(() => document.getElementById('scale').options.length > 0);
-}
-// the page has the answer to every input it sent
-const answered = (page) => page.waitForFunction(() => window.fixes.every((n) => window.got.corrections.some((c) => c.seq === n)), null, { polling: 50 });
-// the core's last view the page got (the one it draws)
-const view = (page) => page.evaluate(() => { const c = window.got.corrections.findLast((m) => m.json); return c ? JSON.parse(c.json) : null; });
-// the legend's keys as the page draws them, and as the view gives them
-const parts = (page) => page.locator('#sections button').allTextContents();
-const partsOf = (v) => v.view.legend.map((l) => `${l.name}:  ${l.pattern.join(' | ')}   (${l.count}×)`);
-// a song loaded through the app, analysed, its view drawn
-async function load(page, { path }) {
-  const before = await page.evaluate(() => window.got.analysis.length);
-  await page.evaluate((p) => window.__JUCE__.backend.emitEvent('btg', { type: 'loadFile', path: p }), path);
-  await page.waitForFunction((n) => window.got.analysis.length > n, before, { polling: 100, timeout: 60_000 });
-  const version = await page.evaluate(() => window.got.analysis.at(-1).version);
-  await page.waitForFunction((v) => window.got.corrections.some((c) => c.json && c.version === v), version, { polling: 50 });
-  await expect.poll(async () => JSON.stringify(await parts(page))).toBe(JSON.stringify(partsOf(await view(page))));
-}
-const seek = async (page, beats) => {
-  await page.evaluate((b) => window.__JUCE__.backend.emitEvent('btg', { type: 'seek', beats: b }), beats);
-  await expect.poll(() => page.evaluate(() => document.getElementById('time').textContent)).toMatch(new RegExp(`^0:${String(Math.floor(beats)).padStart(2, '0')} /`));
-};
 // "Korrekturen verwerfen" asks first
 const discard = async (page) => { await page.locator('#reset').click(); await page.locator('#reset-yes').click(); await answered(page); };
 const stored = (app) => JSON.parse(readFileSync(join(app.folder, 'tracks.json'), 'utf8'));
@@ -420,9 +363,13 @@ test('Ein Video, das die Hülle nicht liefern kann, gibt kein Bild: kein Videofe
   await trackPage(page);
   await load(page, a);
   // the track's analysis again, saying it has a picture: the shell has none for a wav
-  const answer = page.waitForResponse((r) => new URL(r.url()).pathname === '/media/video');
-  await page.evaluate(() => window.__JUCE__.backend.emitByBackend('analysis', JSON.stringify({ ...window.got.analysis.at(-1), video: true })));
-  expect((await answer).status()).toBe(200);
+  // (the answer as the page gets it: about one time in five Playwright hears nothing of a request that the shell answers)
+  const answer = await page.evaluate(() => new Promise((resolve) => {
+    const { fetch } = window;
+    window.fetch = (url) => { const got = fetch(url); got.then((r) => resolve([url.split('?')[0], r.status])); return got; };
+    window.__JUCE__.backend.emitByBackend('analysis', JSON.stringify({ ...window.got.analysis.at(-1), video: true }));
+  }));
+  expect(answer).toEqual(['/media/video', 200]);
   await page.evaluate(() => new Promise((r) => setTimeout(r, 300))); // the page's own handling of the answer
   await expect(page.locator('#video-toggle')).toBeHidden();
   await expect(page.locator('#mod-video')).toBeHidden();
