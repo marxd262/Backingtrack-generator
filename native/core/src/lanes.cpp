@@ -1,6 +1,7 @@
 // What the shell needs of the song's timeline (native/PROTOKOLL.md section 7): the events of the lanes as text, laneKey, which says when they change,
 // and the beat at which a bar begins.
 #include "btg/generator.h"
+#include "band.h"
 #include "harmony.h"
 #include "profiles.h"
 #include "track_internal.h"
@@ -59,6 +60,7 @@ std::string laneKey(const std::string& trackJson) {
         key.push_back(v != nullptr ? *v : detail::Json()); // JSON.stringify writes undefined in a list as null
     }
     if (const detail::Json* band = detail::member(track, "band")) key.push_back(*band); // only where it is, so the other songs keep their key
+    if (const std::string rock = detail::rockPlanKey(track); !rock.empty()) key.push_back(rock);
     return detail::stringify(key);
 }
 

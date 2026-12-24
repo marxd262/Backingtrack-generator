@@ -3219,6 +3219,8 @@
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 124,
       "fullness": 0.15,
+      "tempo": [105, 150],
+      "band": 2,
       "tags": {
         "drums": [
           "driving",
@@ -3279,6 +3281,8 @@
       "id": "hardrock",
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 148,
+      "tempo": [105, 160],
+      "band": 2,
       "tags": {
         "drums": [
           "driving",
@@ -3319,7 +3323,7 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",
@@ -3458,6 +3462,8 @@
       "id": "poppunk",
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["square-lead", "strike-lead"]}},
       "bpm": 172,
+      "tempo": [145, 195],
+      "band": 2,
       "tags": {
         "drums": [
           "driving",
@@ -3497,7 +3503,7 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",

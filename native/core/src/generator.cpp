@@ -118,7 +118,8 @@ Track parseTrack(const std::string& text) {
     t.loose = number(j, "loose");
     t.ornaments = number(j, "ornaments");
     t.fullness = number(j, "fullness");
-    t.band = number(j, "band").value_or(0) == 1;
+    t.band = static_cast<int>(number(j, "band").value_or(0));
+    t.drumsOff = j.contains("drumsOff");
     t.variety = j.contains("variety") && j["variety"].is_boolean() && j["variety"].get<bool>();
     for (const auto& [category, list] : j.at("tags").items()) t.tags.push_back({ category, list.get<std::vector<std::string>>() });
     for (const auto& [id, on] : j.at("layers").items()) t.layers[id] = on.is_boolean() && on.get<bool>();
@@ -356,9 +357,12 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
     struct Hit { int step; std::string name; double vel; };
     std::vector<Hit> hits;
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
+    const bool rock = plan && plan->rock();
+    static const std::map<std::string, double> CYMBALS { { "hat", 0.6 }, { "hatHalf", 0.5 }, { "ride", 0.55 }, { "crash", 0.2 } }; // on the beat; between the beats 0.7 of it
+    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : CYMBALS.at(name) * (step % b.sub ? 0.7 : 1); };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
-        const double hat = v.tier->hat[s % b.sub];
+        const double hat = rock ? cymbal(s >= fillStart ? "hat" : plan->cymbal, s) : v.tier->hat[s % b.sub];
         if (s >= fillStart) { // under the fill the closed hi-hat keeps time
             if (hat > 0) hits.push_back({ s, "hat", hat });
             continue;
@@ -366,7 +370,7 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
         if (kicks.count(p)) hits.push_back({ s, "kick", plan && !plan->accent(p) ? BAND_SOFT : 1 });
         if (has(snare, p)) hits.push_back({ s, "snare", 0.9 });
         else if (plan ? has(plan->ghosts, p) : has(v.tier->ghosts, p) && rng.next() < 0.6 * params.syncopation) hits.push_back({ s, "snare", 0.2 });
-        if (hat > 0) hits.push_back(v.openHat && p == g.openHatStep ? Hit { s, "openHat", 0.5 } : Hit { s, "hat", hat });
+        if (hat > 0) hits.push_back(rock ? Hit { s, plan->cymbal, hat } : v.openHat && p == g.openHatStep ? Hit { s, "openHat", 0.5 } : Hit { s, "hat", hat });
     }
     if (fill) {
         const int from = g.fillBeats * b.sub - (b.steps - fillStart);
@@ -376,7 +380,7 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
             if (!name.empty()) hits.push_back({ fillStart + k, name, 0.7 + (0.25 * k) / (length - 1) });
         }
         hits.push_back({ fillStart, "kick", 0.9 });
-        hits.push_back({ b.steps - 1, "kick", 0.9 });
+        hits.push_back({ b.steps - (rock ? 2 : 1), "kick", 0.9 }); // rock's kick stays on the eighths
     }
     for (const Hit& h : hits) {
         Event e;
@@ -578,6 +582,7 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         return;
     }
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
+    const bool rock = plan && plan->rock();
     const double len = (params.drive < 0.35 ? 4 : 1.5) * b.stepSec * (b.sub / 4.0);
     Comping comp = compingOf(track);
     if (plan && !plan->boogie && comp.part == "boogie") comp.part = "high"; // the blues' chorus and turnaround
@@ -588,12 +593,15 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     // where a half-bar chord starts), and up to 60 % of the others are a single tone. Those draw from a fork of their own: `own` times the driven eighths.
     // Keys, organ and synths strike the whole chord at 0.5; below, more strokes off the one take a part or a single tone; above, more double a tone.
     const bool keys = comp.part == "keys";
+    std::vector<int> planned; // the plan's strikes; keys have no hand to lay on the strings and leave rock's muted ones out
+    if (plan) for (const int s : plan->chords) if (!keys || !has(plan->muted, s)) planned.push_back(s);
     const double fullness = track.fullness.value_or(0.5), right = std::max(0.0, 2 * fullness - 1), left = std::max(0.0, 1 - 2 * fullness);
     Rng lone = rng.fork("fullness:" + std::to_string(b.index));
     const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
-        const bool one = s == 0 || s == b.changeStep;
+        const bool damped = rock && has(plan->muted, s);
+        const bool one = s == 0 || s == b.changeStep || (rock && plan->accent(s)); // rock's accents are whole chords
         const double styled = one ? (keys ? 1 : 0.85) : comp.full * (1 - left);
-        if ((!keys && shape.size() < 3) || own.next() < styled + (1 - styled) * right) {
+        if ((!keys && shape.size() < 3) || (own.next() < styled + (1 - styled) * right && !damped)) {
             if (!keys || own.next() >= right) return shape;
             std::vector<int> doubled = shape; // the lowest tone whose octave lies above the chord, no semitone over its highest
             doubled.push_back(*std::find_if(shape.begin(), shape.end(), [&](int m) { return m + 12 > shape.back() + 1; }) + 12);
@@ -612,8 +620,8 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
-        const bool stab = plan ? has(plan->chords, s) : has(*v.stabs, p) || (has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation);
-        const bool driven = !stab && comp.drive && b.sub == 4 && s % 2 == 0; // driving rock: every eighth
+        const bool stab = plan ? has(planned, s) : has(*v.stabs, p) || (has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation);
+        const bool driven = !plan && !stab && comp.drive && b.sub == 4 && s % 2 == 0; // driving rock: every eighth
         if (!stab && !driven) continue;
         Rng& draws = stab ? rng : own; // a driven eighth draws from the comping's own
         const double t = at(b, s, draws, params.swing);
@@ -621,9 +629,13 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         double vel = humanVel(driven ? 0.6 : plan && !plan->accent(s) ? 0.8 * BAND_SOFT : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
         const std::vector<int> tones = strike(s, tonesAt(b, s), vel);
         double dur = s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len; // ends where a half-bar chord starts
+        if (rock) { // open chords ring until the next strike, muted and stopped ones for an eighth
+            const int until = plan->stopped || has(plan->muted, s) ? s + 2 : plan->end == "stop" ? 12 : b.steps;
+            dur = b.start + (s < b.changeStep ? std::min(until, b.changeStep) : until) * b.stepSec - t;
+        }
         if (plan) { // the plan's strokes are close: each ends where the next one starts
-            const auto next = std::upper_bound(plan->chords.begin(), plan->chords.end(), s);
-            if (next != plan->chords.end()) dur = std::min(dur, b.start + *next * b.stepSec + stepShift(b, *next, params.swing) - t);
+            const auto next = std::upper_bound(planned.begin(), planned.end(), s);
+            if (next != planned.end()) dur = std::min(dur, b.start + *next * b.stepSec + stepShift(b, *next, params.swing) - t);
         }
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
@@ -1137,7 +1149,7 @@ Song buildSong(const std::string& trackJson) {
         },
         [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) {
             const BandBar* plan = setup.band.at(b.index);
-            if (plan) playBass(events, b, plan->bass, rng, p, g, plan->end == "bass" ? 1 : approach, 0, BassColours {}, plan); // the plan has its own thirds and colours
+            if (plan) playBass(events, b, plan->bass, rng, p, g, plan->end == "bass" || plan->rock() ? 1 : approach, 0, BassColours {}, plan); // the plan has its own thirds and colours, in rock its own chance for the approach
             else playBass(events, b, *v, rng, p, g, approach, thirds, colours, nullptr);
         });
     run("chords",

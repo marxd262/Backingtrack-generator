@@ -1,23 +1,55 @@
 // The band's plan, see band.h. The rules and their weights: docs/superpowers/plans/2026-12-23-band-zusammenspiel-stufe-1.md, task 2.
-#include "band.h"
+#include "band_internal.h"
 
 #include "articulation_internal.h"
 
 namespace btg::detail {
 
-namespace {
-
-using Steps = std::vector<int>;
-using Weights = std::vector<std::pair<int, double>>; // step, weight
+const Weights GHOSTS { { 7, 1 }, { 9, 1 }, { 15, 1 } };
 
 bool has(const Steps& list, int step) { return std::find(list.begin(), list.end(), step) != list.end(); }
 void insert(Steps& list, int step) { if (!has(list, step)) list.insert(std::upper_bound(list.begin(), list.end(), step), step); }
+Steps ranked(const Weights& weights, const Steps& without, Rng& rng) {
+    std::vector<std::pair<double, int>> keys;
+    for (const auto& [step, weight] : weights) {
+        const double key = std::pow(rng.next(), 1 / weight);
+        if (!has(without, step)) keys.push_back({ key, step });
+    }
+    std::sort(keys.begin(), keys.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    Steps out;
+    for (const auto& [key, step] : keys) out.push_back(step);
+    return out;
+}
+Steps firstOf(const Steps& ranks, size_t n) { return { ranks.begin(), ranks.begin() + static_cast<std::ptrdiff_t>(std::min(n, ranks.size())) }; }
+
+void moveOwn(Steps& ranks, size_t used, const Steps& blocked, double share, Rng& rng) {
+    for (size_t k = 0; k < std::min(used, ranks.size()); ++k) {
+        const bool moves = rng.next() < share;
+        const double which = rng.next();
+        if (!moves) continue;
+        std::vector<size_t> free;
+        for (size_t j = used; j < ranks.size(); ++j) if (!has(blocked, ranks[j])) free.push_back(j);
+        if (free.empty()) continue;
+        std::swap(ranks[k], ranks[free[static_cast<size_t>(which * static_cast<double>(free.size()))]]);
+    }
+}
+int figureId(const std::string& kind) { return kind == "chorus" ? 1 : kind == "bridge" || kind == "break" ? 2 : 0; }
+
+std::vector<BassStep> patternOf(const std::vector<std::pair<int, std::string>>& tones, int longest) {
+    std::vector<BassStep> out;
+    for (size_t k = 0; k < tones.size(); ++k) {
+        const int next = k + 1 < tones.size() ? tones[k + 1].first : 16;
+        out.push_back({ tones[k].first, tones[k].second, static_cast<double>(std::min(longest, next - tones[k].first)) });
+    }
+    return out;
+}
+
+namespace {
 
 // where a player may put strikes of its own; the funk bass after the strike grid of the real basses (study-generator/real-rhythm.json), never on the backbeat
 const Weights FUNK_BASS { { 2, 0.8 }, { 3, 0.8 }, { 5, 0.4 }, { 6, 1.7 }, { 7, 0.6 }, { 8, 1.7 }, { 9, 0.5 }, { 10, 1.1 }, { 11, 0.4 }, { 13, 0.5 }, { 14, 1.7 }, { 15, 0.8 } };
 const Weights FUNK_GUITAR { { 2, 1 }, { 3, 1 }, { 4, 0.6 }, { 6, 1.3 }, { 7, 0.8 }, { 8, 1 }, { 10, 1.2 }, { 11, 0.8 }, { 12, 0.6 }, { 14, 1 }, { 15, 0.8 } };
 const Weights OFF_EIGHTHS { { 2, 1 }, { 6, 1 }, { 10, 1 }, { 14, 1 } };
-const Weights GHOSTS { { 7, 1 }, { 9, 1 }, { 15, 1 } };
 const size_t BASS_OWN = 3, CHORDS_OWN = 3; // the most strikes of its own a player adds in a bar
 
 // the blues bass's lines over two bars, a tone a beat
@@ -32,20 +64,6 @@ struct Figure {
     size_t line = 0;                                // blues bass
     bool bassFirst = false;                         // the bass ends a phrase before the chords do
 };
-
-// a weighted order: every step's place is drawn once
-Steps ranked(const Weights& weights, const Steps& without, Rng& rng) {
-    std::vector<std::pair<double, int>> keys;
-    for (const auto& [step, weight] : weights) {
-        const double key = std::pow(rng.next(), 1 / weight);
-        if (!has(without, step)) keys.push_back({ key, step });
-    }
-    std::sort(keys.begin(), keys.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-    Steps out;
-    for (const auto& [key, step] : keys) out.push_back(step);
-    return out;
-}
-Steps firstOf(const Steps& ranks, size_t n) { return { ranks.begin(), ranks.begin() + static_cast<std::ptrdiff_t>(std::min(n, ranks.size())) }; }
 
 Figure figureOf(bool funk, const Params& usual, const Groove& g, Rng rng) {
     Figure f;
@@ -92,50 +110,70 @@ Figure figureOf(bool funk, const Params& usual, const Groove& g, Rng rng) {
     return f;
 }
 
-// A part that returns: of the places a player takes, each moves with the chance `share` to one that is free, if there is one. Kick and shared hits stay.
+// A part that returns: the players move some places of their own (moveOwn). Kick and shared hits stay.
 // In the blues bass and guitar may share the few eighths between the beats, as in the figure itself; half the moves find none free there, so the chance is twice as high.
 void vary(Figure& f, bool funk, double share, Rng rng) {
-    const auto move = [&](Steps& ranks, size_t used, const Steps& blocked) {
-        for (size_t k = 0; k < std::min(used, ranks.size()); ++k) {
-            const bool moves = rng.next() < share;
-            const double which = rng.next();
-            if (!moves) continue;
-            std::vector<size_t> free;
-            for (size_t j = used; j < ranks.size(); ++j) if (!has(blocked, ranks[j])) free.push_back(j);
-            if (free.empty()) continue;
-            std::swap(ranks[k], ranks[free[static_cast<size_t>(which * static_cast<double>(free.size()))]]);
-        }
-    };
     for (int h = 0; h < 2; ++h) {
-        move(f.bass[h], funk ? BASS_OWN : 1, funk ? firstOf(f.chords[h], CHORDS_OWN) : Steps {});
-        move(f.chords[h], funk ? CHORDS_OWN : 2, funk ? firstOf(f.bass[h], BASS_OWN) : Steps {});
-        move(f.ghosts[h], 2, {});
-        move(f.chucks[h], 8, {});
+        moveOwn(f.bass[h], funk ? BASS_OWN : 1, funk ? firstOf(f.chords[h], CHORDS_OWN) : Steps {}, share, rng);
+        moveOwn(f.chords[h], funk ? CHORDS_OWN : 2, funk ? firstOf(f.bass[h], BASS_OWN) : Steps {}, share, rng);
+        moveOwn(f.ghosts[h], 2, {}, share, rng);
+        moveOwn(f.chucks[h], 8, {}, share, rng);
     }
-}
-
-int figureId(const std::string& kind) { return kind == "chorus" ? 1 : kind == "bridge" || kind == "break" ? 2 : 0; }
-
-std::vector<BassStep> patternOf(const std::vector<std::pair<int, std::string>>& tones, int longest) {
-    std::vector<BassStep> out;
-    for (size_t k = 0; k < tones.size(); ++k) {
-        const int next = k + 1 < tones.size() ? tones[k + 1].first : 16;
-        out.push_back({ tones[k].first, tones[k].second, static_cast<double>(std::min(longest, next - tones[k].first)) });
-    }
-    return out;
 }
 
 } // namespace
 
 bool playsBand(const Track& track, const std::vector<Bar>& bars) {
     const std::string profile = profileOf(track);
-    return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle")
+    return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2))
         && std::all_of(bars.begin(), bars.end(), [](const Bar& b) { return b.steps == 16 && b.sub == 4; });
+}
+
+// The parts decide, not the layers' switches: the others play the same whether a layer sounds or not.
+void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& sections, size_t n, bool twelve, bool bassFirst, bool strums, const std::string& occurrence, const Rng& rng) {
+    const Section& sec = sections[n];
+    const int last = sec.start + sec.bars - 1;
+    const std::string after = n + 1 < sections.size() ? sections[n + 1].resolved.transition : "";
+    const auto fixed = [&](int i) -> std::string {
+        if (i == last && sec.fillAtEnd && sec.plays("drums")) return "drums";
+        if (i == last && (n + 1 == sections.size() || after == "stop" || after == "roll")) return "-"; // nobody
+        return twelve && (i - sec.start) % 12 == 11 && sec.plays("bass") ? "bass" : "";
+    };
+    std::string before;
+    bool bassNext = bassFirst;
+    for (int start = sec.start; start <= last; start += 4) {
+        const int i = std::min(start + 3, last), phrase = (start - sec.start) / 4;
+        BandBar& out = plan.bars[static_cast<size_t>(i)];
+        out.end = fixed(i);
+        if (out.end == "drums") out.fillBeats = 2;
+        if (out.end.empty() && i == start + 3) {
+            Rng pause = rng.fork("pause:" + occurrence + ":" + std::to_string(phrase));
+            std::vector<std::string> resting;
+            for (const char* layer : { "chords", "pad" }) if (sec.plays(layer)) resting.push_back(layer);
+            const std::string next = i < last ? fixed(std::min(i + 4, last)) : "";
+            const auto may = [&](const char* player) { return sec.plays(player) && before != player && next != player; };
+            if (pause.next() < track.pauses * pauseFactor(sec.kind) && !resting.empty()) {
+                out.end = "pause";
+                out.pause = pause.pick(resting);
+            } else if (sec.bars >= 8 && phrase % 4 == 0 && may("drums")) {
+                out.end = "drums";
+                out.fillBeats = 1;
+            } else {
+                const bool bass = may("bass"), chords = may("chords") && strums;
+                if (bass && (bassNext || !chords)) out.end = "bass";
+                else if (chords) out.end = "chords";
+                if (!out.end.empty()) bassNext = out.end == "chords";
+            }
+        }
+        if (out.end == "-") out.end = "";
+        before = out.end;
+    }
 }
 
 BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Groove& g, const Rng& rng) {
     BandPlan plan;
     plan.bars.resize(bars.size());
+    if (profileOf(track) == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
     const bool funk = profileOf(track) == "funk";
     // a song's knob `randomness` counts for a part that returns only: the figure itself is made and thinned with the middle
     const auto at = [&](const Resolved& r, int bar) { return track.hasForm ? withSection(params, r, bar, 0.5) : params; };
@@ -214,41 +252,9 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
                 }
         }
 
-        // Who ends the phrases. The parts decide, not the layers' switches: the others play the same whether a layer sounds or not.
-        const std::string after = n + 1 < sections.size() ? sections[n + 1].resolved.transition : "";
-        const auto fixed = [&](int i) -> std::string {
-            if (i == last && sec.fillAtEnd && sec.plays("drums")) return "drums";
-            if (i == last && (n + 1 == sections.size() || after == "stop" || after == "roll")) return "-"; // nobody
-            return twelve && (i - sec.start) % 12 == 11 && sec.plays("bass") ? "bass" : "";
-        };
-        std::string before;
-        bool bassNext = f.bassFirst;
-        for (int start = sec.start; start <= last; start += 4) {
-            const int i = std::min(start + 3, last), phrase = (start - sec.start) / 4;
+        phraseEnds(plan, track, sections, n, twelve, f.bassFirst, strums, occurrence, rng);
+        for (int i = sec.start; i <= last; ++i) {
             BandBar& out = plan.bars[static_cast<size_t>(i)];
-            out.end = fixed(i);
-            if (out.end == "drums") out.fillBeats = 2;
-            if (out.end.empty() && i == start + 3) {
-                Rng pause = rng.fork("pause:" + occurrence + ":" + std::to_string(phrase));
-                std::vector<std::string> resting;
-                for (const char* layer : { "chords", "pad" }) if (sec.plays(layer)) resting.push_back(layer);
-                const std::string next = i < last ? fixed(std::min(i + 4, last)) : "";
-                const auto may = [&](const char* player) { return sec.plays(player) && before != player && next != player; };
-                if (pause.next() < track.pauses * pauseFactor(sec.kind) && !resting.empty()) {
-                    out.end = "pause";
-                    out.pause = pause.pick(resting);
-                } else if (sec.bars >= 8 && phrase % 4 == 0 && may("drums")) {
-                    out.end = "drums";
-                    out.fillBeats = 1;
-                } else {
-                    const bool bass = may("bass"), chords = may("chords") && strums;
-                    if (bass && (bassNext || !chords)) out.end = "bass";
-                    else if (chords) out.end = "chords";
-                    if (!out.end.empty()) bassNext = out.end == "chords";
-                }
-            }
-            if (out.end == "-") out.end = "";
-            before = out.end;
             // the run: the last beat's own strikes give way to it
             if (out.end == "bass") {
                 std::erase_if(out.bass, [](const BassStep& s) { return s.step >= 12; });
@@ -263,9 +269,6 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
                 std::erase_if(out.chucks, [](int s) { return s >= 12; });
                 for (const int s : funk ? Steps { 13, 14, 15 } : Steps { 12, 13, 14 }) out.chords.push_back(s);
             }
-        }
-        for (int i = sec.start; i <= last; ++i) {
-            BandBar& out = plan.bars[static_cast<size_t>(i)];
             if (const int change = bars[static_cast<size_t>(i)].changeStep; change >= 0) { insert(out.chords, change); std::erase(out.chucks, change); } // a half-bar chord is struck where it starts
             if (!strums) { out.chords.clear(); out.chucks.clear(); } // picked: the pattern of before
             // a layer that is switched off ends nothing

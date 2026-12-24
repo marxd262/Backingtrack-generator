@@ -6,6 +6,7 @@
 #include "btg/session.h"
 
 #include "btg/analysis.h"
+#include "band.h"
 #include "form_internal.h"
 #include "generator_internal.h"
 #include "guide.h"
@@ -1017,8 +1018,16 @@ const std::map<std::string, Handler>& handlers() {
                     x.s["chordColorFromStyle"] = true;
                 }
                 if (!style) applyStyle(x.s, pick(music().at("styles"), numberOf(x.a.at("style"))).at("id"), false);
-                const double styleBpm = convertTempo(numberOf(preset(x.s.at("style")).at("bpm")), "4/4", meterKey(x.t().at("meter")));
-                x.t()["bpm"] = tempo ? bpm : num(std::min(200.0, std::max(40.0, detail::jsRound(styleBpm * (0.9 + numberOf(x.a.at("tempo")) * 0.2)))));
+                // a style's own span where it has one (the tempi its songs play eighths at), else ten percent around its tempo
+                const Json& chosen = preset(x.s.at("style"));
+                const std::string meter = meterKey(x.t().at("meter"));
+                const double draw = numberOf(x.a.at("tempo"));
+                double rolled = convertTempo(numberOf(chosen.at("bpm")), "4/4", meter) * (0.9 + draw * 0.2);
+                if (chosen.contains("tempo")) {
+                    const double low = numberOf(chosen.at("tempo").at(0)), high = numberOf(chosen.at("tempo").at(1));
+                    rolled = convertTempo(low + draw * (high - low), "4/4", meter);
+                }
+                x.t()["bpm"] = tempo ? bpm : num(std::min(200.0, std::max(40.0, detail::jsRound(rolled))));
                 if (!variant) { x.t()["seed"] = num(numberOf(x.a.at("variant"))); bringBand(x.s); }
                 if (!key) {
                     x.s["scale"] = scale;
@@ -2260,6 +2269,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         else if (!profile->second.valid(step) || !profile->second.run(step)) return {};
         // what render() does: hands the player the voices when one changed (voices-panel.js 89-93) and a changed tuning (organ-panel.js 62-64), clamps the selections
         if (voiceKeys(s.at("track").at("voices")) != watched) c.voices = c.events = true; // the events depend on the voices (a guitar strikes barre shapes)
+        if (!c.restart && detail::rockPlanKey(s.at("track")) != detail::rockPlanKey(m.state.at("track"))) c.events = true;
         step.renderOrgan();
         clampSelection(s);
         settleSelection(s, step.newTree ? *step.newTree : m.tree);
@@ -2337,6 +2347,8 @@ Session::Change Session::apply(const std::string& actionJson) {
 std::string Session::track() const {
     try {
         Json t = memory_->state.at("track");
+        // hard rock stops with the drums alone: without them the band has to play on, and the mute happens behind the generator
+        if (t.value("band", 0) >= 2 && !truthy(t.at("layers").at("drums"))) t["drumsOff"] = true;
         Json all = Json::object();
         for (const std::string& layer : layerIds()) all[layer] = true; // state.js 21 ALL_LAYERS
         t["layers"] = all;

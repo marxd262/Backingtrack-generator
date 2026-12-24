@@ -228,8 +228,10 @@ void bassRules(Env& env) {
         }
     }
 
+    const bool rings = env.band && env.band.bars.front().rock(); // rock's plan says how long a tone sounds: to the next one
+
     // dead: on a free weak sixteenth right before a note, a dead note on its pitch
-    if (P.dead > 0) {
+    if (P.dead > 0 && !rings) {
         const std::vector<Event*> list = env.notes("bass");
         for (size_t i = 0; i < list.size(); ++i) {
             const Event& n = *list[i];
@@ -260,7 +262,7 @@ void bassRules(Env& env) {
         const Context& c = ctx[n.bar];
         const Event* next = i + 1 < list.size() ? list[i + 1] : nullptr;
         // length: the profile's way of holding (rock is short only with a pick); the last note before a stop is always short
-        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold ? P.hold : env.profile == "rock" && variant == "pick" ? "staccato" : "";
+        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold ? P.hold : env.profile == "rock" && variant == "pick" && !rings ? "staccato" : "";
         if (hold == "staccato") {
             n.dur = r6(std::max(0.03, n.dur * (0.3 + 0.3 * env.roll(c, "bass", "staccato"))));
             if (n.art.empty()) n.art = "staccato";
@@ -320,13 +322,15 @@ void bassRulesB(Env& env) {
         const Event* next = i + 1 < notes.size() ? notes[i + 1] : nullptr;
         const bool ends = (c.stop && (!next || next->bar != n.bar)) || !next || (c.phraseEnd && next->t - (n.t + n.dur) >= beat);
         const double room = b.end - n.t - 0.005; // the tone ends in the bar
-        if (P.slideOff > 0 && ends && room >= 0.1 && env.roll(c, "bassB", "slideOff", s) < env.p(P.slideOff)) {
+        const BandBar* plan = env.band.at(n.bar);
+        const bool rock = plan && plan->rock();
+        if (P.slideOff > 0 && ends && !(rock && plan->end == "stop") && room >= 0.1 && env.roll(c, "bassB", "slideOff", s) < env.p(P.slideOff)) {
             const double time = r6(std::min(room, clamp((0.1 + 0.15 * env.roll(c, "bassB", "slideOffTime", s)) * env.tempo, 0.1, 0.25)));
             n.art = "slideOff";
             n.artSemi = -3 - std::floor(5 * env.roll(c, "bassB", "slideOffSemi", s));
             n.artTime = time;
             n.dur = r6(std::min(room, std::max(n.dur, time)));
-        } else if (P.palmMute > 0 && c.verse && env.roll(c, "bassB", "palmMute") < env.p(P.palmMute)) {
+        } else if (P.palmMute > 0 && c.verse && !rock && env.roll(c, "bassB", "palmMute") < env.p(P.palmMute)) {
             n.art = "palmMute";
         } else if (P.octavePop > 0 && b.sub == 4 && s % 4 >= 2 && n.midi <= 40 && env.roll(c, "bassB", "octavePop", s) < env.p(P.octavePop)) {
             n.art = "octavePop";

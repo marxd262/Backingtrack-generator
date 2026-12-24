@@ -79,7 +79,8 @@ struct Track {
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter
     std::optional<double> complexity, loose, ornaments, fullness;
-    bool band = false;                        // plays by the band's plan (band.h), where the style and the meter have one
+    int band = 0;                             // plays by the band's plan (band.h), where the style and the meter have one: 1 funk and blues, 2 rock too
+    bool drumsOff = false;                    // the drums play into a closed switch (Session::track): the layers are all on, the band stops nowhere without them
     bool variety = false;
     std::vector<std::pair<std::string, std::vector<std::string>>> tags; // in the order given: it decides the order of sums
     std::map<std::string, bool> layers;

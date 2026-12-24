@@ -667,7 +667,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 
 ## Band spielt zusammen, Stufe 1 (2026-12-23, Branch `feat/band-plan`)
 
-**Auftrag:** „ja, bau stufe 1 in dieser sitzung“, nach seinem Hörurteil („jeder macht was er will“). Entwurf mit seinen drei Entscheidungen: `docs/superpowers/specs/2026-12-23-band-zusammenspiel-design.md`, Bauplan: `docs/superpowers/plans/2026-12-23-band-zusammenspiel-stufe-1.md`. Seit 2026-12-24 auf sein Wort in `develop`, vor Stufe 2. **Stufe 2 bekommt deshalb ein eigenes Merkmal (`band` = 2):** Songs mit `band` = 1 sind schon gespeichert und müssen klingen wie jetzt, auch Orgel, E-Piano und Synth.
+**Auftrag:** „ja, bau stufe 1 in dieser sitzung“, nach seinem Hörurteil („jeder macht was er will“). Entwurf mit seinen drei Entscheidungen: `docs/superpowers/specs/2026-12-23-band-zusammenspiel-design.md`, Bauplan: `docs/superpowers/plans/2026-12-23-band-zusammenspiel-stufe-1.md`. Seit 2026-12-24 auf sein Wort in `develop`, vor Stufe 2. **Stufe 2 bekommt deshalb ein eigenes Merkmal (eine höhere Zahl als `band` = 2, das seit 2026-12-24 Rock, Hard Rock und Pop-Punk gehört):** Songs mit `band` = 1 sind schon gespeichert und müssen klingen wie jetzt, auch Orgel, E-Piano und Synth.
 
 1. **Merkmal `band`:** Funk und Blues setzen es am Song (neue Variante, neu gewählter Stil, Start, Überrasch mich). Ohne das Merkmal klingt ein Song wie bisher, auf das Bit genau; so bleiben gespeicherte Songs.
 2. **Der Plan** (`core/src/band.h`, `band.cpp`, `planBand`): je Art von Teil eine Figur aus zwei Takten mit Kick, gemeinsamen Schlägen, Bass, Akkorden, Chucks und Ghosts. Er entsteht vor den Spielern aus einem eigenen Zufallsstrom (`fork("band")`); die Spieler lesen ihn nur. Am Ende von vier Takten füllt höchstens einer: Schlagzeug, Bass, Akkorde oder eine Pause.
@@ -746,3 +746,42 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 **Nebenbei gemessen, nicht beauftragt:** Unsere Bässe haben zwischen 400 Hz und 3 kHz rund 20 bis 28 dB mehr als die Bässe aus 18 echten Funk- und Blues-Tracks, auch ohne Amp.
 
 **Hörurteil** am 2026-12-24: „die hörpaare klingen jetzt viel besser!“ Die Paare sind gelöscht.
+
+## Band spielt zusammen: Rock, Hard Rock und Pop-Punk (2026-12-24, Branch `feat/band-plan-rock`, von `develop`)
+
+**Auftrag:** „ja, bau den plan in dieser sitzung“. Entwurf `docs/superpowers/specs/2026-12-24-band-rock-design.md`, Bauplan `docs/superpowers/plans/2026-12-24-band-rock.md`, beide freigegeben. Seit 2026-12-24 auf sein Wort in `develop`. Wer eine Spielart ändert, ändert ab jetzt auch gespeicherte Songs (`band` = 2).
+
+1. **Neun Spielarten**, eine je Song, gewählt von der Nummer der Variante (`RockWay` in `band.h`, `planRock` in `band_rock.cpp`). Rock: geradeaus, treibend, gemeinsame Figur. Hard Rock: Riff mit Stopps, gemeinsames Riff, treibend. Pop-Punk: mit dem Riff, Punk-Beat, Viertel-Kick. Anteile und Kick-Muster kommen aus der Auszählung von 907 Songs (`C:\dev\song-study`).
+2. **`track.band` ist eine Zahl:** `1` = Regeln von Funk und Blues, `2` = dazu Rock (Profil `rock`). Funk und Blues setzen weiter `1`. Songs ohne `band` und mit `1` klingen wie vorher.
+3. **Die Spieler:** Kick, Bass und Gitarre spielen nur Achtel. Becken höchstens sechs Schläge je Sekunde, im Refrain ruhiger. Jeder Basston klingt bis zum nächsten. Gedämpft oder offen steht Schlag für Schlag im Plan (`BandBar::muted`), im Hard Rock gibt es den gemeinsamen Stopp auf der 4 (`end == "stop"`).
+4. **Klang und Tempo:** Hard Rock und Pop-Punk wählen „E-Gitarre clean (Emilyguitar)“ mit ihrem High-Gain-Amp. „Überrasch mich“ würfelt das Tempo aus der Spanne `tempo` des Stils (`music.json`).
+
+**Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show hardrock 42` druckt den Plan. Prüfungen in `core/tests/test_band.cpp` („rock plan“, „rock rhythm“, „rock guitar“).
+
+**Gemessen** (Noten von 200 Varianten je Stil; Spur und Höhen an je sechs Songs mit seinen NAM-Profilen; Rock / Hard Rock / Pop-Punk):
+
+| | vorher | jetzt | Ziel |
+|---|---|---|---|
+| Kicks, auf denen der Bass spielt | 66 / 65 / 79 % | 98 / 99 / 100 % | 80 % |
+| Takte mit Sechzehntel-Kick | 71 / 71 / 72 % | 0 | 0 |
+| Länge der Basstöne | 0,42 / 0,42 / 0,35 | 0,98 / 0,95 / 0,97 | 0,85 |
+| Ähnlichkeit zweier Songs, Kick | 0,97 / 0,97 / 0,97 | 0,79 / 0,77 / 0,85 | 0,80 / 0,80 / 0,85 |
+| Ähnlichkeit zweier Songs, Gitarre (Pop-Punk: Strophe) | 1,00 / 1,00 / 1,00 | 0,79 / 0,74 / 0,78 | 0,80 / 0,80 / 0,85 |
+| Beckenschläge je Sekunde, Median | 6,2 / 7,3 / 8,6 | 3,1 / 2,4 / 4,3 | 5 |
+| Takte mit Drum-Fill | 8 / 8 / 7 % | 12 / 12 / 12 % | 10 bis 15 % |
+| Dichte von Bass und Gitarre (Spur) | 0,06 / 0,04 / −0,25 | 0,38 / 0,29 / 0,02 | 0,2 / 0 / 0 |
+| Refrain über 2 kHz, neu minus alt | | −0,9 / **+0,7** / −1,0 dB | +0,5 |
+
+- **Verfehlt:** Hard Rock ist im Refrain 0,7 dB heller, das kommt von den Songs mit Crash (+1,5 dB). Die Stärke steht in `CYMBALS` (`generator.cpp`).
+- **Kick mit Bass und Gitarre an der Spur:** Auf dem Raster verfehlt (0,09 / −0,04 / 0,17 beim Bass), 30 bis 40 ms später gelesen erreicht (0,48 / 0,38 / 0,43). Die Noten liegen im Median 3 bis 4 ms nach der Kick, die Saiten brauchen bis zur lautesten Stelle so lange. Unter High Gain hebt sich ein Schlag nur 2 bis 4 dB ab; dort ist „Kick und Gitarre“ so nicht messbar.
+- **Falle beim Rendern:** Ohne `setNamLibrary` in den Schritten spielen die eingebauten Amps.
+
+**Gegenprüfung:** eine unabhängige Durchsicht fand drei Punkte, alle behoben. Sie lagen zwischen Sitzung und Engine, wo die Band-Tests nicht hinkamen: Im Hard Rock blieb der Stopp auf der 4 auch bei stummem Schlagzeug, der Song war dort ganz still (`Session::track()` gibt der Engine immer alle Schichten an; jetzt trägt es dann `drumsOff`). „Düster“ machte aus Rock Hard Rock, ohne dass die Engine es erfuhr. Ein Tempo über 140 oder 180 wechselte die Becken erst beim nächsten Start. Nach jeder Aktion vergleicht die Sitzung jetzt `rockPlanKey` (`band.h`), `laneKey` enthält ihn auch. Test: Block „rock session“ in `test_band.cpp` (vorher 80 von 252 falsch).
+
+**Offen:** Orgel, E-Piano und Synth schlagen im Pop-Punk-Refrain jede offene Achtel an, rund acht volle Akkorde je Takt (vorher drei); das löst Stufe 2. Ein eingeschaltetes Pad hält über den Stopp im Hard Rock.
+
+**Meine Setzungen** über den Entwurf hinaus: Die Dichte eines Liedteils gibt in „geradeaus“ und „Riff mit Stopps“ einen eigenen Schlag mehr oder weniger. Kein Stopp, wo ein halbtaktiger Akkord auf der 4 beginnt oder die Gitarre zupft. Das Pedal des E-Pianos hält nicht über einen Stopp. Der ältere Test „die Gitarre begleitet“ erlaubt im Rock jetzt 45 statt 35 % volle Griffe und verlangt 3,5 Schläge je Takt.
+
+**Geprüft** am Stand `e669833`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 16 von 16, 900 zufällige Songs ohne `band` und mit `1` unverändert, Oberfläche 642 von 643. Ausgefallen ist `synth-panel.spec.js:41` (ein Tastendruck kam nicht an), allein besteht er 15 von 15 Mal; im Lauf davor fielen statt seiner `nam-recommended.spec.js:99` und `nam-shell.spec.js:26` aus (allein je 4 von 4).
+
+**Hörurteil** am 2026-12-24, neun Paare, eines je Spielart, mit seinen NAM-Profilen: „sie sind um unbeschreibbar viel besser“. Alle neun Spielarten bleiben.
