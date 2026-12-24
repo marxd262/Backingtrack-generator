@@ -689,3 +689,29 @@ Der Rest gehört zum Instrument: bei einem über fünf oder sechs Saiten gestric
 **Eingefrorene Werte:** 96 Fälle in neun Dateien unter `golden/sound` (`band`, `echo`, `fx`, `mix`, `mod`, `samples`, `sends`, `timbre`, `wet`), alle mit gesampeltem Bass oder gesampelter Gitarre. E-Piano, Orgel, Flächen, Flöte, Sax, Synths und Schlagzeug sind Bit für Bit gleich.
 
 **Offen beim Nutzer:** das Hörurteil, fünf Paare in `.superpowers/lead-in-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Kommt der Zweig nach `feat/band-plan`, dort den Satz über den nicht behobenen Versatz streichen und die eingefrorenen Werte zusammen neu annehmen.
+
+## Der Bass knackt und brummt nicht mehr (2026-12-24, Branch `fix/bass-crackle`, von `develop`)
+
+**Auftrag:** Hörurteil zu den fünf Paaren in `.superpowers/lead-in-2026-12-23/ab`: „b fühlt sich minimal besser an. bei funk blues country und poprock übersteuert der bass bis zur unkenntlichkeit“.
+
+**Ursache in Blues, Country und Pop-Punk:** ein Fehler seit `b982806` (2026-12-20). Der Regler „Mix“ des Bass-Amps mischt den trockenen Bass dazu und verzögert ihn um die Latenz des Amps. Der Ringpuffer dafür hielt 256 Frames, geschrieben wird aber ein ganzer Block von bis zu 256, bevor 192 Frames zurück gelesen wird. Der größte Teil des trockenen Basses kam so von der falschen Stelle, mit einem Sprung in jedem Block. Der Puffer (`AMP_LINE` in `engine.cpp`) fasst jetzt einen Block und die Latenz.
+
+**Wen es traf:** die drei eingebauten Bass-Amps immer; einen NAM-Bass nur, wenn das Gerät nicht mit der Rate des Profils (48 kHz) läuft. Der Export rechnet immer mit 48 kHz.
+
+**Ursache im Funk:** dort spielt kein Amp, sondern der Synth-Preset „Druck-Bass“. Sein Filter stand seit `aab035b` zu weit offen. `cutoff` geht von 1 auf −1, beim „Hüpf-Bass“ von 0 auf −2; danach hat `synth-levels.mjs --write --only bass` alle acht Bässe neu auf den Fingerbass abgeglichen. Die übrigen sechs werden dadurch 0,7 dB lauter, weil der Fingerbass seit der Korrektur des Versatzes lauter ist.
+
+| Bass allein | vorher | nachher |
+|---|---|---|
+| Sprünge über 0,1 von Frame zu Frame: Blues, Country, Pop-Punk | 552, 2862, 1263 | 0, 0, 0 |
+| verzerrter Anteil gegen den trockenen Bass: Blues, Country, Pop-Punk | 23, 43, 36 % | 6, 9, 13 % |
+| Anteil bei 400 bis 1000 Hz, Funk | −16,7 dB | −21,8 dB |
+
+Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive“, Rock „bassgrowl“ mit 46 %, vorher 61 %).
+
+**Tests:** in `test_engine.cpp` muss der trockene Teil der Mischung Frame für Frame der verzögerte Bass sein, beim eingebauten Amp und beim NAM-Profil mit 44,1 kHz (vorher Abweichungen von 0,83 und 0,77). Der alte Test verglich nur die Lautstärke. In `test_modeld.cpp` darf ein Bass jetzt 8 statt 6 dB unter der Mitte liegen: Der Sub-Bass liegt bei 7,4, weil die beiden geänderten Bässe die Mitte anheben, nicht weil er leiser wurde.
+
+**Eingefrorene Werte:** `logic/session.json` 141 von 293 und `logic/tables.json`, nur die Werte der Synth-Presets. Der Klangvergleich ist unverändert, seine Fälle enthalten keinen Amp.
+
+**Nebenbei gemessen, nicht beauftragt:** Unsere Bässe haben zwischen 400 Hz und 3 kHz rund 20 bis 28 dB mehr als die Bässe aus 18 echten Funk- und Blues-Tracks, auch ohne Amp.
+
+**Offen beim Nutzer:** das Hörurteil, fünf Paare in `.superpowers/bass-2026-12-24/ab` (`ab-open.cmd`), sie ersetzen die in `lead-in-2026-12-23/ab`; nach der Abnahme löschen. `feat/band-plan` hat die Korrektur noch nicht, seine Paare (`ab-stufe1`) knacken im Blues und müssen danach neu gerendert werden.

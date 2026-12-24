@@ -332,6 +332,17 @@ static void leadInChecks() {
     }
 }
 
+// The largest difference between `late` and `x` delayed by a fixed number of frames (at most 300, the best one).
+static double delayedBy(const std::vector<float>& x, const std::vector<float>& late) {
+    double best = INFINITY;
+    for (size_t lag = 0; lag <= 300; ++lag) {
+        double most = 0;
+        for (size_t i = 0; i + lag < std::min(x.size(), late.size()) && most < best; ++i) most = std::max(most, std::fabs(static_cast<double>(late[i + lag]) - x[i]));
+        best = std::min(best, most);
+    }
+    return best;
+}
+
 int main(int argc, char** argv) {
     leadInChecks();
     // The organ's waves (Task 20; organ.js waveFor, built at makeVoice for every key, rawWave keeping only the ranges a key's tone reads),
@@ -1750,6 +1761,24 @@ int main(int argc, char** argv) {
         std::printf("amp: bass rms dry %.4f, through bassdrive %.4f, mix 0 %.4f, gain +12 dB %.4f\n", plain.first, driven.first, dry.first, hotter.first);
         CHECK(std::isfinite(driven.first) && driven.first > 0.001 && std::fabs(driven.first / plain.first - 1) > 0.01);
         CHECK(std::fabs(dry.first / plain.first - 1) < 0.01);
+        // the dry part of the mix is the bass itself, frame by frame, only later (the loudness alone did not show that most of it came from the wrong place)
+        const auto played = [&](const std::string& tuning) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setVoices(finger);
+            engine.setTuning(tuning);
+            engine.setMuted(btg::Engine::drums, true);
+            engine.setLimiter(false);
+            engine.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            return render(engine, t, 5.0, 480).left;
+        };
+        const double off = delayedBy(played("{}"), played(ampOn(R"(,"mix":0)")));
+        std::printf("amp: the dry part of the mix differs from the delayed bass by %.6f at most\n", off);
+        CHECK(off < 1e-4);
         CHECK(std::fabs(20 * std::log10(hotter.first / driven.first)) < 3.0);
         CHECK(synthAmp.first == synthPlain.first && none.first == plain.first);
     }
@@ -2007,6 +2036,7 @@ int main(int argc, char** argv) {
         const auto& amps = btg::detail::soundData().amps;
         const std::string drive = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; }) - amps.begin());
         const std::string highgain = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "highgain"; }) - amps.begin());
+        std::vector<float> heard; // what withNam rendered last
         const auto withNam = [&](const std::string& tuning, bool give, int sampleRate = rate) {
             btg::Engine engine;
             engine.setPackSource(source);
@@ -2020,7 +2050,9 @@ int main(int argc, char** argv) {
             if (give) CHECK(engine.setNamModel(id, a2));
             btg::Transport t;
             t.play(64.0, engine.bpm());
-            return render(engine, t, 5.0, 480, sampleRate).rms;
+            auto played = render(engine, t, 5.0, 480, sampleRate);
+            heard = std::move(played.left);
+            return played.rms;
         };
         const std::string preset = R"({"amp/bass":{"preset":)" + drive + "}}";
         const std::string both = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + "}}";
@@ -2036,6 +2068,12 @@ int main(int argc, char** argv) {
         CHECK(namAlone == viaNam);
         CHECK(std::fabs(namDryRms / plain.first - 1) < 0.01);
         CHECK(std::fabs(20 * std::log10(at44 / namAlone)) < 1.0);
+        withNam("{}", false, 44100);
+        const std::vector<float> bass44 = heard;
+        withNam(namDry, true, 44100); // off the model's rate the profile has a latency, and the dry part waits for it
+        const double off44 = delayedBy(bass44, heard);
+        std::printf("nam: at 44.1 kHz the dry part of the mix differs from the delayed bass by %.6f at most\n", off44);
+        CHECK(off44 < 1e-4);
         // a guitar is as loud with an amp as without, at any gain (K-weighted, in the song): with the level its real pack reaches the amp with
         // (amps.level), to which this test's pack is brought first
         nlohmann::json withGuitar = nlohmann::json::parse(track);

@@ -157,8 +157,9 @@ struct Engine::Impl {
     detail::GuitarFx guitar[2][layerCount];
     detail::ModFx mod[2][layerCount];
     // the amps before the distortion chains (Setup::Amp): the presets built for the rate at prepare, per generation and layer a run per channel,
-    // the values it was set to, and the dry voice delayed by the amp's latency for the mix (AMP_LINE frames, more than AmpRun::latency())
-    static constexpr int AMP_LINE = 256;
+    // the values it was set to, and the dry voice delayed by the amp's latency for the mix (AMP_LINE frames: a whole
+    // chunk goes in before it is read, so it holds that and any amp's latency, at most 256)
+    static constexpr int AMP_LINE = CHUNK + 256;
     std::vector<detail::AmpPreset> ampPresets;
     // NAM models (Engine::setNamModel): their texts by id, and per layer and id the runs of both generations at the current rate (built when a
     // setup first needs them, on the control thread; prepare frees them, at a new rate). The audio side's buffers for a chunk of a NAM amp.
