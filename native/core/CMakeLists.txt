@@ -71,6 +71,7 @@ add_library(btg_core STATIC
     src/generator.cpp
     src/band.cpp
     src/band_rock.cpp
+    src/band_reggae_country.cpp
     src/shapes.cpp
     src/articulation.cpp
     src/articulation_harmony.cpp

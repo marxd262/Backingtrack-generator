@@ -163,7 +163,7 @@ test('Stilwechsel während der Wiedergabe: die Stimmen des Stils gehen live an d
   await page.locator('#style-select').selectOption('reggae');
   await settled(page); // die Antwort und was die Engine mit ihr tut
   await expect(voice(page, 'drums')).toHaveValue('sample/rimshot');
-  await expect(voice(page, 'chords')).toHaveValue('sample/muted');
+  await expect(voice(page, 'chords')).toHaveValue('sample/guitar');
   await expect(page.locator('#play-position')).toHaveText(/^Takt [2-9] von/, { timeout: 15_000 });
   expect(await contexts(page)).toBe(before);
   await expect(page.locator('#play-go')).toHaveText('Stopp');

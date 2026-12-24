@@ -20,6 +20,7 @@ Steps ranked(const Weights& weights, const Steps& without, Rng& rng) {
     for (const auto& [key, step] : keys) out.push_back(step);
     return out;
 }
+Steps without(const Steps& list, const Steps& others) { Steps out; for (const int s : list) if (!has(others, s)) out.push_back(s); return out; }
 Steps firstOf(const Steps& ranks, size_t n) { return { ranks.begin(), ranks.begin() + static_cast<std::ptrdiff_t>(std::min(n, ranks.size())) }; }
 
 void moveOwn(Steps& ranks, size_t used, const Steps& blocked, double share, Rng& rng) {
@@ -125,12 +126,14 @@ void vary(Figure& f, bool funk, double share, Rng rng) {
 
 bool playsBand(const Track& track, const std::vector<Bar>& bars) {
     const std::string profile = profileOf(track);
-    return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2))
+    return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2)
+        || ((profile == "reggae" || profile == "country") && track.band >= 3))
         && std::all_of(bars.begin(), bars.end(), [](const Bar& b) { return b.steps == 16 && b.sub == 4; });
 }
 
 // The parts decide, not the layers' switches: the others play the same whether a layer sounds or not.
-void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& sections, size_t n, bool twelve, bool bassFirst, bool strums, const std::string& occurrence, const Rng& rng) {
+void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& sections, size_t n, bool twelve, bool bassFirst, bool strums, const std::string& occurrence, const Rng& rng,
+                bool drumsInside) {
     const Section& sec = sections[n];
     const int last = sec.start + sec.bars - 1;
     const std::string after = n + 1 < sections.size() ? sections[n + 1].resolved.transition : "";
@@ -155,7 +158,7 @@ void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& 
             if (pause.next() < track.pauses * pauseFactor(sec.kind) && !resting.empty()) {
                 out.end = "pause";
                 out.pause = pause.pick(resting);
-            } else if (sec.bars >= 8 && phrase % 4 == 0 && may("drums")) {
+            } else if (drumsInside && sec.bars >= 8 && phrase % 4 == 0 && may("drums")) {
                 out.end = "drums";
                 out.fillBeats = 1;
             } else {
@@ -170,11 +173,19 @@ void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& 
     }
 }
 
+void onlyWhoPlays(BandBar& bar, const Track& track) {
+    const std::string& player = bar.end == "pause" ? bar.pause : bar.end;
+    if (!player.empty() && player != "stop" && !track.layer(player)) { bar.end.clear(); bar.pause.clear(); bar.fillBeats = 0; }
+}
+
 BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Groove& g, const Rng& rng) {
     BandPlan plan;
     plan.bars.resize(bars.size());
-    if (profileOf(track) == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
-    const bool funk = profileOf(track) == "funk";
+    const std::string profile = profileOf(track);
+    if (profile == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
+    if (profile == "reggae") { planReggae(plan, track, bars, sections, params, rng); return plan; }
+    if (profile == "country") { planCountry(plan, track, bars, sections, params, rng); return plan; }
+    const bool funk = profile == "funk";
     // a song's knob `randomness` counts for a part that returns only: the figure itself is made and thinned with the middle
     const auto at = [&](const Resolved& r, int bar) { return track.hasForm ? withSection(params, r, bar, 0.5) : params; };
     Figure figures[3];

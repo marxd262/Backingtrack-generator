@@ -751,7 +751,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Auftrag:** „ja, bau den plan in dieser sitzung“. Entwurf `docs/superpowers/specs/2026-12-24-band-rock-design.md`, Bauplan `docs/superpowers/plans/2026-12-24-band-rock.md`, beide freigegeben. Seit 2026-12-24 auf sein Wort in `develop`. Wer eine Spielart ändert, ändert ab jetzt auch gespeicherte Songs (`band` = 2).
 
-1. **Neun Spielarten**, eine je Song, gewählt von der Nummer der Variante (`RockWay` in `band.h`, `planRock` in `band_rock.cpp`). Rock: geradeaus, treibend, gemeinsame Figur. Hard Rock: Riff mit Stopps, gemeinsames Riff, treibend. Pop-Punk: mit dem Riff, Punk-Beat, Viertel-Kick. Anteile und Kick-Muster kommen aus der Auszählung von 907 Songs (`C:\dev\song-study`).
+1. **Neun Spielarten**, eine je Song, gewählt von der Nummer der Variante (`BandWay` in `band.h`, `planRock` in `band_rock.cpp`). Rock: geradeaus, treibend, gemeinsame Figur. Hard Rock: Riff mit Stopps, gemeinsames Riff, treibend. Pop-Punk: mit dem Riff, Punk-Beat, Viertel-Kick. Anteile und Kick-Muster kommen aus der Auszählung von 907 Songs (`C:\dev\song-study`).
 2. **`track.band` ist eine Zahl:** `1` = Regeln von Funk und Blues, `2` = dazu Rock (Profil `rock`). Funk und Blues setzen weiter `1`. Songs ohne `band` und mit `1` klingen wie vorher.
 3. **Die Spieler:** Kick, Bass und Gitarre spielen nur Achtel. Becken höchstens sechs Schläge je Sekunde, im Refrain ruhiger. Jeder Basston klingt bis zum nächsten. Gedämpft oder offen steht Schlag für Schlag im Plan (`BandBar::muted`), im Hard Rock gibt es den gemeinsamen Stopp auf der 4 (`end == "stop"`).
 4. **Klang und Tempo:** Hard Rock und Pop-Punk wählen „E-Gitarre clean (Emilyguitar)“ mit ihrem High-Gain-Amp. „Überrasch mich“ würfelt das Tempo aus der Spanne `tempo` des Stils (`music.json`).
@@ -785,3 +785,50 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 **Geprüft** am Stand `e669833`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 16 von 16, 900 zufällige Songs ohne `band` und mit `1` unverändert, Oberfläche 642 von 643. Ausgefallen ist `synth-panel.spec.js:41` (ein Tastendruck kam nicht an), allein besteht er 15 von 15 Mal; im Lauf davor fielen statt seiner `nam-recommended.spec.js:99` und `nam-shell.spec.js:26` aus (allein je 4 von 4).
 
 **Hörurteil** am 2026-12-24, neun Paare, eines je Spielart, mit seinen NAM-Profilen: „sie sind um unbeschreibbar viel besser“. Alle neun Spielarten bleiben.
+
+## Band spielt zusammen: Reggae und Country (2026-12-24, per Squash in `develop`)
+
+**Auftrag:** „ja, bau den plan in dieser sitzung“. Entwurf `docs/superpowers/specs/2026-12-24-band-reggae-country-design.md`, Bauplan `docs/superpowers/plans/2026-12-24-band-reggae-country.md`, beide freigegeben.
+
+1. **Acht Spielarten**, eine je Song, gewählt von der Nummer der Variante (`planReggae`, `planCountry` in `band_reggae_country.cpp`). Reggae: mit der Eins 50 %, One Drop 30 %, Steppers 20 %. Country: Honky-Tonk (geswingt) 30 %, Country-Rock 25 %, mit der Kick 20 %, Boom-Chick 15 %, Zug 10 %. Country und seine Anteile sind aus 129 Songs von 24 Künstlern gezählt, Reggae nur aus 32 von 9; die Anteile im Reggae sind eine Setzung.
+2. **`track.band` = `3`** setzen nur diese beiden Stile. Es gelten die Regeln von `2`, dazu die Profile `reggae` und `country`. Mit `3` ist ein Song schon mit einem der Klänge „nachklingend“ und „zupfend“ Country, auch ohne „gerade“; welche Schlagworte und Tempi deshalb die Noten erneuern, sagt `planKey` (`band.h`).
+3. **Swing:** Neuer Country hat kein Rhythmus-Schlagwort mehr. Mit „gerade“ kommen nur die vier geraden Spielarten infrage, mit „Swing“ immer Honky-Tonk (`BandPlan::swung`).
+4. **Die Spieler:** Die Snare steht im Plan (`BandBar::snare`, beim Zug auf jedem „Und“), der Skank sind die drei hohen Saiten, eine halbe Sechzehntel lang, tiefe Einzeltöne im Country stehen in `BandBar::low`, betonte Schläge in `strong`. Der Bass kann mit `w1` und `w2` schrittweise in den nächsten Akkord laufen. Tasten spielen den Skank mit, die tiefen Einzeltöne nicht.
+5. **Klang und Tempo:** Reggae wählt „E-Gitarre clean (Emilyguitar)“. „Überrasch mich“ würfelt Reggae von 72 bis 104 und Country von 95 bis 140 BPM.
+
+**Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show country 16` druckt den Plan (Zug). Prüfungen in `core/tests/test_band.cpp` („reggae and country plan“, „… rhythm“, „… guitar“, „… session“).
+
+**Gemessen** (Noten von 200 Varianten je Stil; Höhen und Skank an sechs und acht Songs mit seinen NAM-Profilen):
+
+| | Reggae vorher | jetzt | Ziel | Country vorher | jetzt | Ziel |
+|---|---|---|---|---|---|---|
+| Takte mit Skank auf allen vier „Und“ | 0 | 94 % | 90 % | | | |
+| Snare auf 2 und 4 | 33 % | 100 % | 90 % | 99 % | 100 % | 90 % |
+| Kicks, auf denen der Bass spielt | 51 % | 76 % | 65 % | 80 % | 99 % | 90 % |
+| Basstöne je Strophentakt | 2,3 | 6,5 | 5 bis 8 | 6,1 | 4,5 | |
+| Länge der Basstöne | 0,99 | 0,65 | 0,55 bis 0,75 | 0,97 | 0,75 | 0,7 |
+| Takte mit Sechzehntel-Kick | 70 % | 0 | 0 | 70 % | 0 | 0 |
+| Ähnlichkeit zweier Songs, Kick | 0,95 | 0,67 | 0,70 | 0,97 | 0,85 | 0,88 |
+| Ähnlichkeit zweier Songs, Bass | 0,95 | 0,53 | 0,60 | 0,92 | 0,65 | 0,82 |
+| Ähnlichkeit zweier Songs, Gitarre | 0,89 | 1,00 | keins (Skank) | 0,84 | 0,83 | 0,85 |
+| Beckenschläge je Sekunde, höchstens | 2,9 | 3,8 | 6 | 7,9 | 3,7 | 6 |
+| Takte mit Drum-Fill | 9 % | 9 % | 10 % | 8 % | 8 % | 10 % |
+| Refrain über 2 kHz, neu minus alt | | −0,5 dB | +0,5 | | +0,1 dB | +0,5 |
+
+- **Einzelne Country-Songs** sind im Refrain 0,6 bis 0,8 dB heller (Varianten 4, 5, 11), weil die Gitarre mehr schlägt.
+- **Der Skank stoppt:** Nach 0,2 s liegt die Gitarre 25 bis 30 dB unter dem Schlag (Ziel 20). Eine punktierte Achtel nach dem Schlag kommt das Echo der App, 10 bis 13 dB darunter (vorher 12 bis 15). Es gehört nicht zum Plan und gilt für alle Stile (Regler „Echo“).
+- **Der Bass** springt in keinem der 14 Songs über 0,1.
+
+**Meine Setzungen** über den Entwurf hinaus: Ein dichter Teil bekommt in der Honky-Tonk-Strophe einen leichten Schlag aus dem Raster des Refrains. Beginnt die Bassfigur erst nach der Eins, bleibt der Platz davor auch in dichten und wiederkehrenden Teilen leer. Bei „Verzierungen“ auf 0 bleibt es bei Hi-Hat und Snare, ohne Ride und Rimshot, wie in jedem Stil. Ein Skank darf 12 ms länger als eine halbe Sechzehntel sein, weil das Mikrotiming seinen Anfang verschiebt, nicht sein Ende.
+
+**Gegenprüfung:** eine unabhängige Durchsicht fand vier Punkte, alle behoben: In Reggae änderte die linke Hälfte des Reglers „Fülle“ bei E-Piano, Orgel und Synth nichts. Mit geführten Griffen konnte der tiefe Ton im Country über dem Akkord liegen, der ihm antwortet. Mit „nachklingend“, „zupfend“ und „gerade“ zusammen verlor ein Song in Rock, Hard Rock oder Pop-Punk seinen Plan, ohne dass die Engine es erfuhr (älter, `band` 2; jetzt in `planKey`). Der Stil-Teil eines Profils allein ließ einem Song mit Plan die Regeln seines alten Stils; er bringt jetzt die des neuen mit (`applyParts`).
+
+**Offen:** Der Orgel-Bubble und eigene Spielweisen für E-Piano, Synth und Pad (Stufe 2). Bekannt und zurückgestellt:
+- Neuer Country außerhalb von 4/4 spielt etwas mehr zwischen den Zählzeiten (3/4: 0,77 statt 0,54 Schläge je Takt), weil „gerade“ fehlt und es dort keinen Plan gibt.
+- Die Vorschau der Folge ohne Band beginnt im Country mit E-Piano oder Orgel einen Schlag zu spät, weil sie die tiefen Töne dem Bass überlassen.
+- Der Stil-Teil eines Profils allein gibt einem Song ohne `band` (Psychedelic, Dreamy, ältere Songs) keinen Plan; „neue Variante“ holt ihn.
+- „düster“ ändert in Psychedelic einzelne Basstöne, ohne dass die Engine es erfährt (älter).
+
+**Geprüft** am Stand `5c170b8`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, 900 zufällige Songs ohne `band` und mit `1` unverändert, Oberfläche 642 von 643. Der eine Ausfall (`rhythm.spec.js:293`, „Fülle“) hing an der gewürfelten Variante: Country spielt in drei Spielarten tiefe Einzeltöne, der Test erwartete bei 50 % keine. Er nimmt jetzt Variante 2 und besteht 12 von 12 Mal. Der Engine-Test fiel einmal aus, während nebenher acht Songs renderten (er misst auch Rechenzeit), allein besteht er; welche Prüfung es war, ist nicht festgehalten.
+
+**Übernommen** am 2026-12-24 auf sein Wort nach den acht Hörpaaren („merge, push, aufräumen“), ohne Anmerkung zu einer Spielart. Alle acht bleiben, die Paare sind gelöscht.

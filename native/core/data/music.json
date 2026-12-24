@@ -3344,6 +3344,8 @@
       "id": "reggae",
       "synth":  {"bass": {"chance": 0.15, "presets": ["sub-bass", "soft-bass"]}, "lead": {"chance": 0, "presets": ["flute-lead"]}},
       "bpm": 76,
+      "tempo": [72, 104],
+      "band": 3,
       "tags": {
         "drums": [
           "halftime",
@@ -3382,7 +3384,7 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",
@@ -3404,6 +3406,8 @@
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["classic-lead"]}},
       "bpm": 112,
       "fullness": 0.3,
+      "tempo": [95, 140],
+      "band": 3,
       "tags": {
         "drums": [
           "dry"
@@ -3412,9 +3416,7 @@
           "bouncy"
         ],
         "synths": [],
-        "rhythm": [
-          "straight"
-        ],
+        "rhythm": [],
         "mood": [
           "bright"
         ],

@@ -291,6 +291,9 @@ test('Fülle: gilt auch für das E-Piano der Ballade; mit gezupften Akkorden ist
 });
 
 test('Fülle: steht im Track, wirkt live ohne Neustart; 0 % spielt Einzeltöne, 100 % nur ganze Griffe', async ({ page }) => {
+  // eine Spielart ohne tiefe Einzeltöne (Country-Rock); das Feld „Variante“ liegt nicht im Feintuning
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'newVariant', variant: 2 }));
+  await answered(page);
   await chooseStyle(page, 'country'); // schlägt an, mit der Gitarre auf den hohen Saiten
   await page.locator('#voice-chords').selectOption('sample/guitar');
   await page.locator('#ornaments').fill('0'); // die Anschläge, wie der Generator sie spielt

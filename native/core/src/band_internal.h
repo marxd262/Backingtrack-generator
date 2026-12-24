@@ -1,6 +1,6 @@
 #pragma once
 
-// What the band's plans share: band.cpp makes the one for funk and blues, band_rock.cpp the one for rock, hard rock and pop-punk.
+// What the band's plans share: band.cpp makes the one for funk and blues, band_rock.cpp the one for rock, hard rock and pop-punk, band_reggae_country.cpp those two.
 #include "band.h"
 
 namespace btg::detail {
@@ -14,13 +14,25 @@ bool has(const Steps& list, int step);
 void insert(Steps& list, int step); // keeps the list ascending and without doubles
 Steps ranked(const Weights& weights, const Steps& without, Rng& rng); // a weighted order: every step's place is drawn once
 Steps firstOf(const Steps& ranks, size_t n);
+Steps without(const Steps& list, const Steps& others);
+template <typename T> const T& weighted(Rng& rng, const std::vector<std::pair<T, double>>& items) {
+    double sum = 0;
+    for (const auto& [value, weight] : items) sum += weight;
+    double x = rng.next() * sum;
+    for (const auto& [value, weight] : items) if ((x -= weight) < 0) return value;
+    return items.back().first;
+}
 // A part that returns: of the first `used` ranks each moves with the chance `share` to one that is free and not in `blocked`, if there is one.
 void moveOwn(Steps& ranks, size_t used, const Steps& blocked, double share, Rng& rng);
 int figureId(const std::string& kind); // see BandBar::figure
 std::vector<BassStep> patternOf(const std::vector<std::pair<int, std::string>>& tones, int longest); // each tone lasts to the next, at most `longest` steps
-// Who ends the phrases of part `n`: sets `end`, `fillBeats` and `pause` of its bars and leaves the strikes to the caller.
-void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& sections, size_t n, bool twelve, bool bassFirst, bool strums, const std::string& occurrence, const Rng& rng);
+// Who ends the phrases of part `n`: sets `end`, `fillBeats` and `pause` of its bars and leaves the strikes to the caller. `drumsInside`: the drums may fill inside the part too.
+void phraseEnds(BandPlan& plan, const Track& track, const std::vector<Section>& sections, size_t n, bool twelve, bool bassFirst, bool strums, const std::string& occurrence, const Rng& rng,
+                bool drumsInside = true);
+void onlyWhoPlays(BandBar& bar, const Track& track); // a layer that is switched off ends nothing
 
 void planRock(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
+void planReggae(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
+void planCountry(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 
 } // namespace btg::detail

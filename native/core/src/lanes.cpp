@@ -60,7 +60,7 @@ std::string laneKey(const std::string& trackJson) {
         key.push_back(v != nullptr ? *v : detail::Json()); // JSON.stringify writes undefined in a list as null
     }
     if (const detail::Json* band = detail::member(track, "band")) key.push_back(*band); // only where it is, so the other songs keep their key
-    if (const std::string rock = detail::rockPlanKey(track); !rock.empty()) key.push_back(rock);
+    if (const std::string rock = detail::planKey(track); !rock.empty()) key.push_back(rock);
     return detail::stringify(key);
 }
 

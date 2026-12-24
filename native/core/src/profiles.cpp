@@ -380,7 +380,7 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3) out["band"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
     void style(const Json& f, Json& out) {
@@ -826,6 +826,8 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     if (style != nullptr) {
         if (has(*style, "style")) s["style"] = *member(*style, "style");
         if (has(*style, "tags")) t["tags"] = *member(*style, "tags");
+        if (r == nullptr && has(t, "band")) // a song with the band's plan takes the rules of the style it gets
+            for (const Json& preset : music().at("styles")) if (preset.at("id") == s.at("style") && preset.contains("band")) t["band"] = preset.at("band");
     }
     if (sound != nullptr && has(*sound, "timbre")) t["timbre"] = *member(*sound, "timbre");
     // older profiles without organ leave the lever and the drive as they are

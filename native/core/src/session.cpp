@@ -2269,7 +2269,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         else if (!profile->second.valid(step) || !profile->second.run(step)) return {};
         // what render() does: hands the player the voices when one changed (voices-panel.js 89-93) and a changed tuning (organ-panel.js 62-64), clamps the selections
         if (voiceKeys(s.at("track").at("voices")) != watched) c.voices = c.events = true; // the events depend on the voices (a guitar strikes barre shapes)
-        if (!c.restart && detail::rockPlanKey(s.at("track")) != detail::rockPlanKey(m.state.at("track"))) c.events = true;
+        if (!c.restart && detail::planKey(s.at("track")) != detail::planKey(m.state.at("track"))) c.events = true;
         step.renderOrgan();
         clampSelection(s);
         settleSelection(s, step.newTree ? *step.newTree : m.tree);

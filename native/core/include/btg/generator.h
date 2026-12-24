@@ -56,7 +56,7 @@ double barStart(const std::string& trackJson, int bar);
 
 // laneKey of the web app (src/ui/lanes.js 10), byte for byte: JSON.stringify of the track fields that change its event stream (key, bars, tags, seed,
 // length, meter, groove, complexity, loose, ornaments, fullness, form, jobs, voices, variety; not the tempo, not the layers), a missing one as null; after them, only
-// where it is, `band`, and with band 2 what its plan reads besides (rockPlanKey in band.h). `trackJson` is a track's text; text that is no object counts as an object
+// where it is, `band`, and with band 2 what its plan reads besides (planKey in band.h). `trackJson` is a track's text; text that is no object counts as an object
 // without fields. Never throws but for an allocation that fails.
 std::string laneKey(const std::string& trackJson);
 

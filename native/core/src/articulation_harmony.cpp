@@ -109,9 +109,9 @@ void chordRules(Env& env) {
         // eighths the beat down, the "and" up (2); rock from 160 bpm downstrokes only (0)
         const bool odd = std::any_of(written.begin(), written.end(), [](int s) { return s % 2 != 0; });
         const int mode = P.strumUp >= 0 ? P.strumUp : env.profile == "rock" && track.bpm >= 160 ? 0 : b.sub == 4 && odd ? 1 : 2;
-        const bool rock = plan && plan->rock();
+        const bool way = plan && plan->hasWay();
         const auto listed = [](const std::vector<int>& list, int s) { return std::find(list.begin(), list.end(), s) != list.end(); };
-        const auto modeAt = [&](int s) { return rock && (plan->accent(s) || listed(plan->muted, s)) ? 0 : mode; }; // rock's accents and muted strokes go down
+        const auto modeAt = [&](int s) { return way && (plan->stressed(s) || listed(plan->muted, s)) ? 0 : mode; }; // the plan's accents and muted strokes go down
         const auto isUp = [&](int s) { return modeAt(s) > 0 && (mode == 2 || b.sub != 4 ? s % b.sub != 0 : s % 2 == 1); };
         const double base = bySteps.at(written[0])[0]->vel;
         const auto chuck = [&](int s) {
@@ -148,7 +148,7 @@ void chordRules(Env& env) {
                 if (env.roll(c, "chords", "backbeat", s) < env.p(P.backbeatChuck)) backbeat.push_back(s);
         for (const int s : backbeat) if (!bySteps.has(s) && s < fillFrom) chuck(s);
         // palmMute: the whole bar muted (rock: often in the verse, seldom in the chorus; power chords more often). The plan says it stroke by stroke
-        const bool muted = !rock && P.hasPalmMute && env.roll(c, "chords", "palmMute") < env.p(c.verse ? (power ? 0.8 : P.palmMute[0]) : P.palmMute[1]);
+        const bool muted = !way && P.hasPalmMute && env.roll(c, "chords", "palmMute") < env.p(c.verse ? (power ? 0.8 : P.palmMute[0]) : P.palmMute[1]);
         const std::vector<int> order = bySteps.sorted();
         for (size_t k = 0; k < order.size(); ++k) {
             const int s = order[k];
@@ -179,9 +179,9 @@ void chordRules(Env& env) {
                 }
             }
             // choke: the last stab before a stop; reggae always (from 0.8), funk on the beats
-            else if (art.empty() && ((c.stop && last) || (P.choke > 0 && (P.choke >= 0.8 || onBeat) && env.roll(c, "chords", "choke", s) < env.p(P.choke)))) art = "choke";
-            else if (art.empty() && rock && listed(plan->muted, s)) { if (env.rng.fork("mute:" + plan->key(s)).next() < env.factor) art = "palmMute"; } // all of them from the knob's middle on, below it fewer
-            else if (art.empty() && rock && (plan->stopped || plan->end == "stop")) {} // a stop is no rest to ring into
+            else if (art.empty() && ((c.stop && last) || (plan && plan->reggae()) || (P.choke > 0 && (P.choke >= 0.8 || onBeat) && env.roll(c, "chords", "choke", s) < env.p(P.choke)))) art = "choke";
+            else if (art.empty() && way && listed(plan->muted, s)) { if (env.rng.fork("mute:" + plan->key(s)).next() < env.factor) art = "palmMute"; } // all of them from the knob's middle on, below it fewer
+            else if (art.empty() && way && (plan->stopped || plan->end == "stop")) {} // a stop is no rest to ring into
             // letRing: by profile (ballad, slow blues), the last stab before a rest or the end, the accent on the one of the chorus (rock)
             else if (art.empty() && (P.ring || (last && !playing.count(index + 1)) || (P.ringAccent && !c.verse && s == 0))) art = "letRing";
             else if (art.empty() && muted) art = "palmMute";
@@ -240,7 +240,7 @@ void keyRules(Env& env) {
         }
         // pedal (per bar, from the plan): the tone holds to the end of the bar or of its chord; where the chord changes there, the
         // pedal lifts 20 to 50 ms before. A stop stays silent
-        if (pedal > 0 && !c.stop && !(plan && plan->rock() && (plan->stopped || plan->end == "stop")) && env.roll(c, "keys", "pedal") < env.p(pedal)) {
+        if (pedal > 0 && !c.stop && !(plan && plan->hasWay() && (plan->stopped || plan->end == "stop")) && env.roll(c, "keys", "pedal") < env.p(pedal)) {
             const double end = chordEnd(b, env.stepOf(*e));
             const double lift = end < b.end || c.nextChange ? 0.02 + 0.03 * env.roll(c, "keys", "lift") : 0;
             e->art = "pedal";

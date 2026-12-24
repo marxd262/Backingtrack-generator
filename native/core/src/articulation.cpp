@@ -49,6 +49,9 @@ std::string profileOf(const Track& track) {
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
+    // by the rules 3 country swings too, and one of its two sounds is enough
+    if (track.band >= 3 && (track.tag("chordSound", "ringing") || track.tag("bassSound", "plucky")) && !track.tag("drums", "driving") && !track.tag("rhythm", "funky")
+        && !track.tag("drums", "halftime") && !track.tag("mood", "dreamy")) return "country";
     if (track.tag("rhythm", "swing")) return "shuffle";
     if (track.tag("rhythm", "funky")) return "funk";
     if (track.tag("drums", "halftime") && track.tag("rhythm", "syncopated")) return "reggae";
@@ -118,6 +121,8 @@ void drumRules(Env& env) {
         const int index = byBar[k].first;
         const Bar& b = env.bars[index];
         const Context& c = env.ctx[index];
+        const BandBar* plan = env.band.at(index);
+        const bool train = plan && plan->way == BandWay::train;
         const std::vector<Event*> hits = byBar[k].second; // the hits of the bar as they are now
         std::vector<Event*> hats;
         for (Event* e : hits) if (e->name == "hat") hats.push_back(e);
@@ -136,11 +141,12 @@ void drumRules(Env& env) {
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
             if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
             const std::string stick = P.stick;
+            if (train) continue; // the snare itself keeps the time
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
             else if (P.rimshot && !c.verse) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && plan->reggae())) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }
@@ -198,8 +204,10 @@ void bassRules(Env& env) {
     std::vector<double> kicks; // band rule 1: slides only where a kick is
     for (Event* e : env.out) if (e->layer == "drums" && e->name == "kick") kicks.push_back(e->t);
 
+    const bool rings = env.band && env.band.bars.front().hasWay(); // the plan of a way says how long a tone sounds, and how the bass leads over
+
     // approach: before a chord change, on the last eighth, a tone one step below or above the first note of the next bar
-    if (P.approach > 0) {
+    if (P.approach > 0 && !rings) {
         static const std::map<std::string, std::vector<int>> MODES { { "minor", { 0, 2, 3, 5, 7, 8, 10 } }, { "major", { 0, 2, 4, 5, 7, 9, 11 } }, { "dorian", { 0, 2, 3, 5, 7, 9, 10 } },
             { "phrygian", { 0, 1, 3, 5, 7, 8, 10 } }, { "lydian", { 0, 2, 4, 6, 7, 9, 11 } }, { "mixolydian", { 0, 2, 4, 5, 7, 9, 10 } } };
         static const std::map<char, int> letters { { 'C', 0 }, { 'D', 2 }, { 'E', 4 }, { 'F', 5 }, { 'G', 7 }, { 'A', 9 }, { 'B', 11 } };
@@ -227,8 +235,6 @@ void bassRules(Env& env) {
             env.add(e);
         }
     }
-
-    const bool rings = env.band && env.band.bars.front().rock(); // rock's plan says how long a tone sounds: to the next one
 
     // dead: on a free weak sixteenth right before a note, a dead note on its pitch
     if (P.dead > 0 && !rings) {
@@ -262,7 +268,7 @@ void bassRules(Env& env) {
         const Context& c = ctx[n.bar];
         const Event* next = i + 1 < list.size() ? list[i + 1] : nullptr;
         // length: the profile's way of holding (rock is short only with a pick); the last note before a stop is always short
-        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold ? P.hold : env.profile == "rock" && variant == "pick" && !rings ? "staccato" : "";
+        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold && !rings ? P.hold : env.profile == "rock" && variant == "pick" && !rings ? "staccato" : "";
         if (hold == "staccato") {
             n.dur = r6(std::max(0.03, n.dur * (0.3 + 0.3 * env.roll(c, "bass", "staccato"))));
             if (n.art.empty()) n.art = "staccato";
@@ -323,7 +329,7 @@ void bassRulesB(Env& env) {
         const bool ends = (c.stop && (!next || next->bar != n.bar)) || !next || (c.phraseEnd && next->t - (n.t + n.dur) >= beat);
         const double room = b.end - n.t - 0.005; // the tone ends in the bar
         const BandBar* plan = env.band.at(n.bar);
-        const bool rock = plan && plan->rock();
+        const bool rock = plan && plan->hasWay();
         if (P.slideOff > 0 && ends && !(rock && plan->end == "stop") && room >= 0.1 && env.roll(c, "bassB", "slideOff", s) < env.p(P.slideOff)) {
             const double time = r6(std::min(room, clamp((0.1 + 0.15 * env.roll(c, "bassB", "slideOffTime", s)) * env.tempo, 0.1, 0.25)));
             n.art = "slideOff";
