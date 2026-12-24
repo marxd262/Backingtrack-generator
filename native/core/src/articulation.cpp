@@ -134,7 +134,7 @@ void drumRules(Env& env) {
         for (Event* e : hits) {
             if (e->name != "snare") continue;
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
-            if ((c.fill && *e->beat >= b.beats - 2) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
+            if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
             const std::string stick = P.stick;
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
             else if (P.rimshot && !c.verse) e->name = "rimshot";
@@ -213,7 +213,7 @@ void bassRules(Env& env) {
             const Context& c = ctx[b.index];
             const auto found = first.find(b.index + 1);
             const int s = b.steps - (b.sub == 4 ? 2 : 1);
-            if (!c.nextChange || c.stop || c.fill || found == first.end() || !playing.count(b.index) || !(env.roll(c, "bass", "approach") < env.p(P.approach))) continue;
+            if (!c.nextChange || c.stop || env.fillBeats(b.index) || found == first.end() || !playing.count(b.index) || !(env.roll(c, "bass", "approach") < env.p(P.approach))) continue;
             const Event& target = *found->second;
             const int dir = target.midi > 50 || (target.midi >= 30 && env.roll(c, "bass", "approachDir") < 0.6) ? -1 : 1;
             int midi = target.midi + dir;
@@ -239,7 +239,7 @@ void bassRules(Env& env) {
             if (s == 0 && n.bar == 0) continue;
             const Bar& at = s > 0 ? b : bars[n.bar - 1];
             const int slot = s > 0 ? s - 1 : at.steps - 1;
-            if (at.sub != 4 || !playing.count(at.index) || (at.index != b.index && ctx[at.index].stop) || (ctx[at.index].fill && slot >= at.steps - 2 * at.sub)) continue;
+            if (at.sub != 4 || !playing.count(at.index) || (at.index != b.index && ctx[at.index].stop) || slot >= at.steps - env.fillBeats(at.index) * at.sub) continue;
             const Context& c = ctx[at.index];
             const Event* prev = i > 0 ? list[i - 1] : nullptr;
             if ((prev && prev->bar == at.index && env.stepOf(*prev) >= slot) || !(env.roll(c, "bass", "dead", slot) < env.p(P.dead))) continue;
@@ -272,7 +272,7 @@ void bassRules(Env& env) {
         // slideIn: on the one at a chord change or the start of a phrase or part, from below, not into the silence of a stop.
         // Band rules: into the one of the chorus always (6); else not after a fill (2) and only where a kick is (1)
         const bool intoChorus = c.first && c.kind == "chorus";
-        const bool afterFill = n.bar > 0 && ctx[n.bar - 1].fill, afterStop = n.bar > 0 && ctx[n.bar - 1].stop;
+        const bool afterFill = n.bar > 0 && env.fillBeats(n.bar - 1) > 0, afterStop = n.bar > 0 && ctx[n.bar - 1].stop;
         const bool fits = intoChorus || (!afterFill && std::any_of(kicks.begin(), kicks.end(), [&](double t) { return std::fabs(t - n.t) <= b.stepSec + 1e-6; }));
         if ((P.slideIn > 0 || intoChorus) && env.stepOf(n) == 0 && n.art != "approach" && (c.change || c.phraseStart || c.first) && !afterStop && fits
             && (intoChorus || env.roll(c, "bass", "slideIn") < env.p(P.slideIn))) {
@@ -292,7 +292,7 @@ void drumRulesB(Env& env) {
         const Bar& b = env.bars[e->bar];
         const Context& c = env.ctx[e->bar];
         const int s = env.stepOf(*e);
-        const bool inFill = c.fill && *e->beat >= b.beats - 2;
+        const bool inFill = *e->beat >= b.beats - env.fillBeats(e->bar);
         const bool body = (e->name == "snare" || e->name == "tomHigh" || e->name == "tomMid" || e->name == "tomLow" || e->name == "rimshot") && e->vel >= 0.3;
         const double d = 0.015 + 0.015 * env.roll(c, "drumsB", "flamTime", s);
         if (!body || e->t - d < b.start || (c.roll && *e->beat >= b.beats / 2.0) || !(env.roll(c, "drumsB", "flam", s) < env.p(inFill ? 0.25 : 0.08))) continue;
@@ -387,10 +387,10 @@ void padRules(Env& env) {
 } // namespace
 
 std::vector<Event> articulate(const std::vector<Event>& events, const Track& track, const std::vector<Bar>& bars,
-                              const std::vector<Section>& sections, const Params& params, const Rng& rng) {
+                              const std::vector<Section>& sections, const Params& params, const Rng& rng, const BandPlan& band) {
     const double amount = track.ornaments.value_or(0.5);
     if (!(amount > 0)) return events;
-    Env env { track, bars, params, rng, barContexts(bars, sections, params), profileOf(track),
+    Env env { track, bars, params, rng, band, barContexts(bars, sections, params), profileOf(track),
               clamp(110 / track.bpm, 0.5, 1.2),                      // rule 7: fast = fewer and shorter
               amount <= 0.5 ? 2 * amount : 1 + 6 * (amount - 0.5),   // ornamentFactor
               {}, {} };

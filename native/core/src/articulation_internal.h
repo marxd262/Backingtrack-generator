@@ -3,6 +3,7 @@
 // What the rule groups of the articulation step share (articulation.cpp, articulation_harmony.cpp, organ.cpp).
 // Port of src/core/articulation.js; see generator_internal.h for the rules of the port.
 
+#include "band.h"
 #include "generator_internal.h"
 
 #include <deque>
@@ -26,6 +27,7 @@ struct Env {
     const std::vector<Bar>& bars;
     const Params& params;
     const Rng& rng;
+    const BandPlan& band; // empty: the song plays without one
     std::vector<Context> ctx;
     std::string profile;
     double tempo, factor;
@@ -42,6 +44,7 @@ struct Env {
     }
     // time of a grid step with swing, without randomness
     double slotTime(const Bar& b, int s) const { return r6(b.start + s * b.stepSec + stepShift(b, s, params.swing)); }
+    int fillBeats(int bar) const { return band ? band.at(bar)->fillBeats : ctx[bar].fill ? 2 : 0; } // of the drum fill at the bar's end
     int stepOf(const Event& e) const { return static_cast<int>(jsRound(*e.beat * bars[e.bar].sub)); }
     Event* add(const Event& e) { store.push_back(e); out.push_back(&store.back()); return out.back(); }
     std::vector<Event*> notes(const char* layer) const {

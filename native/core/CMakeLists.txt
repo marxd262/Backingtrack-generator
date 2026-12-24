@@ -69,6 +69,7 @@ endforeach()
 
 add_library(btg_core STATIC
     src/generator.cpp
+    src/band.cpp
     src/shapes.cpp
     src/articulation.cpp
     src/articulation_harmony.cpp
@@ -272,6 +273,11 @@ if(MSVC)
     target_compile_options(btg_logic_tests PRIVATE /bigobj) # its many lambdas outgrow the sections of a plain object file
 endif()
 add_test(NAME logic COMMAND btg_logic_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/logic)
+
+# The band's plan and its players (see tests/test_band.cpp).
+add_executable(btg_band_tests tests/test_band.cpp)
+target_link_libraries(btg_band_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME band COMMAND btg_band_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
 
 # Not for the tests of this folder: the app's ui_imports needs it.
 find_program(NODE node)

@@ -2179,6 +2179,79 @@ int main(int argc, char** argv) {
         }
     } catch (const std::exception& e) { std::printf("FAIL: the fullness check threw: %s\n", e.what()); ++fullnessWrong; }
     std::printf("fullness: %d of %d checks wrong\n", fullnessWrong, fullnessChecks);
+    // The field band (docs/superpowers/specs/2026-12-23-band-zusammenspiel-design.md, 5): which songs play by the band's plan. A chosen style and a new variant bring it, a song
+    // stored without it keeps its sound.
+    int bandFieldWrong = 0, bandFieldChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++bandFieldChecks; if (!ok) { std::printf("FAIL: band field: %s\n", what.c_str()); ++bandFieldWrong; } };
+        std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+        const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+        // 1: 1 or nothing
+        const auto refused = [&](const Json& value) { Json t = funk; t["band"] = value; return btg::validateTrack(t.dump()).find("badBand") != std::string::npos; };
+        check(refused(2) && refused(0) && refused(true) && refused("1"), "a value that is no 1 is not refused with badBand");
+        check(!refused(1) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1, null or no field is refused");
+        const auto act = [](btg::Session& session, const Json& a) { session.apply(a.dump()); };
+        const auto bandOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("band", 0); }; // 0: no field
+        const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
+        // 2 and 3: the start state and the styles
+        SequenceStorage storage;
+        btg::Session session(storage);
+        act(session, { { "action", "start" }, { "variant", 17 } });
+        check(bandOf(session) == 1, "the first song (funk) has no band");
+        style(session, "rock");
+        check(!Json::parse(session.state()).at("track").contains("band"), "rock has a band");
+        const auto parts = [&] { return captureParts(Json({ { "track", Json::parse(session.state()).at("track") }, { "style", "rock" } }), Json::array({ "rhythm" })); };
+        check(!parts().at("rhythm").contains("band"), "a rhythm part of a song without the field has it");
+        act(session, { { "action", "newVariant" }, { "variant", 5 } });
+        check(bandOf(session) == 0, "a new variant in rock brings a band");
+        for (const char* id : { "blues", "funk" }) { style(session, id); check(bandOf(session) == 1, std::string(id) + " has no band"); }
+        check(parts().at("rhythm").value("band", 0) == 1, "a rhythm part of a song with the field loses it");
+        // 4 and 5: a song stored before the field comes back without it; only a new variant brings it (stepping there and back has to sound the same)
+        act(session, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
+        SequenceStorage old = storage;
+        int taken = 0;
+        for (auto& [name, text] : old.files)
+            for (size_t at; (at = text.find(",\"band\":1")) != std::string::npos; ++taken) text.erase(at, 9);
+        check(taken > 0, "the stored session does not hold the field");
+        btg::Session again(old);
+        act(again, { { "action", "resume" }, { "playing", nullptr } });
+        check(bandOf(again) == 0, "a resumed song from before the field has a band");
+        act(again, { { "action", "stepVariant" }, { "dir", 1 } });
+        act(again, { { "action", "stepVariant" }, { "dir", -1 } });
+        act(again, { { "action", "enterVariant" }, { "variant", 99 } });
+        check(bandOf(again) == 0, "stepping or a typed variant brings a band");
+        act(again, { { "action", "newVariant" }, { "variant", 100 } });
+        check(bandOf(again) == 1, "a new variant in funk brings no band");
+        // "surprise" rolls a new variant too, also when the style was chosen on the start page and stays
+        btg::Session surprised(old);
+        style(surprised, "funk");
+        act(surprised, { { "action", "resume" }, { "playing", nullptr } });
+        const Json surprise { { "action", "surprise" }, { "variant", 55 }, { "style", 0.1 }, { "tempo", 0.5 }, { "scale", 0.1 }, { "root", 0.1 } };
+        const int without = bandOf(surprised);
+        act(surprised, surprise);
+        const Json rolled = Json::parse(surprised.state());
+        check(without == 0 && rolled.at("style") == "funk" && rolled.at("track").at("seed") == 55 && bandOf(surprised) == 1, "a surprise with a held style brings no band");
+        btg::Session kept(storage);
+        act(kept, { { "action", "resume" }, { "playing", nullptr } });
+        check(bandOf(kept) == 1, "a resumed song loses its band");
+        // 7: a profile's rhythm part
+        std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
+        Json open = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
+        open["track"]["band"] = 1;
+        const auto loaded = [&](const Json& given) { return applyParts(open, given).at("session").at("track").value("band", 0); };
+        check(loaded(Json::object({ { "rhythm", Json::object({ { "complexity", 0.5 } }) } })) == 0, "a rhythm part from before the field leaves the song its band");
+        check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1 && loaded(Json::object({ { "tempo", Json::object({ { "bpm", 90 } }) } })) == 1, "a part with the field, or another part, takes the band away");
+        open["track"].erase("band");
+        check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
+        // 8: the copies of the factory profiles
+        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 1 }, { "blues", 1 }, { "rock", 0 }, { "reggae", 0 } })
+            check(factoryParts(id).at("rhythm").value("band", 0) == band, "the factory profile " + id + " has the wrong band");
+        // 9: the page draws the lanes anew
+        Json with = funk;
+        with["band"] = 1;
+        check(btg::laneKey(with.dump()) != btg::laneKey(funk.dump()), "laneKey does not see the band");
+    } catch (const std::exception& e) { std::printf("FAIL: the band field check threw: %s\n", e.what()); ++bandFieldWrong; }
+    std::printf("band field: %d of %d checks wrong\n", bandFieldWrong, bandFieldChecks);
     // NAM profiles in the session (docs/superpowers/specs/2026-12-18-nam-sammlung-design.md): the shell hands the collection's entries (setNamLibrary, held, not
     // stored); addNam chooses one of its playable entries for a layer and keeps its origin in nam.json (once: an origin stays); setAmp chooses a preset again,
     // setAmpNam the profile, on any layer; a chosen profile the collection no longer has stays chosen and is named in derived().ampMissing (the engine plays the
@@ -7204,7 +7277,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || bandFieldWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

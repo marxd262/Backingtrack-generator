@@ -535,6 +535,11 @@ void restyleProgressions(Json& s) {
     if (s.at("chordColorFromStyle") == true) setChordColorOf(s, styleColor(s), untouchedAll(s));
     rollAll(s, std::nullopt);
 }
+// A newly rolled variant plays by the band's plan where the style has one. Stepping to a number and typing one do not call it: they have to sound as that number did.
+void bringBand(Json& s) {
+    const Json& style = preset(s.at("style").get<std::string>());
+    if (style.contains("band")) trackOf(s)["band"] = style.at("band");
+}
 // `progression` false: the caller sees to the colour and the progressions after it (surprise), so that they are rolled once, after the form
 void applyStyle(Json& s, const std::string& id, bool progression = true) {
     const Json& p = preset(id);
@@ -559,6 +564,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
     s["amps"] = detail::styleAmps(id); // the style's amps, as it sets its voices
     if (p.contains("fullness")) t["fullness"] = p.at("fullness"); else t.erase("fullness"); // the knob's start value; without one the middle
+    if (p.contains("band")) t["band"] = p.at("band"); else t.erase("band"); // whether the style plays by the band's plan (band.h)
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
     if (progression) restyleProgressions(s); // after the form: the count reads it
 }
@@ -713,6 +719,7 @@ Json startState(double variant) {
                                 { "voices", detail::completeVoices(funk.at("voices")) }, { "timbre", Json::object() }, { "layers", layers }, { "jobs", detail::completeJobs(Json()) },
                                 { "seed", num(variant) }, { "variety", true }, { "length", 96 }, { "meter", Json::array({ 4, 4 }) } });
     if (funk.contains("fullness")) track["fullness"] = funk.at("fullness");
+    if (funk.contains("band")) track["band"] = funk.at("band");
     Json mix = Json::object(), pan = Json::object(); // loadMix and loadPan of an empty storage: DEFAULT_MIX (all 1), DEFAULT_PAN (the fine values mix/pan)
     for (const std::string& name : mixNames()) mix[name] = 1;
     for (const std::string& layer : layerIds()) pan[layer] = num(detail::soundData().tunables.at("mix/pan").at(layer).value);
@@ -973,7 +980,9 @@ const std::map<std::string, Handler>& handlers() {
                          x.pickSynths(); x.pickAmps();
                          x.c.events = x.c.sound = x.c.voices = x.c.tempo = x.c.mix = true;
                      } } },
-        { "newVariant", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); }, [](Step& x) { x.setVariant(num(numberOf(x.a.at("variant")))); } } },
+        { "newVariant", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); }, [](Step& x) {
+            bringBand(x.s);
+            x.setVariant(num(numberOf(x.a.at("variant")))); } } },
         { "stepVariant", { [](const Json&, const Json& a) { return isDir(field(a, "dir")); }, [](Step& x) { // variant.js stepVariant: 1..9999, around at the ends
             x.setVariant(num(std::fmod(numberOf(x.t().at("seed")) - 1 + numberOf(x.a.at("dir")) + 9999, 9999) + 1)); } } },
         { "enterVariant", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); },
@@ -1010,7 +1019,7 @@ const std::map<std::string, Handler>& handlers() {
                 if (!style) applyStyle(x.s, pick(music().at("styles"), numberOf(x.a.at("style"))).at("id"), false);
                 const double styleBpm = convertTempo(numberOf(preset(x.s.at("style")).at("bpm")), "4/4", meterKey(x.t().at("meter")));
                 x.t()["bpm"] = tempo ? bpm : num(std::min(200.0, std::max(40.0, detail::jsRound(styleBpm * (0.9 + numberOf(x.a.at("tempo")) * 0.2)))));
-                if (!variant) x.t()["seed"] = num(numberOf(x.a.at("variant")));
+                if (!variant) { x.t()["seed"] = num(numberOf(x.a.at("variant"))); bringBand(x.s); }
                 if (!key) {
                     x.s["scale"] = scale;
                     chooseRoot(x.s, pick(music().at("roots"), numberOf(x.a.at("root"))), !reroll);
@@ -3415,6 +3424,7 @@ static Json probeTrack(const Json& tpl) {
     t["meter"] = Json::array({ 4, 4 });
     t["timbre"] = Json::object();
     t["fullness"] = 0.5;
+    t.erase("band"); // the samples keep the notes their profiles were judged by
     t["seed"] = 1;
     t["jobs"]["chords"] = "barre";
     t["jobs"]["lead"] = "melody";

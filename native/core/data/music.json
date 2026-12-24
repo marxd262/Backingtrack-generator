@@ -2980,6 +2980,7 @@
       "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
       "fullness": 0.15,
+      "band": 1,
       "tags": {
         "drums": [
           "driving",
@@ -3160,6 +3161,7 @@
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.1, "presets": ["classic-lead", "fuzz-lead"]}},
       "bpm": 88,
       "fullness": 0.15,
+      "band": 1,
       "tags": {
         "drums": [
           "loose"

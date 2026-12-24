@@ -3,6 +3,7 @@
 // form-post.js, microtiming.js, music.js (chord tones, modes). All six layers; lead and percussion have their own
 // files (lead.cpp, percussion.cpp), the articulation step too. See generator_internal.h for the rules of the port.
 #include "articulation_internal.h"
+#include "band.h"
 #include "form_internal.h"
 #include "generator_internal.h"
 
@@ -33,30 +34,6 @@ const std::map<std::string, std::pair<int, int>> CHORD_BASS {
     { "maj", { 7, 10 } }, { "min", { 7, 10 } }, { "dim", { 6, 10 } }, { "aug", { 8, 10 } }, { "sus2", { 7, 10 } }, { "sus4", { 7, 10 } },
     { "power", { 7, 10 } }, { "dom7", { 7, 10 } }, { "maj7", { 7, 11 } }, { "min7", { 7, 10 } }, { "m7b5", { 6, 10 } }, { "dim7", { 6, 9 } },
     { "maj6", { 7, 9 } }, { "min6", { 7, 9 } }, { "add9", { 7, 10 } }, { "dom9", { 7, 10 } }, { "min9", { 7, 10 } },
-};
-
-struct DrumTier {
-    std::vector<std::vector<int>> kicks;
-    std::vector<int> snare, ghosts;
-    std::vector<double> hat;
-};
-struct BassStep { int step; std::string degree; double len; };
-using BassPattern = std::vector<BassStep>;
-using Fill = std::vector<std::string>; // empty name = rest
-
-struct Groove {
-    std::string meter;
-    int fillBeats = 0, cycle = 0;
-    std::vector<double> drumThresholds, bassThresholds;
-    std::vector<DrumTier> drumTiers;
-    std::vector<std::vector<std::vector<int>>> extraKicks;
-    std::vector<int> offbeatKicks;
-    int openHatStep = -1;
-    std::vector<Fill> fills, extraFills;
-    std::vector<std::vector<BassPattern>> bassTiers, bassExtra;
-    std::vector<std::vector<int>> stabs, extraStabs, arps, extraArps; // chords
-    std::vector<int> offbeatStabs;
-    int arpStep = 0;
 };
 
 const std::map<std::string, Groove>& grooves() {
@@ -141,6 +118,7 @@ Track parseTrack(const std::string& text) {
     t.loose = number(j, "loose");
     t.ornaments = number(j, "ornaments");
     t.fullness = number(j, "fullness");
+    t.band = number(j, "band").value_or(0) == 1;
     t.variety = j.contains("variety") && j["variety"].is_boolean() && j["variety"].get<bool>();
     for (const auto& [category, list] : j.at("tags").items()) t.tags.push_back({ category, list.get<std::vector<std::string>>() });
     for (const auto& [id, on] : j.at("layers").items()) t.layers[id] = on.is_boolean() && on.get<bool>();
@@ -280,10 +258,6 @@ Params applyComplexity(Params p, std::optional<double> complexity) {
     return p;
 }
 
-int levelOf(double value, const std::vector<double>& thresholds) {
-    return static_cast<int>(std::count_if(thresholds.begin(), thresholds.end(), [&](double t) { return value >= t; }));
-}
-
 // ---------- arrangement ----------
 
 // layers.js: lead plays where the chords play, percussion where the drums play (`follows`)
@@ -317,33 +291,6 @@ std::vector<Section> buildArrangement(const Track& track, const Params& params, 
     return out;
 }
 
-// src/core/form-types.js: TYPE_TABLE and resolveSection
-Resolved resolveSection(const Part& part, double dynamics) {
-    struct Row { std::vector<std::string> layers; double density[2], level[2]; const char* transition; bool crash; };
-    static const std::map<std::string, Row> TYPE_TABLE {
-        { "intro", { { "chords", "pad", "bass" }, { -0.25, -0.25 }, { -5, -5 }, "none", false } },
-        { "verse", { { "bass", "drums", "chords" }, { -0.15, -0.15 }, { -3, -3 }, "fill", false } },
-        { "build", { { "bass", "drums", "chords", "pad" }, { -0.1, 0.25 }, { -4, -1 }, "roll", false } },
-        { "chorus", { { "drums", "bass", "chords", "pad" }, { 0.2, 0.2 }, { 0, 0 }, "fill", true } },
-        { "bridge", { { "bass", "drums", "chords", "pad" }, { -0.05, -0.05 }, { -2, -2 }, "fill", false } },
-        { "break", { { "pad", "chords" }, { -0.4, -0.4 }, { -7, -7 }, "stop", false } },
-        { "outro", { { "bass", "chords", "pad", "drums" }, { -0.15, -0.3 }, { -4, -8 }, "none", false } },
-    };
-    const Row& row = TYPE_TABLE.at(part.type);
-    const double factor = clamp(dynamics / 0.6, 0, 1.3 / 0.6);
-    Resolved r;
-    r.bars = part.bars;
-    r.layers = row.layers;
-    for (int k = 0; k < 2; ++k) {
-        r.level[k] = part.level ? *part.level : clamp(0.0 + (row.level[k] - 0.0) * factor, -24, 0);
-        r.density[k] = part.density ? *part.density : clamp(0.2 + (row.density[k] - 0.2) * factor, -1, 1);
-    }
-    r.transition = part.transition.value_or(row.transition);
-    r.crash = part.crash.value_or(row.crash);
-    r.attack = part.attack.value_or("");
-    return r;
-}
-
 double ramp(const double v[2], int bars, int i) { return bars > 1 ? v[0] + ((v[1] - v[0]) * clamp(i, 0, bars - 1)) / (bars - 1) : v[0]; }
 
 std::vector<Section> buildFormArrangement(const Track& track) {
@@ -365,15 +312,6 @@ std::vector<Section> buildFormArrangement(const Track& track) {
         out.push_back(sec);
     }
     return out;
-}
-
-Params withSection(Params p, const Resolved& resolved, int barInSection, double randomness) {
-    const double d = densityAt(resolved, barInSection);
-    const double r = (randomness - 0.5) * 0.4;
-    p.drive = clamp(clamp(p.drive, 0.2, 0.75) + d, 0, 1);
-    p.bassMovement = clamp(clamp(p.bassMovement, 0.25, 0.6) + d * 0.6, 0, 1);
-    p.syncopation = clamp(p.syncopation + d * 0.4 + r, 0, 1);
-    return p;
 }
 
 // ---------- players (src/core/events.js, event-helpers.js) ----------
@@ -406,10 +344,15 @@ DrumVoicing drumSection(const Params& params, Rng& rng, const Groove& g, const S
     return v;
 }
 
-void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, Rng& rng, const Params& params, bool fill, const Groove& g) {
-    const int fillStart = fill ? b.steps - b.sub * std::min(g.fillBeats, b.beats) : b.steps;
-    std::set<int> kicks(v.kicks[b.index % 2]->begin(), v.kicks[b.index % 2]->end());
-    if (rng.next() < 0.6 * params.syncopation) kicks.insert(rng.pick(g.offbeatKicks));
+// `fillBeats`: how many of the bar's last beats the fill takes, 0 without one. `plan`: the band's plan (band.h) gives kick, snare and ghost notes; without one they are drawn per bar
+void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, Rng& rng, const Params& params, int fillBeats, const Groove& g, const BandBar* plan) {
+    const bool fill = fillBeats > 0;
+    const int fillStart = b.steps - b.sub * std::min(fillBeats, b.beats);
+    const std::vector<int>& kick = plan ? plan->kick : *v.kicks[b.index % 2];
+    std::set<int> kicks(kick.begin(), kick.end());
+    if (!plan && rng.next() < 0.6 * params.syncopation) kicks.insert(rng.pick(g.offbeatKicks));
+    static const std::vector<int> BACKBEAT { 4, 12 };
+    const std::vector<int>& snare = plan ? BACKBEAT : v.tier->snare; // the thinnest tier has the snare on 3; real blues verses keep the backbeat
     struct Hit { int step; std::string name; double vel; };
     std::vector<Hit> hits;
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
@@ -420,9 +363,9 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
             if (hat > 0) hits.push_back({ s, "hat", hat });
             continue;
         }
-        if (kicks.count(p)) hits.push_back({ s, "kick", 1 });
-        if (has(v.tier->snare, p)) hits.push_back({ s, "snare", 0.9 });
-        else if (has(v.tier->ghosts, p) && rng.next() < 0.6 * params.syncopation) hits.push_back({ s, "snare", 0.2 });
+        if (kicks.count(p)) hits.push_back({ s, "kick", plan && !plan->accent(p) ? BAND_SOFT : 1 });
+        if (has(snare, p)) hits.push_back({ s, "snare", 0.9 });
+        else if (plan ? has(plan->ghosts, p) : has(v.tier->ghosts, p) && rng.next() < 0.6 * params.syncopation) hits.push_back({ s, "snare", 0.2 });
         if (hat > 0) hits.push_back(v.openHat && p == g.openHatStep ? Hit { s, "openHat", 0.5 } : Hit { s, "hat", hat });
     }
     if (fill) {
@@ -485,7 +428,7 @@ std::array<int, 2> colourTones(const std::string& quality) {
 
 // `thirds`: the share of a pattern's fifths the bass plays as the chord's third (the real basses: the third in 6 to 10 % of their tones)
 void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& pattern, Rng& rng, const Params& params, const Groove& g, double approach, double thirds,
-              const BassColours& colours) {
+              const BassColours& colours, const BandBar* plan) {
     const int BASS_MIN = 28, BASS_MAX = 52;
     const int lowest = BASS_MIN + static_cast<int>(jsRound((1 - params.bassLow) * 8));
     const auto inRange = [&](const std::string& name) { return lowest + (((noteToPc(name) - lowest) % 12) + 12) % 12; };
@@ -506,6 +449,11 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
             return m > BASS_MAX ? m - 12 : m;
         }
         if (d == "5" && third && thirds > 0 && rng.next() < thirds) { const int t = root + *third; return t > BASS_MAX ? t - 12 : t; }
+        if (d == "3" || d == "6" || d == "c") { // the plan's own: third (the fifth where the chord has none), sixth (in minor the seventh), colour tone
+            const bool minor = c.quality.rfind("min", 0) == 0 || c.quality.rfind("dim", 0) == 0 || c.quality == "m7b5";
+            const int t = root + (d == "3" ? third.value_or(fifth) : d == "c" ? colourTones(c.quality)[0] : minor ? seventh : 9);
+            return t > BASS_MAX ? t - 12 : t;
+        }
         const int m = d == "r" ? root : d == "5" || (d == "ap" && !approaching) ? root + fifth : d == "o" ? root + 12 : d == "b7" ? root + seventh
                                       : nextRoot == root ? root + 10 : up ? nextRoot + 1 : nextRoot - 1; // ap: approach to the next root
         if (m == root + fifth && colours.fifths < 1 && own.next() >= colours.fifths) return own.next() < 0.5 && root + 12 <= BASS_MAX ? root + 12 : root; // metal: root or octave
@@ -536,7 +484,7 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         e.layer = "bass";
         e.midi = degree(steps[k].degree, steps[k].step); // drawn always, so a half-bar chord leaves the song's other draws as they were
         if (steps[k].step == b.changeStep && (e.midi - inRange(b.second.root)) % 12 != 0) e.midi = inRange(b.second.root); // a chord starts on its root
-        e.vel = humanVel(0.95, rng);
+        e.vel = humanVel(0.95 * (plan && !plan->accent(steps[k].step) ? BAND_SOFT : 1), rng);
         // one voice: a note ends at the latest where the next one really starts
         const double dur = std::min(steps[k].len * b.stepSec, (k + 1 < times.size() ? times[k + 1] : b.end) - times[k]);
         e.dur = r6(std::min(dur, b.end - e.t));
@@ -575,7 +523,7 @@ ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, cons
     return v;
 }
 
-void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track) {
+void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track, const BandBar* plan) {
     // the tones of the chord that sounds at a step (a half-bar chord from its change on)
     const std::vector<int>& first = b.tones; // voiceChords
     const std::vector<int>& second = b.secondTones;
@@ -631,7 +579,8 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     }
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
     const double len = (params.drive < 0.35 ? 4 : 1.5) * b.stepSec * (b.sub / 4.0);
-    const Comping comp = compingOf(track);
+    Comping comp = compingOf(track);
+    if (plan && !plan->boogie && comp.part == "boogie") comp.part = "high"; // the blues' chorus and turnaround
     // the comping's own draws, so that the song's other choices stay as they were (where the chords play, the next section's pattern)
     Rng own = rng.fork("comping:" + std::to_string(b.index));
     // the tones a stroke takes (Comping); a stroke of a part a little softer
@@ -663,16 +612,22 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
-        const bool stab = has(*v.stabs, p) || (has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation);
+        const bool stab = plan ? has(plan->chords, s) : has(*v.stabs, p) || (has(g.offbeatStabs, p) && rng.next() < 0.5 * params.syncopation);
         const bool driven = !stab && comp.drive && b.sub == 4 && s % 2 == 0; // driving rock: every eighth
         if (!stab && !driven) continue;
         Rng& draws = stab ? rng : own; // a driven eighth draws from the comping's own
         const double t = at(b, s, draws, params.swing);
-        double vel = humanVel(driven ? 0.6 : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
+        if (plan) { own = rng.fork("comping:" + plan->key(s)); lone = rng.fork("fullness:" + plan->key(s)); } // a figure is the same tones, not only the same places
+        double vel = humanVel(driven ? 0.6 : plan && !plan->accent(s) ? 0.8 * BAND_SOFT : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
         const std::vector<int> tones = strike(s, tonesAt(b, s), vel);
+        double dur = s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len; // ends where a half-bar chord starts
+        if (plan) { // the plan's strokes are close: each ends where the next one starts
+            const auto next = std::upper_bound(plan->chords.begin(), plan->chords.end(), s);
+            if (next != plan->chords.end()) dur = std::min(dur, b.start + *next * b.stepSec + stepShift(b, *next, params.swing) - t);
+        }
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
-            Event e = tone(s, t, tones[i], vel, s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len); // ends where a half-bar chord starts
+            Event e = tone(s, t, tones[i], vel, dur);
             e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(tones.size()) };
             events.push_back(e);
         }
@@ -707,8 +662,7 @@ void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& p
 
 // ---------- song form on the finished stream (src/core/form-post.js) ----------
 
-std::vector<Event> postProcess(std::vector<Event> out, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, Rng rng) {
-    static const std::map<std::string, double> PAUSE_FACTOR { { "verse", 0.6 }, { "chorus", 0.25 }, { "bridge", 0.25 }, { "intro", 0.5 }, { "outro", 0.5 }, { "build", 0 }, { "break", 0 } };
+std::vector<Event> postProcess(std::vector<Event> out, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, Rng rng, const BandPlan& band) {
     static const std::vector<std::string> PAUSE_LAYERS { "chords", "pad", "lead", "percussion", "drums" };
     const double pauses = track.pauses;
     const auto transitionAfter = [&](const Section& sec) { return sec.index + 1 < static_cast<int>(sections.size()) ? sections[sec.index + 1].resolved.transition : std::string(); };
@@ -716,11 +670,11 @@ std::vector<Event> postProcess(std::vector<Event> out, const Track& track, const
         return e.layer == layer && isSound(e) && (layer != "drums" || !(e.name == "kick" || e.name == "hat" || e.name == "openHat")); // the drums never stop completely
     };
     std::map<int, std::string> paused;
-    for (const Section& sec : sections) {
+    if (band) for (size_t i = 0; i < band.bars.size(); ++i) { if (band.bars[i].end == "pause") paused[static_cast<int>(i)] = band.bars[i].pause; }
+    else for (const Section& sec : sections) {
         for (int i = 3; i < sec.bars; i += 4) {
             if (i == sec.bars - 1 && (sec.fillAtEnd || transitionAfter(sec) == "stop")) continue;
-            const auto factor = PAUSE_FACTOR.find(sec.kind);
-            if (rng.next() >= pauses * (factor != PAUSE_FACTOR.end() ? factor->second : 0.0)) continue;
+            if (rng.next() >= pauses * pauseFactor(sec.kind)) continue;
             const int bar = sec.start + i;
             std::vector<std::string> candidates;
             for (const auto& layer : PAUSE_LAYERS)
@@ -853,6 +807,53 @@ Params ownTags(const std::vector<std::string>& tags) {
 
 double densityAt(const Resolved& r, int barInSection) { return ramp(r.density, r.bars, barInSection); }
 double levelAt(const Resolved& r, int barInSection) { return ramp(r.level, r.bars, barInSection); }
+
+int levelOf(double value, const std::vector<double>& thresholds) {
+    return static_cast<int>(std::count_if(thresholds.begin(), thresholds.end(), [&](double t) { return value >= t; }));
+}
+
+// src/core/form-types.js: TYPE_TABLE and resolveSection
+Resolved resolveSection(const Part& part, double dynamics) {
+    struct Row { std::vector<std::string> layers; double density[2], level[2]; const char* transition; bool crash; };
+    static const std::map<std::string, Row> TYPE_TABLE {
+        { "intro", { { "chords", "pad", "bass" }, { -0.25, -0.25 }, { -5, -5 }, "none", false } },
+        { "verse", { { "bass", "drums", "chords" }, { -0.15, -0.15 }, { -3, -3 }, "fill", false } },
+        { "build", { { "bass", "drums", "chords", "pad" }, { -0.1, 0.25 }, { -4, -1 }, "roll", false } },
+        { "chorus", { { "drums", "bass", "chords", "pad" }, { 0.2, 0.2 }, { 0, 0 }, "fill", true } },
+        { "bridge", { { "bass", "drums", "chords", "pad" }, { -0.05, -0.05 }, { -2, -2 }, "fill", false } },
+        { "break", { { "pad", "chords" }, { -0.4, -0.4 }, { -7, -7 }, "stop", false } },
+        { "outro", { { "bass", "chords", "pad", "drums" }, { -0.15, -0.3 }, { -4, -8 }, "none", false } },
+    };
+    const Row& row = TYPE_TABLE.at(part.type);
+    const double factor = clamp(dynamics / 0.6, 0, 1.3 / 0.6);
+    Resolved r;
+    r.bars = part.bars;
+    r.layers = row.layers;
+    for (int k = 0; k < 2; ++k) {
+        r.level[k] = part.level ? *part.level : clamp(0.0 + (row.level[k] - 0.0) * factor, -24, 0);
+        r.density[k] = part.density ? *part.density : clamp(0.2 + (row.density[k] - 0.2) * factor, -1, 1);
+    }
+    r.transition = part.transition.value_or(row.transition);
+    r.crash = part.crash.value_or(row.crash);
+    r.attack = part.attack.value_or("");
+    return r;
+}
+
+Params withSection(Params p, const Resolved& resolved, int barInSection, double randomness) {
+    const double d = densityAt(resolved, barInSection);
+    const double r = (randomness - 0.5) * 0.4;
+    p.drive = clamp(clamp(p.drive, 0.2, 0.75) + d, 0, 1);
+    p.bassMovement = clamp(clamp(p.bassMovement, 0.25, 0.6) + d * 0.6, 0, 1);
+    p.syncopation = clamp(p.syncopation + d * 0.4 + r, 0, 1);
+    return p;
+}
+
+// how often the knob for the rests counts in a kind of part (form-post.js)
+double pauseFactor(const std::string& kind) {
+    static const std::map<std::string, double> PAUSE_FACTOR { { "verse", 0.6 }, { "chorus", 0.25 }, { "bridge", 0.25 }, { "intro", 0.5 }, { "outro", 0.5 }, { "build", 0 }, { "break", 0 } };
+    const auto factor = PAUSE_FACTOR.find(kind);
+    return factor != PAUSE_FACTOR.end() ? factor->second : 0.0;
+}
 
 std::string grooveIdFor(const Track& track) {
     const std::string key = METERS.count(track.meter) ? track.meter : "4/4";
@@ -997,10 +998,23 @@ void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, c
 
 std::vector<Event> buildEvents(const std::string& trackJson) { return buildSong(trackJson).events; }
 
-Song buildSong(const std::string& trackJson) {
-    using namespace detail;
-    const Track track = parseTrack(trackJson);
+namespace detail {
 
+namespace {
+
+// What buildSong decides before the first player: shared with the tests' look at the band's plan.
+struct SongSetup {
+    Track track;
+    Params params;
+    const Groove* groove;
+    std::vector<Section> sections;
+    std::vector<Bar> bars;
+    BandPlan band;
+};
+
+SongSetup setupOf(const std::string& trackJson) {
+    SongSetup out { parseTrack(trackJson), {}, nullptr, {}, {}, {} };
+    const Track& track = out.track;
     const Rng master(track.seed);
     Rng tagRng = master.fork("tags");
     Params params = resolveTags(track, tagRng);
@@ -1009,11 +1023,30 @@ Song buildSong(const std::string& trackJson) {
         params = driftParams(params, driftRng);
         params.variety = true;
     }
-    params = applyComplexity(params, track.complexity);
-    const Groove& g = grooves().at(grooveIdFor(track));
+    out.params = applyComplexity(params, track.complexity);
+    out.groove = &grooves().at(grooveIdFor(track));
     Rng arrangementRng = master.fork("arrangement");
-    const std::vector<Section> sections = track.hasForm ? buildFormArrangement(track) : buildArrangement(track, params, arrangementRng);
-    std::vector<Bar> bars = barTimeline(track);
+    out.sections = track.hasForm ? buildFormArrangement(track) : buildArrangement(track, out.params, arrangementRng);
+    out.bars = barTimeline(track);
+    if (playsBand(track, out.bars)) out.band = planBand(track, out.bars, out.sections, out.params, *out.groove, master.fork("band"));
+    return out;
+}
+
+} // namespace
+
+} // namespace detail
+
+detail::BandPlan bandOf(const std::string& trackJson) { return detail::setupOf(trackJson).band; }
+
+Song buildSong(const std::string& trackJson) {
+    using namespace detail;
+    SongSetup setup = setupOf(trackJson);
+    const Track& track = setup.track;
+    const Params& params = setup.params;
+    const Groove& g = *setup.groove;
+    const std::vector<Section>& sections = setup.sections;
+    std::vector<Bar>& bars = setup.bars;
+    const Rng master(track.seed);
     // microtiming.js, timingOf: strength and tightness from the looseness knob
     const double loose = track.loose.value_or(0.5);
     const double amount = loose < 0.5 ? 3 * loose : 1.5 + 7 * (loose - 0.5);
@@ -1089,7 +1122,10 @@ Song buildSong(const std::string& trackJson) {
     };
     run("drums",
         [&](const Params& p, Rng& rng, const Section& sec) { return drumSection(p, rng, g, sec); },
-        [&](const Bar& b, const DrumVoicing& v, Rng& rng, const Params& p, bool fill) { playDrums(events, b, v, rng, p, fill, g); });
+        [&](const Bar& b, const DrumVoicing& v, Rng& rng, const Params& p, bool fill) {
+            const BandBar* plan = setup.band.at(b.index);
+            playDrums(events, b, v, rng, p, plan ? plan->fillBeats : fill ? g.fillBeats : 0, g, plan);
+        });
     const double approach = bassApproach(profileOf(track));
     // a third for a third of the fifths; metal (rock in a dark mood) seldom (the real metal basses: 2 % thirds)
     const double thirds = profileOf(track) == "rock" && track.tag("mood", "dark") ? 0.1 : 0.35;
@@ -1099,10 +1135,14 @@ Song buildSong(const std::string& trackJson) {
             const int step = levelOf(p.bassMovement, g.bassThresholds);
             return rng.pick(pool(g.bassTiers[step], g.bassExtra[step], p));
         },
-        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) { playBass(events, b, *v, rng, p, g, approach, thirds, colours); });
+        [&](const Bar& b, const BassPattern* v, Rng& rng, const Params& p, bool) {
+            const BandBar* plan = setup.band.at(b.index);
+            if (plan) playBass(events, b, plan->bass, rng, p, g, plan->end == "bass" ? 1 : approach, 0, BassColours {}, plan); // the plan has its own thirds and colours
+            else playBass(events, b, *v, rng, p, g, approach, thirds, colours, nullptr);
+        });
     run("chords",
         [&](const Params& p, Rng& rng, const Section& sec) { return chordsSection(p, rng, g, sec.hasResolved ? sec.resolved.attack : std::string()); },
-        [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track); });
+        [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track, setup.band.at(b.index)); });
     run("pad",
         [](const Params&, Rng&, const Section&) { return 0; }, // the pad has no pattern to choose
         [&](const Bar& b, int, Rng& rng, const Params& p, bool) { playPad(events, b, rng, p); });
@@ -1114,8 +1154,8 @@ Song buildSong(const std::string& trackJson) {
         [&](const Bar& b, int, Rng& rng, const Params& p, bool) { playPercussion(events, b, rng, p, track.jobs.at("percussion"), g.drumThresholds, g.cycle, g.drumTiers[1].snare); });
 
     sortByTime(events);
-    if (track.hasForm) events = postProcess(std::move(events), track, bars, sections, master.fork("form"));
-    events = articulate(events, track, bars, sections, params, master.fork("art"));
+    if (track.hasForm) events = postProcess(std::move(events), track, bars, sections, master.fork("form"), setup.band);
+    events = articulate(events, track, bars, sections, params, master.fork("art"), setup.band);
     Song song;
     song.events = applyMicrotiming(std::move(events), track, bars, master.fork("timing"), amount);
     song.bpm = track.bpm;

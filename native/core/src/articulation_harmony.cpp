@@ -93,8 +93,10 @@ void chordRules(Env& env) {
         const Bar& b = env.bars[index];
         const Context& c = env.ctx[index];
         // band rule 2 (only one fills): under the drum fill (the last two beats) the guitar is silent, the last stab before rings out; a
-        // half-bar chord that starts there is struck once and rings out itself
-        const double fillFrom = c.fill ? b.steps - 2 * b.sub : infinity;
+        // half-bar chord that starts there is struck once and rings out itself. With a plan the guitar holds the figure under the fill
+        const BandBar* plan = env.band.at(index);
+        if (plan && plan->chords.empty()) plan = nullptr; // a picked part (its one may be strummed) plays as without
+        const double fillFrom = c.fill && !plan ? b.steps - 2 * b.sub : infinity;
         const std::vector<int> before = bySteps.sorted();
         for (size_t k = 1; k < before.size(); ++k) {
             const int s = before[k];
@@ -130,8 +132,12 @@ void chordRules(Env& env) {
         };
         // chuck in funk: a muted stroke on the free sixteenths (the hand keeps swinging), not into the silence of a stop
         if (P.chuck > 0 && b.sub == 4)
-            for (int s = 0; s < b.steps; ++s)
-                if (!bySteps.has(s) && s < fillFrom && !(c.stop && s >= b.steps - 2 * b.sub) && env.roll(c, "chords", "chuck", s) < env.p(P.chuck)) chuck(s);
+            for (int s = 0; s < b.steps; ++s) {
+                if (bySteps.has(s) || s >= fillFrom || (c.stop && s >= b.steps - 2 * b.sub)) continue;
+                // the plan has its places, all from the knob's middle on, below it fewer
+                if (plan ? std::find(plan->chucks.begin(), plan->chucks.end(), s) != plan->chucks.end() && env.rng.fork("chuck:" + plan->key(s)).next() < env.factor
+                         : env.roll(c, "chords", "chuck", s) < env.p(P.chuck)) chuck(s);
+            }
         // chuck in the pop chorus: on 2 and 4, replaces a stab there
         std::vector<int> backbeat;
         if (P.backbeatChuck > 0 && !c.verse && !c.stop && b.beats == 4)

@@ -665,6 +665,37 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 
 **Offen beim Nutzer:** das Hörurteil, acht Paare in `.superpowers/klang-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Zusammenspiel der Band und eigene Spielweise je Instrument bekommen einen eigenen Entwurf, erst auf sein Wort.
 
+## Band spielt zusammen, Stufe 1 (2026-12-23, Branch `feat/band-plan`)
+
+**Auftrag:** „ja, bau stufe 1 in dieser sitzung“, nach seinem Hörurteil („jeder macht was er will“). Entwurf mit seinen drei Entscheidungen: `docs/superpowers/specs/2026-12-23-band-zusammenspiel-design.md`, Bauplan: `docs/superpowers/plans/2026-12-23-band-zusammenspiel-stufe-1.md`. Seit 2026-12-24 auf sein Wort in `develop`, vor Stufe 2. **Stufe 2 bekommt deshalb ein eigenes Merkmal (`band` = 2):** Songs mit `band` = 1 sind schon gespeichert und müssen klingen wie jetzt, auch Orgel, E-Piano und Synth.
+
+1. **Merkmal `band`:** Funk und Blues setzen es am Song (neue Variante, neu gewählter Stil, Start, Überrasch mich). Ohne das Merkmal klingt ein Song wie bisher, auf das Bit genau; so bleiben gespeicherte Songs.
+2. **Der Plan** (`core/src/band.h`, `band.cpp`, `planBand`): je Art von Teil eine Figur aus zwei Takten mit Kick, gemeinsamen Schlägen, Bass, Akkorden, Chucks und Ghosts. Er entsteht vor den Spielern aus einem eigenen Zufallsstrom (`fork("band")`); die Spieler lesen ihn nur. Am Ende von vier Takten füllt höchstens einer: Schlagzeug, Bass, Akkorde oder eine Pause.
+3. **Die Spieler:** `playDrums`, `playBass`, `playChords` nehmen die Stellen aus dem Plan; neben den gemeinsamen Schlägen spielen sie auf 0,9 (`BAND_SOFT`). Im Blues liegt die Snare auch in der Strophe auf 2 und 4. Unter dem Drum-Fill spielt die Gitarre weiter. Die Töne eines Anschlags hängen an der Stelle in der Figur, nicht an der Taktnummer (`BandBar::key`): ein Takt, der wiederkommt, ist derselbe. Jeder Anschlag endet, wo der nächste beginnt. Gezupfte und gemischte Teile spielen wie ohne Plan.
+4. **Regler:** „Zufall“ stellt ein, wie stark sich eine Figur ändert, wenn ein Teil wiederkommt; „Pausen“, wie oft Akkorde oder Pad statt einer Füllung aussetzen. Unter der Mitte von „Verzierungen“ gibt es weniger Chucks.
+
+**Zum Ansehen und Prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show funk 17` druckt den Plan als Raster. Die Prüfungen stehen in `core/tests/test_band.cpp` (ctest `band`, etwa zwei Sekunden).
+
+**Gemessen** an zwölf Songs gegen 18 echte Tracks, gleiche Spurtrennung (Einzelheiten `.superpowers/band-2026-12-23/messung.md`):
+
+| | Ziel | Funk vorher | Funk jetzt | Blues vorher | Blues jetzt |
+|---|---|---|---|---|---|
+| Akkorde gleich dem Takt zwei davor | ≥ 60 % | 4 % | 76 % | 10 % | 63 % |
+| Takte mit Drum-Fill | 10 bis 15 % | 7 % | 12 % | 6 % | 14 % |
+| Akkorde unter dem Fill gegen sonst | ≥ 0,9 | 0,78 | 1,19 | 0,90 | 0,88 |
+| Kick und Bass zusammen | ≥ 0,30 | 0,20 | 0,31 | 0,00 | 0,23 |
+| Kick und Akkorde zusammen | ≥ 0,15 | −0,03 | −0,05 | −0,06 | −0,05 |
+
+**Die Samples klangen zu spät (gefunden beim Messen, älter als dieser Zweig, seit 2026-12-23 behoben, siehe den nächsten Abschnitt):** Die Noten von Kick und Gitarre liegen auf wenige Millisekunden zusammen, der Klang der Gitarre kommt 40 bis 60 ms, der des Basses etwa 20 bis 40 ms nach der Kick. In echten Tracks sind es 0 und 10 bis 20 ms. Viele Samples beginnen mit leisem Vorlauf: Finger-, Plektrum-, `babyblue`- und `darkblack`-Bass 20 bis 26 ms, die Gitarren `black` und `green` 22 ms, Steel und Zwölfsaitige 59 ms, dazu das Durchstreichen der Saiten. Deshalb verfehlt „Kick und Akkorde“ das Ziel; um den Versatz verschoben sind es 0,21 und 0,35.
+
+**Nachgemessen mit pünktlichen Samples** (dieselben zwölf Songs, dieselben Noten): Kick und Bass 0,55 im Funk und 0,39 im Blues (vorher 0,32 und 0,21), beide über dem Ziel. Kick und Akkorde 0,09 und 0,06 (vorher −0,05 und −0,05), besser, aber noch unter 0,15. Dafür müsste die Gitarre noch 10 (Funk) bis 15 ms (Blues) früher klingen: heute sitzt die erste Saite auf dem Schlag, der Rest des Akkords folgt. Eine Frage für Stufe 2: die Mitte des Strichs auf den Schlag.
+
+**Gegenprüfung:** eine unabhängige Durchsicht fand fünf Punkte, alle behoben: Im Boogie klang jeder Anschlag in den nächsten hinein (Quinte und Sexte zugleich in 57 % der Strophentakte); der Bass spielte unter einem kurzen Drum-Fill eigene Töne dazu; eine wiederkehrende Blues-Strophe wurde nur dünner, nie anders; „Überrasch mich“ mit festem Stil brachte einem alten Song den Plan nicht; gemischte Teile verloren ihre Chucks. Ohne `band` sind 4000 zufällige Songs auf das Byte gleich wie vorher.
+
+**Geprüft** am Stand `7fd6ce9`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 16 von 16 Fälle ohne Abweichung, Oberfläche 641 von 643. Die zwei Ausfälle (`hints.spec.js:57`, 300 ms Zeitgrenze; `nam-manager.spec.js:299`, Stelle der Schreibmarke) bestehen allein 8 von 8 Mal; im Lauf davor fiel statt ihrer `nam-recommended.spec.js:99` aus (allein 5 von 5).
+
+**Hörurteil** am 2026-12-24, vier Paare mit seinen NAM-Profilen, die sich nur im Plan unterschieden: „die hörpaare klingen jetzt viel besser!“ Die Paare sind gelöscht. Offen ist Stufe 2 (E-Piano, Orgel, Synth, Pad) mit eigenem Bauplan, auf sein Wort.
+
 ## Bässe und Gitarren setzen auf dem Schlag ein (2026-12-23, Branch `fix/sample-lead-in`, von `develop`)
 
 **Auftrag:** „ja, behebe den versatz der samples für alle stile“, nachdem Stufe 1 des Zusammenspiels (Branch `feat/band-plan`) gezeigt hatte, dass Gitarre und Bass 20 bis 60 ms nach der Kick klingen, obwohl die Noten stimmen.
@@ -688,7 +719,7 @@ Der Rest gehört zum Instrument: bei einem über fünf oder sechs Saiten gestric
 
 **Eingefrorene Werte:** 96 Fälle in neun Dateien unter `golden/sound` (`band`, `echo`, `fx`, `mix`, `mod`, `samples`, `sends`, `timbre`, `wet`), alle mit gesampeltem Bass oder gesampelter Gitarre. E-Piano, Orgel, Flächen, Flöte, Sax, Synths und Schlagzeug sind Bit für Bit gleich.
 
-**Offen beim Nutzer:** das Hörurteil, fünf Paare in `.superpowers/lead-in-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Kommt der Zweig nach `feat/band-plan`, dort den Satz über den nicht behobenen Versatz streichen und die eingefrorenen Werte zusammen neu annehmen.
+**Hörurteil** am 2026-12-24: „b fühlt sich minimal besser an“, der Bass störte (nächster Abschnitt). Die Paare sind gelöscht.
 
 ## Der Bass knackt und brummt nicht mehr (2026-12-24, Branch `fix/bass-crackle`, von `develop`)
 
@@ -714,4 +745,4 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Nebenbei gemessen, nicht beauftragt:** Unsere Bässe haben zwischen 400 Hz und 3 kHz rund 20 bis 28 dB mehr als die Bässe aus 18 echten Funk- und Blues-Tracks, auch ohne Amp.
 
-**Offen beim Nutzer:** das Hörurteil, fünf Paare in `.superpowers/bass-2026-12-24/ab` (`ab-open.cmd`), sie ersetzen die in `lead-in-2026-12-23/ab`; nach der Abnahme löschen. `feat/band-plan` hat die Korrektur noch nicht, seine Paare (`ab-stufe1`) knacken im Blues und müssen danach neu gerendert werden.
+**Hörurteil** am 2026-12-24: „die hörpaare klingen jetzt viel besser!“ Die Paare sind gelöscht.

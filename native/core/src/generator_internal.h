@@ -79,6 +79,7 @@ struct Track {
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter
     std::optional<double> complexity, loose, ornaments, fullness;
+    bool band = false;                        // plays by the band's plan (band.h), where the style and the meter have one
     bool variety = false;
     std::vector<std::pair<std::string, std::vector<std::string>>> tags; // in the order given: it decides the order of sums
     std::map<std::string, bool> layers;
@@ -156,6 +157,33 @@ struct Params { // src/core/tags.js, resolveTags
     std::string buildUp = "normal";
 };
 
+// grooves.json
+struct DrumTier {
+    std::vector<std::vector<int>> kicks;
+    std::vector<int> snare, ghosts;
+    std::vector<double> hat;
+};
+struct BassStep { int step; std::string degree; double len; bool operator==(const BassStep&) const = default; };
+using BassPattern = std::vector<BassStep>;
+using Fill = std::vector<std::string>; // empty name = rest
+
+struct Groove {
+    std::string meter;
+    int fillBeats = 0, cycle = 0;
+    std::vector<double> drumThresholds, bassThresholds;
+    std::vector<DrumTier> drumTiers;
+    std::vector<std::vector<std::vector<int>>> extraKicks;
+    std::vector<int> offbeatKicks;
+    int openHatStep = -1;
+    std::vector<Fill> fills, extraFills;
+    std::vector<std::vector<BassPattern>> bassTiers, bassExtra;
+    std::vector<std::vector<int>> stabs, extraStabs, arps, extraArps; // chords
+    std::vector<int> offbeatStabs;
+    int arpStep = 0;
+};
+
+int levelOf(double value, const std::vector<double>& thresholds); // how many thresholds the value reaches: the tier
+
 inline int rank(const Event& e) { return e.type == Event::Type::chord ? 0 : e.type == Event::Type::marker ? 1 : 2; }
 inline bool earlier(const Event& x, const Event& y) { return x.t < y.t || (x.t == y.t && rank(x) < rank(y)); }
 // events.sort(byTime): JavaScript's sort is stable
@@ -168,6 +196,9 @@ inline bool isNote(const Event& e, const char* layer) { return e.type == Event::
 
 double densityAt(const Resolved& r, int barInSection);
 double levelAt(const Resolved& r, int barInSection);
+Params withSection(Params p, const Resolved& resolved, int barInSection, double randomness); // the parameters in a bar of a part
+Resolved resolveSection(const Part& part, double dynamics);                                  // form-types.js: a part's own values, else its type's
+double pauseFactor(const std::string& kind);
 std::string grooveIdFor(const Track& track);
 std::vector<std::pair<int, int>> phrasesOf(const Section& sec); // start, bars
 std::vector<int> chordTones(const Chord& chord, int octave);
@@ -234,7 +265,8 @@ void playLead(std::vector<Event>& events, const Bar& b, LeadState& v, Rng& rng, 
 void playPercussion(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& params, const std::string& job,
                     const std::vector<double>& drumThresholds, int cycle, const std::vector<int>& backbeat);
 
+struct BandPlan; // band.h
 std::vector<Event> articulate(const std::vector<Event>& events, const Track& track, const std::vector<Bar>& bars,
-                              const std::vector<Section>& sections, const Params& params, const Rng& rng);
+                              const std::vector<Section>& sections, const Params& params, const Rng& rng, const BandPlan& band);
 
 } // namespace btg::detail
