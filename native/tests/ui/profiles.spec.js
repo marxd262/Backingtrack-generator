@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues-Shuffle', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -275,14 +275,14 @@ test('Werksprofil laden: Stil, Tempo und Kurzbeschreibung wie früher der Stil-C
 });
 
 test('Werksprofil: Kopie in „Meine Profile“, gleichnamig mit „ (2)“; Austausch kopiert die Stil-Teile', async ({ page }) => {
-  await acted(page, item(page, 'Blues-Shuffle').click());
+  await acted(page, item(page, 'Blues').click());
   await acted(page, page.locator('#profile-factory-copy').click());
-  await expect(item(page, 'Blues-Shuffle').last()).toHaveAttribute('aria-selected', 'true'); // die Kopie ist gewählt
-  await acted(page, item(page, 'Blues-Shuffle').first().click());
+  await expect(item(page, 'Blues').last()).toHaveAttribute('aria-selected', 'true'); // die Kopie ist gewählt
+  await acted(page, item(page, 'Blues').first().click());
   await acted(page, page.locator('#profile-factory-copy').click());
-  await expect(items(page).filter({ hasText: 'Blues-Shuffle' })).toHaveText(['Blues-Shuffle', 'Blues-Shuffle', 'Blues-Shuffle (2)']);
-  expect(await storedParts(page, 'Blues-Shuffle')).toEqual(['tempo', 'style', 'sound', 'voices', 'layers', 'rhythm']);
-  await acted(page, item(page, 'Blues-Shuffle').first().click()); // Austausch des Werksprofils
+  await expect(items(page).filter({ hasText: 'Blues' })).toHaveText(['Blues', 'Blues', 'Blues (2)']);
+  expect(await storedParts(page, 'Blues')).toEqual(['tempo', 'style', 'sound', 'voices', 'layers', 'rhythm']);
+  await acted(page, item(page, 'Blues').first().click()); // Austausch des Werksprofils
   const file = await copied(page);
   expect(file.format).toBe('backingtrack-profile');
   expect(file.parts.style.style).toBe('blues');

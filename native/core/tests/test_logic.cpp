@@ -2367,7 +2367,15 @@ int main(int argc, char** argv) {
         Json open = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
         open["track"]["band"] = 1;
         const auto loaded = [&](const Json& given) { return applyParts(open, given).at("session").at("track").value("band", 0); };
-        check(loaded(Json::object({ { "rhythm", Json::object({ { "complexity", 0.5 } }) } })) == 0, "a rhythm part from before the field leaves the song its band");
+        // without a style part the song keeps its style, and with it the newer rules of the two
+        const Json before = Json::object({ { "complexity", 0.5 } });
+        check(loaded(Json::object({ { "rhythm", before } })) == 1, "a rhythm part from before the field takes the song's band away");
+        const Json saved = Json::object({ { "style", "country" }, { "tags", factoryParts("country").at("style").at("tags") } });
+        check(loaded(Json::object({ { "rhythm", before }, { "style", saved } })) == 0, "a style with a rhythm part from before the field does not sound as it was saved");
+        open["track"]["band"] = 5;
+        for (const int band : { 1, 2, 3, 4, 5 }) check(loaded(Json::object({ { "rhythm", Json::object({ { "band", band } }) } })) == 5, "a rhythm part takes a blues the rules 5 and leaves it " + std::to_string(band));
+        check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) }, { "style", saved } })) == 1, "with a style part the rhythm part does not decide about the band");
+        open["track"]["band"] = 1;
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1 && loaded(Json::object({ { "tempo", Json::object({ { "bpm", 90 } }) } })) == 1, "a part with the field, or another part, takes the band away");
         open["track"].erase("band");
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
@@ -2463,7 +2471,10 @@ int main(int argc, char** argv) {
         both["rhythm"] = Json::object({ { "band", 1 } });
         check(loaded(both) == 0, "a whole profile from before the field gets keys: it would not sound as it was saved");
         open["track"]["keys"] = 1;
-        check(loaded(rhythm(Json::object({ { "band", 1 } }))) == 0, "a rhythm part from before the field leaves the song its keys");
+        check(loaded(rhythm(Json::object({ { "band", 1 } }))) == 1, "a rhythm part from before the field takes the song's keys away");
+        Json whole = rhythm(Json::object({ { "band", 1 } }));
+        whole["style"] = Json::object({ { "style", "funk" }, { "tags", factoryParts("funk").at("style").at("tags") } });
+        check(loaded(whole) == 0, "a style with a rhythm part from before the field leaves the song its keys");
         check(loaded(rhythm(Json::object({ { "band", 1 }, { "keys", 1 } }))) == 1 && loaded(Json::object({ { "tempo", Json::object({ { "bpm", 90 } }) } })) == 1, "a part with the field, or another part, takes the keys away");
         check(captureParts(open, Json::array({ "rhythm" })).at("rhythm").value("keys", 0) == 1, "a rhythm part of a song with the field loses it");
         const Json given = rhythm(Json::object({ { "band", 1 }, { "keys", 2 } }));

@@ -63,7 +63,7 @@ export default {
   'style.psych.hint': 'Driving eighth notes or a circling bass riff, fat bass synths, echoing arpeggio and a wide pad. Think MGMT, Arctic Monkeys, Pixies, Gorillaz.',
   'style.dreamy': 'Dreamy, slow',
   'style.dreamy.hint': 'Half-time groove or a calm beat, long bass notes, soft pad and sparse notes. For calm practice, think Plini and Look Mum No Computer.',
-  'style.blues': 'Blues shuffle',
+  'style.blues': 'Blues',
   'style.blues.hint': 'Shuffle, walking bass, slow twelve-eight or a straight boogie or riff, round bass, soft chords. An approximation without seventh chords. Towards B.B. King and Gary Moore.',
   'style.rock': 'Classic rock',
   'style.rock.hint': 'Straight eighths, strong snare, biting chords. Towards Tom Petty, AC/DC and Creedence.',

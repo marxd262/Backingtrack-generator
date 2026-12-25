@@ -821,7 +821,11 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
             if (has(*r, k)) { if (member(*r, k)->is_null()) t.erase(k); else t[k] = *member(*r, k); }
         if (!has(*r, "fullness")) t.erase("fullness"); // saved before the knob: the guitar played its middle
-        for (const char* k : { "band", "keys" }) if (has(*r, k)) t[k] = *member(*r, k); else t.erase(k); // saved without the band's plan or the keys' own ways: sounds as it did
+        for (const char* k : { "band", "keys" }) { // saved without the band's plan or the keys' own ways: sounds as it did
+            const Json* given = member(*r, k);
+            if (style == nullptr && has(t, k) && (given == nullptr || *given < *member(t, k))) continue; // the song keeps its style: another style's or older rules would take its plan
+            if (given != nullptr) t[k] = *given; else t.erase(k);
+        }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
     }
     if (style != nullptr) {

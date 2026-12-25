@@ -475,7 +475,7 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben (der Hinweistext nennt sei
 **Nach dem Zusammenführen (2026-12-13, auf Wort des Nutzers: „ja, in dev“):** per Squash in `develop`; Arbeitsbaum und Zweig sind entfernt, die Hörpaare liegen im Hauptordner. Sein Hörurteil steht noch aus.
 
 **Offen, für das Urteil des Nutzers:**
-- **Nach Gehör:** die acht Paare in `C:\dev\git\backingtrack-generator\.superpowers\fullness-ab` (`ab-open.cmd`); danach löschen. Dabei auch, ob ein Einzelton leiser sein soll (er ist so laut wie ein Teilanschlag).
+- **Nach Gehör:** acht Paare, gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil. Offen bleibt, ob ein Einzelton leiser sein soll (er ist so laut wie ein Teilanschlag).
 - ~~Ein altes Profil lässt die Fülle stehen.~~ Geändert mit dem Startwert je Stil: ein Teil `rhythm` ohne das Feld lädt die Mitte (nächster Abschnitt).
 - **Wortlaut** von Name und Erklärtext.
 - **Powerchords als Akkordfarbe in Funk, Country, Reggae und Ballade:** Auch ganz links trifft etwa ein Fünftel der dünneren Anschläge alle drei Saiten, weil der Teilanschlag dieser Stile drei Saiten nimmt und ein Powerchord nicht mehr hat. Kosten: eine Bedingung in `strike`.
@@ -486,7 +486,7 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben (der Hinweistext nennt sei
 
 ## Startwert der Fülle je Stil (2026-12-13, Branch `feat/fullness-start`)
 
-**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare liegen im Hauptordner, sein Urteil steht aus.
+**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare sind gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil.
 
 **Anlass:** Der Nutzer: „mach mit dem startwert je stil weiter“, nach der Messung „ja, bau die startwerte so ein“. **Entwurf** mit Messwerten und Regeln: `docs/superpowers/specs/2026-12-13-fuelle-startwert-design.md`.
 
@@ -495,7 +495,7 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben (der Hinweistext nennt sei
 **Messen:** `sh C:/dev/samples-raw/study-generator/realism/sweep-fullness.sh 50 30 15 0` (Programme in `bin-fullness`, Ergebnisse in `out-fullness-*`; `make.mjs` nimmt dafür `FULLNESS` und `STYLES_ONLY`).
 
 **Offen, für das Urteil des Nutzers:**
-- **Nach Gehör:** vier Paare, heute gegen Startwert, in `C:\dev\git\backingtrack-generator\.superpowers\fullness-start` (`ab-open.cmd`); danach löschen.
+- **Nach Gehör:** vier Paare, heute gegen Startwert, (gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil).
 - **Country und Reggae** sind Einschätzungen, für beide gibt es keine echten Tracks zum Vergleich.
 - **Auch bei 0 % bleiben in Funk, Blues und Rock 24 bis 28 % volle Akkorde** (echt 13 bis 16 %). Den Grund habe ich nicht untersucht (denkbar: die volle Eins, nachklingende Töne in der Erkennung, im Funk die gedämpften Schläge über alle Saiten).
 
@@ -503,13 +503,13 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben (der Hinweistext nennt sei
 
 ## Fülle für alle Stimmen der Akkordspur (2026-12-14, Branch `feat/fullness-start`)
 
-**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare liegen im Hauptordner, sein Urteil steht aus.
+**Zusammengeführt** am 2026-12-18 auf Wort des Nutzers („ja, in dev“): per Squash in `develop`, der Zweig ist entfernt. Die Hörpaare sind gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil.
 
 **Anlass:** „bei dreamy fehlt der drehregler“, dann „bau das also für alle instrumente ein wo es möglich ist“. **Regeln:** der Abschnitt „Alle Stimmen der Akkordspur“ in `docs/superpowers/specs/2026-12-13-fuelle-startwert-design.md`.
 
 **Was gebaut ist:** `compingOf` gibt jeder Stimme, die keine gesampelte Gitarre ist, die Begleitung `keys`; `strike` macht daraus links Teile und Einzeltöne, rechts einen verdoppelten Ton. `derived().usesFullness` sagt, ob ein Teil anschlägt (`strikes` in `generator_internal.h`, dieselbe Regel wie im Generator); danach graut `rhythm.js` den Knopf aus, statt ihn zu verstecken. `fullness-ab.mjs` hat zwei Paare mehr (Ballade mit E-Piano, Reggae mit Orgel) und nimmt Stile als Argumente.
 
-**Offen, für das Urteil des Nutzers:** vier Paare in `C:\dev\git\backingtrack-generator\.superpowers\fullness-keys` (`ab-open.cmd`), danach löschen. Die Tasten haben keine gemessenen Vorbilder: 60 % Einzeltöne ganz links und die Oktave rechts sind meine Wahl. Die ganze Band wird nach links um 0,9 bis 1,0 LU leiser, nach rechts um 0,3 bis 0,7 LU lauter.
+**Offen, für das Urteil des Nutzers:** die vier Paare sind gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil. Die Tasten haben keine gemessenen Vorbilder: 60 % Einzeltöne ganz links und die Oktave rechts sind meine Wahl. Die ganze Band wird nach links um 0,9 bis 1,0 LU leiser, nach rechts um 0,3 bis 0,7 LU lauter.
 
 **Geprüft:** `native\build.ps1` mit ctest 11 von 11 (der Block „fullness“ 0 von 96 falsch; vorher 32 rot), `npm test` 55 von 55, die ganze Oberflächen-Suite 586 von 586 (14,3 min), `ui-check.mjs` ohne Befund. **Gegen den Bau davor** (neun Stile, je 8 Varianten): mit Gitarre bei fünf Stellungen und mit CP-80, Orgel und Synth bei 50 % gleiche Ereignisse; bei 0 und 100 % ändern sich alle Songs außer den gezupften. **Eingefroren:** `parity` ohne `--accept`; in der Logik nur `derived` der 293 Folgen von `session` (das neue Feld). Kein Klangvergleich, kein zweiter Prüfer.
 
@@ -566,7 +566,7 @@ Kleinigkeiten aus der Gesamtdurchsicht, nicht behoben (der Hinweistext nennt sei
 - **Den neuen Manager ausprobieren und die Proben anhören** (klingen sie brauchbar, passt die Mischung?).
 - **Die Sammlung ausprobieren:** Manager über „NAM-Profile“ auf der Startseite; seine zwei Profile sollten danach in `Dokumente\Backingtrack Generator\NAM-Profile` liegen.
 - **TONE3000 einmal echt ausprobieren:** in der App ein Amp-Fenster öffnen, „Bei TONE3000 suchen“.
-- **Nach Gehör:** `C:\dev\git\backingtrack-generator\.superpowers\amp-levels` (sechs Bass-Paare vorher/nachher Abgleich, zwei Paare Clean mit 6 dB weniger Gain) und `.superpowers\nam-beispiel` (Funk-Gitarre: Preset gegen das Beispielmodell aus dem NAM-Quellbaum). Danach löschen.
+- **Nach Gehör** (gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil): `amp-levels` (sechs Bass-Paare vorher/nachher Abgleich, zwei Paare Clean mit 6 dB weniger Gain) und `nam-beispiel` (Funk-Gitarre: Preset gegen das Beispielmodell aus dem NAM-Quellbaum).
 - **Clean-Gain:** Sollen die Startwerte von Clean und Clean (JC-120) 6 dB tiefer?
 - **Seine Gitarre als Pegelbezug** (30 s trocken) steht aus.
 - **Ein Stilwechsel nimmt ein gewähltes NAM-Profil weg** (wie die Presets: der Stil setzt seine Amps). Kosten, falls er es anders will: eine Regel in `applyStyle`.
@@ -589,7 +589,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 - **Oberfläche:** `native/app/ui/synth-panel.js` (Anzeige im Modul statt der Amp-Anzeige, Schnellregler statt der Klangknöpfe, Fenster `#synth-panel`); Tests `synth-panel.spec.js`.
 - **Werkzeuge:** `native/tools/synth-levels.mjs [--write]` misst und setzt den Abgleich (`trim`) der Presets gegen Finger-Bass und Gitarre mit den echten Packs (seit 2026-12-23 gehörrichtig und je Stil, siehe „Schrille Amps und stumme Synth-Bässe“); `native/tools/synth-ab.mjs` schreibt Hörpaare nach `.superpowers/synth-ab`.
 
-**Offen beim Nutzer:** das Hörurteil über die 16 Presets (`.superpowers/synth-ab/index.html`; danach löschen) und über den Klang des Synths überhaupt. Die Presets sind ohne Hören aus den Patch Sheets gewählt.
+**Offen beim Nutzer:** das Hörurteil über die 16 Presets (die Paare sind gelöscht am 2026-12-25 auf Wort des Nutzers, ohne Hörurteil; neu mit `synth-ab.mjs`) und über den Klang des Synths überhaupt. Die Presets sind ohne Hören aus den Patch Sheets gewählt.
 
 **Meine Setzungen (Auswahl):** Angriffszeit = Zeit bis zur Spitze; Schalter und Wellen ducken 2,5 ms statt zu gleiten; vierfache Überabtastung, Drive mit Antialiasing, Aliasing bei vollem Drive auf G8 nur auf −50 dB geprüft (gemessen −54,6); ein Filter, das singen kann, bekommt beim Anschlag einen Anstoß; Modulation auf die Tonhöhe 12·Menge² Halbtöne, auf den Filter 4·Menge Oktaven; LO = 1/64 von 8′, breiter Puls 30 %, schmaler 12 %, Dreieck-Säge kippt bei 80 %; Lead-Lage nach Oszillator 1, Bass nach dem tiefsten; Presets ohne Hören gewählt; Würfel und Hand-Wahl mit den Flags `auto`, `before`, `hand`; die UI-Tests starten mit ausgeschalteter automatischer Wahl; die Probe nutzt Klang und Tuning der Sitzung, aber frische Pegel; das „…“-Menü gilt dem aktuellen eigenen Preset.
 
@@ -966,8 +966,8 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Durchsicht** (frischer Prüfer, 2026-12-25): zwei wichtige Funde, beide behoben und getestet (Punkte 6 und 7). Offen geblieben:
 
-- Ein Profil von vor diesem Zweig, das nur den Teil „Rhythmus“ hat, nimmt einem neuen Blues Shuffle und Plan (es bringt sein altes `band` mit); den Stil neu wählen bringt beides zurück.
 - Die Sechzehntel der Hi-Hat sind im Funk nur ohne Verzierungen so leise wie geplant (0,5), sonst 0,6.
-- Der Stil heißt weiter „Blues-Shuffle“, obwohl 40 % der Songs gerade sind.
 - Von 109 Riff-Songs bleiben 5 im Vers auf einem Ton.
 - Mit einer Einzeltonlinie wirkt der Regler „Fülle“ fast nicht.
+
+**Nachgezogen** (2026-12-25, per Squash in `develop`): Der Stil heißt „Blues“ statt „Blues-Shuffle“ (nur der angezeigte Name; Kopien in „Meine Profile“ behalten ihren). Ein Profil ohne den Teil Stil, aber mit Rhythmus nimmt keinem Song mehr den Plan: In `applyParts` bleiben `band` und `keys` des Songs, wenn sie höher sind oder dem Profil fehlen. Das gilt für alle Stile, denn auch ein neues Rhythmus-Profil aus Rock (`band` = `2`) nahm Blues (`5`) den Plan.

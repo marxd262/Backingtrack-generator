@@ -3538,6 +3538,14 @@ void waySessionChecks() {
               song.name + "listening to the progression strikes no chord in a bar");
     }
     check(seen["funk line"] > 5 && seen["blues line"] > 1, "no song with single tones: this check checks nothing");
+    // the rhythm of another song, also of one from before the plan, leaves a new blues its way
+    for (const char* other : { "rock", "funk", "" }) for (const int variant : { 3, 9, 10 }) {
+        Played song("blues", variant);
+        const Json open { { "track", Json::parse(song.session.state()).at("track") }, { "style", "blues" } };
+        const Json rhythm = *other ? captureParts(Json { { "track", Json::parse(Played(other, 17).session.state()).at("track") }, { "style", other } }, Json::array({ "rhythm" })) : Json { { "rhythm", { { "complexity", 0.5 } } } };
+        const BandPlan now = btg::bandOf(btg::normalizeTrack(applyParts(open, rhythm).at("session").at("track").dump()));
+        check(now && now.bars[0].way == btg::bandOf(song.session.track()).bars[0].way, song.name + "the rhythm of " + (*other ? other : "an older song") + " takes its way");
+    }
     // a blues in 3/4 or 5/4 has no plan and shuffles as it did with the tag swing; funk does not
     for (const auto& [style, ways] : OWN_WAYS) for (const char* meter : { "3/4", "5/4" }) for (const int variant : { 6, 17, 42 }) {
         Played song(style, variant);

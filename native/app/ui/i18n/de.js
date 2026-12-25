@@ -63,7 +63,7 @@ export default {
   'style.psych.hint': 'Treibende Achtel oder ein kreisendes Bassriff, fette Bass-Synths, Arpeggio mit Echo und breites Pad. In Richtung MGMT, Arctic Monkeys, Pixies, Gorillaz.',
   'style.dreamy': 'Träumerisch, langsam',
   'style.dreamy.hint': 'Halbzeit-Groove oder ruhiger Beat, lange Bassnoten, weiches Pad und sparsame Töne. Zum ruhigen Üben, in Richtung Plini und Look Mum No Computer.',
-  'style.blues': 'Blues-Shuffle',
+  'style.blues': 'Blues',
   'style.blues.hint': 'Shuffle, Walking Bass, langsamer Zwölfachtel oder gerader Boogie und Riff, runder Bass, weiche Akkorde. Annäherung ohne Septakkorde. In Richtung B.B. King und Gary Moore.',
   'style.rock': 'Classic Rock',
   'style.rock.hint': 'Gerade Achtel, kräftige Snare, bissige Akkorde. In Richtung Tom Petty, AC/DC und Creedence.',
