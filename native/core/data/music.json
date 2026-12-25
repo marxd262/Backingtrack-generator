@@ -2981,6 +2981,7 @@
       "bpm": 100,
       "fullness": 0.15,
       "band": 1,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -3038,6 +3039,9 @@
       "id": "psych",
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
+      "tempo": [96, 132],
+      "band": 4,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving"
@@ -3099,6 +3103,9 @@
       "id": "dreamy",
       "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
       "bpm": 80,
+      "tempo": [70, 100],
+      "band": 4,
+      "keys": 1,
       "tags": {
         "drums": [
           "halftime",
@@ -3162,6 +3169,7 @@
       "bpm": 88,
       "fullness": 0.15,
       "band": 1,
+      "keys": 1,
       "tags": {
         "drums": [
           "loose"
@@ -3221,6 +3229,7 @@
       "fullness": 0.15,
       "tempo": [105, 150],
       "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -3283,6 +3292,7 @@
       "bpm": 148,
       "tempo": [105, 160],
       "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -3346,6 +3356,7 @@
       "bpm": 76,
       "tempo": [72, 104],
       "band": 3,
+      "keys": 1,
       "tags": {
         "drums": [
           "halftime",
@@ -3408,6 +3419,7 @@
       "fullness": 0.3,
       "tempo": [95, 140],
       "band": 3,
+      "keys": 1,
       "tags": {
         "drums": [
           "dry"
@@ -3466,6 +3478,7 @@
       "bpm": 172,
       "tempo": [145, 195],
       "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",

@@ -2111,15 +2111,15 @@ int main(int argc, char** argv) {
             const auto act = [&](const Json& a) { session.apply(a.dump()); };
             const auto uses = [&] { const Json d = Json::parse(session.derived()); return d.contains("usesFullness") && d.at("usesFullness") == true; };
             act({ { "action", "start" }, { "variant", 17 } });
-            for (const auto& [style, want] : std::vector<std::pair<std::string, bool>> { { "funk", true }, { "dreamy", true }, { "psych", false } }) {
+            for (const auto& [style, want] : std::vector<std::pair<std::string, bool>> { { "funk", true }, { "dreamy", true }, { "psych", true } }) { // psychedelic picks some parts and strikes others (variant 17)
                 act({ { "action", "setStyle" }, { "style", style }, { "from", "start" } });
                 check(uses() == want, style + ": usesFullness is not " + (want ? "true" : "false"));
             }
             const Json form = Json::parse(session.state()).at("track").value("form", Json());
             check(form.is_object(), "psych has no form");
             for (const auto& [attack, want] : std::vector<std::pair<std::string, bool>> { { "strum", true }, { "mix", false }, { "pick", false } }) {
-                act({ { "action", "editPart" }, { "field", "attack" }, { "value", attack } });
-                check(uses() == want, "a part with the attack " + attack + " in a picked song: usesFullness is not " + (want ? "true" : "false"));
+                for (size_t p = 0; p < form.at("sections").size(); ++p) { act({ { "action", "selectPart" }, { "index", p } }); act({ { "action", "editPart" }, { "field", "attack" }, { "value", attack } }); }
+                check(uses() == want, "every part with the attack " + attack + ": usesFullness is not " + (want ? "true" : "false"));
             }
         }
         // 8: the knob of the session
@@ -2182,16 +2182,17 @@ int main(int argc, char** argv) {
     } catch (const std::exception& e) { std::printf("FAIL: the fullness check threw: %s\n", e.what()); ++fullnessWrong; }
     std::printf("fullness: %d of %d checks wrong\n", fullnessWrong, fullnessChecks);
     // The field band (docs/superpowers/specs/2026-12-23-band-zusammenspiel-design.md, 5; 2026-12-24-band-rock-design.md, 7; 2026-12-24-band-reggae-country-design.md, 6): which
-    // songs play by the band's plan, and by which rules: 1 funk and blues, 2 rock too, 3 reggae and country too. A chosen style and a new variant bring it, a song stored without it keeps its sound.
+    // songs play by the band's plan, and by which rules: 1 funk and blues, 2 rock too, 3 reggae and country too, 4 psychedelic and dreamy too (2026-12-24-band-keys-design.md, 9). A chosen style
+    // and a new variant bring it, a song stored without it keeps its sound.
     int bandFieldWrong = 0, bandFieldChecks = 0;
     try {
         const auto check = [&](bool ok, const std::string& what) { ++bandFieldChecks; if (!ok) { std::printf("FAIL: band field: %s\n", what.c_str()); ++bandFieldWrong; } };
         std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
         const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
-        // 1: 1, 2, 3 or nothing
+        // 1: 1, 2, 3, 4 or nothing
         const auto refused = [&](const Json& value) { Json t = funk; t["band"] = value; return btg::validateTrack(t.dump()).find("badBand") != std::string::npos; };
-        check(refused(4) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1, 2 or 3 is not refused with badBand");
-        check(!refused(1) && !refused(2) && !refused(3) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1, 2, 3, null or no field is refused");
+        check(refused(5) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1, 2, 3 or 4 is not refused with badBand");
+        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1, 2, 3, 4, null or no field is refused");
         const auto act = [](btg::Session& session, const Json& a) { session.apply(a.dump()); };
         const auto bandOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("band", 0); }; // 0: no field
         const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
@@ -2207,13 +2208,10 @@ int main(int argc, char** argv) {
         check(rhythm(session).empty(), "country comes with a rhythm of its own: " + rhythm(session).dump());
         style(session, "reggae");
         check(guitar(session) == "guitar", "reggae has no electric guitar: " + guitar(session).dump());
-        for (const char* id : { "dreamy", "psych" }) { style(session, id); check(!Json::parse(session.state()).at("track").contains("band"), std::string(id) + " has a band"); }
-        const auto parts = [&] { return captureParts(Json({ { "track", Json::parse(session.state()).at("track") }, { "style", "psych" } }), Json::array({ "rhythm" })); };
-        check(!parts().at("rhythm").contains("band"), "a rhythm part of a song without the field has it");
-        act(session, { { "action", "newVariant" }, { "variant", 5 } });
-        check(bandOf(session) == 0, "a new variant in psychedelic brings a band");
+        for (const char* id : { "dreamy", "psych" }) { style(session, id); check(bandOf(session) == 4, std::string(id) + " has no band 4"); }
+        const auto parts = [](const btg::Session& of) { return captureParts(Json({ { "track", Json::parse(of.state()).at("track") }, { "style", "psych" } }), Json::array({ "rhythm" })); };
         for (const char* id : { "blues", "funk" }) { style(session, id); check(bandOf(session) == 1, std::string(id) + " has no band"); }
-        check(parts().at("rhythm").value("band", 0) == 1, "a rhythm part of a song with the field loses it");
+        check(parts(session).at("rhythm").value("band", 0) == 1, "a rhythm part of a song with the field loses it");
         // 4 and 5: a song stored before the field comes back without it; only a new variant brings it (stepping there and back has to sound the same)
         act(session, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
         SequenceStorage old = storage;
@@ -2224,12 +2222,41 @@ int main(int argc, char** argv) {
         btg::Session again(old);
         act(again, { { "action", "resume" }, { "playing", nullptr } });
         check(bandOf(again) == 0, "a resumed song from before the field has a band");
+        check(!parts(again).at("rhythm").contains("band"), "a rhythm part of a song without the field has it");
         act(again, { { "action", "stepVariant" }, { "dir", 1 } });
         act(again, { { "action", "stepVariant" }, { "dir", -1 } });
         act(again, { { "action", "enterVariant" }, { "variant", 99 } });
         check(bandOf(again) == 0, "stepping or a typed variant brings a band");
         act(again, { { "action", "newVariant" }, { "variant", 100 } });
         check(bandOf(again) == 1, "a new variant in funk brings no band");
+        // a psychedelic or dreamy song from before keeps its notes with another instrument; the tags that switch the rules 4 tell the engine and the lanes
+        for (const char* id : { "psych", "dreamy" }) {
+            SequenceStorage files;
+            btg::Session song(files);
+            act(song, { { "action", "start" }, { "variant", 17 } });
+            style(song, id);
+            act(song, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
+            int gone = 0;
+            for (auto& [name, text] : files.files) for (const std::string field : { ",\"band\":4", ",\"keys\":1" }) for (size_t at; (at = text.find(field)) != std::string::npos; ++gone) text.erase(at, field.size());
+            btg::Session before(files);
+            act(before, { { "action", "resume" }, { "playing", nullptr } });
+            act(before, { { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+            const Json track = Json::parse(before.state()).at("track");
+            check(gone >= 2 && !track.contains("band") && !track.contains("keys"), std::string(id) + ": another instrument brings an older song the plan");
+            check(!before.derived().empty(), std::string(id) + ": an older song without the field has no derived()");
+            act(before, { { "action", "newVariant" }, { "variant", 5 } });
+            check(bandOf(before) == 4 && Json::parse(before.state()).at("track").value("keys", 0) == 1, std::string(id) + ": a new variant brings no plan");
+            for (const auto& [category, tag] : { std::pair("mood", id == std::string("psych") ? "psychedelic" : "dreamy"), std::pair("mood", id == std::string("psych") ? "dreamy" : "psychedelic"), std::pair("rhythm", "funky"), std::pair("rhythm", "swing") }) {
+                const std::string lanes = btg::laneKey(Json::parse(before.state()).at("track").dump());
+                const auto notes = [&] { return btg::eventsJson(btg::buildSong(before.track()).events); };
+                const std::string played = notes();
+                const auto changes = before.apply(Json({ { "action", "toggleTag" }, { "category", category }, { "tag", tag } }).dump());
+                // beside "dreamy", which goes first, the tag "psychedelic" changes no note and has nothing to tell
+                const bool beside = id == std::string("dreamy") && tag == std::string("psychedelic");
+                check(beside ? notes() == played : (changes.events || changes.restart) && btg::laneKey(Json::parse(before.state()).at("track").dump()) != lanes, std::string(id) + ": the tag " + tag + " tells nobody");
+                act(before, { { "action", "toggleTag" }, { "category", category }, { "tag", tag } });
+            }
+        }
         // a hard rock song from before keeps its muted guitar when a new variant brings the plan
         {
             btg::Session hard(storage);
@@ -2253,7 +2280,7 @@ int main(int argc, char** argv) {
             check(bandOf(country) == 3 && rhythm(country) == Json::array({ "straight" }), "a new variant in country takes the tag straight or brings no band: " + rhythm(country).dump());
         }
         // the surprise rolls the tempo of these styles in the span their real songs play eighths in, the others' within ten percent as before
-        for (const auto& [id, bpm] : std::map<std::string, std::vector<double>> { { "rock", { 105, 128, 150 } }, { "hardrock", { 105, 133, 160 } }, { "poppunk", { 145, 170, 195 } }, { "reggae", { 72, 88, 104 } }, { "country", { 95, 118, 140 } }, { "funk", { 90, 100, 110 } } }) {
+        for (const auto& [id, bpm] : std::map<std::string, std::vector<double>> { { "rock", { 105, 128, 150 } }, { "hardrock", { 105, 133, 160 } }, { "poppunk", { 145, 170, 195 } }, { "reggae", { 72, 88, 104 } }, { "country", { 95, 118, 140 } }, { "psych", { 96, 114, 132 } }, { "dreamy", { 70, 85, 100 } }, { "funk", { 90, 100, 110 } } }) {
             const double draws[] = { 0, 0.5, 0.999 };
             for (size_t i = 0; i < 3; ++i) {
                 SequenceStorage fresh;
@@ -2287,8 +2314,8 @@ int main(int argc, char** argv) {
         open["track"].erase("band");
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
         const auto rules = [](int band) { return Json::object({ { "rhythm", Json::object({ { "band", band } }) } }); };
-        for (const int band : { 2, 3 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
-        check(sanitizeParts(rules(4)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 4");
+        for (const int band : { 2, 3, 4 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
+        check(sanitizeParts(rules(5)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 5");
         // a style part alone: a song with a plan takes the style's rules, else the page says country and the band plays rock's; one without keeps its notes
         const Json country = Json::object({ { "style", Json::object({ { "style", "country" }, { "tags", factoryParts("country").at("style").at("tags") } }) } });
         check(loaded(country) == 0, "a style part alone brings a song without a plan one");
@@ -2298,7 +2325,7 @@ int main(int argc, char** argv) {
         both["rhythm"] = Json::object({ { "band", 1 } });
         check(loaded(both) == 1, "with a rhythm part the style part decides about the band");
         // 8: the copies of the factory profiles
-        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 1 }, { "blues", 1 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 0 } })
+        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 1 }, { "blues", 1 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 } })
             check(factoryParts(id).at("rhythm").value("band", 0) == band, "the factory profile " + id + " has the wrong band");
         // 9: the page draws the lanes anew
         Json with = funk;
@@ -2306,6 +2333,89 @@ int main(int argc, char** argv) {
         check(btg::laneKey(with.dump()) != btg::laneKey(funk.dump()), "laneKey does not see the band");
     } catch (const std::exception& e) { std::printf("FAIL: the band field check threw: %s\n", e.what()); ++bandFieldWrong; }
     std::printf("band field: %d of %d checks wrong\n", bandFieldWrong, bandFieldChecks);
+    // The field keys (docs/superpowers/specs/2026-12-24-band-keys-design.md, 6): e-piano, organ, synth and pad play in ways of their own (src/keys.h), only together with a band's
+    // plan. A style and a new variant bring it as they bring `band`; besides, another voice for the chords does in a song with a band.
+    int keysFieldWrong = 0, keysFieldChecks = 0;
+    try {
+        const auto check = [&](bool ok, const std::string& what) { ++keysFieldChecks; if (!ok) { std::printf("FAIL: keys field: %s\n", what.c_str()); ++keysFieldWrong; } };
+        std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+        const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+        const auto refused = [&](const Json& value) { Json t = funk; t["keys"] = value; return btg::validateTrack(t.dump()).find("badKeys") != std::string::npos; };
+        check(refused(0) && refused(2) && refused(true) && refused("1") && !refused(1) && !refused(nullptr), "keys takes 1 or nothing");
+        const auto act = [](btg::Session& session, const Json& a) { return session.apply(a.dump()); };
+        const auto keysOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("keys", 0); }; // 0: no field
+        const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
+        const auto voice = [&](btg::Session& session, const char* layer, const char* id, const char* variant) { return act(session, { { "action", "setVoice" }, { "layer", layer }, { "id", id }, { "variant", variant } }); };
+        SequenceStorage storage;
+        btg::Session session(storage);
+        act(session, { { "action", "start" }, { "variant", 17 } });
+        check(keysOf(session) == 1, "the first song (funk) has no keys");
+        for (const char* id : { "funk", "blues", "rock", "hardrock", "poppunk", "reggae", "country", "psych", "dreamy" }) { style(session, id); check(keysOf(session) == 1, std::string(id) + " has no keys"); }
+        // songs stored before the field: with a band and without one
+        style(session, "funk");
+        act(session, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
+        const auto stored = [&](std::initializer_list<const char*> without) {
+            SequenceStorage old = storage;
+            for (const char* field : without) {
+                int taken = 0;
+                for (auto& [name, text] : old.files)
+                    for (size_t at; (at = text.find(field)) != std::string::npos; ++taken) text.erase(at, std::string(field).size());
+                check(taken > 0, std::string("the stored session does not hold ") + field);
+            }
+            return old;
+        };
+        const auto resumed = [&](SequenceStorage& old, const std::function<void(btg::Session&)>& then) {
+            btg::Session again(old);
+            act(again, { { "action", "resume" }, { "playing", nullptr } });
+            check(keysOf(again) == 0, "a resumed song from before the field has keys");
+            then(again);
+            return keysOf(again);
+        };
+        SequenceStorage old = stored({ ",\"keys\":1" }), older = stored({ ",\"keys\":1", ",\"band\":1" });
+        check(resumed(old, [&](btg::Session& s) {
+            act(s, { { "action", "stepVariant" }, { "dir", 1 } });
+            act(s, { { "action", "stepVariant" }, { "dir", -1 } });
+            act(s, { { "action", "enterVariant" }, { "variant", 99 } });
+            voice(s, "bass", "sample", "pick");
+            voice(s, "pad", "sample", "warm");
+        }) == 0, "stepping, a typed variant or another bass or pad brings keys");
+        check(resumed(old, [&](btg::Session& s) { act(s, { { "action", "newVariant" }, { "variant", 100 } }); }) == 1, "a new variant in funk brings no keys");
+        check(resumed(old, [&](btg::Session& s) { act(s, { { "action", "surprise" }, { "variant", 55 }, { "style", 0.1 }, { "tempo", 0.5 }, { "scale", 0.1 }, { "root", 0.1 } }); }) == 1, "a surprise brings no keys");
+        for (const auto& [id, variant] : { std::pair("organ", "jazz"), std::pair("sample", "epiano"), std::pair("synth", "classic"), std::pair("sample", "guitar") })
+            check(resumed(old, [&](btg::Session& s) { check(voice(s, "chords", id, variant).events, std::string(variant) + " for the chords asks for no events"); }) == 1, std::string(variant) + " for the chords brings no keys");
+        check(resumed(old, [&](btg::Session& s) { act(s, { { "action", "toggleAllVoices" } }); }) == 1, "all voices changed bring no keys");
+        check(resumed(older, [&](btg::Session& s) { voice(s, "chords", "organ", "jazz"); act(s, { { "action", "toggleAllVoices" } }); }) == 0, "another voice for the chords brings keys to a song without a band");
+        // profiles: the field goes with the rhythm part; one that brings only another chord voice counts as choosing it
+        std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
+        Json open = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
+        open["track"]["band"] = 1;
+        const auto loaded = [&](const Json& given) { return applyParts(open, given).at("session").at("track").value("keys", 0); };
+        const auto rhythm = [](const Json& fields) { return Json::object({ { "rhythm", fields } }); };
+        const auto voices = [&](const char* id, const char* variant) {
+            Json all = completeVoices(open.at("track").at("voices"));
+            all["chords"] = Json::object({ { "id", id }, { "variant", variant } });
+            return Json::object({ { "voices", Json::object({ { "voices", all } }) } });
+        };
+        const Json now = completeVoices(open.at("track").at("voices")).at("chords");
+        const std::string id = now.at("id"), variant = now.at("variant");
+        check(loaded(voices(id.c_str(), variant.c_str())) == 0, "a profile with the voice the song has brings keys");
+        const bool organ = id == "organ";
+        check(loaded(voices(organ ? "synth" : "organ", organ ? "classic" : "jazz")) == 1, "a profile with another voice for the chords brings no keys");
+        Json both = voices(organ ? "synth" : "organ", organ ? "classic" : "jazz");
+        both["rhythm"] = Json::object({ { "band", 1 } });
+        check(loaded(both) == 0, "a whole profile from before the field gets keys: it would not sound as it was saved");
+        open["track"]["keys"] = 1;
+        check(loaded(rhythm(Json::object({ { "band", 1 } }))) == 0, "a rhythm part from before the field leaves the song its keys");
+        check(loaded(rhythm(Json::object({ { "band", 1 }, { "keys", 1 } }))) == 1 && loaded(Json::object({ { "tempo", Json::object({ { "bpm", 90 } }) } })) == 1, "a part with the field, or another part, takes the keys away");
+        check(captureParts(open, Json::array({ "rhythm" })).at("rhythm").value("keys", 0) == 1, "a rhythm part of a song with the field loses it");
+        const Json given = rhythm(Json::object({ { "band", 1 }, { "keys", 2 } }));
+        check(!sanitizeParts(given).at("parts").at("rhythm").contains("keys"), "a rhythm part keeps the keys 2");
+        for (const auto& [factory, keys] : std::map<std::string, int> { { "funk", 1 }, { "country", 1 }, { "psych", 1 } }) check(factoryParts(factory).at("rhythm").value("keys", 0) == keys, "the factory profile " + factory + " has the wrong keys");
+        Json with = funk;
+        with["keys"] = 1;
+        check(btg::laneKey(with.dump()) != btg::laneKey(funk.dump()), "laneKey does not see the keys");
+    } catch (const std::exception& e) { std::printf("FAIL: the keys field check threw: %s\n", e.what()); ++keysFieldWrong; }
+    std::printf("keys field: %d of %d checks wrong\n", keysFieldWrong, keysFieldChecks);
     // NAM profiles in the session (docs/superpowers/specs/2026-12-18-nam-sammlung-design.md): the shell hands the collection's entries (setNamLibrary, held, not
     // stored); addNam chooses one of its playable entries for a layer and keeps its origin in nam.json (once: an origin stays); setAmp chooses a preset again,
     // setAmpNam the profile, on any layer; a chosen profile the collection no longer has stays chosen and is named in derived().ampMissing (the engine plays the
@@ -7331,7 +7441,7 @@ int main(int argc, char** argv) {
     if (close) std::printf("FAIL: %lld case(s) are only close, not bit for bit: a difference in the last bits, possibly another platform's math library; ruled exceptions are named in this test\n", close);
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
-    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || bandFieldWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
+    const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || bandFieldWrong || keysFieldWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
                         || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;

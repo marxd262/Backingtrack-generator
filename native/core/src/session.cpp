@@ -536,10 +536,15 @@ void restyleProgressions(Json& s) {
     if (s.at("chordColorFromStyle") == true) setChordColorOf(s, styleColor(s), untouchedAll(s));
     rollAll(s, std::nullopt);
 }
-// A newly rolled variant plays by the band's plan where the style has one. Stepping to a number and typing one do not call it: they have to sound as that number did.
+// A newly rolled variant plays by the band's plan and with the keys' own ways where the style has them. Stepping to a number and typing one do not call it: they have to sound as that number did.
 void bringBand(Json& s) {
     const Json& style = preset(s.at("style").get<std::string>());
-    if (style.contains("band")) trackOf(s)["band"] = style.at("band");
+    for (const char* field : { "band", "keys" }) if (style.contains(field)) trackOf(s)[field] = style.at(field);
+}
+// Another chord instrument plays in its own way at once, also in a song from before the field: with the way of the one before only the sound would change.
+void bringKeys(Json& s, const Json& voices) { // the voices before
+    Json& t = trackOf(s);
+    if (t.contains("band") && detail::completeVoices(t.at("voices")).at("chords") != detail::completeVoices(voices).at("chords")) t["keys"] = 1;
 }
 // `progression` false: the caller sees to the colour and the progressions after it (surprise), so that they are rolled once, after the form
 void applyStyle(Json& s, const std::string& id, bool progression = true) {
@@ -565,7 +570,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
     s["amps"] = detail::styleAmps(id); // the style's amps, as it sets its voices
     if (p.contains("fullness")) t["fullness"] = p.at("fullness"); else t.erase("fullness"); // the knob's start value; without one the middle
-    if (p.contains("band")) t["band"] = p.at("band"); else t.erase("band"); // whether the style plays by the band's plan (band.h)
+    for (const char* field : { "band", "keys" }) if (p.contains(field)) t[field] = p.at(field); else t.erase(field); // whether the style plays by the band's plan (band.h), the keys in their own ways (keys.h)
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
     if (progression) restyleProgressions(s); // after the form: the count reads it
 }
@@ -720,7 +725,7 @@ Json startState(double variant) {
                                 { "voices", detail::completeVoices(funk.at("voices")) }, { "timbre", Json::object() }, { "layers", layers }, { "jobs", detail::completeJobs(Json()) },
                                 { "seed", num(variant) }, { "variety", true }, { "length", 96 }, { "meter", Json::array({ 4, 4 }) } });
     if (funk.contains("fullness")) track["fullness"] = funk.at("fullness");
-    if (funk.contains("band")) track["band"] = funk.at("band");
+    for (const char* field : { "band", "keys" }) if (funk.contains(field)) track[field] = funk.at(field);
     Json mix = Json::object(), pan = Json::object(); // loadMix and loadPan of an empty storage: DEFAULT_MIX (all 1), DEFAULT_PAN (the fine values mix/pan)
     for (const std::string& name : mixNames()) mix[name] = 1;
     for (const std::string& layer : layerIds()) pan[layer] = num(detail::soundData().tunables.at("mix/pan").at(layer).value);
@@ -1274,7 +1279,9 @@ const std::map<std::string, Handler>& handlers() {
                           [](Step& x) { Json& on = x.t()["layers"][x.a.at("layer").get<std::string>()]; on = !truthy(on); x.c.mix = true; } } },
         { "toggleAllVoices", { [](const Json&, const Json&) { return true; },
                                [](Step& x) {
-                                   x.t()["voices"] = setAllVoices(voiceKind(x.t().at("voices")) == "sample" ? "synth" : "sample");
+                                   const Json before = x.t().at("voices");
+                                   x.t()["voices"] = setAllVoices(voiceKind(before) == "sample" ? "synth" : "sample");
+                                   bringKeys(x.s, before);
                                    for (const std::string& layer : synthLayers()) x.byHand(layer);
                                    x.c.voices = true; } } },
         { "setVoice", { [](const Json&, const Json& a) {
@@ -1288,7 +1295,9 @@ const std::map<std::string, Handler>& handlers() {
                 Json voices = x.t().at("voices");
                 const std::string layer = x.a.at("layer").get<std::string>();
                 voices[layer] = Json::object({ { "id", x.a.at("id") }, { "variant", x.a.at("variant") } });
+                const Json before = x.t().at("voices");
                 x.t()["voices"] = detail::completeVoices(voices);
+                bringKeys(x.s, before);
                 x.c.voices = true;
                 // the Model D brings the first preset of its kind, once: values the layer had stay for the way back. A voice chosen for a synth layer is a hand
                 // choice (Task 6): the style's roll leaves the layer until the next style
@@ -2393,7 +2402,7 @@ std::string Session::derived() const {
         detail::forEachField(knobs, [&](const char* group, const char* name, double&) { const std::string path = std::string(group) + "." + name; uses[path] = detail::usesCompleteTimbreField(voices, Json(path)); });
         const Json* synths = detail::member(t.at("tags"), "synths");
         const bool arp = synths != nullptr && std::find(synths->begin(), synths->end(), "arpeggio") != synths->end();
-        bool usesFullness = f == nullptr && detail::strikes("", arp); // the knob fullness: whether any part strikes its chords (every type plays them)
+        bool usesFullness = f == nullptr && detail::strikes("", arp); // the knob fullness: whether any part strikes its chords (every type plays them); below for psychedelic and dreamy
         Json form; // form-strip.js 233-245, form-ui.js: the strip and the inspector stand only with a valid form; per part what the inspector shows of it
         if (f != nullptr) {
             const Json& feel = detail::orNull(detail::member(*f, "feel"));
@@ -2417,6 +2426,9 @@ std::string Session::derived() const {
             }
             form = Json::object({ { "blocks", std::move(blocks) }, { "parts", std::move(parts) } });
         }
+        // psychedelic and dreamy: the plan says which parts are struck
+        if (const detail::BandPlan plan = t.value("band", 0) >= 4 ? bandOf(track()) : detail::BandPlan {}; plan && plan.bars.front().soft())
+            usesFullness = std::any_of(plan.bars.begin(), plan.bars.end(), [](const detail::BandBar& b) { return !b.chords.empty(); });
         Json rhythm = Json::object(); // rhythm.js 66: a knob shows 50 % while its field is missing
         for (const char* knob : { "complexity", "loose", "ornaments", "fullness" }) { const Json* v = detail::member(t, knob); rhythm[knob] = v != nullptr && !v->is_null() ? *v : Json(0.5); }
         const Json* formFeel = detail::member(t, "form") != nullptr ? detail::member(t.at("form"), "feel") : nullptr; // track.form?.feel
@@ -3436,7 +3448,7 @@ static Json probeTrack(const Json& tpl) {
     t["meter"] = Json::array({ 4, 4 });
     t["timbre"] = Json::object();
     t["fullness"] = 0.5;
-    t.erase("band"); // the samples keep the notes their profiles were judged by
+    for (const char* field : { "band", "keys" }) t.erase(field); // the samples keep the notes their profiles were judged by
     t["seed"] = 1;
     t["jobs"]["chords"] = "barre";
     t["jobs"]["lead"] = "melody";

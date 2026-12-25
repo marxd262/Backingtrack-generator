@@ -4,6 +4,7 @@
 // files (lead.cpp, percussion.cpp), the articulation step too. See generator_internal.h for the rules of the port.
 #include "articulation_internal.h"
 #include "band.h"
+#include "keys.h"
 #include "form_internal.h"
 #include "generator_internal.h"
 
@@ -119,6 +120,7 @@ Track parseTrack(const std::string& text) {
     t.ornaments = number(j, "ornaments");
     t.fullness = number(j, "fullness");
     t.band = static_cast<int>(number(j, "band").value_or(0));
+    t.keys = static_cast<int>(number(j, "keys").value_or(0));
     t.drumsOff = j.contains("drumsOff");
     t.variety = j.contains("variety") && j["variety"].is_boolean() && j["variety"].get<bool>();
     for (const auto& [category, list] : j.at("tags").items()) t.tags.push_back({ category, list.get<std::vector<std::string>>() });
@@ -520,6 +522,7 @@ struct ChordPattern { // one of the two is set
 struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
+    if (!softMood(track).empty()) return { 0.4, "high", false };
     const std::string profile = profileOf(track);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
     if (profile == "funk") return { 0.15, "high", false };
@@ -537,7 +540,7 @@ ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, cons
     return v;
 }
 
-void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track, const BandBar* plan) {
+void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track, const BandBar* plan, const KeysPlan& keysPlan) {
     // the tones of the chord that sounds at a step (a half-bar chord from its change on)
     const std::vector<int>& first = b.tones; // voiceChords
     const std::vector<int>& second = b.secondTones;
@@ -561,14 +564,19 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         }
         return;
     }
-    if (v.arp) {
+    const bool soft = plan && plan->soft(); // its plan says who picks, and what
+    if (soft ? !plan->picks.empty() : v.arp != nullptr) {
         // arpPool: the chord tones in a cycle over the octaves, one octave up
         const auto notesOf = [&](const std::vector<int>& tones) {
             const int n = static_cast<int>(tones.size());
             std::array<int, 4> notes {};
             // a guitar picks the bass string and the three high ones of its shape
             if (guitarChords(track) && n >= 4) for (int i = 0; i < 4; ++i) notes[i] = tones[i == 0 ? 0 : n - 4 + i];
-            else for (int i = 0; i < 4; ++i) notes[i] = tones[i % n] + 12 * (i / n) + 12;
+            else if (keysPlan.instrument.empty()) for (int i = 0; i < 4; ++i) notes[i] = tones[i % n] + 12 * (i / n) + 12;
+            else for (int i = 0; i < 4; ++i) { // keys with a plan stay in their place
+                const int up = tones[i % n] + 12 * (i / n);
+                notes[i] = up <= keysPlan.high ? up : tones[(i + 1) % n];
+            }
             return notes;
         };
         const std::array<int, 4> notesFirst = notesOf(first), notesSecond = notesOf(second);
@@ -581,14 +589,15 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
                 events.push_back(e);
             }
         };
-        if (v.mix) strum(0);
-        for (int s = v.mix ? g.arpStep : 0; s < b.steps; s += g.arpStep) {
-            if (v.mix && s == b.changeStep) { strum(s); continue; }
+        const auto pick = [&](int s, int which, int until) {
+            if (v.mix && (s == 0 || s == b.changeStep)) { strum(s); return; }
             const double t = at(b, s, rng, params.swing);
             const double vel = humanVel(s % b.sub ? 0.7 : 0.85, rng);
             const std::array<int, 4>& notes = b.changeStep >= 0 && s >= b.changeStep ? notesSecond : notesFirst;
-            events.push_back(tone(s, t, notes[(*v.arp)[static_cast<size_t>(s / g.arpStep) % v.arp->size()]], vel, g.arpStep * b.stepSec));
-        }
+            events.push_back(tone(s, t, notes[static_cast<size_t>(which)], vel, (until - s) * b.stepSec));
+        };
+        if (soft) for (size_t k = 0; k < plan->picks.size(); ++k) pick(plan->picks[k].first, plan->picks[k].second, k + 1 < plan->picks.size() ? plan->picks[k + 1].first : b.steps);
+        else for (int s = 0; s < b.steps; s += g.arpStep) pick(s, (*v.arp)[static_cast<size_t>(s / g.arpStep) % v.arp->size()], s + g.arpStep);
         return;
     }
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
@@ -613,8 +622,8 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
         if (low.count(s)) return { guitarChord(chordAt(b, s)).front() + (low[s] == "5" ? CHORD_BASS.at(chordAt(b, s).quality).first : 0) }; // the barre shape's root, or the fifth over it: a led shape may have its root on a high string
         const bool damped = way && has(plan->muted, s);
-        // with a way the plan's accents are whole chords; reggae and country say themselves which those are, the skank none (the keys' whole chords come from comp.full)
-        const bool one = skank ? false : plan && plan->country() ? plan->stressed(s) || s == b.changeStep : s == 0 || s == b.changeStep || (way && plan->accent(s));
+        // with a way the plan's accents are whole chords; reggae, country and the soft ways say themselves which those are, the skank none (the keys' whole chords come from comp.full)
+        const bool one = skank ? false : plan && (plan->country() || soft) ? plan->stressed(s) || s == b.changeStep : s == 0 || s == b.changeStep || (way && plan->accent(s));
         const double styled = one ? (keys ? 1 : 0.85) : comp.full * (1 - left);
         if ((!keys && shape.size() < 3) || (own.next() < styled + (1 - styled) * right && !damped)) {
             if (!keys || own.next() >= right) return shape;
@@ -663,12 +672,40 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     }
 }
 
-void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& params) {
-    // the bar's chord held, a half-bar chord's two one after the other
-    const auto hold = [&](const Chord& chord, double from, double to, double beat) {
-        std::vector<int> midis = chordTones(chord, 3);
-        if (params.padWidth > 0.6) // a wide pad doubles the voicing an octave up
-            for (size_t i = 0, n = midis.size(); i < n; ++i) midis.push_back(midis[i] + 12);
+// The keys' own part (keys.h): one time and one level a strike; a tone may end in a later bar.
+void playKeys(std::vector<Event>& events, const std::vector<Bar>& bars, int bar, const std::vector<KeyNote>& notes, bool organ, Rng& rng, const Params& params) {
+    const Bar& b = bars[static_cast<size_t>(bar)];
+    const auto timeOf = [&](double until) { // between two steps in proportion
+        const int whole = static_cast<int>(until), step = whole % b.steps;
+        const size_t in = static_cast<size_t>(bar + whole / b.steps);
+        if (in >= bars.size()) return bars.back().end;
+        const auto on = [&](int s) { return s < bars[in].steps ? bars[in].start + s * bars[in].stepSec + stepShift(bars[in], s, params.swing) : bars[in].end; };
+        return on(step) + (until - whole) * (on(step + 1) - on(step));
+    };
+    double t = 0, vel = 0;
+    for (const KeyNote& n : notes) {
+        if (n.place == 0) {
+            t = at(b, n.step, rng, params.swing);
+            vel = humanVel(0.8 * n.level, rng);
+        }
+        Event e;
+        e.t = t;
+        e.bar = bar;
+        e.beat = static_cast<double>(n.step) / b.sub;
+        e.type = Event::Type::note;
+        e.layer = "chords";
+        e.midi = n.midi;
+        e.vel = vel;
+        e.dur = r6(std::max(0.06, timeOf(n.until) - t)); // the microtiming takes up to 35 ms of it
+        e.strum = std::pair<int, int> { n.place, n.count };
+        if (organ && n.level == LEFT_HAND_LEVEL) e.art = "dead";
+        events.push_back(e);
+    }
+}
+
+// `plan`: the bar's two tones beside the chords (keys.h), nullptr without one
+void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& params, const std::vector<KeyNote>* plan) {
+    const auto hold = [&](const std::vector<int>& midis, double from, double to, double beat, double level = 1) {
         const double t = r6(from);
         for (const int m : midis) {
             Event e;
@@ -678,15 +715,26 @@ void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& p
             e.type = Event::Type::note;
             e.layer = "pad";
             e.midi = m;
-            e.vel = humanVel(0.6, rng);
+            e.vel = humanVel(0.6 * level, rng);
             e.dur = r6(std::min(to - from, to - t));
             events.push_back(e);
         }
     };
-    if (b.changeStep < 0) { hold(b.chord, b.start, b.end, 0.0); return; }
+    if (plan) {
+        for (const KeyNote& n : *plan) hold({ n.midi }, b.start + n.step * b.stepSec, b.start + n.until * b.stepSec, static_cast<double>(n.step) / b.sub, n.level);
+        return;
+    }
+    const auto voiced = [&](const Chord& chord) {
+        std::vector<int> midis = chordTones(chord, 3);
+        if (params.padWidth > 0.6) // a wide pad doubles the voicing an octave up
+            for (size_t i = 0, n = midis.size(); i < n; ++i) midis.push_back(midis[i] + 12);
+        return midis;
+    };
+    // the bar's chord held, a half-bar chord's two one after the other
+    if (b.changeStep < 0) { hold(voiced(b.chord), b.start, b.end, 0.0); return; }
     const double change = b.start + b.changeStep * b.stepSec;
-    hold(b.chord, b.start, change, 0.0);
-    hold(b.second, change, b.end, static_cast<double>(b.changeStep) / b.sub);
+    hold(voiced(b.chord), b.start, change, 0.0);
+    hold(voiced(b.second), change, b.end, static_cast<double>(b.changeStep) / b.sub);
 }
 
 // ---------- song form on the finished stream (src/core/form-post.js) ----------
@@ -1039,10 +1087,11 @@ struct SongSetup {
     std::vector<Section> sections;
     std::vector<Bar> bars;
     BandPlan band;
+    KeysPlan keys;
 };
 
 SongSetup setupOf(const std::string& trackJson) {
-    SongSetup out { parseTrack(trackJson), {}, nullptr, {}, {}, {} };
+    SongSetup out { parseTrack(trackJson), {}, nullptr, {}, {}, {}, {} };
     const Track& track = out.track;
     const Rng master(track.seed);
     Rng tagRng = master.fork("tags");
@@ -1058,6 +1107,7 @@ SongSetup setupOf(const std::string& trackJson) {
     out.sections = track.hasForm ? buildFormArrangement(track) : buildArrangement(track, out.params, arrangementRng);
     out.bars = barTimeline(track);
     if (playsBand(track, out.bars)) out.band = planBand(track, out.bars, out.sections, out.params, *out.groove, master.fork("band"));
+    if (out.band && track.keys && !track.strum) out.keys = planKeys(track, out.bars, out.sections, out.params, out.band, master.fork("keys"));
     return out;
 }
 
@@ -1066,6 +1116,7 @@ SongSetup setupOf(const std::string& trackJson) {
 } // namespace detail
 
 detail::BandPlan bandOf(const std::string& trackJson) { return detail::setupOf(trackJson).band; }
+detail::KeysPlan keysOf(const std::string& trackJson) { return detail::setupOf(trackJson).keys; }
 
 Song buildSong(const std::string& trackJson) {
     using namespace detail;
@@ -1082,6 +1133,9 @@ Song buildSong(const std::string& trackJson) {
     const double tight = loose < 0.5 ? 0.6 * loose : 0.3 + 1.4 * (loose - 0.5);
     for (Bar& b : bars) { b.jitterScale = tight; b.shuffle = setup.band.swung ? 0.9 : params.shuffle; } // 0.9: as the tag swing
     voiceChords(bars, sections, track);
+    const KeysPlan& keys = setup.keys;
+    const bool ownKeys = !keys.instrument.empty();
+    if (ownKeys) for (size_t i = 0; i < bars.size(); ++i) { bars[i].tones = keys.shapes[i][0]; bars[i].secondTones = keys.shapes[i][1]; } // for the picked parts
 
     std::vector<Event> events;
     for (const Bar& b : bars) {
@@ -1171,10 +1225,14 @@ Song buildSong(const std::string& trackJson) {
         });
     run("chords",
         [&](const Params& p, Rng& rng, const Section& sec) { return chordsSection(p, rng, g, sec.hasResolved ? sec.resolved.attack : std::string()); },
-        [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) { playChords(events, b, v, rng, p, g, track, setup.band.at(b.index)); });
+        [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) {
+            const BandBar* plan = setup.band.at(b.index);
+            if (ownKeys && (plan->soft() ? !v.mix : !v.arp)) playKeys(events, bars, b.index, keys.chords[static_cast<size_t>(b.index)], keys.instrument == "organ", rng, p);
+            else playChords(events, b, v, rng, p, g, track, plan, keys);
+        });
     run("pad",
         [](const Params&, Rng&, const Section&) { return 0; }, // the pad has no pattern to choose
-        [&](const Bar& b, int, Rng& rng, const Params& p, bool) { playPad(events, b, rng, p); });
+        [&](const Bar& b, int, Rng& rng, const Params& p, bool) { playPad(events, b, rng, p, keys ? &keys.pad[static_cast<size_t>(b.index)] : nullptr); });
     run("lead",
         [](const Params&, Rng&, const Section& sec) { LeadState v; v.start = sec.start; v.bars = sec.bars; return v; },
         [&](const Bar& b, LeadState& v, Rng& rng, const Params& p, bool fill) { playLead(events, b, v, rng, p, fill, g.arpStep, track); });
@@ -1184,7 +1242,7 @@ Song buildSong(const std::string& trackJson) {
 
     sortByTime(events);
     if (track.hasForm) events = postProcess(std::move(events), track, bars, sections, master.fork("form"), setup.band);
-    events = articulate(events, track, bars, sections, params, master.fork("art"), setup.band);
+    events = articulate(events, track, bars, sections, params, master.fork("art"), setup.band, keys);
     Song song;
     song.events = applyMicrotiming(std::move(events), track, bars, master.fork("timing"), amount);
     song.bpm = track.bpm;

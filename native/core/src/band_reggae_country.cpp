@@ -8,21 +8,10 @@ namespace btg::detail {
 
 namespace {
 
-using Tones = std::vector<std::pair<int, std::string>>; // the bass by step and degree
-
 const Steps EIGHTHS { 0, 2, 4, 6, 8, 10, 12, 14 }, QUARTERS { 0, 4, 8, 12 }, SKANK { 2, 6, 10, 14 };
 
 Steps stepsOf(const Tones& tones) { Steps out; for (const auto& [step, degree] : tones) out.push_back(step); return out; }
 Steps together(Steps list, const Steps& more) { for (const int s : more) insert(list, s); return list; }
-void put(Tones& tones, int step, const std::string& degree) {
-    const auto at = std::lower_bound(tones.begin(), tones.end(), step, [](const auto& tone, int s) { return tone.first < s; });
-    if (at != tones.end() && at->first == step) at->second = degree;
-    else tones.insert(at, { step, degree });
-}
-size_t more(int low, int high, double complexity, Rng& rng) { int n = low; for (int k = low; k < high; ++k) n += rng.next() < complexity; return static_cast<size_t>(n); }
-// a thinner part plays one of its own strikes less, a denser one one more
-size_t byDensity(size_t own, double density) { return density > 0.5 ? own + 1 : density < -0.4 && own > 0 ? own - 1 : own; }
-double densityOf(const Track& track, const Section& sec, int bar) { return track.hasForm ? densityAt(sec.resolved, bar) : 0; }
 
 // ---------- reggae ----------
 

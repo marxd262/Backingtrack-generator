@@ -43,12 +43,18 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
     return ctx;
 }
 
+std::string softMood(const Track& track) {
+    if (track.band < 4 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
+    return track.tag("mood", "dreamy") ? "dreamy" : track.tag("mood", "psychedelic") ? "psych" : "";
+}
+
 std::string profileOf(const Track& track) {
     const std::string groove = grooveIdFor(track);
     if (groove == "slowBlues") return "slowBlues";
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
+    if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
     // by the rules 3 country swings too, and one of its two sounds is enough
     if (track.band >= 3 && (track.tag("chordSound", "ringing") || track.tag("bassSound", "plucky")) && !track.tag("drums", "driving") && !track.tag("rhythm", "funky")
         && !track.tag("drums", "halftime") && !track.tag("mood", "dreamy")) return "country";
@@ -353,7 +359,7 @@ void bassRulesB(Env& env) {
     }
 }
 
-// Pad and strings: voice leading, and a swell at the start of a part (in a ballad at every chord change).
+// Pad and strings: voice leading, and a swell at the start of a part (in a ballad at every chord change). A planned pad (keys.h) has its places: only the swell.
 void padRules(Env& env) {
     // per bar, a split bar per half (its second chord's notes start after beat 0), in the order of the stream
     std::map<std::pair<int, int>, std::vector<Event*>> byBar;
@@ -366,7 +372,7 @@ void padRules(Env& env) {
         const size_t n = chordTones(half ? env.bars[index].second : env.bars[index].chord, 3).size(), base = std::min(n, notes.size());
         // every chord tone takes the octave nearest to a tone of the chord before (shared tones stay), within 48..72;
         // the doubling of a wide pad follows. After a gap the voicing starts anew
-        if (prevBar == (half ? index : index - 1)) {
+        if (!env.keys && prevBar == (half ? index : index - 1)) {
             for (size_t k = 0; k < base; ++k) {
                 Event& e = *notes[k];
                 int best = e.midi, dist = std::numeric_limits<int>::max();
@@ -384,7 +390,7 @@ void padRules(Env& env) {
         for (size_t k = 0; k < base; ++k) prev.push_back(notes[k]->midi);
         prevBar = index;
         // swell: 0.3 to 1.5 s, at most half the note
-        if (!half && (c.first || (env.profile == "ballad" && c.change))) {
+        if (!half && (c.first || (!env.keys && env.profile == "ballad" && c.change))) {
             const double time = clamp((0.3 + 1.2 * env.roll(c, "pad", "swell")) * env.tempo, 0.3, 1.5);
             for (Event* e : notes) {
                 e->art = "swell";
@@ -397,10 +403,10 @@ void padRules(Env& env) {
 } // namespace
 
 std::vector<Event> articulate(const std::vector<Event>& events, const Track& track, const std::vector<Bar>& bars,
-                              const std::vector<Section>& sections, const Params& params, const Rng& rng, const BandPlan& band) {
+                              const std::vector<Section>& sections, const Params& params, const Rng& rng, const BandPlan& band, const KeysPlan& keys) {
     const double amount = track.ornaments.value_or(0.5);
     if (!(amount > 0)) return events;
-    Env env { track, bars, params, rng, band, barContexts(bars, sections, params), profileOf(track),
+    Env env { track, bars, params, rng, band, keys, barContexts(bars, sections, params), profileOf(track),
               clamp(110 / track.bpm, 0.5, 1.2),                      // rule 7: fast = fewer and shorter
               amount <= 0.5 ? 2 * amount : 1 + 6 * (amount - 0.5),   // ornamentFactor
               {}, {} };

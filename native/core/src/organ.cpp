@@ -2,6 +2,7 @@
 // chord layer plays the tonewheel organ and only set fields at its tones; what becomes of them is the voice's choice.
 // leslie: 1 = the speaker turns fast (chorus, build, and the bar before the chorus). swell: the pedal in dB, taken
 // from the level the song form gives the bar. In the bar before the chorus the pedal opens to the chorus's level.
+// Where the chords lie by the keys' plan it opens over the four bars of every phrase, from 3 dB below; in the chorus it stands open.
 #include "articulation_internal.h"
 
 namespace btg::detail {
@@ -18,10 +19,11 @@ void organRules(Env& env, const std::vector<Section>& sections) {
         const bool into = kind(e->bar) != "chorus" && kind(e->bar + 1) == "chorus";
         if (into || kind(e->bar) == "chorus" || kind(e->bar) == "build") e->leslie = 1;
         const int at = into ? e->bar + 1 : e->bar;
-        const double db = at < count ? level[at] : 0.0;
+        const bool opens = !into && kind(e->bar) != "chorus" && env.keys.way == KeyWay::lie && env.keys.plays(e->bar);
+        const double db = (at < count ? level[at] : 0.0) + (opens ? env.ctx[e->bar].inPhrase - 3 : 0);
         if (db < 0) e->swell = r6(db);
         if (into && level[e->bar] < db) {
-            e->art = "swell";
+            if (e->art.empty()) e->art = "swell"; // the bubble's left hand stays a ghost note, the pedal glides under it too
             e->artTime = r6(env.bars[e->bar].end - e->t);
         }
     }

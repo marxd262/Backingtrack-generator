@@ -277,6 +277,9 @@ test('Fülle: der gewählte Stil setzt seinen Startwert, auch über eine eigene 
 
 test('Fülle: gilt auch für das E-Piano der Ballade; mit gezupften Akkorden ist sie ausgegraut, bis ein Teil sie anschlägt', async ({ page }) => {
   const knob = page.locator('#fullness'), cell = page.locator('#fullness-cell');
+  // die treibende Spielart von Psychedelic zupft den ganzen Song, die beiden anderen schlagen in einem Teil an
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'newVariant', variant: 1 }));
+  await answered(page);
   await chooseStyle(page, 'dreamy');
   await expect(cell).toBeVisible();
   await expect(knob).toBeEnabled();

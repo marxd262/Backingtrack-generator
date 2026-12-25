@@ -287,7 +287,7 @@ test('Werksprofil: Kopie in „Meine Profile“, gleichnamig mit „ (2)“; Aus
   expect(file.format).toBe('backingtrack-profile');
   expect(file.parts.style.style).toBe('blues');
   expect(file.parts.tempo.bpm).toBe(88);
-  expect(file.parts.rhythm).toEqual({ fullness: 0.15, band: 1 }); // der Startwert der Fülle und der Plan der Band, sonst nichts aus dem Teil
+  expect(file.parts.rhythm).toEqual({ fullness: 0.15, band: 1, keys: 1 }); // der Startwert der Fülle, der Plan der Band und der Tasten, sonst nichts aus dem Teil
   // die Klangregler leer, die Amps des Stils (music.json styles[].amps: Blues Crunch, Bass Warm), die Knöpfe in der Mitte
   expect(file.parts.sound).toEqual({
     timbre: {},

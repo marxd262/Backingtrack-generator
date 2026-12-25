@@ -380,7 +380,8 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
     void style(const Json& f, Json& out) {
@@ -705,7 +706,7 @@ Json captureParts(const Json& session, const Json& ids) {
         } else if (id == "rhythm") {
             putOrNull(part, "groove", member(t, "groove")); putOrNull(part, "complexity", member(t, "complexity")); putOrNull(part, "loose", member(t, "loose"));
             putOrNull(part, "ornaments", member(t, "ornaments")); putOrNull(part, "fullness", member(t, "fullness")); put(part, "length", member(t, "length"));
-            put(part, "band", member(t, "band"));
+            put(part, "band", member(t, "band")); put(part, "keys", member(t, "keys"));
         } else if (id == "style") {
             put(part, "style", member(session, "style")); put(part, "tags", member(t, "tags"));
         } else if (id == "sound") {
@@ -820,7 +821,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
             if (has(*r, k)) { if (member(*r, k)->is_null()) t.erase(k); else t[k] = *member(*r, k); }
         if (!has(*r, "fullness")) t.erase("fullness"); // saved before the knob: the guitar played its middle
-        if (has(*r, "band")) t["band"] = *member(*r, "band"); else t.erase("band"); // saved without the band's plan: sounds as it did
+        for (const char* k : { "band", "keys" }) if (has(*r, k)) t[k] = *member(*r, k); else t.erase(k); // saved without the band's plan or the keys' own ways: sounds as it did
         if (has(*r, "length")) t["length"] = *member(*r, "length");
     }
     if (style != nullptr) {
@@ -855,8 +856,9 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     }
     if (voices != nullptr) {
         if (has(*voices, "voices")) {
-            const Json over = spreadValue(*member(*voices, "voices"));
+            const Json over = spreadValue(*member(*voices, "voices")), before = completeVoices(orNull(member(t, "voices"))).at("chords");
             merged(t, "voices", over);
+            if (r == nullptr && has(t, "band") && completeVoices(orNull(member(t, "voices"))).at("chords") != before) t["keys"] = 1; // as choosing the voice (setVoice)
             // the synth the open song's style had rolled, or a choice by hand there, says nothing about a voice that comes from here (else the next variant gives back the
             // voice of that song); where the part "sound" names the layer's synth, its own flags hold
             const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr;
@@ -1131,7 +1133,7 @@ Json factoryParts(const std::string& styleId) {
     for (const Json& p : music().at("styles")) {
         if (p.at("id") != styleId) continue;
         Json rhythm = Json::object({ { "fullness", p.value("fullness", Json(0.5)) } });
-        if (p.contains("band")) rhythm["band"] = p.at("band");
+        for (const char* k : { "band", "keys" }) if (p.contains(k)) rhythm[k] = p.at(k);
         return Json::object({ { "tempo", Json::object({ { "bpm", p.at("bpm") }, { "meter", Json::array({ 4, 4 }) } }) },
                               { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") }, { "factory", true } }) }, // a copy loads as the factory profile does (loadProfile)
                               { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId) } }) },

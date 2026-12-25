@@ -3355,6 +3355,60 @@ int main(int argc, char** argv) {
             std::printf("organ at %.0f Hz: C4 %+.4f cents off 261.63 Hz detuned by %.3f cents, over %d periods\n", sr, cents, wheel, crossings - 1);
             CHECK(crossings > 200 && std::fabs(cents) < 0.05);
         }
+        // The left hand of reggae's bubble (src/keys.h, "dead"): the same tone at half the level, with its percussion and its click; the velocity counts for nothing.
+        {
+            const char* CLEAN = R"({"chords/organ/jazz":{"leslie":0,"drive":0,"perc":1}})";
+            const auto voice = makeVoice(btg::Engine::chords, "chords/organ/jazz", nullptr, parseTuning(CLEAN), Timbre {}, rate);
+            const auto tone = [&](Art art, double vel) {
+                auto tones = organTones(rate);
+                VoiceState state;
+                state.rng = voice->startRng;
+                PlayEvent e;
+                e.layer = btg::Engine::chords;
+                e.midi = 60;
+                e.vel = vel;
+                e.durBeats = 0.3;
+                e.art = art;
+                Slots out;
+                for (auto& slot : out) for (auto& channel : slot) channel.assign(static_cast<size_t>(rate / 2), 0.0f);
+                for (size_t at = 0; at + SYNTH_FRAMES <= out[0][0].size(); at += SYNTH_FRAMES) {
+                    if (at == 0) voice->play(e, 0, 1.0, state, *tones);
+                    organChunk(*tones, at, SYNTH_FRAMES, out);
+                }
+                return out[0][0];
+            };
+            const std::vector<float> full = tone(Art::none, 0.8), quiet = tone(Art::dead, 0.8), light = tone(Art::none, 0.4);
+            double most = 0, apart = 0;
+            for (size_t i = 0; i < full.size(); ++i) { most = std::max(most, std::fabs(static_cast<double>(full[i]))); apart = std::max(apart, std::fabs(static_cast<double>(quiet[i]) - 0.5 * full[i])); }
+            std::printf("organ, a ghost note: peak %.4f, at most %.6f from half of it\n", most, apart);
+            CHECK(most > 0.01 && apart < 1e-3 * most && light == full);
+        }
+        // The swell pedal opens over the time its first note names, also when that is a ghost note (the bar into a chorus starts with the bubble's left hand): a
+        // held tone from 12 dB below, from 0.2 s on, where a high short note has asked for 0 dB over 2 s. Each art the same.
+        {
+            const auto voice = makeVoice(btg::Engine::chords, "chords/organ/jazz", nullptr, parseTuning(R"({"chords/organ/jazz":{"leslie":0,"drive":0,"perc":0,"click":0,"clickOff":0,"swell":1}})"), Timbre {}, rate);
+            const auto opening = [&](Art art) {
+                auto tones = organTones(rate);
+                VoiceState state;
+                state.rng = voice->startRng;
+                Slots out;
+                for (auto& slot : out) for (auto& channel : slot) channel.assign(static_cast<size_t>(rate), 0.0f);
+                for (size_t at = 0; at + SYNTH_FRAMES <= out[0][0].size(); at += SYNTH_FRAMES) {
+                    PlayEvent e;
+                    e.layer = btg::Engine::chords;
+                    e.midi = 60;
+                    e.vel = 0.8;
+                    if (at == 0) { e.durBeats = 1; e.swell = -12; voice->play(e, 0, 1.0, state, *tones); }
+                    if (at == SYNTH_FRAMES * 40) { e.midi = 100; e.durBeats = 0.03; e.swell = 0; e.art = art; e.artTime = 2; voice->play(e, 0, 1.0, state, *tones); }
+                    organChunk(*tones, at, SYNTH_FRAMES, out);
+                }
+                const auto peak = [&](double from, double to) { double p = 0; for (size_t i = static_cast<size_t>(from * rate); i < static_cast<size_t>(to * rate); ++i) p = std::max(p, std::fabs(static_cast<double>(out[0][0][i]))); return p; };
+                return peak(0.5, 0.7) / peak(0.05, 0.1);
+            };
+            const double swell = opening(Art::swell), ghost = opening(Art::dead);
+            std::printf("organ, the pedal 0.5 s into an opening of 2 s: %.2f times the level before with a swell, %.2f with a ghost note\n", swell, ghost);
+            CHECK(swell > 1.2 && swell < 3 && std::fabs(ghost / swell - 1) < 0.05);
+        }
         // A voice change under a ringing organ (the stab of 0.9 s): the chords go to a sample guitar 0.3 s in, and a control call after it
         // frees the setup that held the organ. Its chain, now an orphan, rings out with its tones: the render equals the one without the
         // change, exactly, until a tone's end (the stab and its release); from there to the next stab (3.3 s later) only the chain's own

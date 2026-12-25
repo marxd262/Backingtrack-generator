@@ -134,6 +134,7 @@ std::string planKey(const Json& track) {
     const bool ringing = on("chordSound", "ringing"), plucky = on("bassSound", "plucky");
     if (*band >= 3 ? ringing || plucky : ringing && plucky && on("rhythm", "straight")) key += "sounds"; // what makes it country (profileOf), by the rules 2 without a plan
     if (*band >= 3 && tempo > 120) key += "fast"; // reggae's sixteenths
+    if (*band >= 4) key += on("mood", "dreamy") ? "dreamy" : on("mood", "psychedelic") ? "psych" : ""; // softMood
     return key;
 }
 

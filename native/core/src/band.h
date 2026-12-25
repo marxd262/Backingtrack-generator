@@ -8,8 +8,9 @@
 namespace btg {
 namespace detail {
 
-// How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md); none: funk or blues.
-enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train };
+// How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
+// psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8); none: funk or blues.
+enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -23,7 +24,8 @@ struct BandBar {
     bool stopped = false;                    // rock: every strike of the guitar ends after an eighth
     std::vector<int> snare { 4, 12 };        // where the snare strikes
     std::vector<BassStep> low;               // country: the guitar's single low tones, "r" or "5"; not in `chords`, so that keys leave them out
-    std::vector<int> strong;                 // reggae and country: the strikes of `chords` at the full level
+    std::vector<int> strong;                 // reggae, country and the soft ways: the strikes of `chords` at the full level
+    std::vector<std::pair<int, int>> picks;  // the soft ways: the part is picked, a tone (0 to 3) on each of these steps; then there are no `chords`
     std::string cymbal;                      // with a way: what keeps the time, "hat", "hatHalf", "ride" or "crash" ...
     std::vector<int> cymbals;                // ... and on which steps
     std::string end;                         // who ends the phrase here: "drums", "bass", "chords", "pause"; "stop": bass and chords rest from the last beat on; empty: nobody
@@ -31,9 +33,10 @@ struct BandBar {
     std::string pause;                       // with "pause": the layer that rests, "chords" or "pad"
     bool hasWay() const { return way != BandWay::none; }
     bool reggae() const { return way >= BandWay::onTheOne && way <= BandWay::steppers; }
-    bool country() const { return way >= BandWay::honkyTonk; }
+    bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
+    bool soft() const { return way >= BandWay::onward; } // psychedelic and dreamy
     bool accent(int step) const { return std::find(shared.begin(), shared.end(), step) != shared.end() || (hasWay() && end == "chords" && step >= 12); }
-    bool stressed(int step) const { return reggae() || country() ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords
+    bool stressed(int step) const { return reggae() || country() || soft() ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords
     // names a step of the figure for the draws that must be the same whenever the figure is played (Rng::fork)
     std::string key(int step) const { return std::to_string(figure) + ":" + std::to_string(half) + ":" + std::to_string(step); }
     bool operator==(const BandBar&) const = default;

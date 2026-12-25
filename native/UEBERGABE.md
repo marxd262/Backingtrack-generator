@@ -778,7 +778,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Gegenprüfung:** eine unabhängige Durchsicht fand drei Punkte, alle behoben. Sie lagen zwischen Sitzung und Engine, wo die Band-Tests nicht hinkamen: Im Hard Rock blieb der Stopp auf der 4 auch bei stummem Schlagzeug, der Song war dort ganz still (`Session::track()` gibt der Engine immer alle Schichten an; jetzt trägt es dann `drumsOff`). „Düster“ machte aus Rock Hard Rock, ohne dass die Engine es erfuhr. Ein Tempo über 140 oder 180 wechselte die Becken erst beim nächsten Start. Nach jeder Aktion vergleicht die Sitzung jetzt `rockPlanKey` (`band.h`), `laneKey` enthält ihn auch. Test: Block „rock session“ in `test_band.cpp` (vorher 80 von 252 falsch).
 
-**Offen:** Orgel, E-Piano und Synth schlagen im Pop-Punk-Refrain jede offene Achtel an, rund acht volle Akkorde je Takt (vorher drei); das löst Stufe 2. Ein eingeschaltetes Pad hält über den Stopp im Hard Rock.
+**Offen:** Orgel, E-Piano und Synth schlagen im Pop-Punk-Refrain jede offene Achtel an, rund acht volle Akkorde je Takt (vorher drei); behoben mit „Tasten und Pad mit eigenen Spielweisen“. Ein eingeschaltetes Pad hält über den Stopp im Hard Rock.
 
 **Meine Setzungen** über den Entwurf hinaus: Die Dichte eines Liedteils gibt in „geradeaus“ und „Riff mit Stopps“ einen eigenen Schlag mehr oder weniger. Kein Stopp, wo ein halbtaktiger Akkord auf der 4 beginnt oder die Gitarre zupft. Das Pedal des E-Pianos hält nicht über einen Stopp. Der ältere Test „die Gitarre begleitet“ erlaubt im Rock jetzt 45 statt 35 % volle Griffe und verlangt 3,5 Schläge je Takt.
 
@@ -823,12 +823,92 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Gegenprüfung:** eine unabhängige Durchsicht fand vier Punkte, alle behoben: In Reggae änderte die linke Hälfte des Reglers „Fülle“ bei E-Piano, Orgel und Synth nichts. Mit geführten Griffen konnte der tiefe Ton im Country über dem Akkord liegen, der ihm antwortet. Mit „nachklingend“, „zupfend“ und „gerade“ zusammen verlor ein Song in Rock, Hard Rock oder Pop-Punk seinen Plan, ohne dass die Engine es erfuhr (älter, `band` 2; jetzt in `planKey`). Der Stil-Teil eines Profils allein ließ einem Song mit Plan die Regeln seines alten Stils; er bringt jetzt die des neuen mit (`applyParts`).
 
-**Offen:** Der Orgel-Bubble und eigene Spielweisen für E-Piano, Synth und Pad (Stufe 2). Bekannt und zurückgestellt:
+**Offen:** Eigene Spielweisen für die Tasten und das Pad kamen danach, siehe „Tasten und Pad mit eigenen Spielweisen“. Bekannt und zurückgestellt:
 - Neuer Country außerhalb von 4/4 spielt etwas mehr zwischen den Zählzeiten (3/4: 0,77 statt 0,54 Schläge je Takt), weil „gerade“ fehlt und es dort keinen Plan gibt.
-- Die Vorschau der Folge ohne Band beginnt im Country mit E-Piano oder Orgel einen Schlag zu spät, weil sie die tiefen Töne dem Bass überlassen.
 - Der Stil-Teil eines Profils allein gibt einem Song ohne `band` (Psychedelic, Dreamy, ältere Songs) keinen Plan; „neue Variante“ holt ihn.
 - „düster“ ändert in Psychedelic einzelne Basstöne, ohne dass die Engine es erfährt (älter).
 
 **Geprüft** am Stand `5c170b8`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, 900 zufällige Songs ohne `band` und mit `1` unverändert, Oberfläche 642 von 643. Der eine Ausfall (`rhythm.spec.js:293`, „Fülle“) hing an der gewürfelten Variante: Country spielt in drei Spielarten tiefe Einzeltöne, der Test erwartete bei 50 % keine. Er nimmt jetzt Variante 2 und besteht 12 von 12 Mal. Der Engine-Test fiel einmal aus, während nebenher acht Songs renderten (er misst auch Rechenzeit), allein besteht er; welche Prüfung es war, ist nicht festgehalten.
 
 **Übernommen** am 2026-12-24 auf sein Wort nach den acht Hörpaaren („merge, push, aufräumen“), ohne Anmerkung zu einer Spielart. Alle acht bleiben, die Paare sind gelöscht.
+
+## Tasten und Pad mit eigenen Spielweisen (2026-12-25, per Squash in `develop`)
+
+**Auftrag:** „ja, bau den plan in dieser sitzung“, Stufe 2, Runde 1. Entwurf `docs/superpowers/specs/2026-12-24-band-keys-design.md` (Abschnitte 1 bis 6), Bauplan `docs/superpowers/plans/2026-12-24-band-keys.md`, beide freigegeben. Runde 2 (Psychedelic und Dreamy) hat er am 2026-12-25 im selben Zug freigegeben. **Übernommen** am 2026-12-25 nach den acht Hörpaaren („merge, push und aufräumen“). Seine Anmerkung: Klavier und Orgel klingen manchmal „blechern übersteuernd“ (eigener Abschnitt, sobald gemessen).
+
+1. **`track.keys` = `1`** setzen die sieben Stile mit Bandplan, dazu `setVoice` und `toggleAllVoices` auf der Akkordspur und ein Profil mit Stimmen. Es wirkt nur zusammen mit einem Bandplan (`planKeys` in `keys.cpp`). Ein älterer Song behält seine Noten, bis er ein anderes Akkordinstrument oder eine neue Variante bekommt; Schlagzeug, Bass und Gitarre bleiben dann gleich.
+2. **Die Spielweisen** (`KeyWay`) wählt die Nummer der Variante, die Anteile stehen je Stil in `keys.cpp`:
+   - E-Piano (C3 bis A4): Akkordfiguren mit der Band, gehaltene Akkorde mit wenigen Anschlägen, durchgeschlagene Viertel oder Achtel.
+   - Orgel (F4 bis G5): liegende Akkorde mit leisem Schweller über vier Takte, kurze Einwürfe, in Reggae der Bubble mit leiser linker Hand. „Gospel“ liegt eine Oktave tiefer (F3 bis G4), dort war der Refrain sonst 6,6 dB heller.
+   - Synth: einstimmiges Riff oder gebrochene Akkorde auf vier Akkordtönen ab A3, bei Powerchords ab E3, bis E5; im Blues auch liegende Akkorde, im Funk auch Akkorde (A3 bis A4).
+   - Reggae: E-Piano und Synth spielen den Skank.
+   - Pad: zwei Töne statt des Akkords, über dem Synth etwas höher.
+3. **Wie gespielt wird** (`playKeys` in `generator.cpp`): Jeder Ton hat Anfang, Ende und Pegel im Plan. Die Artikulation ändert daran nichts mehr außer dem Schweller. Ein liegender Ton endet am Stopp, an der Pause und am Ende des Teils, die Orgel schlägt spätestens nach zwei Takten neu an.
+4. **Ohne Tasten-Plan** spielen: gezupfte und gemischte Teile, „Arpeggio“, andere Taktarten als 4/4, die Vorschau eines einzelnen Akkords.
+
+**Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show rock 4 organ` druckt den Plan mit den Tasten. Prüfungen in `core/tests/test_band.cpp` („keys plan“, „keys play“, „keys session“).
+
+**Gemessen** (Noten von 60 Varianten je Stil und Instrument; Klang an 22 Songs mit seinen NAM-Profilen):
+
+| | vorher | jetzt | Ziel |
+|---|---|---|---|
+| Gemeinsame Schläge zweier Tasteninstrumente, ohne Reggae | 100 % | 30 % | 60 % |
+| Gemeinsame Töne zweier Tasteninstrumente, ohne Reggae | 98 bis 100 % | 5 % | 30 % |
+| Schläge der liegenden Orgel je Takt | 2,7 bis 5,1 | 1,3 bis 1,5 | 1, mit Halbtakt-Akkorden 2 |
+| Tiefster Ton der Orgel, außer „Gospel“ | G3 bis A3 | F4 | F4 |
+| Töne des Pads, die die Akkordspur auch spielt | 35 bis 89 % | 10 bis 60 %, im Mittel 34 | im Mittel 45 % |
+| Refrain über 2 kHz, neu minus alt | | −2,0 bis +2,8 dB | +0,5 |
+
+- **Das Ziel über 2 kHz verfehlen Songs mit Orgel:** „Gospel“ +2,8, Rock mit Einwürfen +2,1, Funk und Reggae +2,0, Hard Rock +1,7. Die Orgel selbst liegt dort 10 bis 30 dB unter den Höhen des Mixes („Gospel“ 6), der Mix verliert vor allem unten. Auch zwei Synths liegen darüber: Funk mit Akkorden +1,5, Reggae +1,2.
+- **Leiser als vorher:** Orgel-Einwürfe in Rock −4,2 LU, liegende Orgel in Hard Rock −2,7, Synth-Riff in Rock −2,8 und in Funk −2,1. Alle übrigen Akkordspuren bleiben innerhalb von 2 LU, das Pad innerhalb von 2,7.
+- **Zwei Songs mit liegender Orgel** bleiben sich in Pop-Punk und Country im Rhythmus ähnlich (0,95 und 0,89), verschieden sind die Akkorde.
+
+**Meine Setzungen** über den Entwurf hinaus: Ein geplanter Ton klingt mindestens 60 ms. Der Vorschlag des E-Pianos im Blues entfällt, wo für den Schlag weniger bliebe. Die leise linke Hand der Orgel trägt die Artikulation „dead“, weil die Orgel keine Anschlagstärke kennt. Ein Schlag zwischen zwei Feldern endet anteilig, geswingter Reggae klingt deshalb etwas kürzer. Dünne Teile behalten einen Schlag je Takt. Links der Mitte lässt „Fülle“ einzelne Töne und die linke Hand in Ruhe, rechts bekommen einzelne Töne ihre Oktave darunter.
+
+**Durchsicht (frischer Reviewer über den ganzen Zweig, danach eine Korrekturrunde, `57b180e`):** nichts Kritisches, zwei wichtige Punkte, beide behoben. Die Orgel führt wieder in den Refrain: Der Schweller steigt im Takt davor, bleibt im Refrain offen, und ein liegender Akkord schlägt dort neu an (vorher fiel er auf der Eins zurück). Beim Bubble in „Gospel“ liegt die linke Hand unter der rechten.
+
+**Geprüft** am Stand `57b180e`: ctest 3 von 3 und 12 von 12, `npm test` 55, `npm run test:app` 643 von 643, Klangvergleich unverändert (16 Dateien), 900 zufällige ältere Songs behalten ihre Noten.
+
+**Bekannt und zurückgestellt:** Eine andere Dichte im ersten Teil mit einer Figur kann einen eigenen Schlag der Tasten in den Teilen verschieben, die die Figur wiederholen. Ein Takt vor einem Stopp kann seinen einzigen Schlag verlieren (3 von 700 Songs).
+
+**Bekannt, bleibt so:** Wählt er die Orgel bei laufendem Song oder springt er mitten in einen liegenden Akkord, kann sie bis zu zwei Takte dünn, doppelt oder gar nicht klingen, bis sie neu anschlägt.
+
+## Psychedelic und Dreamy mit Bandplan (2026-12-25, per Squash in `develop`)
+
+**Auftrag:** Stufe 2, Runde 2: „du darfst auch mit dem nächsten schritt anfangen und durchführen“. Entwurf `docs/superpowers/specs/2026-12-24-band-keys-design.md` (Abschnitte 7 bis 9, freigegeben), Bauplan `docs/superpowers/plans/2026-12-25-band-soft.md` (vor dem Bau nicht von ihm gelesen). **Übernommen** am 2026-12-25 nach den sechs Hörpaaren, zusammen mit Runde 1.
+
+1. **`track.band` = `4`** setzen beide Stile, dazu `keys` = `1`. `softMood` (`articulation.cpp`) ordnet zu: gerader Takt ohne „funky“ und „swing“, „träumerisch“ vor „psychedelisch“. Ältere Songs behalten ihre Noten.
+2. **Der Plan** (`planSoft` in `band_soft.cpp`), je Song eine von drei Spielarten:
+   - Psychedelic: treibend (40 %, Achtel im Bass, Strophe gezupft, Refrain offene Akkorde), kreisend (35 %, eigenes Bassriff, Strophe lange Akkorde, Refrain gezupft), durchlaufend (25 %, Kick auf jedem Viertel, Bass in Oktaven, alles gezupft).
+   - Dreamy: Halbzeit (50 %), ruhiger Beat (30 %), schwebend (20 %, Strophe ohne Snare).
+3. **Gezupft wird nach `BandBar::picks`** (Schritt und Ton): je Song eine Reihenfolge, je Figur ein bis drei feste Lücken. Der Anschlag eines Teils („zupfen“, „gemischt“, „schlagen“) geht vor.
+4. **Tasten:** Wo der Plan zupft, spielen sie gebrochene Akkorde, E-Piano mit Pedal. Sonst liegen oder werfen sie ein, Anteile in `keys.cpp`.
+5. **Das Pad trägt hier den Klang:** Der dritte Ton des breiten Pads liegt eine Oktave unter den beiden anderen, in den sieben übrigen Stilen darüber. Mit dem Ton darüber waren die Refrains bis 3,6 dB heller.
+6. **„Fülle“** ist in beiden Stilen genau dann bedienbar, wenn der Plan einen Teil anschlägt (`derived().usesFullness`).
+
+**Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show psych 4 organ`. Prüfungen: „soft plan“, „soft play“, „soft session“ in `test_band.cpp`, „band field“ in `test_logic.cpp`.
+
+**Gemessen** (Noten von 200 Varianten je Stil; Klang an 17 Songs mit seinen NAM-Profilen):
+
+| | Psychedelic vorher | jetzt | Dreamy vorher | jetzt | Ziel |
+|---|---|---|---|---|---|
+| Ähnlichkeit zweier Songs, Kick | 0,96 | 0,64 | 0,96 | 0,65 | 0,75 |
+| Ähnlichkeit zweier Songs, Bass | 0,94 | 0,78 | 0,96 | 0,77 | 0,80 |
+| Ähnlichkeit zweier Songs, Gitarre | 1,00 | 0,81 | 0,87 | 0,66 | 0,80 / 0,75 |
+| Kick gleicht dem vorletzten Takt | 46 % | 72 % | 31 % | 79 % | 60 % |
+| Beckenschläge je Sekunde, höchstens | 9 | 4 | 4 | 4 | 6 |
+| Gemeinsame Schläge zweier Tasteninstrumente | 100 % | 51 bis 63 % | 100 % | 28 bis 45 % | |
+| Refrain über 2 kHz, neu minus alt | | −4,8 bis −0,2 dB | | −5,7 bis +1,4 dB | +0,5 |
+
+- **Zwei Refrains mit ruhigem Beat** liegen bei +1,4 dB. Ihre Höhen sind absolut gleich geblieben, der Bass ist leiser geworden.
+- **Dreamy klingt mit CP-80 oder Gitarre bis 1,6 LU leiser als vorher:** Der Bass spielt im Refrain ein bis zwei lange Töne statt fünf bis sieben kurzer (−1,0 bis −2,3 LU). Sein Anschlag ist schon voll.
+- Die angeschlagene Gitarre in Dreamy ist in einem Song 2,4 LU lauter, alle übrigen Akkordspuren und das Pad bleiben innerhalb von 2 LU. Der Bass hat keinen Sprung über 0,1.
+
+**Durchsicht (frischer Reviewer über den ganzen Zweig, danach eine Korrekturrunde):** nichts Kritisches, zwei wichtige Punkte, beide behoben:
+- Mit „anschlagen“ spielten E-Piano und Synth weiter gebrochene Akkorde. Jetzt hält das E-Piano den Akkord, und beim Synth liegt er. In den sieben übrigen Stilen behält der Synth sein Riff.
+- „Ohne Form“ blieb der ganze Song in der Strophe: in „schwebend“ ohne Snare, in „kreisend“ ohne Wirkung des Schlagworts „Arpeggio“. Beide spielen dort jetzt ihren Refrain.
+
+**Zurückgestellt:** „Fülle“ ist in 12 von 72 kreisenden Gitarren-Songs bedienbar, ändert dort aber nichts.
+
+**Geprüft** am Stand `f9fcb0c`: ctest 15 von 15, `npm test` 55 von 55, Oberfläche 643 von 643, Klangvergleich 227 von 227, 900 zufällige ältere Songs behalten ihre Noten. Die Hörpaare beider Runden sind nach der Abnahme gelöscht.
+

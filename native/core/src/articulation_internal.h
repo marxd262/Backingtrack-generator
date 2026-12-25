@@ -5,6 +5,7 @@
 
 #include "band.h"
 #include "generator_internal.h"
+#include "keys.h"
 
 #include <deque>
 
@@ -19,6 +20,8 @@ struct Context { // per bar, see barContexts in the JavaScript
 
 std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params);
 std::string profileOf(const Track& track);
+std::string softMood(const Track& track); // "psych" or "dreamy" where a song plays that style's plan (track.band 4, straight time), else empty
+bool playsElectricPiano(const Track& track); // articulation_harmony.cpp
 
 // What the rules share (env in the JavaScript). The events live in `store`; `out` is the stream the rules
 // change, append to and delete from, as references like the JavaScript objects.
@@ -28,6 +31,7 @@ struct Env {
     const Params& params;
     const Rng& rng;
     const BandPlan& band; // empty: the song plays without one
+    const KeysPlan& keys; // the same
     std::vector<Context> ctx;
     std::string profile;
     double tempo, factor;

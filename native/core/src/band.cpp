@@ -6,9 +6,16 @@
 namespace btg::detail {
 
 const Weights GHOSTS { { 7, 1 }, { 9, 1 }, { 15, 1 } };
+const std::vector<std::pair<std::array<int, 4>, double>> ORDERS { { { 0, 1, 2, 3 }, 2 }, { { 0, 2, 1, 3 }, 2 }, { { 0, 1, 2, 1 }, 2 }, { { 0, 2, 1, 2 }, 2 }, { { 3, 2, 1, 0 }, 1 }, { { 0, 3, 1, 2 }, 1 }, { { 0, 2, 3, 2 }, 1 }, { { 1, 0, 2, 0 }, 1 } };
 
 bool has(const Steps& list, int step) { return std::find(list.begin(), list.end(), step) != list.end(); }
 void insert(Steps& list, int step) { if (!has(list, step)) list.insert(std::upper_bound(list.begin(), list.end(), step), step); }
+Weights evenly(const Steps& steps) { Weights out; for (const int s : steps) out.push_back({ s, 1 }); return out; }
+void put(Tones& tones, int step, const std::string& degree) {
+    const auto at = std::lower_bound(tones.begin(), tones.end(), step, [](const auto& tone, int s) { return tone.first < s; });
+    if (at != tones.end() && at->first == step) at->second = degree;
+    else tones.insert(at, { step, degree });
+}
 Steps ranked(const Weights& weights, const Steps& without, Rng& rng) {
     std::vector<std::pair<double, int>> keys;
     for (const auto& [step, weight] : weights) {
@@ -36,7 +43,7 @@ void moveOwn(Steps& ranks, size_t used, const Steps& blocked, double share, Rng&
 }
 int figureId(const std::string& kind) { return kind == "chorus" ? 1 : kind == "bridge" || kind == "break" ? 2 : 0; }
 
-std::vector<BassStep> patternOf(const std::vector<std::pair<int, std::string>>& tones, int longest) {
+std::vector<BassStep> patternOf(const Tones& tones, int longest) {
     std::vector<BassStep> out;
     for (size_t k = 0; k < tones.size(); ++k) {
         const int next = k + 1 < tones.size() ? tones[k + 1].first : 16;
@@ -127,7 +134,7 @@ void vary(Figure& f, bool funk, double share, Rng rng) {
 bool playsBand(const Track& track, const std::vector<Bar>& bars) {
     const std::string profile = profileOf(track);
     return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2)
-        || ((profile == "reggae" || profile == "country") && track.band >= 3))
+        || ((profile == "reggae" || profile == "country") && track.band >= 3) || !softMood(track).empty())
         && std::all_of(bars.begin(), bars.end(), [](const Bar& b) { return b.steps == 16 && b.sub == 4; });
 }
 
@@ -182,6 +189,7 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
     BandPlan plan;
     plan.bars.resize(bars.size());
     const std::string profile = profileOf(track);
+    if (!softMood(track).empty()) { planSoft(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "reggae") { planReggae(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "country") { planCountry(plan, track, bars, sections, params, rng); return plan; }
