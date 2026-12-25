@@ -380,7 +380,7 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5) out["band"] = *v; else bad(); }
         if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }

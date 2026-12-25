@@ -611,7 +611,7 @@ const presetPressed = {
   funk: ['bass.bouncy', 'bassSound.plucky', 'chordSound.biting', 'development.buildsSlowly', 'drumSound.punchy', 'drumSound.snappy', 'drums.driving', 'drums.dry', 'rhythm.funky', 'rhythm.syncopated'],
   psych: ['bass.deepFat', 'bassSound.fuzz', 'chordSound.chorused', 'development.buildsSlowly', 'drums.driving', 'mood.psychedelic', 'padSound.glassy', 'padSound.swelling', 'rhythm.straight', 'synths.arpeggio', 'synths.shimmering', 'synths.widePad'],
   dreamy: ['bass.calm', 'bassSound.round', 'chordSound.mellow', 'development.buildsSlowly', 'drumSound.roomy', 'drums.halftime', 'drums.loose', 'mood.dreamy', 'padSound.airy', 'padSound.swelling', 'synths.warm', 'synths.widePad'],
-  blues: ['bass.bouncy', 'bassSound.round', 'chordSound.mellow', 'development.fullFromStart', 'drumSound.roomy', 'drums.loose', 'rhythm.swing', 'synths.warm'],
+  blues: ['bass.bouncy', 'bassSound.round', 'chordSound.mellow', 'development.fullFromStart', 'drumSound.roomy', 'drums.loose', 'synths.warm'],
   rock: ['bass.gritty', 'bassSound.resonant', 'chordSound.biting', 'development.fullFromStart', 'drumSound.punchy', 'drumSound.snappy', 'drums.driving', 'drums.heavy', 'mood.bright', 'padSound.thick', 'rhythm.straight'],
   hardrock: ['bass.deepFat', 'bass.gritty', 'bassSound.fuzz', 'chordSound.biting', 'chordSound.ringing', 'development.fullFromStart', 'drumSound.boomy', 'drums.driving', 'drums.heavy', 'mood.dark', 'rhythm.straight', 'synths.deepSynths'],
   reggae: ['bass.calm', 'bass.deepFat', 'bassSound.round', 'bassSound.sub', 'chordSound.biting', 'development.fullFromStart', 'drumSound.roomy', 'drums.halftime', 'drums.loose', 'rhythm.syncopated', 'synths.warm'],

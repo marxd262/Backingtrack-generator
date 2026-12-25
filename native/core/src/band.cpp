@@ -52,17 +52,18 @@ std::vector<BassStep> patternOf(const Tones& tones, int longest) {
     return out;
 }
 
-namespace {
-
 // where a player may put strikes of its own; the funk bass after the strike grid of the real basses (study-generator/real-rhythm.json), never on the backbeat
 const Weights FUNK_BASS { { 2, 0.8 }, { 3, 0.8 }, { 5, 0.4 }, { 6, 1.7 }, { 7, 0.6 }, { 8, 1.7 }, { 9, 0.5 }, { 10, 1.1 }, { 11, 0.4 }, { 13, 0.5 }, { 14, 1.7 }, { 15, 0.8 } };
 const Weights FUNK_GUITAR { { 2, 1 }, { 3, 1 }, { 4, 0.6 }, { 6, 1.3 }, { 7, 0.8 }, { 8, 1 }, { 10, 1.2 }, { 11, 0.8 }, { 12, 0.6 }, { 14, 1 }, { 15, 0.8 } };
 const Weights OFF_EIGHTHS { { 2, 1 }, { 6, 1 }, { 10, 1 }, { 14, 1 } };
-const size_t BASS_OWN = 3, CHORDS_OWN = 3; // the most strikes of its own a player adds in a bar
 
 // the blues bass's lines over two bars, a tone a beat
 const std::array<std::array<const char*, 8>, 4> BLUES_LINES { { { "r", "3", "5", "6", "b7", "6", "5", "3" }, { "r", "r", "5", "5", "6", "6", "5", "5" },
                                                                { "r", "5", "6", "5", "b7", "5", "6", "5" }, { "r", "3", "5", "6", "o", "6", "5", "3" } } };
+
+namespace {
+
+const size_t BASS_OWN = 3, CHORDS_OWN = 3; // the most strikes of its own a player adds in a bar
 
 // A figure: two bars. A list of ranks is an order: a part takes the first ones, so a thinner part plays a selection of the same figure.
 struct Figure {
@@ -193,6 +194,7 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
     if (profile == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "reggae") { planReggae(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "country") { planCountry(plan, track, bars, sections, params, rng); return plan; }
+    if (track.band >= 5) { planFunkBlues(plan, track, bars, sections, params, rng); return plan; }
     const bool funk = profile == "funk";
     // a song's knob `randomness` counts for a part that returns only: the figure itself is made and thinned with the middle
     const auto at = [&](const Resolved& r, int bar) { return track.hasForm ? withSection(params, r, bar, 0.5) : params; };

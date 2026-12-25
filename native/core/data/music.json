@@ -2979,8 +2979,9 @@
       "id": "funk",
       "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
+      "tempo": [92, 120],
       "fullness": 0.15,
-      "band": 1,
+      "band": 5,
       "keys": 1,
       "tags": {
         "drums": [
@@ -3167,8 +3168,9 @@
       "id": "blues",
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.1, "presets": ["classic-lead", "fuzz-lead"]}},
       "bpm": 88,
+      "tempo": [70, 130],
       "fullness": 0.15,
-      "band": 1,
+      "band": 5,
       "keys": 1,
       "tags": {
         "drums": [
@@ -3180,9 +3182,7 @@
         "synths": [
           "warm"
         ],
-        "rhythm": [
-          "swing"
-        ],
+        "rhythm": [],
         "mood": [],
         "development": [
           "fullFromStart"

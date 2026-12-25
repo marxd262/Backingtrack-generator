@@ -79,7 +79,7 @@ struct Track {
     std::string meter;                        // "4/4"
     std::string groove;                       // empty = default of the meter
     std::optional<double> complexity, loose, ornaments, fullness;
-    int band = 0;                             // plays by the band's plan (band.h), where the style and the meter have one: 1 funk and blues, 2 rock too, 3 reggae and country too
+    int band = 0;                             // plays by the band's plan (band.h), where the style and the meter have one: 1 funk and blues, 2 rock too, 3 reggae and country too, 4 psychedelic and dreamy too, 5 funk and blues in ways of their own
     int keys = 0;                             // 1: e-piano, organ, synth and pad play in ways of their own (keys.h), only where the band has a plan
     bool drumsOff = false;                    // the drums play into a closed switch (Session::track): the layers are all on, the band stops nowhere without them
     bool variety = false;

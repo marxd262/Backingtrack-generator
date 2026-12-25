@@ -48,6 +48,12 @@ std::string softMood(const Track& track) {
     return track.tag("mood", "dreamy") ? "dreamy" : track.tag("mood", "psychedelic") ? "psych" : "";
 }
 
+// by the rules 5 the tag swing or one of its two sounds makes the blues, which has straight songs too
+bool isNewBlues(const Track& track) {
+    return track.band >= 5 && (track.tag("rhythm", "swing") || ((track.tag("chordSound", "mellow") || track.tag("bassSound", "round")) && !track.tag("rhythm", "funky")
+        && !track.tag("drums", "driving") && !track.tag("drums", "halftime")));
+}
+
 std::string profileOf(const Track& track) {
     const std::string groove = grooveIdFor(track);
     if (groove == "slowBlues") return "slowBlues";
@@ -55,6 +61,7 @@ std::string profileOf(const Track& track) {
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
     if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
+    if (isNewBlues(track)) return "shuffle";
     // by the rules 3 country swings too, and one of its two sounds is enough
     if (track.band >= 3 && (track.tag("chordSound", "ringing") || track.tag("bassSound", "plucky")) && !track.tag("drums", "driving") && !track.tag("rhythm", "funky")
         && !track.tag("drums", "halftime") && !track.tag("mood", "dreamy")) return "country";
@@ -152,7 +159,7 @@ void drumRules(Env& env) {
             else if (P.rimshot && !c.verse) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && plan->reggae())) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk()))) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }

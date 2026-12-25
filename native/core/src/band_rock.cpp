@@ -115,6 +115,7 @@ Figure figureOf(const Style& style, BandWay way, int id, const Steps (&home)[2],
 } // namespace
 
 int cymbalPace(double bpm) { return bpm > 180 ? 2 : bpm >= 140 ? 1 : 0; }
+int sixteenthsAt(double bpm) { return bpm > 0 ? static_cast<int>(std::clamp(1440 / bpm - 8, 0.0, 6.0)) : 0; }
 
 std::string planKey(const Json& track) {
     const Json* band = member(track, "band");
@@ -135,6 +136,7 @@ std::string planKey(const Json& track) {
     if (*band >= 3 ? ringing || plucky : ringing && plucky && on("rhythm", "straight")) key += "sounds"; // what makes it country (profileOf), by the rules 2 without a plan
     if (*band >= 3 && tempo > 120) key += "fast"; // reggae's sixteenths
     if (*band >= 4) key += on("mood", "dreamy") ? "dreamy" : on("mood", "psychedelic") ? "psych" : ""; // softMood
+    if (*band >= 5) key += (on("chordSound", "mellow") || on("bassSound", "round") ? "warm" : "") + std::to_string(sixteenthsAt(tempo)); // what makes it blues (profileOf); funk's hi-hat
     return key;
 }
 

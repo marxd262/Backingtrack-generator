@@ -82,7 +82,7 @@ void chordRules(Env& env) {
         playing.insert(e->bar);
         if (e->strum) stabs[e->bar].add(s, e);
         // picked tones ring on to the end of the bar or of their chord (ballad, psych, quiet verse); a stop stays silent
-        else if ((P.arpRing || psych || (c.verse && c.energy < 0.45)) && !c.stop) {
+        else if (const BandBar* plan = env.band.at(e->bar); (P.arpRing || psych || (plan && !plan->picks.empty()) || (c.verse && c.energy < 0.45)) && !c.stop) {
             e->ring = true;
             e->dur = r6(std::max(e->dur, chordEnd(b, s) - e->t));
         }
@@ -95,7 +95,7 @@ void chordRules(Env& env) {
         // band rule 2 (only one fills): under the drum fill (the last two beats) the guitar is silent, the last stab before rings out; a
         // half-bar chord that starts there is struck once and rings out itself. With a plan the guitar holds the figure under the fill
         const BandBar* plan = env.band.at(index);
-        if (plan && plan->chords.empty() && !plan->soft()) plan = nullptr; // a picked part (its one may be strummed) plays as without
+        if (plan && plan->chords.empty() && plan->line.empty() && !plan->soft()) plan = nullptr; // a picked part (its one may be strummed) plays as without
         const double fillFrom = c.fill && !plan ? b.steps - 2 * b.sub : infinity;
         const std::vector<int> before = bySteps.sorted();
         for (size_t k = 1; k < before.size(); ++k) {
@@ -111,7 +111,7 @@ void chordRules(Env& env) {
         const int mode = P.strumUp >= 0 ? P.strumUp : env.profile == "rock" && track.bpm >= 160 ? 0 : b.sub == 4 && odd ? 1 : 2;
         const bool way = plan && plan->hasWay(), soft = plan && plan->soft();
         const auto listed = [](const std::vector<int>& list, int s) { return std::find(list.begin(), list.end(), s) != list.end(); };
-        const auto modeAt = [&](int s) { return way && (plan->stressed(s) || listed(plan->muted, s)) ? 0 : mode; }; // the plan's accents and muted strokes go down
+        const auto modeAt = [&](int s) { return way && (plan->stressed(s) || listed(plan->muted, s) || !plan->line.empty()) ? 0 : mode; }; // the plan's accents, muted strokes and lines go down
         const auto isUp = [&](int s) { return modeAt(s) > 0 && (mode == 2 || b.sub != 4 ? s % b.sub != 0 : s % 2 == 1); };
         const double base = bySteps.at(written[0])[0]->vel;
         const auto chuck = [&](int s) {
@@ -179,7 +179,7 @@ void chordRules(Env& env) {
                 }
             }
             // choke: the last stab before a stop; reggae always (from 0.8), funk on the beats
-            else if (art.empty() && ((c.stop && last) || (plan && plan->reggae()) || (P.choke > 0 && (P.choke >= 0.8 || onBeat) && env.roll(c, "chords", "choke", s) < env.p(P.choke)))) art = "choke";
+            else if (art.empty() && ((c.stop && last) || (plan && plan->reggae()) || (P.choke > 0 && (P.choke >= 0.8 || onBeat) && !(way && listed(plan->muted, s)) && env.roll(c, "chords", "choke", s) < env.p(P.choke)))) art = "choke";
             else if (art.empty() && way && listed(plan->muted, s)) { if (env.rng.fork("mute:" + plan->key(s)).next() < env.factor) art = "palmMute"; } // all of them from the knob's middle on, below it fewer
             else if (art.empty() && way && (plan->stopped || plan->end == "stop")) {} // a stop is no rest to ring into
             // letRing: by profile (ballad, slow blues), the last stab before a rest or the end, the accent on the one of the chorus (rock)

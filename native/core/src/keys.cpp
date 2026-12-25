@@ -35,6 +35,7 @@ std::string instrumentOf(const Track& track) {
 
 Style styleOf(const Track& track, const BandBar& any) {
     if (!any.hasWay()) return profileOf(track) == "funk" ? Style::funk : Style::blues;
+    if (any.funk() || any.blues()) return any.funk() ? Style::funk : Style::blues;
     if (any.soft()) return any.way < BandWay::halfTime ? Style::psych : Style::dreamy;
     return any.reggae() ? Style::reggae : any.country() ? Style::country : any.way > BandWay::hardDriving ? Style::popPunk : Style::rock;
 }

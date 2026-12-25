@@ -20,6 +20,7 @@ struct Context { // per bar, see barContexts in the JavaScript
 
 std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params);
 std::string profileOf(const Track& track);
+bool isNewBlues(const Track& track); // by its tags, in every meter
 std::string softMood(const Track& track); // "psych" or "dreamy" where a song plays that style's plan (track.band 4, straight time), else empty
 bool playsElectricPiano(const Track& track); // articulation_harmony.cpp
 

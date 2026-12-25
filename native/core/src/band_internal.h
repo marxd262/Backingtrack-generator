@@ -1,6 +1,7 @@
 #pragma once
 
-// What the band's plans share: band.cpp makes the one for funk and blues, band_rock.cpp the one for rock, hard rock and pop-punk, band_reggae_country.cpp and band_soft.cpp (psychedelic, dreamy) those two.
+// What the band's plans share: band.cpp makes the one for funk and blues, band_rock.cpp the one for rock, hard rock and pop-punk, band_reggae_country.cpp and band_soft.cpp (psychedelic, dreamy) those two,
+// band_funk_blues.cpp the one for funk and blues by the rules 5.
 #include "band.h"
 
 namespace btg::detail {
@@ -10,6 +11,8 @@ using Weights = std::vector<std::pair<int, double>>; // step, weight
 using Tones = std::vector<std::pair<int, std::string>>; // the bass by step and degree
 
 extern const Weights GHOSTS; // where a ghost note may stand
+extern const Weights FUNK_BASS, FUNK_GUITAR, OFF_EIGHTHS; // where a player may put strikes of its own
+extern const std::array<std::array<const char*, 8>, 4> BLUES_LINES; // the blues bass's lines over two bars, a tone a beat
 extern const std::vector<std::pair<std::array<int, 4>, double>> ORDERS; // of the four tones of a broken chord
 
 bool has(const Steps& list, int step);
@@ -43,5 +46,6 @@ void planRock(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, 
 void planReggae(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 void planCountry(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 void planSoft(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
+void planFunkBlues(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 
 } // namespace btg::detail

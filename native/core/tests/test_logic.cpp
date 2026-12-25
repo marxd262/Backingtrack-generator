@@ -25,6 +25,7 @@
 // 1.2e-20 of the midpoint of two doubles, and with V8's results in place of the C runtime's the core's samples are the web's bit for bit.
 #include "../src/synth_values.h"
 #include "../src/nam_amp.h"
+#include "../src/articulation_internal.h"
 #include "../src/convolver.h"
 #include "../src/form_internal.h"
 #include "../src/generator_internal.h"
@@ -1267,18 +1268,18 @@ int main(int argc, char** argv) {
     // A shuffle with the tag funky: chordVoicing leaves the low strings and the root out, so the comping keeps to the chord's high tones; its boogie took the lowest of
     // them for the root (found 2026-12-22: C# over Am7 in 7 of 10 bars). Without the tag the boogie stays: a sixth over the root between the beats.
     try {
-        struct Case { const char* name; const char* style; const char* then; bool boogie; };
-        for (const Case& c : { Case { "funk in 12/8", "funk", R"({"action":"setMeter","meter":"12/8"})", false },
-                               Case { "funk with swing", "funk", R"({"action":"toggleTag","category":"rhythm","tag":"swing"})", false },
-                               Case { "blues with funky", "blues", R"({"action":"toggleTag","category":"rhythm","tag":"funky"})", false },
-                               Case { "blues", "blues", "", true } }) {
+        struct Case { const char* name; const char* style; std::vector<const char*> then; bool boogie; };
+        for (const Case& c : { Case { "funk in 12/8", "funk", { R"({"action":"setMeter","meter":"12/8"})" }, false },
+                               Case { "funk with swing", "funk", { R"({"action":"toggleTag","category":"rhythm","tag":"swing"})" }, false },
+                               Case { "blues with swing and funky", "blues", { R"({"action":"toggleTag","category":"rhythm","tag":"swing"})", R"({"action":"toggleTag","category":"rhythm","tag":"funky"})" }, false },
+                               Case { "blues", "blues", {}, true } }) {
             int tones = 0, foreign = 0, sixths = 0;
             for (int variant = 1; variant <= 8; ++variant) {
                 SequenceStorage storage;
                 btg::Session session(storage);
                 session.apply(R"({"action":"start","variant":)" + std::to_string(variant) + "}");
                 session.apply(std::string(R"({"action":"setStyle","from":"start","style":")") + c.style + "\"}");
-                if (*c.then) session.apply(c.then);
+                for (const char* then : c.then) session.apply(then);
                 const std::vector<btg::Event> events = btg::buildEvents(session.track());
                 std::map<std::pair<int, double>, Chord> chords; // (bar, beat) -> the chord that starts there
                 for (const btg::Event& e : events) if (e.type == btg::Event::Type::chord) chords[{ e.bar, *e.beat }] = { e.chordRoot, e.chordQuality };
@@ -2189,10 +2190,10 @@ int main(int argc, char** argv) {
         const auto check = [&](bool ok, const std::string& what) { ++bandFieldChecks; if (!ok) { std::printf("FAIL: band field: %s\n", what.c_str()); ++bandFieldWrong; } };
         std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
         const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
-        // 1: 1, 2, 3, 4 or nothing
+        // 1: 1 to 5 or nothing
         const auto refused = [&](const Json& value) { Json t = funk; t["band"] = value; return btg::validateTrack(t.dump()).find("badBand") != std::string::npos; };
-        check(refused(5) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1, 2, 3 or 4 is not refused with badBand");
-        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1, 2, 3, 4, null or no field is refused");
+        check(refused(6) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1 to 5 is not refused with badBand");
+        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(5) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1 to 5, null or no field is refused");
         const auto act = [](btg::Session& session, const Json& a) { session.apply(a.dump()); };
         const auto bandOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("band", 0); }; // 0: no field
         const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
@@ -2200,7 +2201,7 @@ int main(int argc, char** argv) {
         SequenceStorage storage;
         btg::Session session(storage);
         act(session, { { "action", "start" }, { "variant", 17 } });
-        check(bandOf(session) == 1, "the first song (funk) has no band");
+        check(bandOf(session) == 5, "the first song (funk) has no band 5");
         const auto guitar = [](const btg::Session& of) { return Json::parse(of.state()).at("track").at("voices").at("chords").at("variant"); };
         for (const char* id : { "rock", "hardrock", "poppunk" }) { style(session, id); check(bandOf(session) == 2 && guitar(session) == "guitar", std::string(id) + " has no band 2 or no electric guitar"); }
         for (const char* id : { "reggae", "country" }) { style(session, id); check(bandOf(session) == 3, std::string(id) + " has no band 3"); }
@@ -2210,14 +2211,14 @@ int main(int argc, char** argv) {
         check(guitar(session) == "guitar", "reggae has no electric guitar: " + guitar(session).dump());
         for (const char* id : { "dreamy", "psych" }) { style(session, id); check(bandOf(session) == 4, std::string(id) + " has no band 4"); }
         const auto parts = [](const btg::Session& of) { return captureParts(Json({ { "track", Json::parse(of.state()).at("track") }, { "style", "psych" } }), Json::array({ "rhythm" })); };
-        for (const char* id : { "blues", "funk" }) { style(session, id); check(bandOf(session) == 1, std::string(id) + " has no band"); }
-        check(parts(session).at("rhythm").value("band", 0) == 1, "a rhythm part of a song with the field loses it");
+        for (const char* id : { "blues", "funk" }) { style(session, id); check(bandOf(session) == 5, std::string(id) + " has no band 5"); if (id == std::string("blues")) check(rhythm(session).empty(), "blues comes with a rhythm of its own: " + rhythm(session).dump()); }
+        check(parts(session).at("rhythm").value("band", 0) == 5, "a rhythm part of a song with the field loses it");
         // 4 and 5: a song stored before the field comes back without it; only a new variant brings it (stepping there and back has to sound the same)
         act(session, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
         SequenceStorage old = storage;
         int taken = 0;
         for (auto& [name, text] : old.files)
-            for (size_t at; (at = text.find(",\"band\":1")) != std::string::npos; ++taken) text.erase(at, 9);
+            for (size_t at; (at = text.find(",\"band\":5")) != std::string::npos; ++taken) text.erase(at, 9);
         check(taken > 0, "the stored session does not hold the field");
         btg::Session again(old);
         act(again, { { "action", "resume" }, { "playing", nullptr } });
@@ -2228,7 +2229,7 @@ int main(int argc, char** argv) {
         act(again, { { "action", "enterVariant" }, { "variant", 99 } });
         check(bandOf(again) == 0, "stepping or a typed variant brings a band");
         act(again, { { "action", "newVariant" }, { "variant", 100 } });
-        check(bandOf(again) == 1, "a new variant in funk brings no band");
+        check(bandOf(again) == 5, "a new variant in funk brings no band");
         // a psychedelic or dreamy song from before keeps its notes with another instrument; the tags that switch the rules 4 tell the engine and the lanes
         for (const char* id : { "psych", "dreamy" }) {
             SequenceStorage files;
@@ -2279,8 +2280,65 @@ int main(int argc, char** argv) {
             act(country, { { "action", "newVariant" }, { "variant", 6 } });
             check(bandOf(country) == 3 && rhythm(country) == Json::array({ "straight" }), "a new variant in country takes the tag straight or brings no band: " + rhythm(country).dump());
         }
+        // a blues from before the rules 5: another instrument or tempo leaves its rules, a new variant brings them and keeps the tag swing
+        {
+            btg::Session old1(storage);
+            act(old1, { { "action", "start" }, { "variant", 17 } });
+            style(old1, "blues");
+            act(old1, { { "action", "toggleTag" }, { "category", "rhythm" }, { "tag", "swing" } });
+            act(old1, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 7 } });
+            SequenceStorage files = storage;
+            int changed = 0;
+            for (auto& [name, text] : files.files) for (size_t at; (at = text.find(",\"band\":5")) != std::string::npos; ++changed) text[at + 8] = '1';
+            btg::Session before(files);
+            act(before, { { "action", "resume" }, { "playing", nullptr } });
+            act(before, { { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+            act(before, { { "action", "setTempo" }, { "bpm", 124 }, { "from", "play" } });
+            check(changed > 0 && bandOf(before) == 1 && Json::parse(before.state()).at("track").at("bpm") == 124, "another instrument or tempo changes the rules of an older blues");
+            act(before, { { "action", "newVariant" }, { "variant", 6 } });
+            check(bandOf(before) == 5 && rhythm(before) == Json::array({ "swing" }), "a new variant in an older blues takes the tag swing or brings no rules 5: " + rhythm(before).dump());
+        }
+        // which style the rules 5 hear: blues by the tag swing, or by one of its two sounds while nothing speaks against it; it goes before country
+        const auto heard = [&](int band, std::initializer_list<std::pair<const char*, const char*>> tags) {
+            btg::detail::Track t;
+            t.meter = "4/4";
+            t.band = band;
+            for (const auto& [category, tag] : tags) t.tags.push_back({ category, { tag } });
+            return btg::detail::profileOf(t);
+        };
+        for (const auto& sound : { std::pair("chordSound", "mellow"), std::pair("bassSound", "round") }) {
+            check(heard(5, { sound }) == "shuffle", std::string(sound.second) + " alone is no blues");
+            check(heard(4, { sound }) == "rock", std::string(sound.second) + " changes the rules 4");
+            for (const auto& against : { std::pair("drums", "driving"), std::pair("drums", "halftime"), std::pair("rhythm", "funky"), std::pair("mood", "dreamy"), std::pair("mood", "psychedelic") })
+                check(heard(5, { sound, against }) == heard(4, { sound, against }) && heard(5, { sound, against }) != "shuffle", std::string(sound.second) + " with " + against.second + " is blues");
+        }
+        check(heard(5, { { "chordSound", "mellow" }, { "bassSound", "plucky" } }) == "shuffle" && heard(4, { { "chordSound", "mellow" }, { "bassSound", "plucky" } }) == "country", "blues does not go before country");
+        for (const auto& beside : { std::pair("drums", "driving"), std::pair("rhythm", "funky"), std::pair("bassSound", "plucky") }) check(heard(5, { { "rhythm", "swing" }, beside }) == "shuffle", std::string("swing with ") + beside.second + " is no blues");
+        // what the plan of the rules 5 reads tells the engine and the lanes
+        {
+            btg::Session blues(storage);
+            act(blues, { { "action", "start" }, { "variant", 17 } });
+            style(blues, "blues");
+            const auto tells = [&](const Json& a) {
+                const std::string lanes = btg::laneKey(Json::parse(blues.state()).at("track").dump());
+                const auto changes = blues.apply(a.dump());
+                return (changes.events || changes.restart) && btg::laneKey(Json::parse(blues.state()).at("track").dump()) != lanes;
+            };
+            const auto tag = [&](const char* category, const char* name) { return tells({ { "action", "toggleTag" }, { "category", category }, { "tag", name } }); };
+            for (const auto& [category, name] : { std::pair("rhythm", "swing"), std::pair("rhythm", "straight"), std::pair("rhythm", "funky"), std::pair("drums", "driving") }) {
+                check(tag(category, name), std::string("blues: the tag ") + name + " tells nobody");
+                tag(category, name);
+            }
+            tag("chordSound", "mellow");
+            check(tag("bassSound", "round") && tag("chordSound", "mellow"), "the last of the two blues sounds comes or goes and tells nobody");
+            const auto bpm = [&](double to) { return tells({ { "action", "setTempo" }, { "bpm", to }, { "from", "play" } }); };
+            bpm(100);
+            check(!bpm(101), "a tempo that changes no cymbal draws the lanes anew");
+            bpm(120);
+            check(bpm(121), "the twelve-eight's cymbals thin out and nobody is told");
+        }
         // the surprise rolls the tempo of these styles in the span their real songs play eighths in, the others' within ten percent as before
-        for (const auto& [id, bpm] : std::map<std::string, std::vector<double>> { { "rock", { 105, 128, 150 } }, { "hardrock", { 105, 133, 160 } }, { "poppunk", { 145, 170, 195 } }, { "reggae", { 72, 88, 104 } }, { "country", { 95, 118, 140 } }, { "psych", { 96, 114, 132 } }, { "dreamy", { 70, 85, 100 } }, { "funk", { 90, 100, 110 } } }) {
+        for (const auto& [id, bpm] : std::map<std::string, std::vector<double>> { { "rock", { 105, 128, 150 } }, { "hardrock", { 105, 133, 160 } }, { "poppunk", { 145, 170, 195 } }, { "reggae", { 72, 88, 104 } }, { "country", { 95, 118, 140 } }, { "psych", { 96, 114, 132 } }, { "dreamy", { 70, 85, 100 } }, { "funk", { 92, 106, 120 } }, { "blues", { 70, 100, 130 } } }) {
             const double draws[] = { 0, 0.5, 0.999 };
             for (size_t i = 0; i < 3; ++i) {
                 SequenceStorage fresh;
@@ -2300,10 +2358,10 @@ int main(int argc, char** argv) {
         const int without = bandOf(surprised);
         act(surprised, surprise);
         const Json rolled = Json::parse(surprised.state());
-        check(without == 0 && rolled.at("style") == "funk" && rolled.at("track").at("seed") == 55 && bandOf(surprised) == 1, "a surprise with a held style brings no band");
+        check(without == 0 && rolled.at("style") == "funk" && rolled.at("track").at("seed") == 55 && bandOf(surprised) == 5, "a surprise with a held style brings no band");
         btg::Session kept(storage);
         act(kept, { { "action", "resume" }, { "playing", nullptr } });
-        check(bandOf(kept) == 1, "a resumed song loses its band");
+        check(bandOf(kept) == 5, "a resumed song loses its band");
         // 7: a profile's rhythm part
         std::ifstream partsFile(std::filesystem::path(argv[1]) / "applyParts.json");
         Json open = Json::parse(std::string(std::istreambuf_iterator<char>(partsFile), std::istreambuf_iterator<char>())).at("cases").at(2).at("in").at("session");
@@ -2314,8 +2372,8 @@ int main(int argc, char** argv) {
         open["track"].erase("band");
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
         const auto rules = [](int band) { return Json::object({ { "rhythm", Json::object({ { "band", band } }) } }); };
-        for (const int band : { 2, 3, 4 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
-        check(sanitizeParts(rules(5)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 5");
+        for (const int band : { 2, 3, 4, 5 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
+        check(sanitizeParts(rules(6)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 6");
         // a style part alone: a song with a plan takes the style's rules, else the page says country and the band plays rock's; one without keeps its notes
         const Json country = Json::object({ { "style", Json::object({ { "style", "country" }, { "tags", factoryParts("country").at("style").at("tags") } }) } });
         check(loaded(country) == 0, "a style part alone brings a song without a plan one");
@@ -2325,7 +2383,7 @@ int main(int argc, char** argv) {
         both["rhythm"] = Json::object({ { "band", 1 } });
         check(loaded(both) == 1, "with a rhythm part the style part decides about the band");
         // 8: the copies of the factory profiles
-        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 1 }, { "blues", 1 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 } })
+        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 5 }, { "blues", 5 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 } })
             check(factoryParts(id).at("rhythm").value("band", 0) == band, "the factory profile " + id + " has the wrong band");
         // 9: the page draws the lanes anew
         Json with = funk;
@@ -2371,7 +2429,7 @@ int main(int argc, char** argv) {
             then(again);
             return keysOf(again);
         };
-        SequenceStorage old = stored({ ",\"keys\":1" }), older = stored({ ",\"keys\":1", ",\"band\":1" });
+        SequenceStorage old = stored({ ",\"keys\":1" }), older = stored({ ",\"keys\":1", ",\"band\":5" });
         check(resumed(old, [&](btg::Session& s) {
             act(s, { { "action", "stepVariant" }, { "dir", 1 } });
             act(s, { { "action", "stepVariant" }, { "dir", -1 } });

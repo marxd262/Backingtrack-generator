@@ -929,3 +929,45 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 - **Richtigstellung:** Die Hörpaare und Messungen der Tasten (beide Runden) liefen über die eingebauten Amps, nicht über seine NAM-Profile. Beim Rendern fehlten die Klang-Tags der Sammlung. Auf Reggae und Country trifft das wahrscheinlich auch zu; die Aufnahmen sind gelöscht. Vorher und nachher hatten jeweils denselben Amp.
 
 **Geprüft** (2026-12-25): ctest 15/15, npm 55/55, Klang 227/227 (die Orgel neu eingefroren), Oberfläche 643/643, 900 gespeicherte Songs mit unveränderten Noten. 133 eingefrorene Logik-Werte neu, alle aus dem Amp des Klaviers oder der Zerre der Orgel. Die acht Hörpaare liefen mit seinen NAM-Profilen und sind gelöscht.
+
+## Funk und Blues in mehreren Spielarten (2026-12-25, per Squash in `develop`)
+
+**Auftrag:** „ja, schreib den entwurf für mehrere spielarten in funk und blues“, danach Entwurf und Bauplan freigegeben und „bau den plan in dieser sitzung“. Entwurf `docs/superpowers/specs/2026-12-25-band-funk-blues-spielarten-design.md`, Bauplan `docs/superpowers/plans/2026-12-25-band-funk-blues.md`. Nach den neun Hörpaaren auf Wort des Nutzers („merge, push und aufräumen“) in `develop`, ohne Anmerkung zum Klang; Zweig und Paare sind gelöscht.
+
+1. **`track.band` = `5`** setzen nur Funk und Blues. Ältere Songs behalten ihre Noten. Blues hat das Schlagwort „Swing“ nicht mehr von sich aus; `profileOf` erkennt ihn ab `5` an „swing“, sonst an „sanft“ oder „rund“ (ohne „funky“, „treibend“, „Halbzeit“).
+2. **Der Plan** (`planFunkBlues` in `band_funk_blues.cpp`), je Song eine Spielart:
+   - Funk: Synkopen (35 %), dichter Bass (25 %), Disco-Funk (25 %, Kick auf jedem Viertel), Lücke (15 %). Dazu je Song eine Gitarre: schrubben (35 %), Stiche (35 %), gedämpfte Einzeltöne (30 %).
+   - Blues: Shuffle (30 %), Riff (25 %, gerade), Walking (15 %), Zwölfachtel (15 %), Boogie (15 %, gerade). „Swing“ und „gerade“ schränken die Auswahl ein.
+   - Kick, Bass und Gitarre der Zellen-Spielarten setzen halbe Takte aus gezählten Songs zusammen (Gewicht = Zahl der Künstler). Diese Zellen stehen als Text in der Datei.
+3. **Neu in `BandBar`:** `line` (Einzeltöne der Gitarre nach Stufe; im Funk E3 bis D#4, im Riff eine Oktave über dem Bass), `open` (offene Hi-Hat), `level` (wie laut die Schläge der Akkorde sind). `picks` gilt jetzt für jede Spielart (Zwölfachtel-Refrain).
+4. **Tasten** spielen ihre Weisen aus `keys.cpp` wie bisher im Funk und Blues. Einzeltonlinien, gebrochene Zwölfachtel und das doppelte Riff gibt es nur mit einer Gitarre.
+5. **Tempo:** „Überrasch mich“ streut im Funk von 92 bis 120, im Blues von 70 bis 130.
+6. **Folge anhören, „Akkorde“** (`previewTrack`, Schlagzeug und Bass aus): Die Gitarre schlägt immer Akkorde an, auch wenn sie im Song eine Einzeltonlinie oder das doppelte Riff spielt. „Band“ klingt wie der Song, dort hört man die Akkorde einer Einzeltonlinie nur über Bass und Pad.
+7. **3/4 und 5/4** haben keinen Plan. Neuer Blues spielt dort im Shuffle, wie vorher durch das Schlagwort (`isNewBlues` in `articulation.cpp`); „gerade“ schaltet ihn ab.
+
+**Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show blues 10`. Prüfungen: „funk blues plan“, „funk blues rhythm“, „funk blues guitar“, „funk blues session“ in `test_band.cpp`, „band field“ in `test_logic.cpp`.
+
+**Gemessen** (Noten von 200 Varianten je Stil; Klang an 26 Songs mit seinen NAM-Profilen, gegen `c1caf41`):
+
+| | Funk vorher | jetzt | Ziel | Blues vorher | jetzt | Ziel |
+|---|---|---|---|---|---|---|
+| Ähnlichkeit zweier Songs, Kick | 0,86 | 0,65 | 0,70 | 0,91 | 0,66 | 0,80 |
+| Ähnlichkeit zweier Songs, Bass | 0,75 | 0,55 | 0,60 | 0,97 | 0,75 | 0,80 |
+| Ähnlichkeit zweier Songs, Gitarre | 0,43 | 0,34 | 0,40 | 0,97 | 0,78 | 0,80 |
+| Basstöne je Takt, untere und obere 10 % | 4,9 / 5,6 | 3,6 / 8,1 | ≤ 4 / ≥ 7,5 | 6,0 / 6,7 | 4,1 / 7,6 | ≤ 4,5 / ≥ 7,5 |
+| Kicks mit Basston (Median) | 97 % | 79 % | ≥ 75 % | 93 % | 94 % | ≥ 90 % |
+| Refrain über 2 kHz, neu minus alt | | −1,6 bis +0,9 dB | +0,5 | | −1,8 bis +0,8 dB | +0,5 |
+| Akkorde, neu minus alt | | −1,4 bis +1,8 LU | ±2 | | −1,8 bis +1,6 LU | ±2 |
+
+- **Über dem Ziel bei den Höhen** liegen fünf Refrains: Lücke +0,7 und +0,9, ein Disco-Funk +0,6, ein Walking +0,6, ein Riff +0,8. Absolut sind die Höhen dort höchstens 0,6 dB stärker; der Bass spielt weniger Töne, deshalb wirkt der Mix im Verhältnis heller.
+- Der Bass hat keinen Sprung über 0,1.
+
+**Tests** (2026-12-25, vor dem Squash): alle grün, ctest 15 von 15, `npm test` 55, Oberfläche 643; 900 ältere Songs behalten ihre Noten. Der Klangvergleich (`sound-compare`) lief vor den Korrekturen der Durchsicht.
+
+**Durchsicht** (frischer Prüfer, 2026-12-25): zwei wichtige Funde, beide behoben und getestet (Punkte 6 und 7). Offen geblieben:
+
+- Ein Profil von vor diesem Zweig, das nur den Teil „Rhythmus“ hat, nimmt einem neuen Blues Shuffle und Plan (es bringt sein altes `band` mit); den Stil neu wählen bringt beides zurück.
+- Die Sechzehntel der Hi-Hat sind im Funk nur ohne Verzierungen so leise wie geplant (0,5), sonst 0,6.
+- Der Stil heißt weiter „Blues-Shuffle“, obwohl 40 % der Songs gerade sind.
+- Von 109 Riff-Songs bleiben 5 im Vers auf einem Ton.
+- Mit einer Einzeltonlinie wirkt der Regler „Fülle“ fast nicht.
