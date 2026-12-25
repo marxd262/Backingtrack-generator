@@ -24,7 +24,7 @@ Danach hat er eine Auswertung vieler Songs gewünscht: „wichtig ist mir das di
 
 ## Was gemessen ist
 
-12 echte Backingtracks (10 Rock, 2 hart) gegen 15 erzeugte Songs (je 5), beide durch dieselbe Spurtrennung. Verfahren und Zahlen: `.superpowers/rock-2026-12-24/messung.md` (nicht im Git). Angehört ist nichts.
+12 echte Backingtracks (10 Rock, 2 hart) gegen 15 erzeugte Songs (je 5), beide durch dieselbe Spurtrennung. Verfahren und Zahlen: `.superpowers/werkzeug/messungen/rock-2026-12-24.md` (nicht im Git). Angehört ist nichts.
 
 | | Rock echt | Hart echt | Rock heute | Hard Rock heute | Pop-Punk heute |
 |---|---|---|---|---|---|

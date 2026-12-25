@@ -2676,6 +2676,61 @@ int main(int argc, char** argv) {
             // a saved own profile brings its amps, automatic or not, and rolls nothing; the amps of a state with "auto" are valid
             check(btg::detail::validAmps(Json({ { "chords", { { "preset", "clean" }, { "nam", "101" }, { "namName", "Clean A" }, { "auto", true } } } })), "auto is not valid in saved amps");
         }
+        // a piano plays without the guitar's amp the style chose (it sounded tinny and overdriven through it), with a collection and without one; the guitar
+        // gets it back; an amp chosen by hand stays over the voice
+        for (const bool collection : { false, true }) {
+            SequenceStorage store;
+            btg::Session piano(store);
+            const auto go = [&](const Json& x) { return piano.apply(x.dump()); };
+            const auto amp = [&] { return Json::parse(piano.state()).at("amps").at("chords"); };
+            const auto voice = [&](const char* id, const char* variant) { return go({ { "action", "setVoice" }, { "layer", "chords" }, { "id", id }, { "variant", variant } }); };
+            const auto style = [&](const char* id) { go({ { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
+            const std::string with = collection ? "piano, with a collection: " : "piano: ";
+            go({ { "action", "start" }, { "variant", 7 } });
+            if (collection) {
+                go({ { "action", "setNamLibrary" }, { "entries", Json::array({ { { "path", "D.nam" }, { "id", "301" }, { "name", "D" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } },
+                                                                               { { "path", "W.nam" }, { "id", "302" }, { "name", "W" }, { "group", "" }, { "arch", "WaveNet" }, { "playable", true } } }) } });
+                go({ { "action", "setNamTags" }, { "id", "301" }, { "tags", Json::array({ "drive" }) } });
+                go({ { "action", "setNamTags" }, { "id", "302" }, { "tags", Json::array({ "warm" }) } });
+            }
+            const auto plays = [&](const char* preset, const char* nam) { return amp().value("preset", "") == preset && amp().value("nam", "") == (collection ? nam : ""); };
+            style("rock");
+            check(plays("drive", "301"), with + "the guitar does not play the style's amp: " + amp().dump());
+            for (const auto& [id, variant] : std::vector<std::pair<const char*, const char*>> { { "epiano", "rhodes" }, { "sample", "cp80" }, { "sample", "wurli" }, { "sample", "epiano" } }) {
+                check(voice(id, variant).sound && plays("off", ""), with + variant + " plays through the guitar's amp: " + amp().dump());
+                go({ { "action", "newVariant" }, { "variant", 8 } });
+                check(plays("off", ""), with + variant + " gets the guitar's amp with a new variant: " + amp().dump());
+                check(voice("sample", "guitar").sound && plays("drive", "301"), with + "the guitar does not get its amp back after " + variant + ": " + amp().dump());
+            }
+            voice("sample", "cp80");
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "clean" } });
+            go({ { "action", "newVariant" }, { "variant", 9 } });
+            check(plays("clean", ""), with + "the amp chosen by hand is gone with a new variant: " + amp().dump());
+            voice("sample", "guitar");
+            check(plays("clean", ""), with + "the amp chosen by hand goes with the voice: " + amp().dump());
+            voice("sample", "cp80");
+            check(plays("clean", ""), with + "the guitar's amp chosen by hand goes with the voice: " + amp().dump());
+            style("dreamy"); // its own voice is the CP-80
+            check(plays("off", ""), with + "dreamy's piano plays through an amp: " + amp().dump());
+            voice("sample", "twelve");
+            check(plays("warm", "302"), with + "dreamy's guitar does not get the style's amp: " + amp().dump());
+            // a profile with the voice alone brings the piano into a rock song; one with the sound brings its amp as it was saved
+            voice("sample", "cp80");
+            const auto save = [&](const char* id, const Json& parts) { go({ { "action", "profileSelect" }, { "key", "session" } }); go({ { "action", "saveProfile" }, { "name", id }, { "folder", nullptr }, { "parts", parts }, { "id", id } }); };
+            const auto load = [&](const char* id) { go({ { "action", "profileSelect" }, { "key", id } }); go({ { "action", "loadProfile" } }); };
+            save("v", Json::array({ "voices" }));
+            style("rock");
+            voice("sample", "cp80");
+            go({ { "action", "setAmp" }, { "layer", "chords" }, { "preset", "drive" } });
+            save("vs", Json::array({ "sound", "voices" }));
+            style("rock");
+            voice("sample", "guitar");
+            load("v");
+            check(plays("off", ""), with + "a profile's piano plays through the open song's guitar amp: " + amp().dump());
+            voice("sample", "guitar");
+            load("vs");
+            check(plays("drive", ""), with + "a profile's saved amp does not come with it: " + amp().dump());
+        }
         // where the drive and the treble start with a profile (docs/superpowers/specs/2026-12-23-schrille-amps-design.md): a clean one so low that it stays
         // clean, one much brighter than real guitars with less treble; what a hand set stays, whatever comes after it
         {

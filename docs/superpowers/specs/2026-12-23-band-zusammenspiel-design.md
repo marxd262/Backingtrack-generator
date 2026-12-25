@@ -12,7 +12,7 @@ Beauftragt hat er den Entwurf für den gemeinsamen Plan und die eigene Spielweis
 
 ## Was gemessen ist
 
-18 echte Backingtracks (8 Funk, 10 Blues) gegen 11 erzeugte Songs, beide durch dieselbe Spurtrennung. Zahlen, Verfahren und Grenzen: `.superpowers/band-2026-12-23/messung.md` (nicht im Git). Angehört ist nichts.
+18 echte Backingtracks (8 Funk, 10 Blues) gegen 11 erzeugte Songs, beide durch dieselbe Spurtrennung. Zahlen, Verfahren und Grenzen: `.superpowers/werkzeug/messungen/band-2026-12-23.md` (nicht im Git). Angehört ist nichts.
 
 | | Funk echt | Funk heute | Blues echt | Blues heute |
 |---|---|---|---|---|

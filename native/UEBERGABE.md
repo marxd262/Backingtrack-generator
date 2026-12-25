@@ -663,7 +663,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 
 **Bleibt so:** Bei ganz auf- oder zugedrehten Höhen stimmt die Lautstärke nur auf etwa 3 dB. Fuzz-Profile sind noch rund 4 LU lauter als ohne Amp, die übrigen liegen zwischen −3 und +3 LU. Zwölfsaitige und Steelgitarre sind schon ohne Amp scharf (die Samples, nicht der Amp). Funk-, Blubber- und Luft-Bass haben über 300 Hz fast nichts und sind auf kleinen Lautsprechern schwer zu hören.
 
-**Offen beim Nutzer:** das Hörurteil, acht Paare in `.superpowers/klang-2026-12-23/ab` (`ab-open.cmd`); nach der Abnahme löschen. Zusammenspiel der Band und eigene Spielweise je Instrument bekommen einen eigenen Entwurf, erst auf sein Wort.
+**Hörurteil** (2026-12-23): „besser weil es nicht mehr übersteuert, kam mir aber etwas leise vor“ (Ursache sein Mixer, Master 65 %); die acht Paare sind gelöscht. Zusammenspiel der Band und eigene Spielweise je Instrument bekommen einen eigenen Entwurf, erst auf sein Wort.
 
 ## Band spielt zusammen, Stufe 1 (2026-12-23, Branch `feat/band-plan`)
 
@@ -676,7 +676,7 @@ Entwurf `docs/superpowers/specs/2026-12-20-synth-model-d-design.md`, Plan `docs/
 
 **Zum Ansehen und Prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show funk 17` druckt den Plan als Raster. Die Prüfungen stehen in `core/tests/test_band.cpp` (ctest `band`, etwa zwei Sekunden).
 
-**Gemessen** an zwölf Songs gegen 18 echte Tracks, gleiche Spurtrennung (Einzelheiten `.superpowers/band-2026-12-23/messung.md`):
+**Gemessen** an zwölf Songs gegen 18 echte Tracks, gleiche Spurtrennung (Einzelheiten `.superpowers/werkzeug/messungen/band-2026-12-23.md`):
 
 | | Ziel | Funk vorher | Funk jetzt | Blues vorher | Blues jetzt |
 |---|---|---|---|---|---|
@@ -723,7 +723,7 @@ Der Rest gehört zum Instrument: bei einem über fünf oder sechs Saiten gestric
 
 ## Der Bass knackt und brummt nicht mehr (2026-12-24, Branch `fix/bass-crackle`, von `develop`)
 
-**Auftrag:** Hörurteil zu den fünf Paaren in `.superpowers/lead-in-2026-12-23/ab`: „b fühlt sich minimal besser an. bei funk blues country und poprock übersteuert der bass bis zur unkenntlichkeit“.
+**Auftrag:** Hörurteil zu den fünf Paaren des Versatzes (gelöscht): „b fühlt sich minimal besser an. bei funk blues country und poprock übersteuert der bass bis zur unkenntlichkeit“.
 
 **Ursache in Blues, Country und Pop-Punk:** ein Fehler seit `b982806` (2026-12-20). Der Regler „Mix“ des Bass-Amps mischt den trockenen Bass dazu und verzögert ihn um die Latenz des Amps. Der Ringpuffer dafür hielt 256 Frames, geschrieben wird aber ein ganzer Block von bis zu 256, bevor 192 Frames zurück gelesen wird. Der größte Teil des trockenen Basses kam so von der falschen Stelle, mit einem Sprung in jedem Block. Der Puffer (`AMP_LINE` in `engine.cpp`) fasst jetzt einen Block und die Latenz.
 
@@ -774,7 +774,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 - **Verfehlt:** Hard Rock ist im Refrain 0,7 dB heller, das kommt von den Songs mit Crash (+1,5 dB). Die Stärke steht in `CYMBALS` (`generator.cpp`).
 - **Kick mit Bass und Gitarre an der Spur:** Auf dem Raster verfehlt (0,09 / −0,04 / 0,17 beim Bass), 30 bis 40 ms später gelesen erreicht (0,48 / 0,38 / 0,43). Die Noten liegen im Median 3 bis 4 ms nach der Kick, die Saiten brauchen bis zur lautesten Stelle so lange. Unter High Gain hebt sich ein Schlag nur 2 bis 4 dB ab; dort ist „Kick und Gitarre“ so nicht messbar.
-- **Falle beim Rendern:** Ohne `setNamLibrary` in den Schritten spielen die eingebauten Amps.
+- **Falle beim Rendern:** Ohne `setNamLibrary` in den Schritten spielen die eingebauten Amps, ebenso ohne die Klang-Tags in `nam.json` (Speicher `store-nam`, nicht `store-empty`).
 
 **Gegenprüfung:** eine unabhängige Durchsicht fand drei Punkte, alle behoben. Sie lagen zwischen Sitzung und Engine, wo die Band-Tests nicht hinkamen: Im Hard Rock blieb der Stopp auf der 4 auch bei stummem Schlagzeug, der Song war dort ganz still (`Session::track()` gibt der Engine immer alle Schichten an; jetzt trägt es dann `drumsOff`). „Düster“ machte aus Rock Hard Rock, ohne dass die Engine es erfuhr. Ein Tempo über 140 oder 180 wechselte die Becken erst beim nächsten Start. Nach jeder Aktion vergleicht die Sitzung jetzt `rockPlanKey` (`band.h`), `laneKey` enthält ihn auch. Test: Block „rock session“ in `test_band.cpp` (vorher 80 von 252 falsch).
 
@@ -834,7 +834,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 ## Tasten und Pad mit eigenen Spielweisen (2026-12-25, per Squash in `develop`)
 
-**Auftrag:** „ja, bau den plan in dieser sitzung“, Stufe 2, Runde 1. Entwurf `docs/superpowers/specs/2026-12-24-band-keys-design.md` (Abschnitte 1 bis 6), Bauplan `docs/superpowers/plans/2026-12-24-band-keys.md`, beide freigegeben. Runde 2 (Psychedelic und Dreamy) hat er am 2026-12-25 im selben Zug freigegeben. **Übernommen** am 2026-12-25 nach den acht Hörpaaren („merge, push und aufräumen“). Seine Anmerkung: Klavier und Orgel klingen manchmal „blechern übersteuernd“ (eigener Abschnitt, sobald gemessen).
+**Auftrag:** „ja, bau den plan in dieser sitzung“, Stufe 2, Runde 1. Entwurf `docs/superpowers/specs/2026-12-24-band-keys-design.md` (Abschnitte 1 bis 6), Bauplan `docs/superpowers/plans/2026-12-24-band-keys.md`, beide freigegeben. Runde 2 (Psychedelic und Dreamy) hat er am 2026-12-25 im selben Zug freigegeben. **Übernommen** am 2026-12-25 nach den acht Hörpaaren („merge, push und aufräumen“). Seine Anmerkung: Klavier und Orgel klingen manchmal „blechern übersteuernd“ (Abschnitt „Klavier und Orgel ohne Blech“).
 
 1. **`track.keys` = `1`** setzen die sieben Stile mit Bandplan, dazu `setVoice` und `toggleAllVoices` auf der Akkordspur und ein Profil mit Stimmen. Es wirkt nur zusammen mit einem Bandplan (`planKeys` in `keys.cpp`). Ein älterer Song behält seine Noten, bis er ein anderes Akkordinstrument oder eine neue Variante bekommt; Schlagzeug, Bass und Gitarre bleiben dann gleich.
 2. **Die Spielweisen** (`KeyWay`) wählt die Nummer der Variante, die Anteile stehen je Stil in `keys.cpp`:
@@ -848,7 +848,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show rock 4 organ` druckt den Plan mit den Tasten. Prüfungen in `core/tests/test_band.cpp` („keys plan“, „keys play“, „keys session“).
 
-**Gemessen** (Noten von 60 Varianten je Stil und Instrument; Klang an 22 Songs mit seinen NAM-Profilen):
+**Gemessen** (Noten von 60 Varianten je Stil und Instrument; Klang an 22 Songs mit den eingebauten Amps, nicht wie zuerst notiert mit seinen NAM-Profilen):
 
 | | vorher | jetzt | Ziel |
 |---|---|---|---|
@@ -888,7 +888,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Ansehen und prüfen:** `btg_band_tests.exe native/core/tests/track-funk.json --show psych 4 organ`. Prüfungen: „soft plan“, „soft play“, „soft session“ in `test_band.cpp`, „band field“ in `test_logic.cpp`.
 
-**Gemessen** (Noten von 200 Varianten je Stil; Klang an 17 Songs mit seinen NAM-Profilen):
+**Gemessen** (Noten von 200 Varianten je Stil; Klang an 17 Songs mit den eingebauten Amps, nicht wie zuerst notiert mit seinen NAM-Profilen):
 
 | | Psychedelic vorher | jetzt | Dreamy vorher | jetzt | Ziel |
 |---|---|---|---|---|---|
@@ -912,3 +912,20 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Geprüft** am Stand `f9fcb0c`: ctest 15 von 15, `npm test` 55 von 55, Oberfläche 643 von 643, Klangvergleich 227 von 227, 900 zufällige ältere Songs behalten ihre Noten. Die Hörpaare beider Runden sind nach der Abnahme gelöscht.
 
+## Klavier und Orgel ohne Blech (2026-12-25)
+
+**Auftrag:** „Klavier und Orgel klingen manchmal etwas übersteuert. Wahrscheinlich ist ein verstärker oder ähnliches hinter geschaltet“, „klingt in richtung blechern übersteuernd“. **Übernommen** am 2026-12-25 nach den acht Hörpaaren („merge, push und aufräumen“), ohne Anmerkung zum Klang.
+
+**Ursache** (Kohärenz der Akkordspur mit und ohne die Stufe; „Verzerrung“ ist der Anteil, der nicht aus dem sauberen Klang kommt):
+- **E-Pianos und CP-80** liefen durch den Amp, den der Stil für seine Gitarre wählt. Verzerrung in Blues, Rock, Hard Rock, Pop-Punk und Psychedelic −1 bis −14 dB (bis rund 80 %), über 2 kHz 4 bis 42 dB mehr. Auch die sauberen Amps machten sie 3 bis 17 dB heller.
+- **Die Orgel** hat keinen Amp, aber eine eigene Röhrenstufe: 25 % in Jazz, Gospel und Ballade (−14 bis −26 dB), 50 % in Rock (−11 bis −18 dB, bis 35 dB mehr Höhen).
+
+**Änderung:**
+1. `styleAmps(Stil, Stimmen)` gibt einem Klavier auf den Akkorden `"off"`. Wechselt die Stimme (`setVoice`, `toggleAllVoices`, ein Profil ohne eigene Amps), geht ein vom Stil gewählter Amp mit (`ampFollowsVoice`). Eine Wahl von Hand bleibt, ein gespeicherter Amp eines Profils auch.
+2. Orgel-Zerre in `sound.json`: 0 in Jazz, Gospel, Ballade, 25 % in Rock. Der Knopf bleibt, eine eigene Einstellung gilt weiter. Ihre Lautstärke ändert sich dadurch um höchstens 0,6 dB, beim Klang Rock wird sie bis 1,5 dB leiser.
+
+- **Lautstärke:** Ohne Amp ist das Rhodes in Blues und Psychedelic rund 5 LU leiser als vorher, die CP-80 in Rock und Pop-Punk 2 bis 3. Sie stehen im Mittel über neun Stile trotzdem 1,5 und 4,1 LU über der Gitarre, die sonst dort spielt; deshalb kein Ausgleich.
+- **Alte Sitzung:** Ein offener Song mit Klavier und eingebautem Amp behält ihn, bis Stil oder Stimme neu gewählt werden; mit einem automatisch gewählten NAM-Profil nur bis zur nächsten Variante.
+- **Richtigstellung:** Die Hörpaare und Messungen der Tasten (beide Runden) liefen über die eingebauten Amps, nicht über seine NAM-Profile. Beim Rendern fehlten die Klang-Tags der Sammlung. Auf Reggae und Country trifft das wahrscheinlich auch zu; die Aufnahmen sind gelöscht. Vorher und nachher hatten jeweils denselben Amp.
+
+**Geprüft** (2026-12-25): ctest 15/15, npm 55/55, Klang 227/227 (die Orgel neu eingefroren), Oberfläche 643/643, 900 gespeicherte Songs mit unveränderten Noten. 133 eingefrorene Logik-Werte neu, alle aus dem Amp des Klaviers oder der Zerre der Orgel. Die acht Hörpaare liefen mit seinen NAM-Profilen und sind gelöscht.

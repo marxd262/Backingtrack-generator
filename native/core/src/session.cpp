@@ -568,7 +568,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     t["voices"] = detail::completeVoices(voices);
     t["timbre"] = Json::object();
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
-    s["amps"] = detail::styleAmps(id); // the style's amps, as it sets its voices
+    s["amps"] = detail::styleAmps(id, t.at("voices")); // the style's amps, as it sets its voices
     if (p.contains("fullness")) t["fullness"] = p.at("fullness"); else t.erase("fullness"); // the knob's start value; without one the middle
     for (const char* field : { "band", "keys" }) if (p.contains(field)) t[field] = p.at(field); else t.erase(field); // whether the style plays by the band's plan (band.h), the keys in their own ways (keys.h)
     if (hasForm(t) && truthy(t.at("form").value("auto", Json()))) rollNewForm(s, false);
@@ -734,7 +734,7 @@ Json startState(double variant) {
                             { "progressions", Json::array() }, { "held", Json::object({ { "count", false } }) }, // the progression is rolled below
                             { "richness", 0.5 }, // the design's "Die Sitzung"
                             { "mix", mix }, { "pan", pan },
-                            { "organ", music().at("organ").at("default") }, { "amps", detail::styleAmps("funk") }, { "tempoRef", nullptr },
+                            { "organ", music().at("organ").at("default") }, { "amps", detail::styleAmps("funk", preset("funk").at("voices")) }, { "tempoRef", nullptr },
                             { "touched", Json::object({ { "key", false }, { "style", false }, { "tempo", false }, { "variant", false } }) },
                             { "selectedPart", 0 }, // form-strip.js 35: `selected`
                             { "errors", Json::array() }, { "resumed", nullptr }, { "legacy", nullptr }, // state.js 88; no resume, no take-over
@@ -880,20 +880,21 @@ struct Step {
         l.erase("auto");
         l.erase("before");
     }
+    // whether the style chose the amp: `auto`, or never touched by hand (no `auto` at all) with no profile and the style's preset; `auto: false` is a hand choice
+    static bool styleChose(const Json& l, const Json& preset) { return l.value("auto", false) || (!l.contains("auto") && !l.contains("nam") && detail::orNull(detail::member(l, "preset")) == preset); }
     // The automatic choice (docs/superpowers/specs/2026-12-18-nam-manager-v2-design.md): per amp layer whose voice plays an amp and whose amp the style chose
     // (`auto`, or no profile and the style's own preset: a hand choice is another preset or a profile without `auto`), a profile of the collection with the
     // sound tag of the style's preset, rolled with the song's seed and the layer among those ids (in their order); none: the preset. Not with the setting off.
-    void pickAmps(bool onlyEmpty = false) { // onlyEmpty: only layers without a profile (the first reading of the collection)
+    void pickAmps(bool onlyEmpty = false, const std::string& only = {}) { // onlyEmpty: only layers without a profile (the first reading of the collection); only: one layer
         if (!namSettings.value("auto", true) || !s.contains("amps") || !s.at("amps").is_object()) return;
-        const Json wish = detail::styleAmps(s.at("style").get<std::string>());
+        const Json wish = detail::styleAmps(s.at("style").get<std::string>(), t().at("voices"));
         const std::string seed = std::to_string(static_cast<long long>(numberOf(t().at("seed"))));
         for (const std::string& layer : detail::ampLayers()) {
-            if (!s["amps"].contains(layer) || !detail::playsAmp(t().at("voices"), layer)) continue;
+            if ((!only.empty() && layer != only) || !s["amps"].contains(layer) || !detail::playsAmp(t().at("voices"), layer)) continue;
             Json& l = s["amps"][layer];
             const Json& preset = detail::orNull(detail::member(wish.at(layer), "preset"));
-            // the style's: `auto`, or never touched by hand (no `auto` at all) with no profile and the style's preset; `auto: false` is a hand choice
-            const bool automatic = l.value("auto", false) || (!l.contains("auto") && !l.contains("nam") && detail::orNull(detail::member(l, "preset")) == preset);
-            if (!automatic || (onlyEmpty && l.contains("nam"))) continue;
+            if (!styleChose(l, preset) || (onlyEmpty && l.contains("nam"))) continue;
+            l["preset"] = preset; // a song from before a piano went without the guitar's amp
             const auto tag = preset.is_string() ? detail::soundData().presetTags.find(preset.get<std::string>()) : detail::soundData().presetTags.end();
             std::vector<std::pair<std::string, std::string>> candidates; // id, name
             if (tag != detail::soundData().presetTags.end())
@@ -915,6 +916,19 @@ struct Step {
             putNam(layer, chosen.first, chosen.second);
             l["auto"] = true;
         }
+    }
+    // The chords' voice was another one: an amp the style chose goes with it (styleAmps: a piano plays without the guitar's), a hand choice stays.
+    void ampFollowsVoice(const Json& before) {
+        if (!s.contains("amps") || !s.at("amps").is_object() || !s.at("amps").contains("chords")) return;
+        const auto wish = [&](const Json& voices) { return detail::styleAmps(s.at("style").get<std::string>(), voices).at("chords").at("preset"); };
+        const Json was = wish(before), now = wish(t().at("voices"));
+        Json& l = s["amps"]["chords"];
+        if (was == now || !styleChose(l, was)) return;
+        putNam("chords", nullptr, nullptr);
+        l.erase("auto");
+        l["preset"] = now;
+        pickAmps(false, "chords");
+        c.sound = true;
     }
     // A layer's profile (null: none, its preset plays). The drive and the treble go to where they start with it, unless a hand moved them: they still stand
     // where they started with the one before, which `start` keeps where it is not the middle (the profile may be gone or tagged otherwise since then).
@@ -1282,6 +1296,7 @@ const std::map<std::string, Handler>& handlers() {
                                    const Json before = x.t().at("voices");
                                    x.t()["voices"] = setAllVoices(voiceKind(before) == "sample" ? "synth" : "sample");
                                    bringKeys(x.s, before);
+                                   x.ampFollowsVoice(before);
                                    for (const std::string& layer : synthLayers()) x.byHand(layer);
                                    x.c.voices = true; } } },
         { "setVoice", { [](const Json&, const Json& a) {
@@ -1298,6 +1313,7 @@ const std::map<std::string, Handler>& handlers() {
                 const Json before = x.t().at("voices");
                 x.t()["voices"] = detail::completeVoices(voices);
                 bringKeys(x.s, before);
+                x.ampFollowsVoice(before);
                 x.c.voices = true;
                 // the Model D brings the first preset of its kind, once: values the layer had stay for the way back. A voice chosen for a synth layer is a hand
                 // choice (Task 6): the style's roll leaves the layer until the next style
@@ -1779,8 +1795,10 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                                }
                                const Json r = detail::applyParts(detail::readSession(x.s), c.node.at("parts"));
                                if (r.at("ok") != true) { say(x, errorsOf(r.at("errors"))); return true; } // all or nothing; no input of the session is known to reach it
-                               const Json form = x.t().value("form", Json());
+                               const Json form = x.t().value("form", Json()), voices = x.t().at("voices");
                                writeSession(x.s, r.at("session"), x.pending);
+                               const Json* sound = detail::member(c.node.at("parts"), "sound");
+                               if (sound == nullptr || detail::member(*sound, "amps") == nullptr) x.ampFollowsVoice(voices); // the profile's own amps are as they were saved
                                assignStored(x.s, c.node.at("parts"), form);
                                x.restartIfPlaying(false);
                                say(x, Json::array({ msg("ui.profileLoaded") }));

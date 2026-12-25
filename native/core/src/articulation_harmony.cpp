@@ -202,10 +202,7 @@ void chordRules(Env& env) {
     }
 }
 
-bool playsElectricPiano(const Track& track) {
-    const Track::Voice& voice = track.voice("chords");
-    return voice.id == "epiano" || (voice.id == "sample" && (voice.variant == "epiano" || voice.variant == "wurli" || voice.variant == "cp80"));
-}
+bool playsElectricPiano(const Track& track) { return track.voice("chords").electricPiano(); }
 
 // Keys, the electric piano only (sample and FM; the organ has rules of its own): weighting of the voices, pedal, staccato.
 void keyRules(Env& env) {

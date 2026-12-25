@@ -86,7 +86,10 @@ struct Track {
     std::vector<std::pair<std::string, std::vector<std::string>>> tags; // in the order given: it decides the order of sums
     std::map<std::string, bool> layers;
     uint32_t seed = 1;
-    struct Voice { std::string id, variant; };
+    struct Voice {
+        std::string id, variant;
+        bool electricPiano() const { return id == "epiano" || (id == "sample" && (variant == "epiano" || variant == "wurli" || variant == "cp80")); } // of the chords
+    };
     std::map<std::string, Voice> voices;      // voices.<layer>: the rules ask which voice plays
     std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (lead, percussion)
     bool strum = false;                       // a preview's one strike: the chords strike the whole chord on the one of every bar and hold it, nothing else

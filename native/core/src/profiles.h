@@ -112,7 +112,7 @@ Json factoryParts(const std::string& styleId);
 // the preset's place in sound.json, gain and tone in dB (gain: ±24 dB around the preset's own, tone: ±12 dB), the mix (bass; else 1)
 const std::vector<std::string>& ampLayers();
 std::vector<std::string> ampChoices(const std::string& layer);
-Json styleAmps(const std::string& styleId);
+Json styleAmps(const std::string& styleId, const Json& voices); // a piano on the chords: "off" there, the style's amp is its guitar's
 bool validAmps(const Json& amps);
 bool playsAmp(const Json& voices, const std::string& layer);
 bool namIdText(const Json& id);                                  // a NAM profile's id as the session keeps it: a text of 1 to 15 digits

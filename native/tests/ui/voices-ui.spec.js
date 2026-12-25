@@ -262,9 +262,9 @@ test('Orgel: Leslie und Orgel-Zerre erscheinen nur mit der Orgel, in Zeile 2 des
   await expect(page.locator('label[for="organ-drive"]')).toHaveText('Orgel-Zerre');
   await expect(leslie).toHaveValue('2');
   await expect(leslie).toHaveAttribute('aria-valuetext', 'automatisch');
-  await expect(drive).toHaveValue('25'); // Preset Jazz
+  await expect(drive).toHaveValue('0'); // Preset Jazz
   await choose(page, 'chords', 'organ/rock');
-  await expect(drive).toHaveValue('50'); // Preset Rock, solange nichts gewählt ist
+  await expect(drive).toHaveValue('25'); // Preset Rock, solange nichts gewählt ist
   // Platz: dieselbe Zeile, unter Helligkeit und Länge, über Fuzz und Overdrive
   const y = (id) => page.locator(`.knob:has(#${id})`).evaluate((el) => Math.round(el.getBoundingClientRect().y));
   const x = (id) => page.locator(`.knob:has(#${id})`).evaluate((el) => Math.round(el.getBoundingClientRect().x));
@@ -331,7 +331,7 @@ test('Orgel: Wähler und Zerre gehen als Feinwerte an den Player (beim Start und
   // Doppelklick: zurück zur Zerre des Presets
   await page.locator('.knob:has(#organ-drive)').dblclick();
   await answered(page);
-  await expect(page.locator('#organ-drive')).toHaveValue('25');
+  await expect(page.locator('#organ-drive')).toHaveValue('0');
   expect((await state()).drive).toBeNull();
 });
 

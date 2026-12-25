@@ -987,8 +987,10 @@ std::vector<std::string> ampChoices(const std::string& layer) {
     return out;
 }
 
-Json styleAmps(const std::string& styleId) {
+Json styleAmps(const std::string& styleId, const Json& voices) {
     Json out = Json::object();
+    const Json chords = completeVoices(voices).at("chords");
+    const bool piano = Track::Voice { chords.at("id").get<std::string>(), chords.at("variant").get<std::string>() }.electricPiano();
     for (const Json& p : music().at("styles")) {
         if (p.at("id") != styleId) continue;
         const Json* amps = member(p, "amps");
@@ -996,7 +998,8 @@ Json styleAmps(const std::string& styleId) {
             const Json* chosen = amps != nullptr ? member(*amps, layer) : nullptr;
             const std::vector<std::string> choices = ampChoices(layer);
             Json a = ampStart(layer);
-            if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
+            if (piano && layer == "chords") a["preset"] = "off";
+            else if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
             out[layer] = std::move(a);
         }
     }
@@ -1136,7 +1139,7 @@ Json factoryParts(const std::string& styleId) {
         for (const char* k : { "band", "keys" }) if (p.contains(k)) rhythm[k] = p.at(k);
         return Json::object({ { "tempo", Json::object({ { "bpm", p.at("bpm") }, { "meter", Json::array({ 4, 4 }) } }) },
                               { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") }, { "factory", true } }) }, // a copy loads as the factory profile does (loadProfile)
-                              { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId) } }) },
+                              { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId, p.at("voices")) } }) },
                               { "voices", Json::object({ { "voices", p.at("voices") } }) },
                               { "layers", Json::object({ { "layers", p.at("layers") } }) },
                               { "rhythm", rhythm } });
