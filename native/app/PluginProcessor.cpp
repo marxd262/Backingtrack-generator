@@ -628,20 +628,59 @@ void BackingtrackProcessor::giveClip (std::shared_ptr<btg::AudioClip> clip) {
 }
 
 void BackingtrackProcessor::loadTrack (const juce::File& file) {
-    stopThread (10000); // a load still running is given up
     loader.addJob ([this] { stopTransport(); }); // in order with the queued transport messages (PluginEditor.cpp, `queued`)
     trackFile = file;
     trackProgress = 0.0f;
-    trackLoading = true;
+    {
+        const juce::ScopedLock lock (trackLock);
+        trackLoading = true;
+        wanted = file;
+        ++asked;
+        if (std::exchange (loads, true)) return; // the thread gives up the running load and takes this one (run), without anybody waiting for it
+    }
+    stopThread (10000); // a thread that has just loaded its last file: at its very end
     startThread();
+}
+
+static const char* const recentFile = "recent.json"; // the paths of the user's own songs opened last, the newest first
+
+juce::StringArray BackingtrackProcessor::readRecent() {
+    juce::StringArray paths;
+    if (const auto text = storage.read (recentFile))
+        if (const auto list = parsed (*text); const auto* entries = list.getArray())
+            for (const auto& path : *entries) if (juce::File::isAbsolutePath (path.toString())) paths.add (path.toString());
+    return paths;
+}
+
+juce::StringArray BackingtrackProcessor::recentPaths() {
+    const juce::ScopedLock lock (sessionLock);
+    try { return readRecent(); } catch (const std::exception&) { return {}; } // unreadable: no list this time
+}
+
+// Background thread: the file asked for last, until none is waiting.
+void BackingtrackProcessor::run() {
+    for (;;) {
+        juce::File file;
+        int mine = 0;
+        {
+            const juce::ScopedLock lock (trackLock);
+            if (threadShouldExit() || wanted == juce::File()) {
+                trackLoading = loads = false;
+                return;
+            }
+            file = std::exchange (wanted, juce::File());
+            mine = asked;
+        }
+        loadWanted (file, [this, mine] { return threadShouldExit() || asked != mine; });
+    }
 }
 
 // Background thread: decode the whole file (JUCE's readers: WAV, AIFF, FLAC, Ogg, MP3, and what the system
 // decodes, on Windows M4A/AAC and WMA through Media Foundation), then analyse it in the core.
-void BackingtrackProcessor::run() {
+void BackingtrackProcessor::loadWanted (const juce::File& file, const std::function<bool()>& givenUp) {
     TrackState next;
-    next.name = trackFile.getFileName();
-    if (trackFile.hasFileExtension ("mp4;m4v;mov;mkv;webm;avi;wmv")) next.video = trackFile.getFullPathName();
+    next.name = file.getFileName();
+    if (file.hasFileExtension ("mp4;m4v;mov;mkv;webm;avi;wmv")) next.video = file.getFullPathName();
     const auto started = juce::Time::getMillisecondCounterHiRes();
     // Beats and bars from the beat model when it is there (next to the program, or in the repository while
     // developing), then tempo, chords and key in the core. Without the model the core tracks the beats itself.
@@ -658,10 +697,10 @@ void BackingtrackProcessor::run() {
 #endif
     // the key of an analysis made with the model is the one it always was (the analyses kept before stay valid); one made without it has its own,
     // so that it is not served once the model is there
-    const auto keptAs = [this] (bool madeWithModel) {
+    const auto keptAs = [&file] (bool madeWithModel) {
         return FileStorage::defaultFolder().getChildFile ("analysis")
-            .getChildFile (juce::String::toHexString ((trackFile.getFullPathName() + "|" + juce::String (trackFile.getSize()) + "|"
-                                                       + juce::String (trackFile.getLastModificationTime().toMilliseconds()) + "|" + analysisVersion
+            .getChildFile (juce::String::toHexString ((file.getFullPathName() + "|" + juce::String (file.getSize()) + "|"
+                                                       + juce::String (file.getLastModificationTime().toMilliseconds()) + "|" + analysisVersion
                                                        + (madeWithModel ? "" : "|without the beat model")).hashCode64()) + ".json");
     };
     const auto kept = keptAs (withModel);
@@ -671,17 +710,17 @@ void BackingtrackProcessor::run() {
         btg::Grid grid;
         std::string failed; // the model did not run: the analysis is one without it
 #ifdef BTG_BEAT_MODEL
-        grid = btg::findBeats (mono.data(), mono.size(), rate, model.getFullPathName().toStdString(), [this] (double done) {
+        grid = btg::findBeats (mono.data(), mono.size(), rate, model.getFullPathName().toStdString(), [this, &givenUp] (double done) {
             trackProgress = 0.3f + 0.5f * static_cast<float> (done);
-            return ! threadShouldExit();
+            return ! givenUp();
         }, &failed);
 #endif
         const float from = grid.beats.empty() ? 0.3f : 0.8f;
-        const auto analysis = btg::analyze (mono.data(), mono.size(), rate, [this, from] (double done) {
+        const auto analysis = btg::analyze (mono.data(), mono.size(), rate, [this, from, &givenUp] (double done) {
             trackProgress = from + (1.0f - from) * static_cast<float> (done);
-            return ! threadShouldExit();
+            return ! givenUp();
         }, {}, grid);
-        if (analysis.beats.empty() || threadShouldExit()) return {};
+        if (analysis.beats.empty() || givenUp()) return {};
         const juce::String json = btg::toJson (analysis);
         const auto keep = failed.empty() ? kept : keptAs (false);
         if (useKept && keep.getParentDirectory().createDirectory().wasOk()) {
@@ -693,12 +732,12 @@ void BackingtrackProcessor::run() {
     };
     // WAV, FLAC and MP3 go through the core's decoder, the one btg_analyze measures with. Other formats: JUCE, and
     // what JUCE cannot read, the system may (M4A/AAC on Windows).
-    std::shared_ptr<btg::AudioClip> clip = btg::decodeFile (std::filesystem::path (trackFile.getFullPathName().toWideCharPointer()));
+    std::shared_ptr<btg::AudioClip> clip = btg::decodeFile (std::filesystem::path (file.getFullPathName().toWideCharPointer()));
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
-    const std::unique_ptr<juce::AudioFormatReader> reader (clip ? nullptr : formats.createReaderFor (trackFile));
+    const std::unique_ptr<juce::AudioFormatReader> reader (clip ? nullptr : formats.createReaderFor (file));
     if (clip == nullptr && (reader == nullptr || reader->lengthInSamples <= 0)) {
-        auto decoded = btg::platform::decodeWithSystem (trackFile.getFullPathName().toStdString());
+        auto decoded = btg::platform::decodeWithSystem (file.getFullPathName().toStdString());
         if (decoded.error.empty()) {
             clip = std::make_shared<btg::AudioClip>();
             clip->channels = decoded.channels;
@@ -713,7 +752,7 @@ void BackingtrackProcessor::run() {
         clip->rate = reader->sampleRate;
         clip->samples.resize (frames * channels);
         juce::AudioBuffer<float> chunk (static_cast<int> (channels), 1 << 16);
-        for (size_t at = 0; at < frames && ! threadShouldExit(); at += static_cast<size_t> (chunk.getNumSamples())) {
+        for (size_t at = 0; at < frames && ! givenUp(); at += static_cast<size_t> (chunk.getNumSamples())) {
             const int count = static_cast<int> (juce::jmin (frames - at, static_cast<size_t> (chunk.getNumSamples())));
             reader->read (chunk.getArrayOfWritePointers(), static_cast<int> (channels), static_cast<juce::int64> (at), count);
             for (size_t c = 0; c < channels; ++c)
@@ -721,6 +760,7 @@ void BackingtrackProcessor::run() {
             trackProgress = 0.3f * static_cast<float> (at) / static_cast<float> (frames);
         }
     }
+    if (givenUp()) return;
     if (clip == nullptr) next.error = "Diese Datei kann nicht gelesen werden.";
     else {
         const std::vector<float> mono = btg::monoOf (*clip);
@@ -728,7 +768,7 @@ void BackingtrackProcessor::run() {
         next.loadMs = juce::Time::getMillisecondCounterHiRes() - started;
         const auto analysis = analyse (mono, clip->rate);
         next.analysisMs = juce::Time::getMillisecondCounterHiRes() - started - next.loadMs;
-        if (threadShouldExit()) return;
+        if (givenUp()) return;
         if (analysis.isEmpty()) next.error = "Der Track ist zu kurz fuer die Analyse.";
         else {
             next.analysis = analysis;
@@ -744,6 +784,13 @@ void BackingtrackProcessor::run() {
         const juce::ScopedLock lock (sessionLock);
         corrections.load (next.name.toStdString(), next.seconds, next.analysis.toStdString());
         givenTrack = next.version;
+        try {
+            auto paths = readRecent();
+            paths.removeString (file.getFullPathName(), true);
+            paths.insert (0, file.getFullPathName());
+            paths.removeRange (10, paths.size());
+            storage.write (recentFile, jsonOf (juce::var (paths)).toStdString());
+        } catch (const std::exception&) {} // unreadable for the moment: not written over
     }
     {
         const juce::ScopedLock lock (trackLock);
@@ -751,8 +798,6 @@ void BackingtrackProcessor::run() {
         else track.error = next.error; // the track before stays: it still plays, and a page that loads gets it again
     }
     if (next.error.isEmpty()) giveClip (clip); // after `track`: a play that comes in between ends at the old track's length, and this stops it
-    trackProgress = 1.0f;
-    trackLoading = false;
 }
 
 juce::AudioProcessorEditor* BackingtrackProcessor::createEditor() { return createBackingtrackEditor (*this); }

@@ -22,6 +22,11 @@
   #title { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
   .track-head .message { flex-basis: 100%; margin: 0; max-width: none; overflow-wrap: anywhere; }
   .lbl { font-size: 12px; color: var(--ink-soft); }
+  #recent-pop { position-area: block-end span-inline-end; }
+  #recent-pop button { display: block; width: 100%; min-height: var(--target); padding: 4px 8px; border: 0; background: none; color: var(--ink); font: 600 14px var(--sans); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+  #recent-pop button:hover { background: var(--field); }
+  #recent-pop button:focus-visible { outline: 3px solid var(--teal); }
+  #recent-pop small { display: block; color: var(--ink-soft); font: 12px var(--sans); }
   select.pick { min-height: var(--target); padding: 0 8px; background: var(--lcd); color: var(--lcd-ink); border: 1.5px solid var(--black); font: 16px var(--mono); }
   progress { width: 100%; height: 12px; accent-color: var(--teal); }
   .track-top { display: flex; gap: 3px; align-items: stretch; }
@@ -61,6 +66,8 @@
 <main class="track-page">
   <section class="track-head" data-i18n-label="track.track">
     <button class="btn" id="open" data-i18n="track.open"></button>
+    <button class="btn" id="recent-btn" popovertarget="recent-pop" data-i18n="track.recent" hidden></button>
+    <div class="pop" id="recent-pop" popover role="dialog" aria-labelledby="recent-btn"></div>
     <button class="btn go" id="play" data-i18n="track.start" disabled></button>
     <div class="field grow"><span class="lbl" data-i18n="track.track"></span><span id="title" data-i18n="track.none"></span></div>
     <div class="field"><span class="lbl" data-i18n="track.tempo"></span><span class="lcd" id="tempo">–</span></div>

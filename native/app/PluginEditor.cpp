@@ -182,6 +182,7 @@ class Browser final : public juce::WebBrowserComponent {
 public:
     using WebBrowserComponent::WebBrowserComponent;
     std::function<void (const juce::String&)> leaves;
+    std::function<void (const juce::File&)> dropped; // a file dropped on the page: the WebView would open it itself
 
     bool pageAboutToLoad (const juce::String& url) override {
         if (url.startsWith (getResourceProviderRoot())) return true;
@@ -189,6 +190,10 @@ public:
         return false;
     }
     void newWindowAttemptingToLoad (const juce::String& url) override { // JUCE marks the request handled: no window opens
+        if (url.startsWithIgnoreCase ("file:")) {
+            dropped (juce::URL (url).getLocalFile());
+            return;
+        }
         const bool web = url.startsWithIgnoreCase ("https://") || url.startsWithIgnoreCase ("http://");
         if (web && ! url.startsWith (getResourceProviderRoot())) leaves (url);
     }
@@ -201,10 +206,7 @@ public:
         for (int i = 0; i < 2; ++i) {
             addAndMakeVisible (leads[i]);
             leads[i].onClick = [this, i] {
-                const auto to = leadsTo[i];
-                leave (to);
-                shows (to);
-                browser.goToURL (juce::WebBrowserComponent::getResourceProviderRoot() + pageFiles[static_cast<int> (to)]);
+                go (leadsTo[i]);
             };
         }
         shows (Page::generator);
@@ -227,6 +229,15 @@ public:
             else juce::URL (url).launchInDefaultBrowser();
         };
         browser.setWantsKeyboardFocus (true); // JUCE's own does not take it: the keys would stay in the window until a click into the page
+        browser.dropped = [this] (const juce::File& file) {
+            if (! file.hasFileExtension (BackingtrackProcessor::trackTypes) || ! file.existsAsFile()) return;
+            juce::MessageManager::callAsync ([editor = juce::Component::SafePointer<Editor> (this), file] { // not inside the WebView's own navigation
+                if (editor == nullptr) return;
+                if (editor->shown != Page::track) editor->go (Page::track);
+                editor->lastKey.clear(); // loadTrack queues a stop job
+                editor->processor.loadTrack (file);
+            });
+        };
         addAndMakeVisible (browser);
         setResizable (true, true);
         setSize (1440, 930);
@@ -253,6 +264,12 @@ private:
     void leave (Page to) {
         processor.loader.addJob ([&p = processor, from = shown, to] { p.leavePage (from == Page::track, to == Page::track); });
         lastKey.clear(); // a job between two steps of one knob: neither is dropped
+    }
+
+    void go (Page to) {
+        leave (to);
+        shows (to);
+        browser.goToURL (juce::WebBrowserComponent::getResourceProviderRoot() + pageFiles[static_cast<int> (to)]);
     }
 
     // Which page shows: the two buttons lead to the two others, in the order generator, own track, audition.
@@ -340,16 +357,17 @@ private:
             return;
         }
         if (type == "openFile") {
-            chooser = std::make_unique<juce::FileChooser> (text ("Track laden", "Load track"), juce::File(), "*.wav;*.flac;*.mp3;*.m4a;*.aac;*.ogg;*.aiff;*.aif;*.wma;*.mp4;*.m4v;*.mov;*.mkv;*.webm");
+            chooser = std::make_unique<juce::FileChooser> (text ("Track laden", "Load track"), juce::File(), "*." + juce::String (BackingtrackProcessor::trackTypes).replace (";", ";*."));
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& c) {
                 if (! c.getResult().existsAsFile()) return;
                 lastKey.clear(); // loadTrack queues a stop job
                 processor.loadTrack (c.getResult());
             });
-        } else if (type == "loadFile") { // the same without the dialog, for the automatic check
+        } else if (type == "loadFile") { // the same without the dialog: the songs opened last, and the automatic check
             lastKey.clear();
             processor.loadTrack (juce::File (message["path"].toString()));
-        } else if (type == "language") { // a page says which language it shows (it remembers the choice)
+        } else if (type == "recent") sendRecent(); // the page is about to show the list
+        else if (type == "language") { // a page says which language it shows (it remembers the choice)
             english = message["lang"].toString() == "en";
             language.setSelectedId (english ? 2 : 1, juce::dontSendNotification);
             shows (shown);
@@ -673,6 +691,27 @@ private:
     }
     void sayNext (const std::string& text) { emitText ("next", text.empty() ? "null" : text); }
     bool exportRuns() const { return exporter != nullptr || exportStarting; }
+    // The songs opened last whose file is there. Looked up on a thread of its own: a drive that does not answer holds up neither the page nor the
+    // queue of the transport's messages.
+    void sendRecent() {
+        processor.loader.addJob ([&p = processor, n = ++recentAsked, editor = juce::Component::SafePointer<Editor> (this)] {
+            juce::Thread::launch ([paths = p.recentPaths(), n, editor] {
+                juce::Array<juce::var> files;
+                for (const auto& path : paths) {
+                    const juce::File file (path);
+                    if (! file.existsAsFile()) continue;
+                    auto* entry = new juce::DynamicObject();
+                    entry->setProperty ("name", file.getFileName());
+                    entry->setProperty ("folder", file.getParentDirectory().getFullPathName());
+                    entry->setProperty ("path", path);
+                    files.add (juce::var (entry));
+                }
+                auto* recent = new juce::DynamicObject();
+                recent->setProperty ("files", files);
+                juce::MessageManager::callAsync ([editor, n, message = juce::var (recent)] { if (editor != nullptr && n == editor->recentAsked) editor->emit ("recent", message); });
+            });
+        });
+    }
 
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
     void timerCallback() override {
@@ -776,6 +815,8 @@ private:
             const auto given = processor.correctionsNow(); // given before the track was published: this song's view (or a newer song's, whose analysis the next tick sends)
             emitCorrections (given.view, given.version, {});
         }
+        if (track.version != sentTrack || (wasLoading && ! loading)) sendRecent(); // a page that opened, a song loaded, a file that could not be
+        wasLoading = loading;
         sentTrack = track.version;
 
         if (++ticks % 8 == 0) {
@@ -815,6 +856,8 @@ private:
     // with the engine's twice a second and write the result there.
     const juce::String positionLog = juce::SystemStats::getEnvironmentVariable ("BTG_POSITION_LOG", {});
     int sentTrack = 0;     // version of the track analysis the page has
+    bool wasLoading = false; // at the last tick
+    int recentAsked = 0;     // counts sendRecent: a late answer to an older one is dropped
     std::string sentPosition; // the session's position text the page has
     int sentWave = -1;        // the waveform's version the page has
     std::string sentDerived;  // the session's derived text the page has

@@ -71,6 +71,9 @@ public:
     TrackState trackState() const { const juce::ScopedLock lock (trackLock); return track; }
     void forgetTrackError() { const juce::ScopedLock lock (trackLock); track.error.clear(); }
     juce::String loadingName() const { return trackFile.getFileName(); } // message thread: the file loaded last, also while it loads
+    // The files loadTrack takes from the user: the dialog's filter and what dropping a file accepts
+    static constexpr const char* trackTypes = "wav;flac;mp3;m4a;aac;ogg;aiff;aif;wma;mp4;m4v;mov;mkv;webm;avi;wmv";
+    juce::StringArray recentPaths(); // any thread: the songs opened last, the newest first, whether their files are there or not
     // Loader thread: the page that showed is left. Its sound stops and the engine gets the output back; the track's place is kept while another page shows.
     void leavePage (bool fromTrack, bool toTrack);
     std::atomic<float> trackProgress { 0.0f }; // 0..1 while loading, 1 when done
@@ -146,6 +149,7 @@ private:
     // The session is not thread-safe: every call of it holds sessionLock. Actions and the playback of its song run on the loader thread, in order with
     // the transport's messages; apply is short, the lanes and the engine calls after it run outside the lock.
     FileStorage storage { FileStorage::defaultFolder() };
+    juce::StringArray readRecent(); // under sessionLock: recent.json, empty when there is none or it is damaged; throws when it cannot be read
     juce::CriticalSection sessionLock;
     btg::Session session { storage };
     btg::Corrections corrections { storage }; // under sessionLock too: FileStorage is not thread-safe
@@ -171,6 +175,7 @@ private:
     juce::var previewLayers;               // loader thread: the layers of the preview started last, until endPreview (mix mutes by them); void: none
 
     void run() override;
+    void loadWanted (const juce::File& file, const std::function<bool()>& givenUp); // givenUp: another file was asked for, or the app closes
     void giveClip (std::shared_ptr<btg::AudioClip> clip); // the loading thread: the new track to the file player, in order with the transport's messages
     double trackPlace = 0.0;               // loader thread: where the user's track stands while another page shows
     juce::AudioBuffer<float> fading;       // audio thread: what the file player lets fade out while the engine has the output again
@@ -181,7 +186,10 @@ private:
     const bool muted = juce::SystemStats::getEnvironmentVariable ("BTG_MUTE", {}) == "1";
     juce::CriticalSection trackLock;
     TrackState track;
-    juce::File trackFile;
+    juce::File trackFile;          // message thread
+    juce::File wanted;             // under trackLock: the file the thread loads next, none: an empty one
+    bool loads = false;            // under trackLock: the thread has work, or has not yet seen that it has none
+    std::atomic<int> asked { 0 };  // counts loadTrack
     std::map<std::string, std::shared_ptr<const btg::Pack>> packs; // under packLock: the loader thread and the waveform's thread read packs
     juce::CriticalSection packLock;
 

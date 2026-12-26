@@ -325,12 +325,30 @@ function showVideo(on) {
   $('video-toggle').setAttribute('aria-pressed', String(on));
   if (!on) $('video').pause();
 }
+$('video').addEventListener('error', () => { $('mod-video').hidden = $('video-toggle').hidden = true; }); // a picture the browser cannot show (.avi, .wmv): none
 $('video-toggle').addEventListener('click', () => {
   const on = $('mod-video').hidden;
   try { localStorage.setItem('btg.video', on ? 'on' : 'off'); } catch { /* then it holds until the page closes */ }
   showVideo(on);
 });
 $('open').addEventListener('click', () => send('openFile'));
+// the songs opened last (the shell keeps them, and names those whose file is there)
+// An open list stays as it is: no row moves away under the hand. So it is asked for before it opens, when the hand or the focus comes to the button
+let recent = [];
+const recentOpen = () => $('recent-pop').matches(':popover-open');
+on('recent', ({ files }) => { recent = files; if (!recentOpen()) showRecent(); });
+for (const type of ['pointerenter', 'focus']) $('recent-btn').addEventListener(type, () => { if (!recentOpen()) send('recent'); });
+function showRecent() {
+  const files = recent;
+  $('recent-btn').hidden = !files.length;
+  $('recent-pop').replaceChildren(...files.map(({ name, folder, path }) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+    button.append(Object.assign(document.createElement('small'), { textContent: folder }));
+    button.addEventListener('click', () => { $('recent-pop').hidePopover(); send('loadFile', { path }); });
+    return button;
+  }));
+}
+$('recent-pop').addEventListener('toggle', (e) => { if (e.newState === 'open') $('recent-pop').querySelector('button')?.focus(); else showRecent(); });
 $('generator').addEventListener('click', () => { send('stop'); location.href = 'index.html'; });
 $('play').addEventListener('click', () => { // starts or stops from what the page last asked for: two quick presses start and stop
   if ((wished ?? engine).playing) { wish('stop', {}, false, intended()); return; }

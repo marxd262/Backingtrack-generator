@@ -1,9 +1,9 @@
 // The own songs' page beside the corrections (those: corrections.spec.js): the chord of a bar chosen while the song plays, where a song starts, stops
 // and is found again, the space key, the loop, the wheel, and what the page says while a file loads and when that fails.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect } from './fixture.js';
-import { song, trackPage, answered, view, load, seek } from './track-helpers.js';
+import { song, trackPage, answered, view, load, seek, record } from './track-helpers.js';
 import TEXT from '../../app/ui/track-text.js';
 
 test.use({ locale: 'de-DE' });
@@ -251,4 +251,88 @@ test('Beim Laden steht der Name der neuen Datei da; ein Laden, das scheitert, l�
   await goTo(page, 'track.html');
   await expect(title).toHaveText('other.wav');
   await expect(box).toBeHidden();
+});
+
+test('Zuletzt geöffnet: der neueste Song oben, auch nach einem Neustart, ein Klick lädt; fehlende und gescheiterte Dateien stehen nicht darin', async ({ app, page }) => {
+  await trackPage(page);
+  await expect(page.locator('#recent-btn')).toBeHidden();
+  const first = song(app, 'Übung #1 50%', 4, 'Mein Söng.wav'), second = song(app, 'b', 5), gone = song(app, 'c', 4, 'weg.wav');
+  for (const s of [first, gone, second, first, second]) await load(page, s);
+  const broken = join(app.folder, 'kaputt.wav');
+  writeFileSync(broken, 'kein Ton');
+  await loadFile(page, broken);
+  await expect(page.locator('#loading-text')).toContainText('kann nicht gelesen werden');
+  rmSync(gone.path);
+  page = await app.restart();
+  await trackPage(page);
+  await page.locator('#recent-btn').click();
+  const rows = page.locator('#recent-pop button');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('song.wav');
+  await expect(rows.nth(1)).toContainText('Mein Söng.wav');
+  await expect(rows.nth(1)).toContainText('Übung #1 50%');
+  await expect(rows.nth(0)).toBeFocused();
+  await rows.nth(1).click();
+  await expect(page.locator('#recent-pop')).toBeHidden();
+  await page.waitForFunction(() => window.got.analysis.at(-1)?.name === 'Mein Söng.wav', null, { polling: 100, timeout: 60_000 });
+  await page.locator('#recent-btn').click();
+  await expect(rows.nth(0)).toContainText('Mein Söng.wav');
+  page = await app.restart({ 'recent.json': '{kaputt' });
+  await trackPage(page);
+  await expect(page.locator('#recent-btn')).toBeHidden();
+});
+
+test('Eine Datei ins Fenster gezogen lädt als eigener Track, auch von der Seite des Generators aus; eine andere Datei ändert nichts', async ({ app, page }) => {
+  const dropped = song(app, 'Übung #1 50%', 4, 'Mein Söng.wav'), note = join(app.folder, 'notiz.txt');
+  writeFileSync(note, 'nichts zu hören');
+  const drop = async (path) => {
+    const cdp = await page.context().newCDPSession(page);
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: 400, y: 300, data: { items: [], files: [path], dragOperationsMask: 1 } });
+    await cdp.detach().catch(() => {});
+  };
+  await page.addInitScript(record);
+  await expect(page.locator('#go')).toHaveText(/\S/);
+  await drop(note);
+  await page.waitForTimeout(500);
+  expect(new URL(page.url()).pathname).toMatch(/index\.html$/);
+  await drop(dropped.path);
+  await page.waitForURL(/track\.html$/);
+  await expect(page.locator('#title')).toHaveText('Mein Söng.wav');
+  await expect(page.locator('#play')).toBeEnabled({ timeout: 60_000 });
+  const other = song(app, 'b', 5);
+  await drop(other.path); // und auf der eigenen Seite
+  await page.waitForFunction(() => window.got.analysis.at(-1)?.name === 'song.wav', null, { polling: 100, timeout: 60_000 });
+  expect(app.strip()).toEqual(['Generator', 'Hörprobe']);
+});
+
+test('Ein zweiter Song, während der erste noch lädt: es kommt nur der zweite, und die Anzeige läuft dabei weiter', async ({ app, page }) => {
+  await trackPage(page);
+  const first = song(app, 'a', 80, 'erster.wav'), second = song(app, 'b', 4, 'zweiter.wav');
+  await page.evaluate(() => {
+    window.gap = 0;
+    let last = performance.now();
+    window.__JUCE__.backend.addEventListener('engine', () => { const now = performance.now(); window.gap = Math.max(window.gap, now - last); last = now; });
+  });
+  for (let i = 0; i < 3; i++) { await loadFile(page, first.path); await page.waitForTimeout(150); }
+  await loadFile(page, second.path);
+  await expect(page.locator('#title')).toHaveText('zweiter.wav');
+  await page.waitForFunction(() => window.got.analysis.length > 0, null, { polling: 50, timeout: 60_000 });
+  await loaded(page);
+  expect(await page.evaluate(() => window.got.analysis.map((a) => a.name))).toEqual(['zweiter.wav']);
+  expect(await page.evaluate(() => window.gap)).toBeLessThan(1000);
+  await page.locator('#recent-btn').click();
+  await expect(page.locator('#recent-pop button')).toHaveCount(1);
+  // eine offene Liste bleibt, wie sie ist; der neue Song steht nach dem Schließen darin
+  await loadFile(page, first.path);
+  await page.waitForFunction(() => window.got.analysis.at(-1)?.name === 'erster.wav', null, { polling: 100, timeout: 60_000 });
+  await loaded(page);
+  await page.waitForTimeout(500);
+  await expect(page.locator('#recent-pop button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#recent-pop button')).toHaveCount(2);
+  // eine Datei, die inzwischen fehlt, ist beim nächsten Öffnen weg
+  rmSync(second.path);
+  await page.locator('#play').hover();
+  await page.locator('#recent-btn').hover();
+  await expect(page.locator('#recent-pop button')).toHaveCount(1);
 });

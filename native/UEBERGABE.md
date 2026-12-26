@@ -1155,3 +1155,24 @@ Funde `pages-2`, `pages-4` und `shell-3` der Durchsicht vom 2026-12-22, dazu die
 Dazu kleinere: Beim schnellen Schließen gingen Änderungen verloren, die noch in der Schlange standen (die App wartet jetzt bis zu 2 s). Enter in der Rückfrage lässt den Export laufen. Der Fokus geht im Dialog nicht mehr verloren.
 
 **Geprüft** (2026-12-26, `081e006`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 645 von 647. Die zwei Ausfälle waren das Laden eines Profils von TONE3000 (`amps.spec.js`) und das Verschieben einer Profildatei (`nam-manager.spec.js`), beide unter Last. Danach alle TONE3000-Tests beider Dateien dreimal wiederholt: 15 von 15 grün.
+
+## Eigene Songs schneller öffnen (2026-12-26, Branch `feat/own-songs`, von `develop`)
+
+**Auftrag:** Punkt 9 der Nachtliste, Fund `shell-8` der Durchsicht. Plan `docs/superpowers/plans/2026-12-26-eigene-songs.md`.
+
+1. **Zuletzt geöffnet:** Taste neben „Datei laden …“ auf „Eigener Track“, mit den letzten zehn Songs (Name und Ordner). Dateien, die gerade fehlen, stehen nicht darin und kommen wieder, wenn sie da sind. (`recentTracks` in `PluginProcessor.cpp`, `recent.json`)
+2. **Ins Fenster ziehen:** Ton- und Videodateien, auf jeder Seite der App. Das WebView meldet den Pfad als `file:`-Adresse, die es öffnen will (`Browser::dropped` in `PluginEditor.cpp`).
+3. Der Dateidialog zeigt auch `.avi` und `.wmv`.
+
+**Grenzen:** Die schmale Leiste ganz oben nimmt keine Dateien an, nur die Seite darunter. Der Test legt die Datei über das Debug-Protokoll des Browsers ab, nicht mit der Maus aus dem Explorer.
+
+**Prüfungen:** drei neue Tests in `track-page.spec.js`.
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, zwei wichtige Funde, beide behoben:
+
+- Ein Netzlaufwerk, das nicht antwortet, hätte über die Liste Start und Stopp der Seite aufgehalten. Ob die Dateien da sind, prüft jetzt ein eigener Thread (`sendRecent`). Ein solches Laufwerk gab es zum Testen nicht.
+- Schon vorher: Ein zweiter Song, während der erste lud, hielt das Fenster an, bis der erste abbrach, bei langen Dateien bis zu 10 s, danach mit Gewalt. Jetzt nimmt der Lade-Thread den neuen, sobald er den alten aufgibt (`run`, `loadWanted`).
+
+Dazu kleinere: Eine offene Liste ändert sich nicht unter der Hand. Fehlende Dateien verschwinden schon beim nächsten Öffnen. Ein Video, das der Browser nicht zeigen kann (.avi, .wmv), lässt kein schwarzes Feld mehr stehen.
+
+**Geprüft** am Stand `22e2c8e`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 646 im vollen Lauf. Die sechs übrigen liefen, während nebenher gebaut und gerendert wurde, und sind allein je dreimal grün (21 von 21).
