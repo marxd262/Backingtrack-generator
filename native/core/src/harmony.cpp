@@ -225,7 +225,7 @@ int patternFor(const std::string& mode, uint32_t seed, const std::string& id, co
 }
 
 Json progressionFor(const Json& key, const Json& seed, const Json& style) {
-    const Json chords = allowedChords(key);
+    const Json& chords = allowedChords(key);
     const uint32_t base = seedBase(seed); // throws before the mode is looked up, as it did
     const std::string mode = jsStringOf(own(key, "mode"));
     const int index = patternFor(mode, base, style.is_string() ? style.get<std::string>() : "");
@@ -273,7 +273,7 @@ Json blockChord(const Json& spec, const Json& key, int fromPc) {
 }
 // the chord is the { degree } of the key, by root and step base, as the colour may have changed its quality; a chord outside the key is none
 bool isDegree(const Json& chord, const Json& spec, const Json& key) {
-    const Json step = allowedChords(key).at(spec.at("degree").get<size_t>());
+    const Json& step = allowedChords(key).at(spec.at("degree").get<size_t>());
     return inKey(chord, key) && rootPc(&chord) == noteToPcOf(step.at("root")) && stepBase(chord, key) == step.at("quality").get<std::string>();
 }
 int keyPc(const Json& key) { return noteToPcOf(key.at("root")); }
@@ -332,7 +332,7 @@ struct Chain { Bars bars; bool took[3] = {}; const char* why[3] = {}; };
 // the chain of a full code: pattern, layout, ending, colour, spice; after each step a split bar with two equal chords is one, and a block that does not fit is left out
 Chain chainOf(const Code& code, const Json& key, bool hasHalf, const Json& color) {
     const std::string mode = jsStringOf(own(key, "mode"));
-    const Json chords = allowedChords(key);
+    const Json& chords = allowedChords(key);
     const Data::Template& pattern = data().progressions.at(mode).at(static_cast<size_t>(code[0] - 1));
     const Json& blocks = data().blocks;
     Chain c;

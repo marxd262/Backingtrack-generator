@@ -435,7 +435,8 @@ std::vector<Event> articulate(const std::vector<Event>& events, const Track& tra
     if (chords) organRules(env, sections);
     sortByTime(env.out);
     std::vector<Event> out;
-    for (const Event* e : env.out) out.push_back(*e);
+    out.reserve(env.out.size());
+    for (Event* e : env.out) out.push_back(std::move(*e));
     return out;
 }
 

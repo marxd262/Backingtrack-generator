@@ -2596,6 +2596,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         if (voiceKeys(s.at("track").at("voices")) != watched) c.voices = c.events = true; // the events depend on the voices (a guitar strikes barre shapes)
         const auto readsMore = [](const Json& t) { return detail::planKey(t) + "/" + detail::droneKey(t); };
         if (!c.restart && readsMore(s.at("track")) != readsMore(m.state.at("track"))) c.events = true;
+        c.style = s.at("style") != m.state.at("style");
         step.renderOrgan();
         clampSelection(s);
         settleSelection(s, step.newTree ? *step.newTree : m.tree);

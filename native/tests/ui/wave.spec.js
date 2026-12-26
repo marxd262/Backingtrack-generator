@@ -75,27 +75,25 @@ test('Pfeiltasten auf der Wellenform: ein Takt weiter und zurück, Pos1 und Ende
   await expect.poll(async () => (await engine(page)).cursor).toBe(0);
 });
 
-test('ein neuer Song rendert vom Cursor aus: das erste Stück liegt am Cursor, nicht am Anfang', async ({ page }) => {
+test('ein neuer Song rendert vom Cursor aus: die Stelle am Cursor ist da, solange das meiste noch fehlt', async ({ page }) => {
   await expect.poll(async () => (await fromSession(page, 'wave'))?.done, { timeout: 60_000 }).toBe(true);
   const total = await totalBeats(page);
   const cursor = beatAt(0.6, total);
   await clickAt(page, '#wave', cursor, total);
   await expect.poll(async () => (await engine(page)).cursor).toBeCloseTo(cursor, 0);
-  // das erste Stück des neuen Songs, sobald es kommt
-  await page.evaluate(async () => {
+  // das erste Bild des neuen Songs mit der Stelle am Cursor (mehrere Threads rendern ihre Stücke zugleich, das am Cursor beginnt zuerst)
+  const at = Math.floor(((cursor * 60) / 110) * 100) + 5; // der Wert am Cursor beim neuen Tempo
+  await page.evaluate(async (at) => {
     const { session, listen } = await import('./session.js');
     const before = session.wave.number;
-    window.__firstWave = null;
+    window.__open = null;
     listen((what) => {
-      if (what !== 'wave' || session.wave.number === before || window.__firstWave) return;
-      const first = session.wave.peaks.findIndex((p) => p !== 255);
-      if (first >= 0) window.__firstWave = { first, open: session.wave.peaks.filter((p) => p === 255).length };
+      if (what !== 'wave' || session.wave.number === before || window.__open !== null) return;
+      const { peaks } = session.wave;
+      if (peaks[at] !== 255) window.__open = peaks.filter((p) => p === 255).length / peaks.length;
     });
-  });
+  }, at);
   await page.locator('#tuning-tempo').fill('110');
-  await expect.poll(() => page.evaluate(() => window.__firstWave), { timeout: 30_000 }).not.toBeNull();
-  const first = await page.evaluate(() => window.__firstWave);
-  const at = Math.floor(((cursor * 60) / 110) * 100); // der Wert am Cursor beim neuen Tempo
-  expect(first.first).toBeGreaterThanOrEqual(at - 2);
-  expect(first.open).toBeGreaterThan(0); // der Anfang fehlt noch
+  await expect.poll(() => page.evaluate(() => window.__open), { timeout: 30_000 }).not.toBeNull();
+  expect(await page.evaluate(() => window.__open)).toBeGreaterThan(0.5);
 });

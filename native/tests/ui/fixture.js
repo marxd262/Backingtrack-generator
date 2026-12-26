@@ -165,7 +165,7 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, refus
     // refusedNavigations (credits.spec.js only): a navigation away from the app's pages fails by design there, the shell refuses it
     // (PluginEditor.cpp Browser) and the spec asserts it; in every other spec such a failure is a problem
     if (refusedNavigations && r.isNavigationRequest() && !r.url().startsWith('https://juce.backend/')) return;
-    const where = r.isNavigationRequest() ? ` [a navigation, ${Date.now() - run.since} ms after the app's start, at the step: ${run.step}]` : '';
+    const where = r.isNavigationRequest() ? ` [a navigation, ${Date.now() - run.since} ms after the app's start, at the step: ${run.step}]` : ` [step: ${run.step}]`;
     problems.push(`request failed: ${r.url()} ${r.failure()?.errorText ?? ''}${where}`);
   });
   // the pictures of TONE3000 (the recommended amps' cards): a blank one, so that a test stays off the network (no host but 127.0.0.1 resolves)

@@ -37,7 +37,8 @@ if(NOT eigen_POPULATED)
     FetchContent_Populate(eigen) # headers only: Eigen's own CMake builds tests and docs we do not want
 endif()
 file(GLOB btg_nam_sources ${nam_SOURCE_DIR}/NAM/*.cpp ${nam_SOURCE_DIR}/NAM/*/*.cpp)
-add_library(btg_nam STATIC ${btg_nam_sources})
+list(FILTER btg_nam_sources EXCLUDE REGEX "/a2_fast\\.cpp$") # ours instead: the same with a fast path for AVX2
+add_library(btg_nam STATIC ${btg_nam_sources} src/nam_a2_fast.cpp)
 target_include_directories(btg_nam SYSTEM PUBLIC ${nam_SOURCE_DIR} ${eigen_SOURCE_DIR} ${json_SOURCE_DIR}/single_include/nlohmann)
 target_compile_definitions(btg_nam PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST EIGEN_MPL2_ONLY PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN) # EIGEN_MPL2_ONLY: a part of Eigen under another licence does not compile
 target_compile_features(btg_nam PUBLIC cxx_std_20)
@@ -222,6 +223,11 @@ add_executable(btg_nam_tests tests/test_nam.cpp)
 target_link_libraries(btg_nam_tests PRIVATE btg_core)
 target_compile_definitions(btg_nam_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
 add_test(NAME nam COMMAND btg_nam_tests)
+
+add_executable(btg_switch_tests tests/test_switch.cpp)
+target_link_libraries(btg_switch_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_switch_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+add_test(NAME switch COMMAND btg_switch_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
 
 add_executable(btg_modeld_tests tests/test_modeld.cpp)
 target_link_libraries(btg_modeld_tests PRIVATE btg_core nlohmann_json::nlohmann_json)

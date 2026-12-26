@@ -9,6 +9,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace btg {
@@ -25,32 +27,54 @@ double barStart(const std::string& trackJson, int bar) {
     return beats;
 }
 
+// Written straight as text, field by field in the order of their names (as nlohmann::json holds an object): a song has thousands of events.
 std::string eventsJson(const std::vector<Event>& events) {
     static const char* const TYPES[] = { "chord", "marker", "note", "hit" };
     using Type = Event::Type;
-    nlohmann::json out = nlohmann::json::array();
+    std::string out = "[";
+    out.reserve(events.size() * 120);
+    char sep = '{';
+    const auto name = [&](const char* field) { out += sep; out += '"'; out += field; out += "\":"; sep = ','; };
+    const auto put = [&](double v) {
+        char digits[64];
+        if (std::isfinite(v)) out.append(digits, nlohmann::detail::to_chars(digits, digits + sizeof digits, v));
+        else out += "null";
+    };
+    const auto text = [&](const std::string& v) {
+        const bool plain = std::all_of(v.begin(), v.end(), [](char c) { return c >= ' ' && c < 127 && c != '"' && c != '\\'; });
+        if (plain) { out += '"'; out += v; out += '"'; }
+        else out += nlohmann::json(v).dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    };
+    const auto number = [&](const char* field, const std::optional<double>& v) { if (v) { name(field); put(*v); } };
+    const auto whole = [&](const char* field, int v) { name(field); out += std::to_string(v); };
+    const auto word = [&](const char* field, const std::string& v) { name(field); text(v); };
     for (const Event& e : events) {
-        nlohmann::json j = { { "t", e.t }, { "bar", e.bar }, { "type", TYPES[static_cast<int>(e.type)] } };
-        if (e.beat) j["beat"] = *e.beat;
-        if (e.type == Type::chord) j["chord"] = { { "root", e.chordRoot }, { "quality", e.chordQuality } };
-        if (e.type == Type::marker) {
-            j["name"] = e.name;
-            if (e.name == "section") { j["kind"] = e.kind; j["index"] = e.index; }
-        }
-        if (e.type == Type::note) { j["layer"] = e.layer; j["midi"] = e.midi; j["vel"] = e.vel; j["dur"] = e.dur; }
-        if (e.type == Type::hit) { j["layer"] = e.layer; j["name"] = e.name; j["vel"] = e.vel; }
-        if (!e.art.empty()) j["art"] = e.art;
-        if (e.artSemi) j["artSemi"] = *e.artSemi;
-        if (e.artTime) j["artTime"] = *e.artTime;
-        if (e.artRate) j["artRate"] = *e.artRate;
-        if (e.strum) j["strum"] = nlohmann::json::array({ e.strum->first, e.strum->second });
-        if (e.strumUp) j["strumUp"] = *e.strumUp;
-        if (e.leslie) j["leslie"] = *e.leslie;
-        if (e.swell) j["swell"] = *e.swell;
-        if (e.ring) j["ring"] = true;
-        out.push_back(std::move(j));
+        const bool section = e.type == Type::marker && e.name == "section", sounds = e.type == Type::note || e.type == Type::hit;
+        if (out.size() > 1) out += ',';
+        sep = '{';
+        if (!e.art.empty()) word("art", e.art);
+        number("artRate", e.artRate);
+        number("artSemi", e.artSemi);
+        number("artTime", e.artTime);
+        whole("bar", e.bar);
+        number("beat", e.beat);
+        if (e.type == Type::chord) { name("chord"); out += "{\"quality\":"; text(e.chordQuality); out += ",\"root\":"; text(e.chordRoot); out += '}'; }
+        if (e.type == Type::note) number("dur", e.dur);
+        if (section) { whole("index", e.index); word("kind", e.kind); }
+        if (sounds) word("layer", e.layer);
+        number("leslie", e.leslie);
+        if (e.type == Type::note) whole("midi", e.midi);
+        if (e.type == Type::marker || e.type == Type::hit) word("name", e.name);
+        if (e.ring) { name("ring"); out += "true"; }
+        if (e.strum) { name("strum"); out += '[' + std::to_string(e.strum->first) + ',' + std::to_string(e.strum->second) + ']'; }
+        number("strumUp", e.strumUp);
+        number("swell", e.swell);
+        number("t", e.t);
+        word("type", TYPES[static_cast<int>(e.type)]);
+        if (sounds) number("vel", e.vel);
+        out += '}';
     }
-    return out.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    return out + ']';
 }
 
 std::string laneKey(const std::string& trackJson) {

@@ -6,8 +6,11 @@
 //   sound back to the output rate.
 #include "modeld.h"
 
+#include "simd.h"
+
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <span>
 
 namespace btg::detail {
@@ -15,12 +18,16 @@ namespace btg::detail {
 namespace {
 
 constexpr double PI = 3.14159265358979323846;
-constexpr int TAPS = 32 * ModelD::OVERSAMPLE - 1; // the decimator: a lowpass at the output's Nyquist
+constexpr int N = ModelD::OVERSAMPLE;  // the internal samples of an output frame
+constexpr int TAPS = 32 * N - 1;       // the decimator: a lowpass at the output's Nyquist
 constexpr double SMOOTH_SEC = 0.005;  // continuous values glide over about this
 constexpr double DUCK_SEC = 0.0025;   // a switch: down this long, then up this long
 constexpr double ATTACK_TOP = 1.3;    // the attack charges towards this and stops at 1 (the contour of the Model D charges past its top)
 constexpr double OUT_GAIN = 0.5;
+constexpr double MIDDLE = 2.5 / N;     // a glide's pitch for a whole frame: the mean of its samples
 constexpr double WIDE = 0.3, NARROW = 0.12; // pulse widths
+constexpr double POLE_LOW = 3.0, POLE_STEPS = 32.0; // the table of the filter's gain: from 8 Hz, steps per octave
+const double LOWEST = (std::log2(10.0) - POLE_LOW) * POLE_STEPS; // 10 Hz
 constexpr double STRIKE_SEC = 0.03;   // setPoly: a chord's tones start within this
 constexpr double POLY_IN = 0.18;      // setPoly: the mixer into the drive and the ladder, made up for behind it: four tones in one saturating filter growl (-19 dB beside their partials at 0.35, -26 dB here); lower and a singing filter gets louder than the chord
 
@@ -35,6 +42,7 @@ double polyBlamp(double t, double dt) { // the ramp's residual (the integral of 
     return 0.0;
 }
 double frac(double x) { return x - std::floor(x); }
+double wrap(double x) { return x >= 1.0 ? x - 1.0 : x; } // of 0..2
 
 // One band-limited oscillator value at phase t with phase step dt.
 double wave(ModelDWave w, double t, double dt) {
@@ -46,14 +54,14 @@ double wave(ModelDWave w, double t, double dt) {
     case ModelDWave::narrow: {
         const double width = w == ModelDWave::square ? 0.5 : w == ModelDWave::wide ? WIDE : NARROW;
         const double naive = t < width ? 1.0 : -1.0;
-        return naive + polyBlep(t, dt) - polyBlep(frac(t - width + 1.0), dt) - (2.0 * width - 1.0); // without its DC
+        return naive + polyBlep(t, dt) - polyBlep(wrap(t - width + 1.0), dt) - (2.0 * width - 1.0); // without its DC
     }
     case ModelDWave::tri:
     case ModelDWave::triSaw: {
         const double c = w == ModelDWave::tri ? 0.5 : 0.8; // where it turns: the triangle in the middle, the tri-saw late (a slow rise, a quick fall)
         const double up = 2.0 / c, down = -2.0 / (1.0 - c);
         double y = t < c ? -1.0 + up * t : 1.0 + down * (t - c);
-        y += (down - up) * dt * polyBlamp(frac(t - c + 1.0), dt) + (up - down) * dt * polyBlamp(t, dt);
+        y += (down - up) * dt * polyBlamp(wrap(t - c + 1.0), dt) + (up - down) * dt * polyBlamp(t, dt);
         return y; // both are symmetric about 0: no DC
     }
     }
@@ -85,15 +93,135 @@ void copyInstant(ModelDParams& to, const ModelDParams& from) {
 }
 double coef(double seconds, double rate) { return 1.0 - std::exp(-1.0 / (std::max(seconds, 1e-5) * rate)); }
 
+// A cubic through two neighbours of a table of values and slopes (the slope per step).
+double cubic(const double* at, double f) {
+    const double y0 = at[0], m0 = at[1], y1 = at[2], m1 = at[3], d = y1 - y0;
+    return y0 + f * (m0 + f * (3.0 * d - 2.0 * m0 - m1 + f * (m0 + m1 - 2.0 * d)));
+}
+
+// tanh and its integral, ln cosh, from tables: within 1e-8, a few times as fast as the library's.
+struct Saturation {
+    static constexpr int STEPS = 32, TOP = 16; // per unit; above the top tanh is 1 and ln cosh is |x| - ln 2
+    std::array<double, 2 * (TOP * STEPS + 2)> value {}, integral {};
+    Saturation() {
+        for (int i = 0; i < TOP * STEPS + 2; ++i) {
+            const double x = static_cast<double>(i) / STEPS, y = std::tanh(x);
+            const size_t at = 2 * static_cast<size_t>(i);
+            value[at] = y;
+            value[at + 1] = (1.0 - y * y) / STEPS;
+            integral[at] = x + std::log1p(std::exp(-2.0 * x)) - std::numbers::ln2;
+            integral[at + 1] = y / STEPS;
+        }
+    }
+    double tanh(double v) const {
+        const double a = std::fabs(v) * STEPS;
+        if (!(a < TOP * STEPS)) return v < 0.0 ? -1.0 : v > 0.0 ? 1.0 : v; // a NaN stays one
+        const int i = static_cast<int>(a);
+        return std::copysign(cubic(&value[2 * static_cast<size_t>(i)], a - i), v);
+    }
+    double lnCosh(double v) const {
+        const double a = std::fabs(v) * STEPS;
+        if (!(a < TOP * STEPS)) return std::fabs(v) - std::numbers::ln2;
+        const int i = static_cast<int>(a);
+        return cubic(&integral[2 * static_cast<size_t>(i)], a - i);
+    }
+};
+const Saturation saturation;
+
+// Adds an oscillator's N samples from phase t on (step dt), times gain, to sum.
+void addWave(ModelDWave w, double t, double dt, double gain, double* sum) {
+    for (int k = 0; k < N; ++k) {
+        sum[k] += gain * wave(w, t, dt);
+        t = wrap(t + dt);
+    }
+}
+
+#if defined(BTG_X64)
+static_assert(N == 4);
+// polyBlep and the integral's cube for four phases at once: where = 0 off the edges
+struct Edge { __m256d before, after; }; // 1 - t / dt just after the edge, 1 + (t - 1) / dt just before it, else 0
+BTG_AVX2 inline Edge edge(__m256d t, __m256d dt, __m256d per) {
+    const __m256d one = _mm256_set1_pd(1.0);
+    return { _mm256_and_pd(_mm256_cmp_pd(t, _mm256_sub_pd(one, dt), _CMP_GT_OQ), _mm256_fmadd_pd(_mm256_sub_pd(t, one), per, one)),
+             _mm256_and_pd(_mm256_cmp_pd(t, dt, _CMP_LT_OQ), _mm256_fnmadd_pd(t, per, one)) };
+}
+BTG_AVX2 inline __m256d blep4(__m256d t, __m256d dt, __m256d per) {
+    const Edge e = edge(t, dt, per);
+    return _mm256_fmsub_pd(e.before, e.before, _mm256_mul_pd(e.after, e.after));
+}
+BTG_AVX2 inline __m256d blamp4(__m256d t, __m256d dt, __m256d per) {
+    const Edge e = edge(t, dt, per);
+    const __m256d x = _mm256_add_pd(e.before, e.after); // dt < 0.5: never both
+    return _mm256_mul_pd(_mm256_mul_pd(x, x), _mm256_mul_pd(x, _mm256_set1_pd(1.0 / 3.0)));
+}
+BTG_AVX2 inline __m256d wrap4(__m256d x) { return _mm256_sub_pd(x, _mm256_and_pd(_mm256_cmp_pd(x, _mm256_set1_pd(1.0), _CMP_GE_OQ), _mm256_set1_pd(1.0))); }
+
+BTG_AVX2 void addWaveWide(ModelDWave w, double phase, double step, double gain, double* sum) {
+    const __m256d one = _mm256_set1_pd(1.0), dt = _mm256_set1_pd(step), per = _mm256_set1_pd(1.0 / step);
+    __m256d t = _mm256_fmadd_pd(dt, _mm256_setr_pd(0.0, 1.0, 2.0, 3.0), _mm256_set1_pd(phase)), y;
+    t = _mm256_sub_pd(t, _mm256_floor_pd(t));
+    switch (w) {
+    case ModelDWave::saw:
+    case ModelDWave::revSaw:
+        y = _mm256_sub_pd(_mm256_fmsub_pd(_mm256_set1_pd(2.0), t, one), blep4(t, dt, per));
+        if (w == ModelDWave::revSaw) gain = -gain;
+        break;
+    case ModelDWave::tri:
+    case ModelDWave::triSaw: {
+        const double c = w == ModelDWave::tri ? 0.5 : 0.8, up = 2.0 / c, down = -2.0 / (1.0 - c);
+        const __m256d turn = _mm256_set1_pd(c);
+        const __m256d rise = _mm256_fmsub_pd(_mm256_set1_pd(up), t, one), fall = _mm256_fmadd_pd(_mm256_set1_pd(down), _mm256_sub_pd(t, turn), one);
+        const __m256d corners = _mm256_sub_pd(blamp4(t, dt, per), blamp4(wrap4(_mm256_add_pd(_mm256_sub_pd(t, turn), one)), dt, per));
+        y = _mm256_fmadd_pd(_mm256_set1_pd((up - down) * step), corners, _mm256_blendv_pd(fall, rise, _mm256_cmp_pd(t, turn, _CMP_LT_OQ)));
+        break;
+    }
+    default: {
+        const double width = w == ModelDWave::square ? 0.5 : w == ModelDWave::wide ? WIDE : NARROW;
+        const __m256d high = _mm256_set1_pd(width), dc = _mm256_set1_pd(2.0 * width - 1.0);
+        const __m256d naive = _mm256_blendv_pd(_mm256_set1_pd(-1.0), one, _mm256_cmp_pd(t, high, _CMP_LT_OQ));
+        const __m256d edges = _mm256_sub_pd(blep4(t, dt, per), blep4(wrap4(_mm256_add_pd(_mm256_sub_pd(t, high), one)), dt, per));
+        y = _mm256_sub_pd(_mm256_add_pd(naive, edges), dc);
+        break;
+    }
+    }
+    _mm256_storeu_pd(sum, _mm256_fmadd_pd(_mm256_set1_pd(gain), y, _mm256_loadu_pd(sum)));
+    _mm256_zeroupper();
+}
+
+BTG_AVX2 double dotWide(const double* a, const double* b, int count) { // count: a multiple of 16
+    __m256d s0 = _mm256_setzero_pd(), s1 = s0, s2 = s0, s3 = s0;
+    for (int i = 0; i < count; i += 16) {
+        s0 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i), _mm256_loadu_pd(b + i), s0);
+        s1 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 4), _mm256_loadu_pd(b + i + 4), s1);
+        s2 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 8), _mm256_loadu_pd(b + i + 8), s2);
+        s3 = _mm256_fmadd_pd(_mm256_loadu_pd(a + i + 12), _mm256_loadu_pd(b + i + 12), s3);
+    }
+    double y[4];
+    _mm256_storeu_pd(y, _mm256_add_pd(_mm256_add_pd(s0, s1), _mm256_add_pd(s2, s3)));
+    _mm256_zeroupper();
+    return y[0] + y[1] + y[2] + y[3];
+}
+#endif
+
+double dot(const double* a, const double* b, int count) {
+#if defined(BTG_X64)
+    if (avx2) return dotWide(a, b, count);
+#endif
+    double s[4] {};
+    for (int i = 0; i < count; i += 4) for (int k = 0; k < 4; ++k) s[k] += a[i + k] * b[i + k];
+    return s[0] + s[1] + s[2] + s[3];
+}
+
 } // namespace
 
 void ModelD::prepare(double sampleRate) {
     rate_ = sampleRate;
     irate_ = sampleRate * OVERSAMPLE;
-    smoothCoef_ = coef(SMOOTH_SEC, irate_);
+    rateLog_ = std::log2(irate_);
+    smoothCoef_ = coef(SMOOTH_SEC, rate_);
     duckStep_ = 1.0 / (DUCK_SEC * irate_);
     // the decimator: a windowed sinc with its cutoff at the output's Nyquist (1 / (2 OVERSAMPLE) of the internal rate)
-    fir_.assign(TAPS, 0.0);
+    fir_.assign(TAPS + 1, 0.0); // the last one stays 0: the ring's length is a multiple of the frame's
     const double beta = 7.0, mid = (TAPS - 1) / 2.0;
     double sum = 0.0;
     for (int n = 0; n < TAPS; ++n) {
@@ -103,7 +231,15 @@ void ModelD::prepare(double sampleRate) {
         sum += fir_[static_cast<size_t>(n)];
     }
     for (double& h : fir_) h /= sum;
-    hist_.assign(2 * TAPS, 0.0);
+    std::rotate(fir_.begin(), fir_.end() - 1, fir_.end()); // symmetric: the 0 meets the oldest value
+    hist_.assign(2 * (TAPS + 1), 0.0);
+    // the ladder's one-pole gain G = g / (1 + g), g = tan(pi hz / rate), over log2(hz)
+    pole_.clear();
+    for (int i = 0; i <= static_cast<int>((std::log2(0.45 * irate_) - POLE_LOW) * POLE_STEPS) + 2; ++i) {
+        const double w = PI * std::exp2(POLE_LOW + static_cast<double>(i) / POLE_STEPS) / irate_, g = std::tan(std::min(w, 1.5));
+        pole_.push_back(g / (1.0 + g));
+        pole_.push_back(w * std::numbers::ln2 * (1.0 + g * g) / ((1.0 + g) * (1.0 + g)) / POLE_STEPS);
+    }
     reset();
 }
 
@@ -122,7 +258,8 @@ void ModelD::reset() {
     rng_ = 0x9e3779b97f4a7c15ull;
     pink_[0] = pink_[1] = pink_[2] = 0.0;
     for (double& s : ladder_) s = 0.0;
-    shelf_ = driveLast_ = kick_ = 0.0;
+    shelf_ = driveLast_ = driveLastF_ = kick_ = 0.0;
+    cutoffWas_ = 0.0;
     fEnv_ = {};
     now_ = 0;
     havePitch_ = false;
@@ -215,7 +352,7 @@ void ModelD::hold(Tone& t, const ModelDNote& n, int64_t start, bool strike) {
     if (strike) t.aEnv.stage = 1;
     else if (t.aEnv.stage == 3) t.aEnv.stage = 2;
     t.target = n.midi;
-    t.quick = n.quick ? coef(n.durFrames / rate_ / 9.0, irate_) : 0.0; // a glide's time is three time constants
+    t.quick = n.quick ? coef(n.durFrames / rate_ / 9.0, rate_) : 0.0; // a glide's time is three time constants
     t.velTarget = n.vel;
     t.vibSemi = n.vibSemi;
     t.vibHz = n.vibHz;
@@ -271,24 +408,28 @@ void ModelD::startPoly(const ModelDNote& n, int64_t start) {
     hold(*to, n, start, true);
 }
 
-// One contour step: attack towards ATTACK_TOP until 1, decay towards the sustain, release towards 0.
-double ModelD::env(Env& e, double a, double d, double s, double release, double rate) {
+// A frame of the contour: attack towards ATTACK_TOP until 1, decay towards the sustain, release towards 0.
+void ModelD::env(Env& e, double a, double d, double s, double release, double rate, double* out) {
+    static const double RISE = 1.0 / std::log(ATTACK_TOP / (ATTACK_TOP - 1.0));
+    const auto step = [rate](double sec) { return coef(sec, rate); };
+    double to = 0.0, k = 0.0;
     switch (e.stage) {
-    case 1:
-        e.level += (ATTACK_TOP - e.level) * e.coef(a / std::log(ATTACK_TOP / (ATTACK_TOP - 1.0)), [&](double sec) { return coef(sec, rate); });
-        if (e.level >= 1.0) { e.level = 1.0; e.stage = 2; }
-        break;
-    case 2: e.level += (s - e.level) * e.coef(d / std::log(10.0), [&](double sec) { return coef(sec, rate); }); break;
-    case 3:
-        e.level -= e.level * e.coef(release, [&](double sec) { return coef(sec, rate); });
-        if (e.level < 1e-6) { e.level = 0.0; e.stage = 0; }
-        break;
-    default: break;
+    case 1: to = ATTACK_TOP; k = e.coef(a * RISE, step); break;
+    case 2: to = s; k = e.coef(d / std::numbers::ln10, step); break;
+    case 3: k = e.coef(release, step); break;
+    default: std::fill(out, out + N, e.level); return;
     }
-    return e.level;
+    for (int i = 0; i < N; ++i) {
+        e.level += (to - e.level) * k;
+        if (e.stage == 1 && e.level >= 1.0) { e.level = 1.0; e.stage = 2; to = s; k = e.coef(d / std::numbers::ln10, step); }
+        out[i] = e.level;
+    }
+    if (e.stage == 3 && e.level < 1e-6) { e.level = 0.0; e.stage = 0; }
 }
 
-double ModelD::sample() {
+// One output frame: N internal samples. Notes and gates move on whole frames only; the front's values, the pitches and the loudness glide once per frame
+// (in a straight line within it), the contours, the oscillators, the drive and the ladder run at the internal rate.
+void ModelD::frame(double* out) {
     const std::span<Tone> tones(tones_.data(), static_cast<size_t>(count_));
     bool open = false, closed = false;
     for (Tone& t : tones) {
@@ -311,115 +452,185 @@ double ModelD::sample() {
     p.contourOct += (t.contourOct - p.contourOct) * c;
     p.volume += (t.volume - p.volume) * c;
     cutoffLog_ += (cutoff_(t.cutoffHz, [](double hz) { return std::log2(std::max(hz, 1.0)); }) - cutoffLog_) * c;
-    if (duckDir_ < 0) {
-        duck_ -= duckStep_;
-        if (duck_ <= 0.0) { duck_ = 0.0; if (discretePending_) { copyDiscrete(p, pendingDiscrete_); discretePending_ = false; } duckDir_ = 1; }
-    } else if (duckDir_ > 0) {
-        duck_ += duckStep_;
-        if (duck_ >= 1.0) { duck_ = 1.0; duckDir_ = 0; }
+    double duck[N];
+    for (double& d : duck) {
+        if (duckDir_ < 0) {
+            duck_ -= duckStep_;
+            if (duck_ <= 0.0) { duck_ = 0.0; if (discretePending_) { copyDiscrete(p, pendingDiscrete_); discretePending_ = false; } duckDir_ = 1; }
+        } else if (duckDir_ > 0) {
+            duck_ += duckStep_;
+            if (duck_ >= 1.0) { duck_ = 1.0; duckDir_ = 0; }
+        }
+        d = duck_;
     }
 
     // modulation sources
-    rng_ ^= rng_ << 13; rng_ ^= rng_ >> 7; rng_ ^= rng_ << 17;
-    const double white = static_cast<double>(rng_ >> 11) * (2.0 / 9007199254740992.0) - 1.0;
-    pink_[0] = 0.99765 * pink_[0] + white * 0.0990460;
-    pink_[1] = 0.96300 * pink_[1] + white * 0.2965164;
-    pink_[2] = 0.57000 * pink_[2] + white * 1.0526913;
-    const double pink = (pink_[0] + pink_[1] + pink_[2] + white * 0.1848) * 0.25;
-    lfoPhase_ = frac(lfoPhase_ + p.lfoHz / irate_);
-    const double lfo = p.lfoSquare ? (lfoPhase_ < 0.5 ? 1.0 : -1.0) : 1.0 - 4.0 * std::fabs(lfoPhase_ - 0.5);
-    const double fEnv = env(fEnv_, p.fA, p.fD, p.fS, choking_ ? 0.001 : p.releaseIsDecay ? p.fD / std::log(10.0) : 0.004, irate_);
+    double white[N], lfo[N], fEnv[N];
+    const double lfoStep = p.lfoHz / irate_;
+    for (int k = 0; k < N; ++k) {
+        rng_ ^= rng_ << 13; rng_ ^= rng_ >> 7; rng_ ^= rng_ << 17;
+        white[k] = static_cast<double>(rng_ >> 11) * (2.0 / 9007199254740992.0) - 1.0;
+        lfoPhase_ = wrap(lfoPhase_ + lfoStep);
+        lfo[k] = p.lfoSquare ? (lfoPhase_ < 0.5 ? 1.0 : -1.0) : 1.0 - 4.0 * std::fabs(lfoPhase_ - 0.5);
+    }
+    env(fEnv_, p.fA, p.fD, p.fS, choking_ ? 0.001 : p.releaseIsDecay ? p.fD / std::numbers::ln10 : 0.004, irate_, fEnv);
 
     // the tones' loudness: the loudest one's contour stands behind the filter (so that a singing filter ends with it), the others are mixed
     // into the filter relative to it
-    const double glide = glide_(p.glideSec / 3.0, [this](double sec) { return coef(sec, irate_); });
-    const Tone* top = nullptr;
-    double topLevel = 0.0;
-    for (Tone& tone : tones) {
-        if (count_ > 1 && !tone.sounding()) continue;
+    const bool poly = count_ > 1, gliding = p.glideOn && p.glideSec > 0.0;
+    const double glide = gliding ? glide_(p.glideSec / 3.0, [this](double sec) { return coef(sec, rate_); }) : 0.0;
+    const double keyboardWas = poly ? track_ : tones_[0].pitch;
+    double level[TONES][N], heard[TONES] {}, topLevel[N] {}, lowest = 1e9;
+    std::array<int, TONES> playing {};
+    int on[TONES] {}, count = 0; // on: the samples until it falls silent; there its oscillators stop, the loudest one's a sample later
+    for (int n = 0; n < count_; ++n) {
+        Tone& tone = tones_[static_cast<size_t>(n)];
+        if (poly && !tone.sounding()) continue;
+        playing[static_cast<size_t>(count++)] = n;
+        const double velWas = tone.vel, pitchWas = tone.pitch;
         tone.vel += (tone.velTarget - tone.vel) * c;
-        env(tone.aEnv, p.aA, p.aD, p.aS, tone.choked ? 0.001 : p.releaseIsDecay ? p.aD / std::log(10.0) : 0.004, irate_);
-        if (p.glideOn && p.glideSec > 0.0) tone.pitch += (tone.target - tone.pitch) * std::max(glide, tone.quick);
+        env(tone.aEnv, p.aA, p.aD, p.aS, tone.choked ? 0.001 : p.releaseIsDecay ? p.aD / std::numbers::ln10 : 0.004, irate_, level[n]);
+        on[n] = N;
+        while (poly && !tone.sounding() && on[n] > 0 && level[n][on[n] - 1] <= SILENT) --on[n];
+        for (int k = 0; k < N; ++k) {
+            level[n][k] *= velWas + (tone.vel - velWas) * (k + 1) / N;
+            topLevel[k] = std::max(topLevel[k], level[n][k]);
+        }
+        if (gliding) tone.pitch += (tone.target - tone.pitch) * std::max(glide, tone.quick);
         else tone.pitch = tone.target;
-        if (const double level = tone.aEnv.level * tone.vel; top == nullptr || level > topLevel) { top = &tone; topLevel = level; }
+        heard[n] = gliding ? pitchWas + (tone.pitch - pitchWas) * MIDDLE : tone.pitch;
+        if (tone.gate || !poly) lowest = std::min(lowest, tone.pitch);
     }
-
-    if (top == nullptr) { ++now_; return 0.0; } // the last one fell silent within this frame
 
     // oscillators (3 first: it modulates 1 and 2); a third one off the keyboard is one for all tones
-    const bool needs3 = p.osc[2].on || ((p.oscMod || p.filterMod) && !p.modLeftFilterEg);
-    double x = 0.0, modSum = 0.0, weights = 0.0, lowest = 1e9, common3 = 0.0;
-    bool have3 = false;
-    for (Tone& tone : tones) {
-        if (count_ > 1 && &tone != top && !tone.sounding()) continue;
-        const double weight = &tone == top ? 1.0 : topLevel > 0.0 ? tone.aEnv.level * tone.vel / topLevel : 0.0;
+    const bool modulates = p.oscMod || p.filterMod, by3 = modulates && !p.modLeftFilterEg;
+    const auto stepOf = [&](Tone& own, size_t i, double semi) { // the phase's step per internal sample
+        const double freq = 440.0 * own.ratio[i](semi, [](double v) { return std::exp2((v - 69.0) / 12.0); }) * footageFactor(p.osc[i].footage);
+        return std::min(freq / irate_, 0.45);
+    };
+    const auto play = [&](Tone& own, size_t i, double dt, double gain, double* sum) {
+#if defined(BTG_X64)
+        if (avx2) addWaveWide(p.osc[i].wave, own.phase[i], dt, gain, sum);
+        else
+#endif
+        addWave(p.osc[i].wave, own.phase[i], dt, gain, sum);
+    };
+    const auto advance = [](double& phase, double by) { phase += by; phase -= static_cast<int>(phase); };
+    const auto mix = [&](const double* osc3, double* mod) {
+        for (int k = 0; k < N; ++k) mod[k] = (1.0 - p.modMix) * (p.modLeftFilterEg ? fEnv[k] : osc3[k]) + p.modMix * (p.modRightLfo ? lfo[k] : white[k]);
+    };
+    double x[N] {}, mod[N] {}, common3[N] {};
+    if (!p.osc3Kbd) {
+        const double dt = stepOf(tones_[0], 2, 60.0 + 12.0 * p.octave + p.tuneSemi + p.osc[2].semi);
+        if (p.osc[2].on || by3) play(tones_[0], 2, dt, 1.0, common3);
+        advance(tones_[0].phase[2], N * dt);
+        if (modulates) mix(common3, mod);
+    }
+    for (int at = 0; at < count; ++at) {
+        const int n = playing[static_cast<size_t>(at)];
+        Tone& tone = tones_[static_cast<size_t>(n)];
+        if (on[n] < N && level[n][on[n]] == topLevel[on[n]]) ++on[n];
         double vib = 0.0;
-        if (tone.vibSemi > 0.0 && now_ >= tone.vibStart) { vib = tone.vibSemi * std::sin(tone.vibPhase); tone.vibPhase += 2.0 * PI * tone.vibHz / irate_; if (tone.vibPhase > 2.0 * PI) tone.vibPhase -= 2.0 * PI; }
-        if (tone.gate || count_ == 1) lowest = std::min(lowest, tone.pitch);
-        const double base = tone.pitch + vib + 12.0 * p.octave + p.tuneSemi;
-        double out[3] {}, mod = 0.0, sum = 0.0;
-        for (int i = 2; i >= 0; --i) {
-            const auto at = static_cast<size_t>(i);
-            const ModelDOsc& o = p.osc[at];
-            const bool free3 = i == 2 && !p.osc3Kbd;
-            if (free3 && have3) out[2] = common3;
-            else {
-                Tone& own = free3 ? tones_[0] : tone;
-                double semi = (free3 ? 60.0 + 12.0 * p.octave + p.tuneSemi : base) + (i > 0 ? o.semi : 0.0);
-                if (i < 2 && p.oscMod) semi += mod * 12.0 * p.modAmount * p.modAmount;
-                const double freq = 440.0 * own.ratio[at](semi, [](double v) { return std::exp2((v - 69.0) / 12.0); }) * footageFactor(o.footage);
-                const double dt = std::min(freq / irate_, 0.45);
-                if (i == 2 ? needs3 : o.on) out[i] = wave(o.wave, own.phase[at], dt);
-                own.phase[at] = frac(own.phase[at] + dt);
-                if (free3) { have3 = true; common3 = out[2]; }
-            }
-            if (i == 2) {
-                const double left = p.modLeftFilterEg ? fEnv : out[2], right = p.modRightLfo ? lfo : white;
-                mod = (1.0 - p.modMix) * left + p.modMix * right;
+        if (tone.vibSemi > 0.0 && now_ >= tone.vibStart) {
+            const double step = 2.0 * PI * tone.vibHz / irate_;
+            vib = tone.vibSemi * std::sin(tone.vibPhase + 1.5 * step); // the middle of the frame
+            tone.vibPhase += N * step;
+            if (tone.vibPhase > 2.0 * PI) tone.vibPhase -= 2.0 * PI;
+        }
+        const double base = heard[n] + vib + 12.0 * p.octave + p.tuneSemi;
+        double sum[N] {}, own3[N] {}, ownMod[N];
+        if (p.osc3Kbd) {
+            const double dt = stepOf(tone, 2, base + p.osc[2].semi);
+            if (by3) {
+                play(tone, 2, dt, 1.0, own3);
+                if (p.osc[2].on) for (int k = 0; k < N; ++k) sum[k] = p.osc[2].level * own3[k];
+            } else if (p.osc[2].on) play(tone, 2, dt, p.osc[2].level, sum);
+            advance(tone.phase[2], on[n] * dt);
+            if (modulates) {
+                mix(own3, ownMod);
+                for (int k = 0; k < N; ++k) mod[k] += (poly ? level[n][k] : 1.0) * ownMod[k];
             }
         }
-        for (size_t i = 0; i < (p.osc3Kbd ? 3u : 2u); ++i) if (p.osc[i].on) sum += p.osc[i].level * out[i];
-        x += weight * sum;
-        modSum += weight * mod;
-        weights += weight;
+        for (size_t i = 0; i < 2; ++i) {
+            const ModelDOsc& o = p.osc[i];
+            const double semi = base + (i > 0 ? o.semi : 0.0);
+            if (!p.oscMod) {
+                const double dt = stepOf(tone, i, semi);
+                if (o.on) play(tone, i, dt, o.level, sum);
+                advance(tone.phase[i], on[n] * dt);
+            } else for (int k = 0; k < N; ++k) { // modulated at the internal rate: the step changes with every sample
+                const double dt = stepOf(tone, i, semi + (p.osc3Kbd ? ownMod[k] : mod[k]) * 12.0 * p.modAmount * p.modAmount);
+                if (o.on) sum[k] += o.level * wave(o.wave, tone.phase[i], dt);
+                if (k < on[n]) tone.phase[i] = wrap(tone.phase[i] + dt);
+            }
+        }
+        for (int k = 0; k < N; ++k) x[k] += (poly ? level[n][k] : 1.0) * sum[k];
     }
-    const double mod = modSum / weights;
-    if (!p.osc3Kbd && p.osc[2].on) x += p.osc[2].level * common3;
-    if (count_ > 1 && lowest < 1e9) { track_ = trackJump_ ? lowest : track_ + (lowest - track_) * c; trackJump_ = false; }
+    if (poly) {
+        for (int k = 0; k < N; ++k) x[k] *= topLevel[k] > 0.0 ? 1.0 / topLevel[k] : 0.0;
+        if (modulates && p.osc3Kbd)
+            for (int k = 0; k < N; ++k) {
+                double weights = 0.0;
+                for (int at = 0; at < count; ++at) weights += level[playing[static_cast<size_t>(at)]][k];
+                mod[k] = weights > 0.0 ? mod[k] / weights : 0.0;
+            }
+        if (lowest < 1e9) { track_ = trackJump_ ? lowest : track_ + (lowest - track_) * c; }
+    }
 
     // mixer, drive (a soft knee and a lift of the low end, as the feedback of the output into the external input gives)
-    if (p.noiseOn) x += p.noiseLevel * (p.noisePink ? pink : white);
-    if (count_ > 1) x *= POLY_IN;
+    if (!p.osc3Kbd && p.osc[2].on) for (int k = 0; k < N; ++k) x[k] += p.osc[2].level * common3[k];
+    if (p.noiseOn)
+        for (int k = 0; k < N; ++k) {
+            double v = white[k];
+            if (p.noisePink) {
+                pink_[0] = 0.99765 * pink_[0] + white[k] * 0.0990460;
+                pink_[1] = 0.96300 * pink_[1] + white[k] * 0.2965164;
+                pink_[2] = 0.57000 * pink_[2] + white[k] * 1.0526913;
+                v = (pink_[0] + pink_[1] + pink_[2] + white[k] * 0.1848) * 0.25;
+            }
+            x[k] += p.noiseLevel * v;
+        }
+    if (poly) for (double& v : x) v *= POLY_IN;
     if (p.driveOn) {
-        // tanh with first-order antiderivative antialiasing (Parker et al., DAFx 2016): the mean of tanh between this input and the last
-        const double xd = x * (1.0 + 3.0 * p.drive);
-        const auto F = [](double v) { const double a = std::fabs(v); return a + std::log1p(std::exp(-2.0 * a)) - 0.6931471805599453; };
-        x = std::fabs(xd - driveLast_) < 1e-6 ? std::tanh(0.5 * (xd + driveLast_)) : (F(xd) - F(driveLast_)) / (xd - driveLast_);
-        driveLast_ = xd;
-        shelf_ += (x - shelf_) * shelfCoef_(80.0, [this](double hz) { return 1.0 - std::exp(-2.0 * PI * hz / irate_); });
-        x += shelf_ * 0.41 * p.drive;
+        const double gain = 1.0 + 3.0 * p.drive, shelf = shelfCoef_(80.0, [this](double hz) { return 1.0 - std::exp(-2.0 * PI * hz / irate_); });
+        for (double& v : x) {
+            // tanh with first-order antiderivative antialiasing (Parker et al., DAFx 2016): the mean of tanh between this input and the last
+            const double xd = v * gain, F = saturation.lnCosh(xd), d = xd - driveLast_;
+            v = std::fabs(d) < 1e-6 ? saturation.tanh(0.5 * (xd + driveLast_)) : (F - driveLastF_) / d;
+            driveLast_ = xd;
+            driveLastF_ = F;
+            shelf_ += (v - shelf_) * shelf;
+            v += shelf_ * 0.41 * p.drive;
+        }
     }
 
     // the ladder
-    const double track = (p.kbd1 ? 1.0 / 3.0 : 0.0) + (p.kbd2 ? 2.0 / 3.0 : 0.0);
-    double logHz = cutoffLog_ + track * ((count_ > 1 ? track_ : tones_[0].pitch) - 60.0) / 12.0 + p.contourOct * fEnv;
-    if (p.filterMod) logHz += mod * 4.0 * p.modAmount;
-    const double hz = std::clamp(std::exp2(logHz), 10.0, 0.45 * irate_);
-    const double g = std::tan(PI * hz / irate_), G = g / (1.0 + g), b = 1.0 / (1.0 + g);
-    const double k = 5.0 * p.emphasis;
-    const double in = x * (1.0 + 0.3 * k);
-    const double S = G * G * G * b * ladder_[0] + G * G * b * ladder_[1] + G * b * ladder_[2] + b * ladder_[3];
-    const double G4 = G * G * G * G;
-    const double y4 = (G4 * in + S) / (1.0 + k * G4);
-    // a little noise lets the singing start from silence: more where the loop can sing (k above 4), next to none elsewhere
-    double u = std::tanh(in - k * y4) + white * 1e-6;
-    if (kick_ != 0.0) { if (k > 4.0) ladder_[3] += kick_; kick_ = 0.0; } // a filter that can sing starts at once (its last pole rings), as the ladder does from its own noise
-    for (double& s : ladder_) { const double v = (u - s) * G, y = v + s; s = y + v; u = y; }
-    double y = u * top->aEnv.level * top->vel * p.volume * OUT_GAIN * duck_;
-    if (count_ > 1) y /= POLY_IN;
-    if (!std::isfinite(y)) { for (double& s : ladder_) s = 0.0; y = 0.0; }
-    ++now_;
-    return y;
+    const double keyboard = poly ? track_ : tones_[0].pitch, tracking = (p.kbd1 ? 1.0 / 3.0 : 0.0) + (p.kbd2 ? 2.0 / 3.0 : 0.0);
+    const double cutoff = cutoffLog_ + tracking * (keyboard - 60.0) / 12.0;
+    const double cutoffWas = trackJump_ ? cutoff : cutoffWas_, k4 = 5.0 * p.emphasis;
+    cutoffWas_ = cutoff;
+    trackJump_ = false;
+    const double highest = (std::log2(0.45) + rateLog_ - POLE_LOW) * POLE_STEPS;
+    double s0 = ladder_[0], s1 = ladder_[1], s2 = ladder_[2], s3 = ladder_[3];
+    for (int k = 0; k < N; ++k) {
+        double logHz = cutoffWas + (cutoff - cutoffWas) * (k + 1) / N + p.contourOct * fEnv[k];
+        if (p.filterMod) logHz += mod[k] * 4.0 * p.modAmount;
+        const double at = std::clamp((logHz - POLE_LOW) * POLE_STEPS, LOWEST, highest);
+        const int cell = static_cast<int>(at);
+        const double G = cubic(&pole_[2 * static_cast<size_t>(cell)], at - cell), b = 1.0 - G, G2 = G * G, G4 = G2 * G2;
+        const double in = x[k] * (1.0 + 0.3 * k4);
+        const double S = b * (G2 * G * s0 + G2 * s1 + G * s2 + s3);
+        const double y4 = (G4 * in + S) / (1.0 + k4 * G4);
+        // a little noise lets the singing start from silence: more where the loop can sing (k above 4), next to none elsewhere
+        double u = saturation.tanh(in - k4 * y4) + white[k] * 1e-6;
+        if (kick_ != 0.0) { if (k4 > 4.0) s3 += kick_; kick_ = 0.0; } // a filter that can sing starts at once (its last pole rings), as the ladder does from its own noise
+        for (double* s : { &s0, &s1, &s2, &s3 }) { const double v = (u - *s) * G, y = v + *s; *s = y + v; u = y; }
+        double y = u * (poly ? topLevel[k] / POLY_IN : level[0][k]) * p.volume * OUT_GAIN * duck[k];
+        if (!std::isfinite(y)) { s0 = s1 = s2 = s3 = 0.0; y = 0.0; }
+        out[k] = y;
+    }
+    ladder_[0] = s0; ladder_[1] = s1; ladder_[2] = s2; ladder_[3] = s3;
+    now_ += N;
 }
 
 void ModelD::render(float* out, int count) {
@@ -442,17 +653,14 @@ void ModelD::render(float* out, int count) {
                 choking_ = false;
                 silent_ = true;
             }
-            now_ += OVERSAMPLE;
+            now_ += N;
             continue;
         }
-        double y = 0.0;
-        for (int k = 0; k < OVERSAMPLE; ++k) {
-            const double s = sample();
-            histAt_ = (histAt_ + 1) % TAPS;
-            hist_[static_cast<size_t>(histAt_)] = hist_[static_cast<size_t>(histAt_ + TAPS)] = s;
-        }
-        for (int i = 0; i < TAPS; ++i) y += fir_[static_cast<size_t>(i)] * hist_[static_cast<size_t>(histAt_ + TAPS - i)];
-        out[f] = static_cast<float>(y);
+        double* const newest = hist_.data() + histAt_;
+        frame(newest);
+        std::copy(newest, newest + N, newest + TAPS + 1);
+        histAt_ = histAt_ + N > TAPS ? 0 : histAt_ + N;
+        out[f] = static_cast<float>(dot(fir_.data(), hist_.data() + histAt_, TAPS + 1)); // from the oldest value on
     }
 }
 

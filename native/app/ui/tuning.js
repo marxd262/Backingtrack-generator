@@ -95,7 +95,11 @@ export function initTuning({ page, current, layout, choose }) {
     if (page() === 'play' && session.position) display.tick(beatsNow());
     requestAnimationFrame(follow);
   }
-  listen((what) => { if (what === 'playing') requestAnimationFrame(follow); });
+  listen((what) => {
+    if (what === 'playing') requestAnimationFrame(follow);
+    if (what === 'wave') drawWaveNow();
+    if (what === 'lanes') drawCanvases();
+  });
 
   function drawCanvases() {
     if (page() !== 'play' || !session.state) return;

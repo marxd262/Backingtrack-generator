@@ -1279,3 +1279,46 @@ Am 2026-12-26 auf sein Wort übernommen, ein Commit je Punkt, in der Reihenfolge
 - Wird ein eigener Song genau in der kurzen Lücke zwischen zwei gewürfelten fertig geladen, endet das Weiterwürfeln.
 
 **Geprüft** (2026-12-26, voller Lauf am gemeinsamen Stand `dc0000d`): ctest 3/3 und 15/15, npm 55/55, Klang 227/227, Oberfläche 680 von 682. Die zwei übrigen: `preview.spec.js:257` (die App startete unter Last nicht in 15 s) ist allein grün. `export.spec.js:163` wechselte die Seite im selben Augenblick, in dem sie der Hülle noch etwas schickte. Der Test wartet jetzt darauf und ist unter Last 80 von 80 Mal grün, vorher fiel er 3 von 40 Mal durch.
+
+## Geschwindigkeit (2026-12-26, per Squash in `develop`)
+
+Der Nutzer fand die App hakelig: Beim Stilwechsel spielten Instrumente, Klang und Noten nacheinander um, und die Wellenform brauchte lange. Sein Ziel: ein Stil steht beim ersten Mal in unter 0,2 s und danach in unter 0,05 s, alles im selben Moment, die Wellenform in unter 2 s, halbe Last beim Spielen, und die Songs klingen unverändert. Es soll auf jedem Rechner schnell sein, nicht nur durch mehr Kerne.
+
+| Messung (Ryzen 7 9800X3D, seine NAM-Sammlung) | vorher | nachher |
+|---|---|---|
+| Stil zum ersten Mal, bis Engine und Seite ihn haben: Rock, Blues, Hard Rock | 2602, 2793, 2164 ms | 120, 90, 62 ms |
+| derselbe Weg: Dreamy, Synthwave | 79, 90 ms | 45, 31 ms |
+| Stil danach (30 Wechsel, zweimal), mit der Seite | Median 89, höchstens 117 ms | Median 28–31, höchstens 42–47 ms |
+| ganze Wellenform | 13,7–32,5 s | 0,8–1,6 s |
+| ein Rhythmus-Regler in Schritten, während die Wellenform entsteht (Rock, Dreamy), bis Engine und Seite ihn haben | 80–84, 53–55 ms | 25–32, 25–32 ms |
+| Last beim Spielen, sechs Stile im Mittel | 132,9 ms je Songsekunde | 49,0 ms (−63 %) |
+| dieselbe Last ohne AVX2 | 132,9 ms | 96,3 ms (−28 %) |
+| nur zwei Kerne: Rock zum ersten Mal, danach (Median), ganze Wellenform | 3041 ms, 105 ms, 28,4 s | 232 ms, 44 ms, 2,8 s |
+
+**Woran es lag, und was jetzt gilt:**
+
+- **NAM-Amps, Faltungshall und Model D** kosteten beim Spielen das meiste (je Songsekunde 37, 28 und 21 ms weniger). `core/src/nam_a2_fast.cpp` ersetzt `a2_fast.cpp` aus NeuralAmpModelerCore und rechnet mit AVX2. Ob der Prozessor es kann, entscheidet `simd.h` beim Start (`detail::avx2`). Ohne AVX2 läuft überall die einfache Schleife. Ebenso gebaut sind der Faltungshall, das lange Filter um die Zerre und der Model D (vier Werte auf einmal).
+- **`Engine::setSong`** übergibt Noten, Stimmen, Klang und Amps in einem Stück. Der alte Song klingt auf seinen eigenen Ketten aus. `anew` sagt, ob die Band neu einsetzt. Das tut sie nur bei einem anderen Stil (`Session::Change::style`). Ein Rhythmus-Regler, ein Schlagwort und „Rückgängig“ schicken dieselben Merker, aber ihre gehaltenen Töne klingen weiter.
+- **Klangpakete** werden in Teilen nebeneinander entpackt, und ein neuer Amp entsteht, während sie laden.
+- **Der Song wird einmal gebaut** (`btg::songOf` merkt sich die letzten zwei), vorher drei- bis viermal je Aktion. `eventsJson` schreibt den Text direkt.
+- **Die Wellenform** rendern mehrere Threads mit niedriger Priorität (drei Viertel der Kerne, höchstens zwölf), die NAM-Amps in ihrer kleinen Größe (`Engine::setDraft`). Fünf Sekunden nach dem letzten Song geben sie ihren Speicher frei. Nach einer Änderung beginnt ein Thread allein, die übrigen kommen 150 ms später dazu (`handMs`): Alle zwölf sofort nahmen einem Regler, der in Schritten läuft, die Kerne weg. Gefunden hat das `audition.spec.js:178` (Feinwerte der Saitenstimmen): Antwort 30–50 statt 13 ms, jetzt 6–14 ms.
+- **Die Seite** zeichnet bei einem Wellenstück nur die Welle und bei neuen Noten nur die Spuranzeige. Die Beschriftungen sucht sie nur, wenn sich etwas geändert hat, und die Breite der Kopfleiste kommt von einem Beobachter.
+
+**Klang:** Elf Stile, je 40 s gegen `develop`: Die Abweichung liegt 84 bis 131 dB unter dem Song, bei Synthwave 52 dB (ein Ton des Model D liegt um 1/192000 s anders). Die Notentexte von 451 Songs sind bytegleich, alle 36 Klangpakete bitgleich.
+
+**Meine Setzungen:**
+
+- Bei einem neuen Stil setzt ein Ton, der dort schon liegen müsste, sofort ein. Sonst schwiege ein Pad bis zum nächsten Akkord.
+- Das Bild der Wellenform nimmt die kleinen NAM-Netze. Der Unterschied ist kleiner als der zwischen zwei Läufen.
+- Das lange Filter rechnet ohne FMA, damit alte und neue Prozessoren dieselben Werte geben.
+
+**Grenzen:**
+
+- Gemessen ist nur auf einem schnellen Rechner mit 48 kHz, auch die Werte mit zwei Kernen und ohne AVX2. Auf einem langsamen Rechner hat es noch niemand probiert.
+- Auf dem Mac mit ARM läuft die einfache Schleife. Wer es dort schneller braucht, schreibt Zwillinge mit NEON.
+- Nach zehn Stilen belegt die App 50 bis 100 MB mehr als vorher (806 MB), während die Wellenform entsteht etwa 1030 MB.
+- Der Linux-Bau ist nur mit Clang über Kreuz übersetzt. Laufen muss er in der CI.
+
+**Durchsicht** (frischer Prüfer, 2026-12-26): zwei Funde, beide behoben. Jeder Rhythmus-Regler ließ die Band neu einsetzen (Tests in `test_switch.cpp` und `test_undo.cpp`), und eine Lambda-Funktion mit AVX2 ließ sich mit GCC und Clang nicht übersetzen.
+
+**Geprüft** (2026-12-26): Der volle Lauf am letzten Stand des Zweigs ist ganz grün: ctest 19/19, npm 55/55, Klang 227/227, Oberfläche 682/682 (drei zugleich, 21 min). In den zwei Läufen davor waren ctest 19/19, npm 55/55 und Klang 227/227 grün, von der Oberfläche 676 und 680 von 682. Ein Fund war echt (der Regler oben, behoben). Die übrigen sind einzeln grün: viermal zeigte die App unter Last 15 s lang keine Seite, einmal lief die Wartezeit des Tests mit dem Fenster von TONE3000 ab (`amps.spec.js:237`), zweimal brach das Laden zweier Bilder ab (`profiles.spec.js:350` und `:367`, Ursache nicht gefunden, in 84 weiteren Läufen nicht wieder; die Meldung nennt jetzt den Schritt). `develop` verhält sich gleich: 100 von 100 Starts gelingen hier wie dort, und unter Überlast fallen dieselben Tests durch (10 von 36, hier 9 von 36).

@@ -23,6 +23,7 @@
 
 #include <array>
 #include <atomic>
+#include <future>
 #include <iterator>
 #include <mutex>
 #include <stdexcept>
@@ -123,6 +124,7 @@ struct Engine::Impl {
     std::mutex swap;
     std::shared_ptr<const PlaySong> pendingSong, retiredSong;
     std::shared_ptr<const Setup> pendingSetup, retiredSetup;
+    bool pendingAnew = false; // the pending song and setup are a setSong's: a playing song goes over to them as a whole (joinSong)
     std::atomic<bool> hasPending { false };
     std::atomic<double> lengthBeats { 0.0 }, bpm { 120.0 };
     std::atomic<int> beatsPerBar { 4 };
@@ -161,12 +163,11 @@ struct Engine::Impl {
     // chunk goes in before it is read, so it holds that and any amp's latency, at most 256)
     static constexpr int AMP_LINE = CHUNK + 256;
     std::vector<detail::AmpPreset> ampPresets;
-    // NAM models (Engine::setNamModel): their texts by id, and per layer and id the runs of both generations at the current rate (built when a
+    // NAM models (Engine::setNamModel): by id, and per layer and id the runs of both generations at the current rate (built when a
     // setup first needs them, on the control thread; prepare frees them, at a new rate). The audio side's buffers for a chunk of a NAM amp.
     // shortcut: a run is never freed while the rate stays (a model removed in the app keeps its runs, about 1 MB each); free unused ones in prepare when memory matters.
-    std::map<uint64_t, std::string> namTexts;
+    std::map<uint64_t, std::shared_ptr<const detail::NamModel>> namModels;
     std::map<std::tuple<int, uint64_t, bool>, std::array<std::unique_ptr<detail::NamRun>, 2>> namRuns; // layer, id, full size
-    std::map<std::tuple<uint64_t, bool, bool>, std::unique_ptr<detail::NamRun>> namLevels; // per id, size and bass or guitar a run whose levels the others take (never played; kept across rates)
     float namIn[CHUNK] = {}, namOut[CHUNK] = {};
     int namTail = 0; // frames a NAM amp rings after its input ends (its receptive field, about 0.13 s): its chain runs that much longer
     void meterAmpInput(int l, const float* x, int n) { // audio thread: plain loads and stores (only it writes), no lock
@@ -205,26 +206,55 @@ struct Engine::Impl {
                 out[c][i] = static_cast<float>(a.mix * out[c][i] + (1.0 - a.mix) * ampLine[g][l][c][(pos + i - lag + 2 * AMP_LINE) % AMP_LINE]);
     }
     int drainOf(int g, int l) const { return drain + (ampApplied[g][l].nam[g] != nullptr ? namTail : 0); }
-    // Control thread: the runs of the model `value` names (the tuning's "nam") for layer l, nullptr when there is none (yet)
-    detail::NamRun* const* namFor(int l, double value, bool full) {
-        if (value < 0 || rate <= 0) return nullptr;
+    // Control thread, or one it waits for (each with another layer): the runs of the model `value` names (the tuning's "nam") for layer l, none when there is none (yet)
+    std::array<detail::NamRun*, 2> namFor(int l, double value, bool full) {
+        if (value < 0 || rate <= 0) return {};
         const uint64_t id = static_cast<uint64_t>(value);
-        const auto text = namTexts.find(id);
-        if (text == namTexts.end()) return nullptr;
-        auto& runs = namRuns[{ l, id, full }];
+        const auto model = namModels.find(id);
+        if (model == namModels.end()) return {};
+        auto& runs = runsOf({ l, id, full });
         if (!runs[0]) {
             std::string error;
-            const bool low = l == bass;
-            const auto measured = namLevels.find({ id, full, low }); // the levels are the model's, whatever the rate: measured once per size
-            runs[0] = detail::NamRun::make(text->second, rate, CHUNK, error, measured != namLevels.end() ? measured->second.get() : nullptr, full, low);
-            if (runs[0]) runs[1] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
-            if (runs[0] && measured == namLevels.end()) namLevels[{ id, full, low }] = detail::NamRun::make(text->second, rate, CHUNK, error, runs[0].get(), full);
-            if (!runs[0] || !runs[1]) { namRuns.erase({ l, id, full }); return nullptr; }
+            auto other = std::async(std::launch::async, [&] { std::string same; return detail::NamRun::make(model->second, rate, CHUNK, same, full, l == bass); });
+            runs[0] = detail::NamRun::make(model->second, rate, CHUNK, error, full, l == bass);
+            runs[1] = other.get();
+            if (!runs[0] || !runs[1]) { runs = {}; return {}; }
         }
-        static thread_local detail::NamRun* out[2];
-        out[0] = runs[0].get();
-        out[1] = runs[1].get();
-        return out;
+        return { runs[0].get(), runs[1].get() };
+    }
+    bool draft = false; // Engine::setDraft
+    std::mutex runsLock; // of the map alone: its entries stay where they are
+    std::array<std::unique_ptr<detail::NamRun>, 2>& runsOf(const std::tuple<int, uint64_t, bool>& key) {
+        const std::lock_guard<std::mutex> hold(runsLock);
+        return namRuns[key];
+    }
+    // The amp the session chose for the layer, where its voice is one an amp plays on (threads as namFor)
+    Setup::Amp ampOf(int l, const std::string& voiceKey, const Tuning& withTuning) {
+        const auto& sd = detail::soundData();
+        const auto chosenAmp = withTuning.find(std::string("amp/") + LAYER_NAMES[l]);
+        const auto onVoices = sd.ampVoices.find(LAYER_NAMES[l]);
+        if (chosenAmp == withTuning.end() || onVoices == sd.ampVoices.end() || onVoices->second.count(voiceKey) == 0) return {};
+        const auto value = [&](const char* name, double fallback) { const auto v = chosenAmp->second.find(name); return v == chosenAmp->second.end() ? fallback : v->second; };
+        const double at = value("preset", -1.0);
+        const auto voiceTrim = sd.ampInput.find(voiceKey), voiceLevel = sd.ampLevel.find(voiceKey);
+        // so loud it reaches the amp, as loud it leaves it (a bass: as before, NamRun::make)
+        const double voiceDb = l == bass ? detail::AMP_PROBE_DB : voiceLevel != sd.ampLevel.end() ? voiceLevel->second : detail::AMP_VOICE_DB;
+        const double into = sd.trim.at(LAYER_NAMES[l]) * MASTER * std::pow(10.0, (voiceTrim != sd.ampInput.end() ? voiceTrim->second : 0.0) / 20.0); // the voice at the fit's level
+        const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0), mix = std::clamp(value("mix", 1.0), 0.0, 1.0);
+        const detail::AmpEq eq { std::clamp(value("bass", 0.0), -15.0, 15.0), std::clamp(value("mid", 0.0), -15.0, 15.0), std::clamp(value("tone", 0.0), -15.0, 15.0) };
+        if (const auto runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5 && !draft); runs[0] != nullptr)
+            return { -1, offset, eq, mix, std::pow(10.0, runs[0]->makeupDb(voiceDb, offset, eq.treble) / 20.0), into, { runs[0], runs[1] } };
+        if (at < 0 || at >= static_cast<double>(sd.amps.size())) return {};
+        const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
+        return { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, detail::ampMakeupDb(e, voiceDb, offset) / 20.0), into };
+    }
+    // Whether the layer's amp is a NAM model this engine has not built yet: that takes a while (its levels are measured, too), so buildSetup builds them side by side
+    bool buildsNam(int l, const Tuning& withTuning) const {
+        const auto amp = withTuning.find(std::string("amp/") + LAYER_NAMES[l]);
+        if (amp == withTuning.end() || !(rate > 0)) return false;
+        const auto id = amp->second.find("nam"), full = amp->second.find("full");
+        return id != amp->second.end() && id->second >= 0 && namModels.count(static_cast<uint64_t>(id->second)) > 0
+            && namRuns.count({ l, static_cast<uint64_t>(id->second), full != amp->second.end() && full->second > 0.5 && !draft }) == 0;
     }
     detail::AmpRun amp[2][2][layerCount][2]; // [bank][generation][layer][channel]: a switch while playing fades from one bank to the other
     Setup::Amp ampApplied[2][layerCount] = {};
@@ -270,7 +300,7 @@ struct Engine::Impl {
     // Control thread: a new song or setup or both (nullptr: unchanged) for the audio thread, under one lock, so that it takes a song together
     // with the setup whose voices are prepared for it. What the audio thread gave back since the last publish is freed here, not on the
     // audio thread (after the lock), and then every kept set of buffers that nothing else holds.
-    void publish(std::shared_ptr<const PlaySong> newSong, std::shared_ptr<const Setup> made) {
+    void publish(std::shared_ptr<const PlaySong> newSong, std::shared_ptr<const Setup> made, bool anew = false) {
         {
             std::shared_ptr<const PlaySong> oldSongs[2];
             std::shared_ptr<const Setup> oldSetups[2];
@@ -279,6 +309,7 @@ struct Engine::Impl {
             oldSetups[0] = std::move(retiredSetup);
             if (newSong) oldSongs[1] = std::exchange(pendingSong, std::move(newSong));
             if (made) oldSetups[1] = std::exchange(pendingSetup, std::move(made));
+            pendingAnew = pendingAnew || anew;
             hasPending = true;
         }
         release();
@@ -306,31 +337,17 @@ struct Engine::Impl {
     std::shared_ptr<Setup> buildSetup(const Voices& voices, const Tuning& withTuning, const detail::Timbre& withTimbre) {
         keep.reserve(keep.size() + layerCount); // commit() then cannot throw
         auto made = std::make_shared<Setup>();
+        std::array<std::future<Setup::Amp>, layerCount> building;
+        bool toBuild[layerCount];
+        for (int l = 0; l < layerCount; ++l) toBuild[l] = buildsNam(l, withTuning);
+        for (int l = 0; l < layerCount; ++l)
+            if (toBuild[l]) building[l] = std::async(std::launch::async, [&, l] { return ampOf(l, voices[l].key, withTuning); });
         for (int l = 0; l < layerCount; ++l) {
             made->voice[l] = voices[l].voice;
             made->serial[l] = voices[l].serial;
             made->pan[l] = static_cast<float>(detail::tunedValue("mix/pan", LAYER_NAMES[l], withTuning));
             made->roomSends[l] = detail::tunedValue("mix/room", LAYER_NAMES[l], withTuning);
-            // the amp the session chose for the layer, where its voice is one an amp plays on
-            const auto& sd = detail::soundData();
-            const auto chosenAmp = withTuning.find(std::string("amp/") + LAYER_NAMES[l]);
-            const auto onVoices = sd.ampVoices.find(LAYER_NAMES[l]);
-            if (chosenAmp != withTuning.end() && onVoices != sd.ampVoices.end() && onVoices->second.count(voices[l].key) > 0) {
-                const auto value = [&](const char* name, double fallback) { const auto v = chosenAmp->second.find(name); return v == chosenAmp->second.end() ? fallback : v->second; };
-                const double at = value("preset", -1.0);
-                const auto voiceTrim = sd.ampInput.find(voices[l].key), voiceLevel = sd.ampLevel.find(voices[l].key);
-                // so loud it reaches the amp, as loud it leaves it (a bass: as before, NamRun::make)
-                const double voiceDb = l == bass ? detail::AMP_PROBE_DB : voiceLevel != sd.ampLevel.end() ? voiceLevel->second : detail::AMP_VOICE_DB;
-                const double into = sd.trim.at(LAYER_NAMES[l]) * MASTER * std::pow(10.0, (voiceTrim != sd.ampInput.end() ? voiceTrim->second : 0.0) / 20.0); // the voice at the fit's level
-                const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0), mix = std::clamp(value("mix", 1.0), 0.0, 1.0);
-                const detail::AmpEq eq { std::clamp(value("bass", 0.0), -15.0, 15.0), std::clamp(value("mid", 0.0), -15.0, 15.0), std::clamp(value("tone", 0.0), -15.0, 15.0) };
-                if (detail::NamRun* const* runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5)) {
-                    made->amp[l] = { -1, offset, eq, mix, std::pow(10.0, runs[0]->makeupDb(voiceDb, offset, eq.treble) / 20.0), into, { runs[0], runs[1] } };
-                } else if (at >= 0 && at < static_cast<double>(sd.amps.size())) {
-                    const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
-                    made->amp[l] = { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, detail::ampMakeupDb(e, voiceDb, offset) / 20.0), into };
-                }
-            }
+            made->amp[l] = building[l].valid() ? building[l].get() : ampOf(l, voices[l].key, withTuning);
         }
         const detail::Timbre& t = withTimbre;
         const detail::MasterParams mix = detail::masterParams(t.master);
@@ -386,7 +403,9 @@ struct Engine::Impl {
         }
         return made;
     }
-    unsigned chooseVoices(const std::string& voicesJson, Voices& voices, uint64_t& serial, const PlaySong* forSong); // setVoices' building (below)
+    static std::string keyIn(const json& given, int l);
+    unsigned chooseVoices(const json& given, Voices& voices, uint64_t& serial, const PlaySong* forSong, const Tuning& withTuning, const detail::Timbre& withTimbre); // setVoices' build
+    void take(const std::string& trackJson, Tuning withTuning, const detail::Timbre& withTimbre, bool newValues, bool anew); // (below)
     // Control thread: `voices` (a copy of the chosen ones) built again from these fine values and timbre at the current rate, with the same
     // serial (the layer's state goes on, as in the web), and prepared for the current song; `sameRate`: the rate is the one they were
     // prepared for, so what does not depend on the change is taken over.
@@ -535,6 +554,45 @@ struct Engine::Impl {
         if (a.mono >= 0 && tones.monos[static_cast<size_t>(a.mono)].serial == a.monoSerial) tones.monos[static_cast<size_t>(a.mono)].orphan = true;
         a = VoiceState {};
     }
+    // Audio thread: held notes end (their release begins; a synth tone falls over its voice's release), hits ring out, what has not begun never will
+    void letGo() {
+        for (Tone& t : tones.all) {
+            if (!t.active) continue;
+            if (t.delay > 0) t.active = false;
+            else if (t.layer != drums && t.layer != percussion) t.toNoteEnd = 0;
+        }
+        for (SynthTone& t : tones.synth) {
+            if (!t.active) continue;
+            if (t.delay > 0) t.active = false;
+            else if (t.layer != drums && t.layer != percussion) t.release(tones.sr);
+        }
+        for (detail::MonoSlot& s : tones.monos) if (s.live) { s.synth.cancelPending(); s.synth.release(); }
+    }
+    // Audio thread: a song that came with its sound (setSong) while another one plays. What sounded rings out on its own chains (applyFx, atStart) while the
+    // new song plays through its own from this block on, and its long notes that lie across the place begin here: no layer waits for its next note.
+    void joinSong(double place, double secondsPerBeat, double tempo) {
+        restart(true); // the voices' states of a play's start
+        for (const Layer l : FX_LAYERS) { // two switches in quick succession: the generation to take still rings with the song before the last
+            const int g = 1 - tones.gen[l];
+            for (Tone& t : tones.all) if (t.active && t.layer == l && t.gen == g) t.choke(0, 0.004, tones.sr);
+            for (SynthTone& t : tones.synth) if (t.active && t.layer == l && t.gen == g) t.choke(0, 0.004, tones.sr);
+            for (detail::MonoSlot& s : tones.monos) if (s.live && s.layer == l && s.gen == g) s.synth.choke();
+        }
+        applyFx(true, tempo);
+        constexpr double LONG = 0.5; // beats left: a shorter rest of a note is over before it is heard as one
+        for (size_t i = 0; i < next; ++i) {
+            const PlayEvent& e = song->events[i];
+            const double left = e.beat + e.durBeats - place;
+            const Voice* voice = setup ? setup->voice[e.layer].get() : nullptr;
+            if (e.hit || left < LONG || voice == nullptr) continue;
+            PlayEvent rest = e;
+            rest.dur = e.dur * left / (e.durBeats - e.leadBeats);
+            rest.durBeats = left;
+            rest.leadBeats = 0.0;
+            tones.late = 0.0;
+            voice->play(rest, 0, secondsPerBeat, states[e.layer], tones);
+        }
+    }
     void restart(bool all) {
         if (all) for (int l = 0; l < layerCount; ++l) giveUpAudition(l); // a start: the standing notes' slots ring out
         for (int l = 0; l < layerCount; ++l) {
@@ -553,18 +611,25 @@ struct Engine::Impl {
 Engine::Engine() : impl_(std::make_unique<Impl>()) {}
 Engine::~Engine() = default;
 
+void Engine::setDraft(bool on) {
+    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+    impl_->draft = on;
+}
+
 void Engine::setPackSource(PackSource source) {
     const std::lock_guard<std::recursive_mutex> hold(impl_->control);
     impl_->source = std::move(source);
 }
 
-void Engine::setTrack(const std::string& trackJson) {
-    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+namespace {
+// The track's events as the engine plays them; `built`: the song as the generator's reader gives it
+std::shared_ptr<PlaySong> playSong(const Song& built) {
+    using Layer = Engine::Layer;
+    constexpr int layerCount = Engine::layerCount;
     static const std::map<std::string, Art> ARTS {
         { "staccato", Art::staccato }, { "dead", Art::dead }, { "chuck", Art::chuck }, { "choke", Art::choke }, { "palmMute", Art::palmMute }, { "hammer", Art::hammer },
         { "pull", Art::hammer }, { "slideIn", Art::slideIn }, { "scoop", Art::scoop }, { "slideOff", Art::slideOff }, { "fall", Art::fall }, { "bend", Art::bend },
         { "vibrato", Art::vibrato }, { "swell", Art::swell }, { "step", Art::step } };
-    const Song built = buildSong(trackJson);
     auto song = std::make_shared<PlaySong>();
     for (const int beats : built.barBeats) song->lengthBeats += beats;
     const double beatsPerSecond = built.bpm / 60;
@@ -609,23 +674,69 @@ void Engine::setTrack(const std::string& trackJson) {
         song->events.push_back(p);
     }
     std::stable_sort(song->events.begin(), song->events.end(), [](const PlayEvent& x, const PlayEvent& y) { return x.beat < y.beat; });
+    return song;
+}
+} // namespace
+
+void Engine::setTrack(const std::string& trackJson) {
     Impl& m = *impl_;
+    const std::lock_guard<std::recursive_mutex> hold(m.control);
+    m.take(trackJson, m.tuning, m.timbre, false, false);
+}
+
+void Engine::setSong(const std::string& trackJson, const std::string& timbreJson, const std::string& tuningJson, const std::vector<std::pair<uint64_t, std::string>>& models, bool anew) {
+    Impl& m = *impl_;
+    const std::lock_guard<std::recursive_mutex> hold(m.control);
+    std::map<uint64_t, std::shared_ptr<const detail::NamModel>> given;
+    for (const auto& [id, text] : models)
+        if (auto model = detail::namModel(id, text)) given[id] = std::move(model); // one the engine cannot play builds no run: the preset plays (namFor)
+    std::swap(m.namModels, given);
+    try {
+        m.take(trackJson, detail::parseTuning(tuningJson), detail::completeTimbre(timbreJson), true, anew);
+    } catch (...) {
+        std::swap(m.namModels, given);
+        throw;
+    }
+}
+
+// Control thread, under `control`: the song with these fine values and this timbre, for the audio thread in one piece. newValues: they are not the
+// ones the voices have; anew: the band begins anew (setSong), else what sounds goes on
+void Engine::Impl::take(const std::string& trackJson, Tuning withTuning, const detail::Timbre& withTimbre, bool newValues, bool anew) {
+    Impl& m = *this;
+    const std::shared_ptr<const Song> held = songOf(trackJson);
+    const Song& built = *held;
+    std::shared_ptr<const PlaySong> song = playSong(built);
     // the track's voices (prepared for the new song as they are chosen), every other voice prepared for it, the setup; then the control
     // side takes them (nothing of it changes before: a throw, a prepare out of memory, leaves it as it was), and song and setup reach the
     // audio thread in one swap
-    const json track = json::parse(trackJson); // buildSong has read it already
+    const json track = json::parse(trackJson); // songOf has read it already
     Impl::Voices voices = m.chosen;
     uint64_t serial = m.serials;
-    const unsigned changed = track.is_object() && track.contains("voices") ? m.chooseVoices(track.at("voices").dump(), voices, serial, song.get()) : 0u;
-    for (int l = 0; l < layerCount; ++l) if (!(changed >> l & 1u)) voices[l].voice = m.prepared(voices[l], song.get(), nullptr);
-    std::shared_ptr<const Setup> made = m.buildSetup(voices, m.tuning, m.timbre);
+    const json wanted = track.is_object() && track.contains("voices") ? track.at("voices") : json();
+    // an amp the engine has not built yet takes as long as a pack: both at once. ampOf keeps what it builds, buildSetup finds it
+    std::array<std::string, layerCount> toBuild; // the voice's key per layer with such an amp
+    for (int l = 0; l < layerCount; ++l)
+        if (m.buildsNam(l, withTuning)) { toBuild[l] = keyIn(wanted, l); if (toBuild[l].empty()) toBuild[l] = m.chosen[l].key; }
+    std::vector<std::future<void>> amps;
+    for (int l = 0; l < layerCount; ++l)
+        if (!toBuild[l].empty()) amps.push_back(std::async(std::launch::async, [&, l] { m.ampOf(l, toBuild[l], withTuning); }));
+    const unsigned changed = m.chooseVoices(wanted, voices, serial, song.get(), withTuning, withTimbre);
+    for (int l = 0; l < layerCount; ++l) {
+        if (changed >> l & 1u) continue;
+        if (newValues && voices[l].voice) voices[l].voice = makeVoice(static_cast<Layer>(l), voices[l].key, voices[l].voice->pack, withTuning, withTimbre, rate);
+        voices[l].voice = m.prepared(voices[l], song.get(), nullptr);
+    }
+    for (auto& amp : amps) amp.get();
+    std::shared_ptr<const Setup> made = m.buildSetup(voices, withTuning, withTimbre);
     m.commit(voices);
     m.serials = serial;
+    m.tuning = std::move(withTuning);
+    m.timbre = withTimbre;
     m.current = song;
     m.lengthBeats = song->lengthBeats;
     m.bpm = built.bpm;
     if (!built.barBeats.empty()) m.beatsPerBar = built.barBeats[0];
-    m.publish(std::move(song), std::move(made));
+    m.publish(std::move(song), std::move(made), anew);
 }
 
 void Engine::setVoices(const std::string& voicesJson) {
@@ -633,33 +744,37 @@ void Engine::setVoices(const std::string& voicesJson) {
     const std::lock_guard<std::recursive_mutex> hold(m.control);
     Impl::Voices voices = m.chosen;
     uint64_t serial = m.serials;
-    if (!m.chooseVoices(voicesJson, voices, serial, m.current.get())) return;
+    if (!m.chooseVoices(json::parse(voicesJson, nullptr, false), voices, serial, m.current.get(), m.tuning, m.timbre)) return;
     std::shared_ptr<const Setup> made = m.buildSetup(voices, m.tuning, m.timbre);
     m.commit(voices);
     m.serials = serial;
     m.publish(nullptr, std::move(made));
 }
 
-// Control thread, under `control`: the voices `voicesJson` names that differ from those in `voices` (or failed), built into `voices` with
+// The key ("chords/organ/jazz") of the voice `given` names for a layer, empty when it names none. A removed voice plays its successor, as completeVoices
+// gives it to the web's player (synth.js 107, 274: chords sample/organ is organ/jazz)
+std::string Engine::Impl::keyIn(const json& given, int l) {
+    const auto named = given.find(LAYER_NAMES[l]);
+    if (named == given.end() || !named->is_object()) return {};
+    const auto text = [&](const char* field) {
+        const auto f = named->find(field);
+        return f != named->end() && f->is_string() ? f->get<std::string>() : std::string();
+    };
+    std::pair<std::string, std::string> voice { text("id"), text("variant") };
+    if (const auto* to = detail::movedTo(LAYER_NAMES[l], voice.first, voice.second)) voice = *to;
+    return std::string(LAYER_NAMES[l]) + "/" + voice.first + "/" + voice.second;
+}
+
+// Control thread, under `control`: the voices `given` names that differ from those in `voices` (or failed), built into `voices` with
 // serials counted on from `serial`, and prepared for `forSong`; one bit per layer whose voice changed. The pack cache is the only state of
 // the engine it changes.
-unsigned Engine::Impl::chooseVoices(const std::string& voicesJson, Voices& voices, uint64_t& serial, const PlaySong* forSong) {
+unsigned Engine::Impl::chooseVoices(const json& given, Voices& voices, uint64_t& serial, const PlaySong* forSong, const Tuning& withTuning, const detail::Timbre& withTimbre) {
     Impl& m = *this;
-    const json given = json::parse(voicesJson, nullptr, false);
     if (!given.is_object()) return 0u;
     unsigned changed = 0u;
     for (int l = 0; l < layerCount; ++l) {
-        const auto named = given.find(LAYER_NAMES[l]);
-        if (named == given.end() || !named->is_object()) continue;
-        const auto text = [&](const char* field) {
-            const auto f = named->find(field);
-            return f != named->end() && f->is_string() ? f->get<std::string>() : std::string();
-        };
-        // a removed voice plays its successor, as completeVoices gives it to the web's player (synth.js 107, 274: chords sample/organ is
-        // organ/jazz); the rest stays as given (a layer not named keeps its voice, an unknown voice is silent)
-        std::pair<std::string, std::string> voice { text("id"), text("variant") };
-        if (const auto* to = detail::movedTo(LAYER_NAMES[l], voice.first, voice.second)) voice = *to;
-        const std::string key = std::string(LAYER_NAMES[l]) + "/" + voice.first + "/" + voice.second;
+        const std::string key = keyIn(given, l);
+        if (key.empty()) continue; // a layer not named keeps its voice, an unknown voice is silent
         Impl::Chosen& c = voices[l];
         if (key == c.key && c.status.rfind("error: ", 0) != 0) continue; // unchanged: its state goes on
         changed |= 1u << l;
@@ -669,7 +784,7 @@ unsigned Engine::Impl::chooseVoices(const std::string& voicesJson, Voices& voice
         c.status = "silent";
         const auto id = detail::soundData().packs.find(key);
         if (id == detail::soundData().packs.end()) { // not a sample voice: a synth voice, when the core has it
-            c.voice = makeVoice(static_cast<Layer>(l), key, nullptr, m.tuning, m.timbre, m.rate);
+            c.voice = makeVoice(static_cast<Layer>(l), key, nullptr, withTuning, withTimbre, m.rate);
             if (c.voice) c.status = "ready";
             c.voice = m.prepared(c, forSong, nullptr);
             continue;
@@ -682,7 +797,7 @@ unsigned Engine::Impl::chooseVoices(const std::string& voicesJson, Voices& voice
                 if (pack == nullptr) throw std::runtime_error("no pack");
                 m.packs[id->second] = pack;
             }
-            c.voice = makeVoice(static_cast<Layer>(l), key, std::move(pack), m.tuning, m.timbre, m.rate);
+            c.voice = makeVoice(static_cast<Layer>(l), key, std::move(pack), withTuning, withTimbre, m.rate);
             if (c.voice) c.status = "ready";
         } catch (const std::exception& error) {
             c.status = "error: " + id->second + ": " + error.what();
@@ -718,10 +833,10 @@ void Engine::setSound(const std::string& timbreJson) {
 bool Engine::setNamModel(uint64_t id, const std::string& json) {
     Impl& m = *impl_;
     const std::lock_guard<std::recursive_mutex> hold(m.control);
-    if (m.namTexts.count(id) > 0) return true; // the id is the text's hash: the same model
+    if (m.namModels.count(id) > 0) return true; // the id is the text's hash: the same model
     std::string architecture;
     if (!detail::namPlayable(json, architecture)) return false; // builds it once, without measuring it (namFor does, at the first use)
-    m.namTexts[id] = json;
+    m.namModels[id] = detail::namModel(id, json);
     if (m.rate > 0) m.publish(nullptr, m.buildSetup(m.chosen, m.tuning, m.timbre)); // a layer waiting for it plays it now
     return true;
 }
@@ -731,10 +846,9 @@ void Engine::keepNamModels(const std::vector<uint64_t>& ids) {
     const std::lock_guard<std::recursive_mutex> hold(m.control);
     // no new setup here: the next one (setTuning, setSound, setTrack) leaves the model out, so a switch to another model, which the shell gives with
     // its tuning first, goes from one model to the other without the preset between them
-    for (auto it = m.namTexts.begin(); it != m.namTexts.end();) {
+    for (auto it = m.namModels.begin(); it != m.namModels.end();) {
         if (std::find(ids.begin(), ids.end(), it->first) != ids.end()) { ++it; continue; }
-        for (auto level = m.namLevels.begin(); level != m.namLevels.end();) level = std::get<0>(level->first) == it->first ? m.namLevels.erase(level) : std::next(level);
-        it = m.namTexts.erase(it); // its runs stay in namRuns until prepare (the setup in force still points at them)
+        it = m.namModels.erase(it); // its runs stay in namRuns until prepare (the setup in force still points at them)
     }
 }
 
@@ -824,6 +938,7 @@ void Engine::prepare(double sampleRate) {
             oldSongs[1] = std::exchange(m.song, std::move(m.pendingSong));
             m.reseek = true;
         }
+        m.pendingAnew = false;
         m.hasPending = false;
     }
     old[2] = std::exchange(m.setup, std::move(made)); // the audio side's: prepare never runs during render
@@ -885,6 +1000,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     // playNote's note, taken before the pending setup: a control call published before the note is seen with it (both atomics are sequentially
     // consistent), so the note never plays on the setup before the actions that came before it
     int asked = m.note.exchange(-1);
+    bool anew = false; // a setSong arrived
     if (m.hasPending) {
         const std::unique_lock<std::mutex> lock(m.swap, std::try_to_lock); // never waits: a busy lock means next block
         if (!lock.owns_lock() && asked >= 0) { // the setup waits for the next block: so does the note, unless a newer one replaced it
@@ -894,6 +1010,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         }
         if (lock.owns_lock()) {
             // retired is empty here: every publish emptied it before it set pending, so nothing is freed on this thread
+            anew = std::exchange(m.pendingAnew, false);
             if (m.pendingSong) {
                 m.retiredSong = std::move(m.song);
                 m.song = std::move(m.pendingSong);
@@ -904,8 +1021,9 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 m.retiredSetup = std::move(m.setup);
                 m.setup = std::move(m.pendingSetup);
                 m.restart(false);
-                // a layer whose voice goes on (only fine values changed) hands them to what its state holds: a Model D note goes on with them
-                for (int l = 0; l < layerCount; ++l) if (m.setup->voice[l]) m.setup->voice[l]->retune(m.states[l], m.tones);
+                // a layer whose voice goes on (only fine values changed) hands them to what its state holds: a Model D note goes on with them (a new song's
+                // sound is none for the notes of the old one)
+                if (!anew || !block.playing) for (int l = 0; l < layerCount; ++l) if (m.setup->voice[l]) m.setup->voice[l]->retune(m.states[l], m.tones);
                 if (first) { // the places, the gain, the shelf and the sends at once, not a sweep from the middle
                     for (int l = 0; l < layerCount; ++l) m.panNow[l] = m.panTarget(l);
                     m.settleSum();
@@ -950,19 +1068,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     }
     if (block.playing && length > 0 && !block.lead) {
         const bool jumped = m.wasPlaying && !m.startPending && std::fabs(block.beats - m.expected) > 1e-6;
-        if (jumped) { // held notes end (their release begins; a synth tone falls over its voice's release), hits ring out, what has not begun never will
-            for (Tone& t : m.tones.all) {
-                if (!t.active) continue;
-                if (t.delay > 0) t.active = false;
-                else if (t.layer != drums && t.layer != percussion) t.toNoteEnd = 0;
-            }
-            for (SynthTone& t : m.tones.synth) {
-                if (!t.active) continue;
-                if (t.delay > 0) t.active = false;
-                else if (t.layer != drums && t.layer != percussion) t.release(sr);
-            }
-            for (detail::MonoSlot& s : m.tones.monos) if (s.live) { s.synth.cancelPending(); s.synth.release(); }
-        }
+        if (jumped || anew) m.letGo();
         if (jumped || m.startPending || m.reseek) {
             // After a jump or a start, what lies less than a frame before the new place belongs to its first frame (a loop wraps up
             // to a frame after its start), and the cursor goes back to the earliest trigger whose note may still lie ahead (a glide
@@ -993,7 +1099,9 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     // its instruments per note): the same note sounds the same whatever played before
     const Voice* noteVoice = asked >= 0 && m.setup ? m.setup->voice[asked].get() : nullptr;
     if (block.playing && m.setup) {
-        m.applyFx(m.fxAtOnce, step > 0 ? step * sr * 60 : block.bpm > 0 ? block.bpm : m.bpm.load());
+        const double tempo = step > 0 ? step * sr * 60 : block.bpm > 0 ? block.bpm : m.bpm.load();
+        if (anew && !m.fxAtOnce && length > 0 && !block.lead) m.joinSong(m.skipBefore, secondsPerBeat, tempo);
+        else m.applyFx(m.fxAtOnce || anew, tempo);
         m.fxAtOnce = false;
     } else if (noteVoice) {
         // shortcut: a standing note within about 60 ms of a stop resets its layer's chains and so cuts the stopped song's faded effect tail on that layer,

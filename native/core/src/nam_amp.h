@@ -4,12 +4,16 @@
 // model's JSON text where allocating is allowed (make); played without allocating or locking (set, process). The input is the layer's signal as
 // the amp hears it; it is lifted to the level the model was trained at where the model says that level (input_level_dbu), and by the gain knob.
 // Where the device runs at another rate than the model, the model runs at its own rate between two resamplers. Its output level per gain is
-// measured once at make (makeupDb), so that the engine can bring it to the loudness of the dry signal, as it does with the presets' gainLevels.
+// measured where makeupDb asks for it (NamLevels), so that the engine can bring it to the loudness of the dry signal, as it does with the presets' gainLevels.
 
 #include "amp_model.h" // AmpEq
 
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,20 +61,50 @@ private:
     std::vector<float> window_; // Kaiser over 2 * HALF taps, sampled finely
 };
 
+// A profile's text read once: reading it takes longer than building a network from it.
+struct NamModel;
+std::shared_ptr<const NamModel> readNam(const std::string& text, std::string& error); // nullptr and `error` when it is no JSON
+// The same by its id (the text's hash), read once and kept for the process: switching between songs meets the same profiles again and again.
+// shortcut: never freed (about 0.3 MB for an A2 model), drop those no engine holds when memory matters
+std::shared_ptr<const NamModel> namModel(uint64_t id, const std::string& text);
+
+// How loud a model at one size plays per gain, for a guitar or a bass. Each point takes 2 s of audio through the model, so it is measured when it is
+// first asked for, on a network of its own, and kept for the process (of). Any control thread.
+class NamLevels {
+public:
+    static std::shared_ptr<NamLevels> of(std::shared_ptr<const NamModel> model, bool full, bool bass);
+    NamLevels(std::shared_ptr<const NamModel> model, bool full, bool bass) : model_(std::move(model)), full_(full), bass_(bass) {}
+    void measure(double intoDb, bool treble); // the points the two below will need, side by side
+    double wetDb(double intoDb);    // the output's loudness against the probe's, the probe lifted by intoDb
+    double trebleDb(double knobDb); // what the treble knob adds to the loudness, heard at about a guitar's level in the app; a bass: 0
+
+private:
+    static constexpr int POINTS = 11; // from 36 dB below the probe's level (a quiet voice with the gain turned down) in steps of 6 dB to 24 dB above
+    static constexpr double LOWEST = -36.0, STEP = 6.0;
+    std::optional<double> point(int i); // none: driven so hard that it plays no numbers
+    std::vector<float> play(int i);
+    std::shared_ptr<const NamModel> model_;
+    bool full_, bass_;
+    std::atomic<double> rate_ { 48000.0 }; // the model's
+    std::mutex lock_;
+    std::array<std::optional<std::optional<double>>, POINTS> points_; // outer: measured
+    std::vector<float> heard_;                                        // its output at -12 dB
+    std::map<double, double> treble_;
+};
+
 class NamRun {
 public:
     // The model of `json` for a device at sampleRate, blocks of at most maxBlock frames. nullptr and `error` when the text is no model it can play.
-    // `levelsFrom`: a run of the same model whose measured levels it takes (the measuring plays 22 s of audio through the model), else it measures.
     // `full`: an A2 model at its full size (about 3.5 times the time of the small one, Lite), else the smallest. `bass`: for a bass, whose
     // makeup stays the one of before 2026-12-23 (plain RMS, from the probe's third note on): half of it plays dry beside the amp, and it sits right against the drums as it is
-    static std::unique_ptr<NamRun> make(const std::string& json, double sampleRate, int maxBlock, std::string& error, const NamRun* levelsFrom = nullptr, bool full = false, bool bass = false);
+    static std::unique_ptr<NamRun> make(const std::string& json, double sampleRate, int maxBlock, std::string& error, bool full = false, bool bass = false);
+    static std::unique_ptr<NamRun> make(std::shared_ptr<const NamModel> model, double sampleRate, int maxBlock, std::string& error, bool full = false, bool bass = false);
     ~NamRun();
-    static const NamRun& unmeasured(); // for `levelsFrom`: a run whose levels nobody asks for (makeupDb 0)
     void set(double gainDb, const AmpEq& eq); // the knobs; the state stays
     void process(const float* in, float* out, int n); // mono, n <= maxBlock
     int latency() const { return latency_; }          // frames at the device's rate (the resamplers'; 0 at the model's own rate)
     // dB to add to the output so that a voice that reaches the amp at voiceDb (RMS, dBFS) is as loud (K-weighted) as it is dry, at this gain knob
-    // and with the treble turned by so much (the profile may start with less: session.cpp putNam)
+    // and with the treble turned by so much (the profile may start with less: session.cpp putNam). May measure (NamLevels)
     double makeupDb(double voiceDb, double gainDb, double trebleDb) const;
     double modelRate() const { return modelRate_; }
 
@@ -83,8 +117,8 @@ private:
     StreamResampler up_, down_;
     std::vector<float> a_, b_; // scratch at the model's rate
     AmpEqFilters eq_;
-    std::vector<std::pair<double, double>> levels_; // dB into the model above the probe's level -> the output's loudness against the probe's, dB
-    std::shared_ptr<const std::vector<float>> heard_; // the output at about a guitar's level in the app, on which makeupDb hears the treble knob
+    std::shared_ptr<NamLevels> levels_;
+    friend class NamLevels;
     void run(const float* in, float* out, int n);   // the model at its rate on n frames, lifted by inputGain_ * gain_
 };
 

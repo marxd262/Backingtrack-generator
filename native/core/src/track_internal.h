@@ -73,7 +73,7 @@ void checkForm(const Json& form, const std::function<void(const char* code, Json
 Json normalizeForm(const Json& form);
 // music.js: the chords of the key, the diatonic ones (plus the major dominant in minor), as a list of { root, quality }.
 // Throws std::invalid_argument where the JavaScript throws (a key without a note name as root or without a known mode).
-Json allowedChords(const Json& key);
+const Json& allowedChords(const Json& key); // stays valid as long as the thread
 // music.js: a list of { root, qualities } for the key, qualities in the register's order. Throws like allowedChords.
 Json chordOptions(const Json& key);
 // chords.js: the root and the symbol of the quality, as the JavaScript concatenates them: a string, or null where it makes a NaN.

@@ -2,6 +2,7 @@
 // aliasing, the ladder's slope, self-oscillation that follows the keyboard, contours, glide, legato, extremes, smoothing, choke, determinism.
 #include "../src/loudness.h"
 #include "../src/modeld.h"
+#include "../src/simd.h"
 #include "../src/sound_data.h"
 #include "../src/synth_values.h"
 
@@ -124,8 +125,35 @@ static double worstAlias(const std::vector<float>& x, double fs, double f0, doub
     return 20 * std::log10(std::max(worst, 1e-30) / fund);
 }
 
+// the wide instructions and the portable twin: the same sound, every wave, one tone and a chord, low and high (steps near the limit)
+static void twins(double fs) {
+    const bool had = avx2;
+    double worst = 0;
+    for (const bool poly : { false, true })
+        for (const ModelDWave w : { ModelDWave::tri, ModelDWave::triSaw, ModelDWave::saw, ModelDWave::revSaw, ModelDWave::square, ModelDWave::wide, ModelDWave::narrow })
+            for (const int footage : { 32, 2 }) {
+                std::vector<float> out[2];
+                for (const bool wide : { false, true }) {
+                    avx2 = had && wide;
+                    ModelD m;
+                    m.prepare(fs);
+                    m.setPoly(poly, false);
+                    ModelDParams p = plain(w, footage);
+                    p.driveOn = true;
+                    p.drive = 0.3;
+                    m.set(p);
+                    for (int v = 0; v < (poly ? 4 : 1); ++v) m.note(noteAt(footage == 2 ? 100 + 9 * v : 40 + 5 * v, 5, 4000));
+                    out[wide] = run(m, 6000);
+                }
+                for (size_t i = 0; i < out[0].size(); ++i) worst = std::max(worst, static_cast<double>(std::fabs(out[0][i] - out[1][i])));
+            }
+    avx2 = had;
+    CHECK(worst < 1e-6);
+}
+
 int main() {
     const double FS = 48000.0;
+    twins(FS);
     // ---------- pitch: every range and wave, oscillator 1 alone; octave; oscillator 2 a fifth up ----------
     {
         const int foot[] = { -1, 32, 16, 8, 4, 2 };

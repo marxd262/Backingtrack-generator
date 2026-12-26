@@ -110,7 +110,7 @@ listen((what) => {
     }
   }
   if (what === 'state') for (const layer of [...sounding.keys()]) if (!session.state.track.layers[layer]) endSound(layer); // stumm: die LED geht sofort aus
-  if (what !== 'language') render();
+  if (!['language', 'wave', 'lanes'].includes(what)) render(); // Welle und Verlauf zeichnet tuning.js, die Größe des Exports sein Dialog
 });
 
 // Lichter der Schichten (LED im Modultitel und vor dem Spurnamen), drei Stufen über dem Grundzustand "spielt in diesem Takt" (.on, gedämpft):
@@ -356,14 +356,18 @@ const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 let lastBeat = -1;
 const said = { notice: '', refusals: 0, again: false }; // die Meldung der Sitzung, wie die Zeilen #message und #play-message sie zuletzt zeigten
 
-function render() {
-  const { tables, state, derived, position } = session;
-  if (!tables || !state || !derived || !position) return; // bis die Antwort auf sync da ist
-  built ??= build();
-  const { track, scale, style, errors, loopBars, last } = state;
-  setLanguage(lang);
-  document.documentElement.lang = lang;
-  document.title = t('ui.title');
+// Die festen Beschriftungen (data-i18n…) stehen überall im Dokument; sie alle zu suchen, kostet mehr als der Rest von render(), und render() läuft je Schlag. Also nur
+// in neuer Sprache, oder wenn seit dem letzten Mal ein Element dazukam oder sich an einer Beschriftung etwas geändert hat.
+const labelled = new MutationObserver((records) => { stale ||= touched(records); });
+labelled.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-i18n', 'data-i18n-label', 'data-i18n-hint', 'aria-label', 'aria-description', 'aria-labelledby', 'id', 'role', 'for'] });
+const touched = (records) => records.some((r) => r.type === 'attributes' || r.target.dataset?.i18n || [...r.addedNodes].some((n) => n.nodeType === Node.ELEMENT_NODE));
+let stale = true;
+let writtenIn = ''; // die Sprache, in der sie stehen
+function renderLabels() {
+  stale ||= touched(labelled.takeRecords());
+  if (!stale && writtenIn === lang) return;
+  stale = false;
+  writtenIn = lang;
   for (const el of document.querySelectorAll('[data-i18n]')) setText(el, t(el.dataset.i18n));
   for (const el of document.querySelectorAll('[data-i18n-label]')) setAttr(el, 'aria-label', t(el.dataset.i18nLabel));
   for (const el of document.querySelectorAll('[data-i18n-hint]')) {
@@ -375,6 +379,17 @@ function render() {
     for (const control of named) if (control && !control.closest('[data-i18n-hint]')) setAttr(control, 'aria-description', text);
   }
   for (const b of document.querySelectorAll('[data-lang]')) pressed(b, b.dataset.lang === lang);
+}
+
+function render() {
+  const { tables, state, derived, position } = session;
+  if (!tables || !state || !derived || !position) return; // bis die Antwort auf sync da ist
+  built ??= build();
+  const { track, scale, style, errors, loopBars, last } = state;
+  setLanguage(lang);
+  document.documentElement.lang = lang;
+  document.title = t('ui.title');
+  renderLabels();
 
   const bpm = holds($('tempo')) ? $('tempo').value : String(track.bpm); // ein gezogener Regler zeigt die Hand bis zur Antwort
   setText($('key-btn'), t('ui.keyScale', { root: track.key.root, scale: t(`scale.${scale}`) }));

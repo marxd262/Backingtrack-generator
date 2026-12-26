@@ -14,6 +14,8 @@
 
 #include <array>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 
@@ -1125,6 +1127,20 @@ void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, c
 
 std::vector<Event> buildEvents(const std::string& trackJson) { return buildSong(trackJson).events; }
 
+std::shared_ptr<const Song> songOf(const std::string& trackJson) {
+    static std::mutex lock;
+    static std::array<std::pair<std::string, std::shared_ptr<const Song>>, 2> kept; // the newest first
+    {
+        const std::lock_guard<std::mutex> hold(lock);
+        for (const auto& [text, song] : kept) if (song && text == trackJson) return song;
+    }
+    auto song = std::make_shared<const Song>(buildSong(trackJson));
+    const std::lock_guard<std::mutex> hold(lock);
+    kept[1] = std::move(kept[0]);
+    kept[0] = { trackJson, song };
+    return song;
+}
+
 namespace detail {
 
 namespace {
@@ -1191,6 +1207,7 @@ Song buildSong(const std::string& trackJson) {
     if (ownKeys) for (size_t i = 0; i < bars.size(); ++i) { bars[i].tones = keys.shapes[i][0]; bars[i].secondTones = keys.shapes[i][1]; } // for the picked parts
 
     std::vector<Event> events;
+    events.reserve(bars.size() * 128); // most songs' events; growing moves them all
     for (const Bar& b : bars) {
         Event e;
         e.t = r6(b.start);

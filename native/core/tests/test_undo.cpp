@@ -93,11 +93,23 @@ int main() {
             check(r.split() == split, "the split bars do not come back");
             r.act({ { "action", "setRhythmKnob" }, { "knob", "complexity" }, { "value", 90 } });
             const auto same = r.undo();
-            check(same.events && same.sound && !same.restart, "a knob's step starts the song anew");
+            check(same.events && same.sound && !same.restart && !same.style, "a knob's step starts the song anew");
             r.act({ { "action", "setTempo" }, { "bpm", 133 }, { "from", "play" } });
             check(r.undo().tempo, "the tempo's step does not reach the transport");
             r.act({ { "action", "toggleMute" }, { "layer", "bass" } });
             check(r.undo().mix, "a mute's step does not reach the mixer");
+        }
+        { // the band begins anew with another style, and only then: a knob of the rhythm or the form sends song and sound too, and their notes play on
+            Run r;
+            const auto change = [&](const Json& a) { return r.session.apply(a.dump()); };
+            const auto style = change({ { "action", "setStyle" }, { "style", "reggae" }, { "from", "play" } });
+            check(style.style && style.events && style.sound, "another style is not one");
+            for (const Json& a : std::vector<Json> { { { "action", "setRhythmKnob" }, { "knob", "complexity" }, { "value", 12 } }, { { "action", "setFormFeel" }, { "knob", "dynamics" }, { "value", 33 } } }) {
+                const auto c = change(a);
+                check(c.sound && c.events && !c.style, "no style of its own: " + a.dump());
+            }
+            r.undo(); r.undo();
+            check(r.undo().style && r.redo().style, "a style taken back and made again is not one");
         }
         { // the mixer is stored as it is shown
             Run r;

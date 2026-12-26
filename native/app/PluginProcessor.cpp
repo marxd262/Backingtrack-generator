@@ -258,22 +258,31 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         answer = { t.state, c.profiles ? session.profiles() : std::string(), c, number, session.derived(), {}, session.canUndo(), session.canRedo() };
     }
     answered (answer);
-    if (c.events || c.sound || c.voices || c.tempo || c.mix || c.restart) wave.render ({ t.track, t.sound, t.tuning, t.state, t.nams }); // what sounds changed: the waveform anew
 
-    Followed f;
-    const juce::var state = parsed (t.state), sessionTrack = parsed (t.track);
-    const auto bpm = static_cast<double> (sessionTrack["bpm"]);
+    const bool sounds = c.events || c.sound || c.voices || c.tempo || c.mix || c.restart; // what sounds changed: the waveform anew
+    if (sounds) wave.halt();
+    Followed f = follow (c, t, given, bar, hadLast); // the engine first: what is heard waits for nothing else
     if (newLanes) { // the number the answer named always comes with its lanes: an empty list when the song cannot be built (the web draws an empty lane, tuning.js 93)
-        Lanes lanes { "[]", bpm, number };
+        Lanes lanes { "[]", static_cast<double> (parsed (t.track)["bpm"]), number };
         try {
-            const auto song = btg::buildSong (t.track);
-            lanes.json = btg::eventsJson (song.events);
-            for (const int beats : song.barBeats) lanes.beats += beats;
-        } catch (const std::exception& e) { f.failed = e.what(); }
+            const auto song = btg::songOf (t.track);
+            lanes.json = btg::eventsJson (song->events);
+            for (const int beats : song->barBeats) lanes.beats += beats;
+        } catch (const std::exception& e) { if (f.failed.isEmpty()) f.failed = e.what(); }
         f.lanes = lanes;
         const juce::ScopedLock lock (sessionLock);
         lastLanes = std::move (lanes);
     }
+    if (sounds) wave.render ({ t.track, t.sound, t.tuning, t.state, t.nams });
+    return f;
+}
+
+// Loader thread: the engine and the transport after an action (`given`) that changed c. bar: the one that played, hadLast: "Weitermachen" had a song to restore
+BackingtrackProcessor::Followed BackingtrackProcessor::follow (const btg::Session::Change& c, const Texts& t, const juce::var& given, int bar, bool hadLast) {
+    Followed f;
+    const bool resume = given["action"].toString() == "resume";
+    const juce::var state = parsed (t.state), sessionTrack = parsed (t.track);
+    const auto bpm = static_cast<double> (sessionTrack["bpm"]);
     try {
         const bool playing = songPlays();
         const bool counting = playing && countClicks > 0 && transport.playing() && transport.standing(); // asked before the engine is given the song, which can take longer than the count
@@ -298,13 +307,14 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
             transport.stop();
             sessionPlays = false;
         }
-        if (c.sound) {
+        if (c.sound && c.events) engine.setSong (t.track, t.sound, t.tuning, t.nams, c.style); // all of it at the same moment; only another style begins anew
+        else if (c.sound) {
             engine.setSound (t.sound);
             WaveRenderer::giveNams (engine, t.nams);
             engine.setTuning (t.tuning);
         }
-        if (c.events) engine.setTrack (t.track); // with the track's voices
-        else if (c.voices) engine.setVoices (juce::JSON::toString (sessionTrack["voices"], true).toStdString());
+        if (c.events && ! c.sound) engine.setTrack (t.track); // with the track's voices
+        else if (c.voices && ! c.events) engine.setVoices (juce::JSON::toString (sessionTrack["voices"], true).toStdString());
         if (c.events || c.voices) f.status = engine.voiceStatus();
         if (c.tempo) {
             transport.setTempo (bpm);
@@ -319,12 +329,9 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
     return f;
 }
 
-// start() of the web (app.js 121-151): the fine values first (the voices the track builds read them), the track, its sound, the mixer
+// start() of the web (app.js 121-151): the track with its fine values and its sound, the mixer
 void BackingtrackProcessor::everything (const Texts& t) {
-    WaveRenderer::giveNams (engine, t.nams);
-    engine.setTuning (t.tuning);
-    engine.setTrack (t.track);
-    engine.setSound (t.sound);
+    engine.setSong (t.track, t.sound, t.tuning, t.nams);
     mix (parsed (t.state));
 }
 

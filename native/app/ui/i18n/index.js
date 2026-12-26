@@ -20,5 +20,6 @@ export const detectLanguage = (navLang) => (typeof navLang === 'string' && /^de(
 export function t(key, params) {
   const text = DICTS[current][key];
   if (typeof text !== 'string') return key;
+  if (!text.includes('{')) return text; // die meisten: ohne die Suche nach Platzhaltern
   return text.replace(/\{(\w+)\}/g, (m, name) => (params != null && Object.hasOwn(params, name) ? String(params[name]) : m));
 }

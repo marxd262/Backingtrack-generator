@@ -70,6 +70,7 @@ class ModelD {
 public:
     static constexpr int OVERSAMPLE = 4;
     static constexpr int PENDING = 16;    // notes waiting to start; more are dropped (the oldest waiting stays)
+    static constexpr double SILENT = 1e-4; // -80 dB: a tone that rings out ends here
     static constexpr int TONES = 8;       // with setPoly: four that sound and the last chord's four that ring out
 
     void prepare(double sampleRate);      // control thread: sets the rate, builds the decimator, resets
@@ -100,26 +101,26 @@ private:
         bool gate = false;
         int64_t gateEnd = 0;                  // in internal frames
         double pitch = 60.0, target = 60.0;   // written MIDI pitch, glided
-        double quick = 0.0;                   // the slowest its glide may be, as a coefficient (ModelDNote::quick)
+        double quick = 0.0;                   // the slowest its glide may be, as a coefficient per frame (ModelDNote::quick)
         double vel = 1.0, velTarget = 1.0;
         double vibSemi = 0.0, vibHz = 0.0, vibPhase = 0.0;
         int64_t vibStart = 0;
         bool choked = false;                  // falls within about a millisecond (choke)
         int strike = -2;                      // the strike it belongs to (setPoly)
-        bool sounding() const { return gate || aEnv.stage == 1 || aEnv.level > 1e-4; }
+        bool sounding() const { return gate || aEnv.stage == 1 || aEnv.level > SILENT; }
         bool lying(int64_t now, int64_t slack) const { return !choked && sounding() && (gate || gateEnd + slack >= now); } // held, or let go only just now
     };
 
-    double sample();                      // one internal (oversampled) sample
+    void frame(double* out);              // OVERSAMPLE internal samples
     bool sounding() const;
     void startNote(const ModelDNote& n, int64_t start);
     void startPoly(const ModelDNote& n, int64_t start);
     void hold(Tone& t, const ModelDNote& n, int64_t start, bool strike);
     bool waits(double midi, int64_t start) const; // a note of this pitch starts then too
     void closeGate(Tone& t);
-    static double env(Env& e, double a, double d, double s, double release, double rate);
+    static void env(Env& e, double a, double d, double s, double release, double rate, double* out);
 
-    double rate_ = 48000.0, irate_ = 96000.0;
+    double rate_ = 48000.0, irate_ = 192000.0, rateLog_ = 0.0; // the output's rate, the internal one and its log2
     ModelDParams target_ {}, active_ {};  // active_: what plays, its continuous values moving towards target_
     ModelDParams pendingDiscrete_ {};
     bool discretePending_ = false;
@@ -135,6 +136,7 @@ private:
     int64_t strikeAt_ = 0;
     double track_ = 60.0;                 // the pitch the filter follows: the lowest held tone
     bool trackJump_ = true;               // the first tone after silence sets it at once
+    double cutoffWas_ = 0.0;              // the cutoff with the keyboard's part at the last frame's end
     Memo cutoff_ {}, shelfCoef_ {}, glide_ {};
     double lfoPhase_ = 0.0;
     uint64_t rng_ = 0x9e3779b97f4a7c15ull;
@@ -147,9 +149,10 @@ private:
     int pendingCount_ = 0;
     std::vector<double> fir_;             // the halfband decimator's taps
     std::vector<double> hist_;            // its history, twice the length (no modulo in the loop)
+    std::vector<double> pole_;            // the ladder's gain over the cutoff: values and slopes
     int histAt_ = 0;
     bool silent_ = true;                  // the state was reset after the tone fell silent
-    double driveLast_ = 0.0, kick_ = 0.0;  // the drive's last input (antialiasing); a start for the singing filter
+    double driveLast_ = 0.0, driveLastF_ = 0.0, kick_ = 0.0; // the drive's last input and its integral (antialiasing); a start for the singing filter
     bool choking_ = false;                // the filter contour falls within about a millisecond (choke)
 };
 

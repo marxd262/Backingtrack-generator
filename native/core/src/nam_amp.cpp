@@ -2,6 +2,7 @@
 
 #include "amp_probe.h"
 #include "loudness.h"
+#include "simd.h"
 
 #include "NAM/dsp.h"
 #include "NAM/get_dsp.h"
@@ -12,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <future>
+#include <set>
 
 namespace btg::detail {
 
@@ -79,6 +82,33 @@ void StreamResampler::reset() {
     outRead_ = outCount_ = 0;
 }
 
+namespace {
+// the taps against a kernel between two rows of the window
+#if defined(BTG_X64)
+BTG_AVX2 float tapsWide(const float* taps, const float* r0, const float* r1, float mix) {
+    static_assert(2 * StreamResampler::HALF % 8 == 0);
+    const __m256 m = _mm256_set1_ps(mix);
+    __m256 y = _mm256_setzero_ps();
+    for (int k = 0; k < 2 * StreamResampler::HALF; k += 8) {
+        const __m256 low = _mm256_loadu_ps(r0 + k);
+        y = _mm256_fmadd_ps(_mm256_loadu_ps(taps + k), _mm256_fmadd_ps(m, _mm256_sub_ps(_mm256_loadu_ps(r1 + k), low), low), y);
+    }
+    alignas(32) float s[8];
+    _mm256_store_ps(s, y);
+    _mm256_zeroupper();
+    return ((s[0] + s[1]) + (s[2] + s[3])) + ((s[4] + s[5]) + (s[6] + s[7]));
+}
+#endif
+float tapsOf(const float* taps, const float* r0, const float* r1, float mix) {
+#if defined(BTG_X64)
+    if (avx2) return tapsWide(taps, r0, r1, mix);
+#endif
+    float y = 0;
+    for (int k = 0; k < 2 * StreamResampler::HALF; ++k) y += taps[k] * (r0[k] + mix * (r1[k] - r0[k]));
+    return y;
+}
+} // namespace
+
 void StreamResampler::push(const float* x, int n) {
     n = std::min(n, static_cast<int>(in_.size()) - inCount_);
     std::memcpy(in_.data() + inCount_, x, sizeof(float) * static_cast<size_t>(n));
@@ -92,9 +122,7 @@ void StreamResampler::push(const float* x, int n) {
         const float* r0 = &window_[static_cast<size_t>(p * 2 * HALF)];
         const float* r1 = r0 + 2 * HALF;
         const float* taps = in_.data() + base - (HALF - 1);
-        float y = 0;
-        for (int k = 0; k < 2 * HALF; ++k) y += taps[k] * (r0[k] + mix * (r1[k] - r0[k]));
-        out_[static_cast<size_t>((outRead_ + outCount_) % cap)] = y;
+        out_[static_cast<size_t>((outRead_ + outCount_) % cap)] = tapsOf(taps, r0, r1, mix);
         ++outCount_;
         t_ += step_;
     }
@@ -122,13 +150,40 @@ void StreamResampler::pop(float* y, int n) {
 
 // ---------- NamRun ----------
 
-NamRun::~NamRun() = default;
-const NamRun& NamRun::unmeasured() { static const NamRun none; return none; }
+struct NamModel {
+    nlohmann::json json;
+    uint64_t id;
+};
 
-std::unique_ptr<NamRun> NamRun::make(const std::string& json, double sampleRate, int maxBlock, std::string& error, const NamRun* levelsFrom, bool full, bool bass) {
+std::shared_ptr<const NamModel> readNam(const std::string& text, std::string& error) {
+    try {
+        return std::make_shared<const NamModel>(NamModel { nlohmann::json::parse(text), namModelId(text) });
+    } catch (const std::exception& e) {
+        error = e.what();
+        return nullptr;
+    }
+}
+
+std::shared_ptr<const NamModel> namModel(uint64_t id, const std::string& text) {
+    static std::mutex lock;
+    static std::map<uint64_t, std::shared_ptr<const NamModel>> known;
+    const std::lock_guard<std::mutex> hold(lock);
+    if (const auto found = known.find(id); found != known.end()) return found->second;
+    std::string error;
+    return known[id] = readNam(text, error);
+}
+
+NamRun::~NamRun() = default;
+
+std::unique_ptr<NamRun> NamRun::make(const std::string& text, double sampleRate, int maxBlock, std::string& error, bool full, bool bass) {
+    const std::shared_ptr<const NamModel> model = readNam(text, error);
+    return model ? make(model, sampleRate, maxBlock, error, full, bass) : nullptr;
+}
+
+std::unique_ptr<NamRun> NamRun::make(std::shared_ptr<const NamModel> model, double sampleRate, int maxBlock, std::string& error, bool full, bool bass) {
     std::unique_ptr<NamRun> run(new NamRun());
     try {
-        run->dsp_ = nam::get_dsp(nlohmann::json::parse(json));
+        run->dsp_ = nam::get_dsp(model->json);
     } catch (const std::exception& e) {
         error = e.what();
         return nullptr;
@@ -153,30 +208,7 @@ std::unique_ptr<NamRun> NamRun::make(const std::string& json, double sampleRate,
     run->a_.assign(static_cast<size_t>(modelBlock), 0.0f);
     run->b_.assign(static_cast<size_t>(modelBlock), 0.0f);
 
-    // the measured levels: the probe at the model's rate, from 36 dB below its level (a quiet voice with the gain turned down) to 24 dB above
-    dsp.Reset(run->modelRate_, modelBlock);
-    if (levelsFrom != nullptr) { run->levels_ = levelsFrom->levels_; run->heard_ = levelsFrom->heard_; }
-    else {
-        const std::vector<float> probe = ampProbe(run->modelRate_, bass);
-        std::vector<float> heard(probe.size());
-        const int length = static_cast<int>(probe.size());
-        const auto level = [&](const std::vector<float>& x) {
-            if (!bass) return kLevelDb(x.data(), x.size(), run->modelRate_);
-            double sum = 0;
-            for (size_t i = x.size() / 4; i < x.size(); ++i) sum += double(x[i]) * x[i];
-            return 10 * std::log10(sum / static_cast<double>(x.size() - x.size() / 4) + 1e-20);
-        };
-        const double dry = bass ? AMP_PROBE_DB : level(probe);
-        for (double gainDb = -36; gainDb <= 24; gainDb += 6) {
-            run->gain_ = std::pow(10.0, gainDb / 20.0);
-            dsp.Reset(run->modelRate_, modelBlock); // a fresh state per measurement (it prewarms)
-            for (int i = 0; i < length; i += modelBlock) run->run(probe.data() + i, heard.data() + i, std::min(modelBlock, length - i));
-            const double wet = level(heard);
-            if (!std::isfinite(wet)) continue; // driven so hard it may play no numbers: the nearest gain at which it does counts
-            run->levels_.emplace_back(gainDb, wet - dry);
-            if (!bass && gainDb == -12) run->heard_ = std::make_shared<const std::vector<float>>(heard);
-        }
-    }
+    run->levels_ = NamLevels::of(std::move(model), full, bass);
     dsp.Reset(run->modelRate_, modelBlock);
     if (run->resample_) {
         run->up_.init(sampleRate, run->modelRate_, maxBlock);
@@ -220,28 +252,99 @@ void NamRun::process(const float* in, float* out, int n) {
 }
 
 double NamRun::makeupDb(double voiceDb, double gainDb, double trebleDb) const {
-    if (levels_.empty()) return 0.0;
-    const double voice = voiceDb - AMP_PROBE_DB, into = voice + gainDb;
-    // the loudness it plays at, held at the table's ends (below, a model is linear or gates: both only once in a while)
-    const double wet = [&] {
-        if (into <= levels_.front().first) return levels_.front().second;
-        for (size_t i = 1; i < levels_.size(); ++i)
-            if (into <= levels_[i].first) {
-                const auto& [x0, y0] = levels_[i - 1];
-                const auto& [x1, y1] = levels_[i];
-                return y0 + (y1 - y0) * (into - x0) / (x1 - x0);
-            }
-        return levels_.back().second;
-    }();
-    double treble = 0.0; // what the knob adds to this profile's loudness
-    if (trebleDb != 0.0 && heard_) {
-        AmpEqFilters eq;
-        eq.set({ 0, 0, trebleDb }, modelRate_);
-        std::vector<float> turned(heard_->size());
-        std::transform(heard_->begin(), heard_->end(), turned.begin(), [&](float v) { return static_cast<float>(eq.process(v)); });
-        treble = kLevelDb(turned.data(), turned.size(), modelRate_) - kLevelDb(heard_->data(), heard_->size(), modelRate_);
+    const double voice = voiceDb - AMP_PROBE_DB;
+    levels_->measure(voice + gainDb, trebleDb != 0.0);
+    return voice - levels_->wetDb(voice + gainDb) - levels_->trebleDb(trebleDb);
+}
+
+// ---------- NamLevels ----------
+
+std::shared_ptr<NamLevels> NamLevels::of(std::shared_ptr<const NamModel> model, bool full, bool bass) {
+    static std::mutex lock;
+    static std::map<std::tuple<uint64_t, bool, bool>, std::shared_ptr<NamLevels>> known;
+    const std::lock_guard<std::mutex> hold(lock);
+    auto& levels = known[{ model->id, full, bass }];
+    if (!levels) levels = std::make_shared<NamLevels>(std::move(model), full, bass);
+    return levels;
+}
+
+namespace {
+// the probe and its loudness as NamLevels counts it, made once per rate
+struct Probe { std::vector<float> x; double level = 0.0; };
+double loudness(const std::vector<float>& x, double rate, bool bass) {
+    if (!bass) return kLevelDb(x.data(), x.size(), rate);
+    double sum = 0;
+    for (size_t i = x.size() / 4; i < x.size(); ++i) sum += double(x[i]) * x[i];
+    return 10 * std::log10(sum / static_cast<double>(x.size() - x.size() / 4) + 1e-20);
+}
+const Probe& probeAt(double rate, bool bass) {
+    static std::mutex lock;
+    static std::map<std::pair<double, bool>, Probe> made;
+    const std::lock_guard<std::mutex> hold(lock);
+    Probe& probe = made[{ rate, bass }];
+    if (probe.x.empty()) {
+        probe.x = ampProbe(rate, bass);
+        probe.level = bass ? AMP_PROBE_DB : loudness(probe.x, rate, bass);
     }
-    return voice - wet - treble;
+    return probe;
+}
+} // namespace
+
+std::vector<float> NamLevels::play(int i) {
+    std::string error;
+    const std::unique_ptr<NamRun> run = NamRun::make(model_, 48000, 256, error, full_, bass_); // a fresh state per measurement
+    if (!run) return {};
+    rate_ = run->modelRate_;
+    std::vector<float> x = probeAt(rate_, bass_).x;
+    run->gain_ = std::pow(10.0, (LOWEST + STEP * i) / 20.0);
+    const size_t block = run->a_.size(); // at the model's own rate, without the resamplers
+    for (size_t at = 0; at < x.size(); at += block) run->run(&x[at], &x[at], static_cast<int>(std::min(block, x.size() - at)));
+    return x;
+}
+
+std::optional<double> NamLevels::point(int i) {
+    std::optional<std::optional<double>>& known = points_[static_cast<size_t>(i)];
+    if (known) return *known;
+    known.emplace(); // none, unless it plays numbers
+    std::vector<float> wet = play(i);
+    if (wet.empty()) return *known;
+    if (const double heard = loudness(wet, rate_, bass_); std::isfinite(heard)) *known = heard - probeAt(rate_, bass_).level;
+    if (LOWEST + STEP * i == -12.0) heard_ = std::move(wet);
+    return *known;
+}
+
+void NamLevels::measure(double intoDb, bool treble) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    const int low = std::clamp(static_cast<int>((intoDb - LOWEST) / STEP), 0, POINTS - 2);
+    std::set<int> wanted { low, low + 1 };
+    if (treble && !bass_) wanted.insert(static_cast<int>((-12.0 - LOWEST) / STEP));
+    std::vector<std::future<void>> others; // each writes its own point, and only the one at -12 dB heard_
+    for (const int i : wanted) if (!points_[static_cast<size_t>(i)]) others.push_back(std::async(std::launch::async, [this, i] { point(i); }));
+    for (auto& other : others) other.get();
+}
+
+// Between the two points around it; held at the ends (below, a model is linear or gates: both only once in a while) and at the last gain it plays numbers at.
+double NamLevels::wetDb(double intoDb) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    const double at = std::clamp((intoDb - LOWEST) / STEP, 0.0, static_cast<double>(POINTS - 1));
+    int low = std::min(static_cast<int>(at), POINTS - 2), high = low + 1;
+    std::optional<double> below, above;
+    while (low >= 0 && !(below = point(low))) --low;
+    if (at > low || !below) while (high < POINTS && !(above = point(high))) ++high;
+    if (!below || !above) return below ? *below : above ? *above : 0.0;
+    return *below + (*above - *below) * std::clamp((at - low) / (high - low), 0.0, 1.0);
+}
+
+double NamLevels::trebleDb(double knobDb) {
+    if (knobDb == 0.0 || bass_) return 0.0;
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (const auto known = treble_.find(knobDb); known != treble_.end()) return known->second;
+    if (heard_.empty() && !point(static_cast<int>((-12.0 - LOWEST) / STEP))) return 0.0;
+    AmpEqFilters eq;
+    eq.set({ 0, 0, knobDb }, rate_);
+    std::vector<float> turned(heard_.size());
+    std::transform(heard_.begin(), heard_.end(), turned.begin(), [&](float v) { return static_cast<float>(eq.process(v)); });
+    return treble_[knobDb] = kLevelDb(turned.data(), turned.size(), rate_) - kLevelDb(heard_.data(), heard_.size(), rate_);
 }
 
 // ---------- a profile's sound ----------
@@ -285,7 +388,7 @@ NamSound namSound(const std::string& text) {
     NamSound out;
     std::string architecture, error;
     if (!namPlayable(text, architecture)) return out;
-    const auto run = NamRun::make(text, 48000, SOUND_BLOCK, error, &NamRun::unmeasured());
+    const auto run = NamRun::make(text, 48000, SOUND_BLOCK, error);
     if (!run) return out;
     out.architecture = architecture;
     constexpr double LOUDER = AMP_LOUD_DB - AMP_VOICE_DB; // a louder voice is the gain turned up

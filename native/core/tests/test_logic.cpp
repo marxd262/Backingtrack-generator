@@ -1082,6 +1082,35 @@ int main(int argc, char** argv) {
             if (upTones.empty() || most > 4) { std::printf("FAIL: %zu upstrokes, the fullest with %d tones (want some, at most 4)\n", upTones.size(), most); ++styleWrong; }
         } catch (const std::exception& e) { std::printf("FAIL: the voicing check threw: %s\n", e.what()); ++styleWrong; }
     }
+    // The events' text is written by hand (lanes.cpp): every field in its place, signs escaped, what JSON has no number for as null. songOf holds the last two songs.
+    {
+        using Type = btg::Event::Type;
+        btg::Event chord, section, note, hit;
+        chord.beat = 0; chord.chordRoot = "F#"; chord.chordQuality = "m7";
+        section.type = Type::marker; section.name = "section"; section.kind = "a \"b\"\\\n\xc3\xa4\xff"; section.index = 2; section.t = 1e-7;
+        note.type = Type::note; note.t = 0.1; note.bar = 3; note.beat = 1.5; note.layer = "chords"; note.midi = 64; note.vel = 0.75; note.dur = 1.0 / 3; note.art = "bend";
+        note.artSemi = -2; note.artTime = 0.05; note.artRate = 6; note.strum = { 1, 4 }; note.strumUp = 1; note.leslie = 0.5; note.swell = 1e22; note.ring = true;
+        hit.type = Type::hit; hit.layer = "drums"; hit.name = "snare"; hit.vel = std::numeric_limits<double>::infinity(); hit.beat = 2;
+        const std::string want = R"([{"bar":0,"beat":0.0,"chord":{"quality":"m7","root":"F#"},"t":0.0,"type":"chord"},)"
+                                 R"({"bar":0,"index":2,"kind":"a \"b\"\\\n)" "\xc3\xa4\xef\xbf\xbd" R"(","name":"section","t":1e-07,"type":"marker"},)"
+                                 R"({"art":"bend","artRate":6.0,"artSemi":-2.0,"artTime":0.05,"bar":3,"beat":1.5,"dur":0.3333333333333333,"layer":"chords","leslie":0.5,"midi":64,)"
+                                 R"("ring":true,"strum":[1,4],"strumUp":1.0,"swell":1e+22,"t":0.1,"type":"note","vel":0.75},)"
+                                 R"({"bar":0,"beat":2.0,"layer":"drums","name":"snare","t":0.0,"type":"hit","vel":null}])";
+        if (const std::string got = btg::eventsJson({ chord, section, note, hit }); got != want) { std::printf("FAIL: the events' text is %s\n", got.c_str()); ++styleWrong; }
+        if (btg::eventsJson({}) != "[]") { std::printf("FAIL: no events are not []\n"); ++styleWrong; }
+
+        std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
+        Json track = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
+        const std::string one = track.dump();
+        track["seed"] = 4711;
+        const std::string two = track.dump();
+        const auto first = btg::songOf(one), second = btg::songOf(two);
+        if (btg::songOf(one) != first || btg::songOf(two) != second || btg::eventsJson(first->events) != btg::eventsJson(btg::buildSong(one).events)
+            || btg::eventsJson(second->events) != btg::eventsJson(btg::buildSong(two).events) || btg::eventsJson(first->events) == btg::eventsJson(second->events)) {
+            std::printf("FAIL: songOf gives another song than the text says, or builds a held one again\n");
+            ++styleWrong;
+        }
+    }
     // The bass approaches the next chord's root (a semitone off it, the last tone before a change) as often as the real tracks of the style do:
     // rock about 30 % of the changes, blues and shuffle about 55 % (the patterns' "ap" played it before every change).
     {

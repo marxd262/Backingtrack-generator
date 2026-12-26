@@ -170,12 +170,13 @@ export function initProgressionCode({ roll }) {
   const codeBox = $('play-code');
   let fitted = ''; // Text, Sprache und Breite der letzten Anpassung
   let lastFull = '';
+  let headWidth = 0; // vom Beobachter: head.clientWidth in jedem render() zu lesen, ließe den Browser jedes Mal das Layout rechnen
   // ein Kind der Leiste (außer der Meldung, die eine eigene Zeile hat) steht unter der ersten Zeile
   const wrapped = () => [...head.children].some((el) => !el.matches('.message') && el.getClientRects().length && el.getBoundingClientRect().top >= $('play-go').getBoundingClientRect().bottom);
   function fitHeadCode(full) {
     lastFull = full;
     // was die Leiste füllt: beim Spielen ist die Taktzeile länger, mit dem Teil wechselt sein Name
-    const key = `${full}|${document.documentElement.lang}|${head.clientWidth}|${$('play-position').textContent.length}|${$('play-part').textContent.length}`;
+    const key = `${full}|${document.documentElement.lang}|${headWidth}|${$('play-position').textContent.length}|${$('play-part').textContent.length}`;
     if (key === fitted) return;
     if (!head.getClientRects().length) { setText(codeBox, full); return; } // die Spielseite ist verborgen: später, mit ihrer Breite
     fitted = key;
@@ -192,7 +193,7 @@ export function initProgressionCode({ roll }) {
       setAttr(codeBox, 'data-i18n-hint', 'hint.codeHead');
     }
   }
-  new ResizeObserver(() => { if (lastFull) fitHeadCode(lastFull); }).observe(head);
+  new ResizeObserver(() => { headWidth = head.clientWidth; if (lastFull) fitHeadCode(lastFull); }).observe(head);
 
   function renderProgressionCode() {
     const sel = selectedProgression();

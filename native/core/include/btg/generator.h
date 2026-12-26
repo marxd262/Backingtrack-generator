@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -44,6 +45,8 @@ struct Song {
     std::vector<int> barBeats; // beats of every bar, in order
 };
 Song buildSong(const std::string& trackJson);
+// The same, and the last two are kept: the engine, the lanes and the waveform ask for a song one after the other. Any thread; throws like buildSong.
+std::shared_ptr<const Song> songOf(const std::string& trackJson);
 
 // The events as the web app's buildEvents gives them (each with the fields of its type, the fields that are set), as JSON text: what the page draws
 // its lanes and LEDs from (native/PROTOKOLL.md section 7). Never throws but for an allocation that fails.

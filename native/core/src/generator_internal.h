@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <utility>
@@ -193,7 +194,16 @@ int levelOf(double value, const std::vector<double>& thresholds); // how many th
 inline int rank(const Event& e) { return e.type == Event::Type::chord ? 0 : e.type == Event::Type::marker ? 1 : 2; }
 inline bool earlier(const Event& x, const Event& y) { return x.t < y.t || (x.t == y.t && rank(x) < rank(y)); }
 // events.sort(byTime): JavaScript's sort is stable
-inline void sortByTime(std::vector<Event>& events) { std::stable_sort(events.begin(), events.end(), earlier); }
+inline void sortByTime(std::vector<Event>& events) {
+    if (std::is_sorted(events.begin(), events.end(), earlier)) return;
+    std::vector<uint32_t> order(events.size()); // an event is some 350 bytes: its place is sorted, itself moved once
+    std::iota(order.begin(), order.end(), 0u);
+    std::stable_sort(order.begin(), order.end(), [&](uint32_t x, uint32_t y) { return earlier(events[x], events[y]); });
+    std::vector<Event> sorted;
+    sorted.reserve(events.size());
+    for (const uint32_t i : order) sorted.push_back(std::move(events[i]));
+    events = std::move(sorted);
+}
 inline void sortByTime(std::vector<Event*>& events) { std::stable_sort(events.begin(), events.end(), [](const Event* x, const Event* y) { return earlier(*x, *y); }); }
 
 inline bool isSound(const Event& e) { return e.type == Event::Type::note || e.type == Event::Type::hit; }

@@ -2,7 +2,7 @@
 // Fortschritt mit Abbrechen. Die Hülle rendert den Song einmal mit dem Mix, wie er gerade klingt, fragt nach dem Speicherort und zeichnet die
 // Bilder des Videos selbst; die Seite gibt ihr die Texte dazu in ihrer Sprache (Titel, Tonleiter, Teile, „Takt“).
 import { t } from './i18n/index.js';
-import { session, exportAv, post } from './session.js';
+import { session, exportAv, post, listen } from './session.js';
 import { $, setText, setAttr, pressed } from './dom.js';
 
 // die Bitrate des Videos je Auflösung in Mbit/s, anderthalbfach bei 60 Bildern; der Ton als AAC 192 kbit/s. Feste Datenrate: wie AvExport.cpp sie
@@ -114,5 +114,6 @@ export function initExportDialog() {
     else dialog.close();
   });
   $('export-hide').addEventListener('click', () => dialog.close());
+  listen((what) => { if (what === 'lanes' && dialog.open) render(); }); // die Länge des Songs
   return render;
 }

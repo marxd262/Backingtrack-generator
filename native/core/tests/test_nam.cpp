@@ -8,6 +8,7 @@
 #include "../src/amp_probe.h"
 #include "../src/loudness.h"
 #include "../src/nam_amp.h"
+#include "../src/simd.h"
 #include "../src/sound_data.h"
 #include "json.hpp"
 
@@ -108,7 +109,7 @@ void namRun(const std::filesystem::path& dir) {
     check(low > 6 && std::abs(lowElsewhere) < 1.5 && mid < -6 && high < -3, "the EQ's bands do not act where they belong");
     at48->set(0, {});
     // the full size of an A2 model: another network, finite, another sound
-    const auto full = NamRun::make(a2, 48000, 256, error, nullptr, true);
+    const auto full = NamRun::make(a2, 48000, 256, error, true);
     check(full != nullptr, "A2 at full size does not load");
     if (full) {
         const auto big = through(*full, sine(1000, -18, 48000, 1)), small = through(*at48, sine(1000, -18, 48000, 1));
@@ -147,7 +148,7 @@ void sameLoudness(const std::filesystem::path& dir) {
     // a bass keeps the makeup of before 2026-12-23: the plain RMS from the probe's third note on, against the probe's level
     for (const char* name : { "A2.nam", "wavenet_a1_standard.nam" })
         for (const double gain : { -12.0, 0.0, 12.0 }) {
-            const auto run = NamRun::make(text(dir / name), rate, 256, error, nullptr, false, true);
+            const auto run = NamRun::make(text(dir / name), rate, 256, error, false, true);
             const auto x = ampProbe(rate, true);
             if (run) run->set(gain, {});
             const auto y = run ? through(*run, x) : x;
@@ -237,6 +238,36 @@ void resampler() {
     check(err < -40, "the resampled sine differs by more than -40 dB");
     check(lag >= 1 && lag <= 3, "the resamplers delay by other than about two frames");
 }
+// The wide twin of the A2 network (nam_a2_fast.cpp) against the portable one: the same output but for rounding, whatever the blocks
+void twins(const std::filesystem::path& dir) {
+    if (!btg::detail::avx2) { std::printf("twins: this processor has no AVX2, nothing to compare\n"); return; }
+    for (const double size : { 1.0, 0.0 }) {
+        std::vector<float> out[2];
+        for (const bool wide : { false, true }) {
+            btg::detail::avx2 = wide;
+            const auto model = nam::get_dsp(dir / "A2.nam");
+            dynamic_cast<nam::SlimmableModel&>(*model).SetSlimmableSize(size);
+            model->Reset(48000, 64);
+            std::vector<float> in = btg::detail::ampProbe(48000);
+            in.resize(48000);
+            out[wide].resize(in.size());
+            static constexpr int BLOCKS[] = { 64, 7, 1, 40, 64, 13 };
+            for (size_t at = 0, b = 0; at < in.size(); ++b) {
+                const int n = static_cast<int>(std::min<size_t>(BLOCKS[b % 6], in.size() - at));
+                float* ins[] { in.data() + at };
+                float* outs[] { out[wide].data() + at };
+                model->process(ins, outs, n);
+                at += static_cast<size_t>(n);
+            }
+        }
+        btg::detail::avx2 = true;
+        double worst = 0;
+        for (size_t i = 0; i < out[0].size(); ++i) worst = std::max(worst, std::fabs(static_cast<double>(out[0][i]) - out[1][i]));
+        std::printf("twins at size %.0f: level %.1f dB, largest difference %.1f dB\n", size, db(rms(out[0])), db(worst + 1e-20));
+        check(rms(out[0]) > 1e-3 && worst < 1e-5 * std::max(1.0, rms(out[0]) * 10), "the AVX2 network does not play what the portable one plays");
+    }
+}
+
 } // namespace
 
 int main() try {
@@ -255,6 +286,7 @@ int main() try {
             check(std::isfinite(liteRms) && liteRms > 1e-4, "the smallest size is silent or not finite");
         }
     }
+    twins(dir);
     namRun(dir);
     sameLoudness(dir);
     sound(dir);

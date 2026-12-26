@@ -13,6 +13,7 @@
 #include "../src/mod_fx.h"
 #include "../src/patch.h"
 #include "../src/sampler.h"
+#include "../src/simd.h"
 #include "../src/sound_data.h"
 #include "../src/synth_values.h"
 
@@ -577,16 +578,19 @@ int main(int argc, char** argv) {
         CHECK(btg::detail::pickZones(pack, 60, 0.8, "dead", best, 4, &own) == 1 && best[0] == &pack.zones[0] && !own);
         CHECK(btg::detail::pickZones(pack, 60, 0.8, nullptr, best, 4, &own) == 1 && best[0] == &pack.zones[0] && !own);
     }
-    // convolver.h: the same as a direct convolution, without latency, for any chunk size. 3000 taps: the head (512) and five partitions,
-    // the last one cut short.
-    {
+    // convolver.h: the same as a direct convolution, without latency, for any chunk size, with the wide instructions and without. 3000 taps: the head,
+    // the small partitions up to 512 and five large ones, the last one cut short; also responses that end in the head and in the small partitions.
+    for (const bool wide : { true, false })
+    for (const int taps : { 40, 64, 200, 512, 513, 3000 }) {
+        const bool had = btg::detail::avx2;
+        btg::detail::avx2 = had && wide;
         unsigned int seed = 3;
         const auto noise = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 8388608.0f - 1.0f; };
-        std::vector<std::vector<float>> h(2, std::vector<float>(3000)), x(2, std::vector<float>(6000)), y(2, std::vector<float>(6000));
+        std::vector<std::vector<float>> h(2, std::vector<float>(static_cast<size_t>(taps))), x(2, std::vector<float>(6000)), y(2, std::vector<float>(6000));
         for (auto& c : h) for (float& v : c) v = 0.01f * noise();
         for (auto& c : x) for (float& v : c) v = noise();
         btg::detail::Convolver conv(h);
-        CHECK(conv.frames() == 3000 && conv.partitions() == 5);
+        CHECK(conv.frames() == taps && conv.partitions() == (taps > 512 ? (taps - 1) / 512 : 0));
         const int sizes[] = { 1, 7, 256, 480, 513, 64 };
         for (int at = 0, k = 0; at < 6000; at += sizes[k++ % 6])
             conv.process(&x[0][at], &x[1][at], &y[0][at], &y[1][at], std::min(sizes[k % 6], 6000 - at));
@@ -594,7 +598,7 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 2; ++c)
             for (int n = 0; n < 6000; ++n) {
                 double want = 0.0;
-                for (int k = 0; k <= std::min(n, 2999); ++k) want += static_cast<double>(h[c][k]) * x[c][n - k];
+                for (int k = 0; k <= std::min(n, taps - 1); ++k) want += static_cast<double>(h[c][k]) * x[c][n - k];
                 worst = std::max(worst, std::fabs(want - y[c][n]));
             }
         CHECK(worst < 1e-5);
@@ -602,6 +606,7 @@ int main(int argc, char** argv) {
         std::vector<float> silence(600, 0.0f), out(600, 1.0f), out2(600, 1.0f);
         conv.process(silence.data(), silence.data(), out.data(), out2.data(), 600);
         CHECK(*std::max_element(out.begin(), out.end()) == 0.0f && *std::min_element(out.begin(), out.end()) == 0.0f);
+        btg::detail::avx2 = had;
     }
     // Chromium reverb.cc, CalculateNormalizationScale: 1 / rms over both channels, times 10^(-58/20), times 44100 / rate; silence: 1 / 0.000125.
     {
@@ -4716,6 +4721,7 @@ int main(int argc, char** argv) {
                             looked.otherDur - before.otherDur, looked.none - before.none, mixed.rms);
                 CHECK(big > 0 && threw && same && keptMix == kept && looked.otherDur == before.otherDur && looked.none == before.none && found(before, looked) > 0 && mixed.rms > 1e-3);
             };
+            btg::songOf(otherSong); // built before both calls: a second call for the same song would find it held and allocate less
             check("setTrack", [&](btg::Engine& x) { x.setTrack(otherSong); });
             check("setSound", [&](btg::Engine& x) { x.setSound(KNOB); });
         }

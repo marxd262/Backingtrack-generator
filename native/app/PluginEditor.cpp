@@ -391,25 +391,37 @@ private:
     // An event as emitEventIfBrowserIsVisible sends it (emitByBackend with the payload's JSON in a quoted literal), escaped in one pass: JUCE's
     // escapes with String::replace, which copies the whole text once per backslash, and the session's texts travel as strings, a quote escaped in
     // each key and value (the lanes' 1 MB has about 200 000: minutes on the message thread; a profile view of 1,000 nodes, 170 KB: seconds).
-    void emit (const char* event, const juce::var& object) {
+    // text: the object's `json`, a JSON text of its own (a song's events: nearly a megabyte). It goes to the listeners as a literal, where a quote needs no
+    // escape: as part of the payload's JSON each one had three characters, was written by JUCE (16 ms) and read twice by the page.
+    void emit (const char* event, const juce::var& object, const std::string* text = nullptr) {
         if (! browser.isVisible()) return;
         const std::string json = juce::JSON::toString (object, true).toStdString();
-        std::string script = std::string ("window.__JUCE__.backend.emitByBackend(\"") + event + "\", '";
-        script.reserve (script.size() + json.size() + json.size() / 4 + 3);
-        for (const char ch : json) {
-            if (ch == '\\') script += "\\\\";
-            else if (ch == '\'') script += "\\'";
-            else script += ch;
+        std::string script = "window.__JUCE__.backend.";
+        const auto quoted = [&script] (const std::string& t) {
+            script.reserve (script.size() + t.size() + t.size() / 4 + 8);
+            script += '\'';
+            for (const char ch : t) {
+                if (ch == '\\') script += "\\\\";
+                else if (ch == '\'') script += "\\'";
+                else if (ch == '\n') script += "\\n";
+                else if (ch == '\r') script += "\\r";
+                else script += ch;
+            }
+            script += '\'';
+        };
+        if (text == nullptr) {
+            script += std::string ("emitByBackend(\"") + event + "\", ";
+            quoted (json);
+        } else { // what emitByBackend does with a payload it has parsed
+            script += std::string ("listeners.emitEvent(\"") + event + "\", Object.assign(" + json + ", {json: ";
+            quoted (*text);
+            script += "})";
         }
-        script += "');";
+        script += ");";
         browser.evaluateJavascript (utf8 (script));
     }
 
-    void emitText (const char* event, const std::string& text) {
-        auto* object = new juce::DynamicObject();
-        object->setProperty ("json", utf8 (text));
-        emit (event, juce::var (object));
-    }
+    void emitText (const char* event, const std::string& text) { emit (event, juce::var (new juce::DynamicObject()), &text); }
 
     // Message thread: the session's answer (PROTOKOLL.md section 7): `tables` with the answer to `sync`, `derived` when its text changed, `state`
     // (with the `seq` of the action it answers), then `profiles` when its text came with it.
@@ -423,7 +435,6 @@ private:
             emitText ("derived", a.derived);
         }
         auto* state = new juce::DynamicObject();
-        state->setProperty ("json", utf8 (a.state));
         if (a.change) {
             auto* change = new juce::DynamicObject();
             const auto& c = *a.change;
@@ -436,7 +447,7 @@ private:
         state->setProperty ("undo", a.undo);
         state->setProperty ("redo", a.redo);
         if (! seq.isVoid()) state->setProperty ("seq", seq);
-        emit ("state", juce::var (state));
+        emit ("state", juce::var (state), &a.state);
         if (! a.profiles.empty()) emitText ("profiles", a.profiles);
         if (nextRoll.isNotEmpty() && ! following) askNext(); // the song or the mode's settings may be others now
     }
@@ -453,8 +464,7 @@ private:
         events->setProperty ("number", lanes.number);
         events->setProperty ("bpm", lanes.bpm);
         events->setProperty ("beats", lanes.beats);
-        events->setProperty ("json", utf8 (lanes.json));
-        emit ("events", juce::var (events));
+        emit ("events", juce::var (events), &lanes.json);
     }
 
     // Message thread: a queued message has run on the loader thread.
@@ -511,15 +521,16 @@ private:
         }
         if (r.failed.isNotEmpty()) error = r.failed; // a failed message of any type shows in the strip (the engine's next track or voices sets it anew)
         if (type == "playSession" && message.hasProperty ("seq")) run = (int) message["seq"]; // the first report of this run tells the page whether its start plays
-        if (r.lanes) emitLanes (*r.lanes);
-        if (r.status.isEmpty()) return;
-        const auto voices = juce::JSON::parse (r.status);
-        browser.emitEventIfBrowserIsVisible ("voices", voices);
-        error = r.failed;
-        for (const auto& layer : layerNames) {
-            const auto state = voices[juce::Identifier (layer)].toString();
-            if (error.isEmpty() && state.startsWith ("error: ")) error = layer + ": " + state.fromFirstOccurrenceOf ("error: ", false, false);
+        if (r.status.isNotEmpty()) {
+            const auto voices = juce::JSON::parse (r.status);
+            browser.emitEventIfBrowserIsVisible ("voices", voices);
+            error = r.failed;
+            for (const auto& layer : layerNames) {
+                const auto state = voices[juce::Identifier (layer)].toString();
+                if (error.isEmpty() && state.startsWith ("error: ")) error = layer + ": " + state.fromFirstOccurrenceOf ("error: ", false, false);
+            }
         }
+        if (r.lanes) emitLanes (*r.lanes); // last: it is large, and the page may draw a frame after it
     }
 
     // Message thread: `saveFile` (PROTOKOLL.md section 7) with the export's text, taken in order with the queued messages. No text: nothing is

@@ -74,10 +74,7 @@ juce::String AvExport::exportSong() {
     btg::Engine engine;
     engine.setPackSource (packs);
     engine.prepare (rate);
-    WaveRenderer::giveNams (engine, job.song.nams);
-    engine.setTuning (job.song.tuning);
-    engine.setTrack (job.song.track);
-    engine.setSound (job.song.sound);
+    engine.setSong (job.song.track, job.song.sound, job.song.tuning, job.song.nams);
     WaveRenderer::mixInto (engine, job.song.state);
     const auto voices = parsed (engine.voiceStatus());
     if (const auto* layers = voices.getDynamicObject())

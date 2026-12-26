@@ -124,6 +124,7 @@
  * Chromium Authors) do when their input's channel count changes, from which GuitarFx::process departs.
  */
 #include "guitar_fx.h"
+#include "simd.h"
 
 #include <algorithm>
 #include <array>
@@ -265,8 +266,21 @@ namespace {
 // sum[j] += k[j] * x for j < n. The kernel is a pointer member and `at` another member, so the compiler must assume that the stores may change
 // what the loop reads; the promise of __restrict holds: the kernel is shared static data (kernels()), `sum` points into the object's own
 // accumulators, and the two calls of Fir::push touch disjoint parts of them. The parameters carry it, so it ends with the call.
+#if defined(BTG_X64)
+BTG_AVX2 int scatterWide(float* sum, const float* k, int n, float x) { // the frames it did; the rest is the loop's below
+    const __m256 v = _mm256_set1_ps(x);
+    int j = 0;
+    for (; j + 8 <= n; j += 8) _mm256_storeu_ps(sum + j, _mm256_add_ps(_mm256_mul_ps(_mm256_loadu_ps(k + j), v), _mm256_loadu_ps(sum + j))); // no FMA: the same bits as the loop below
+    _mm256_zeroupper();
+    return j;
+}
+#endif
 void scatter(float* __restrict sum, const float* __restrict k, int n, float x) {
-    for (int j = 0; j < n; ++j) sum[j] += k[j] * x;
+    int j = 0;
+#if defined(BTG_X64)
+    if (avx2) j = scatterWide(sum, k, n, x);
+#endif
+    for (; j < n; ++j) sum[j] += k[j] * x;
 }
 } // namespace
 

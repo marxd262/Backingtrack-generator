@@ -748,13 +748,17 @@ Json normalizeForm(const Json& form) {
     return out;
 }
 
-Json allowedChords(const Json& key) {
+const Json& allowedChords(const Json& key) {
+    // a list of what a code can be asks for the same key's chords thousands of times
+    thread_local std::map<std::string, Json> known; // by root and mode, all a key's chords depend on; only valid keys, so at most 21 roots by the modes
+    Val root = own(key, "root"), mode = own(key, "mode");
+    const std::string name = (root ? root->dump() : "") + "/" + (mode ? mode->dump() : ""); // as JSON: ["minor"] reads as a mode too, but has no major dominant
+    if (const auto held = known.find(name); held != known.end()) return held->second;
     std::vector<NamedChord> chords = diatonicChords(key);
-    Val mode = own(key, "mode");
     if (isString(mode) && mode->get<std::string>() == "minor") chords.emplace_back(chords[4].first, "maj"); // the major dominant: E in A minor
     Json out = Json::array();
-    for (const auto& [root, quality] : chords) out.push_back(Json::object({ { "root", root }, { "quality", quality } }));
-    return out;
+    for (const auto& [note, quality] : chords) out.push_back(Json::object({ { "root", note }, { "quality", quality } }));
+    return known[name] = std::move(out);
 }
 
 Json chordOptions(const Json& key) {

@@ -100,7 +100,7 @@ public:
     Followed rollNext (const std::string& actionJson, const std::function<void (const Answer&)>& answered); // loader thread: the action rollOn, and its song plays; nothing unless songEnded
     // Loader thread: what `actionJson` (rollOn) would bring now, for the page: { style, root, scale, bpm }; its sounds are read in advance, so that it starts at once
     std::string nextSong (const std::string& actionJson);
-    // Loader thread. An action (its JSON text) and what follows it; `answered` gets the session's answer at once, before the lanes and the engine.
+    // Loader thread. An action (its JSON text) and what follows it; `answered` gets the session's answer at once, before the engine and the lanes.
     Followed act (std::string actionJson, const std::function<void (const Answer&)>& answered);
     Followed playSession (bool counted);   // loader thread: the play key, the session's song from bar 1 with everything; counted: after a count-in
     void playFile (double from, bool counted); // loader thread: the user's own song from second `from`
@@ -165,6 +165,7 @@ private:
     std::string namEntries();                 // under sessionLock: the action setNamLibrary with the entries of the last reading
     void keepNamCache();                      // under sessionLock: stores what the last reading learned (nam-cache.json), when it learned something
     int barPlaying();                      // under sessionLock: the bar the session's song plays, -1 when it plays none
+    Followed follow (const btg::Session::Change& c, const Texts& t, const juce::var& given, int bar, bool hadLast); // loader thread: the engine and the transport after an action
     void everything (const Texts& t);      // loader thread: the engine with the whole state
     void startPreview (const Texts& t, int seq); // loader thread: plays t as a preview (its layers, once, from its start)
     void mix (const juce::var& state);

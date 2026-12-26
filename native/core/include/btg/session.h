@@ -31,8 +31,9 @@ public:
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
     // inPlace: with restart, the web restarts at the bar that is playing (restartIfPlaying({ inPlace: true })), else from bar 1; never true without restart.
-    // profiles: the action changed what profiles() gives (the page reads it again); the other seven are the web's calls of its player.
-    struct Change { bool events = false, sound = false, voices = false, tempo = false, mix = false, restart = false, inPlace = false, profiles = false; };
+    // profiles: the action changed what profiles() gives (the page reads it again). style: the song has another style, so the band begins anew (the engine's setSong)
+    // instead of playing on as after a knob; the page does not get it. The other seven are the web's calls of its player.
+    struct Change { bool events = false, sound = false, voices = false, tempo = false, mix = false, restart = false, inPlace = false, profiles = false, style = false; };
     Change apply(const std::string& actionJson);   // never throws; an action that is not valid changes nothing
     // The key of an action whose effect a newer action with the same key replaces whole, empty for every other action (native/PROTOKOLL.md section 7,
     // "Was ein Schritt kostet": one knob's value; setTimbre of a group's field, setRhythmKnob of a knob, editPart of the selected part's level, density
