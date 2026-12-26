@@ -1254,7 +1254,7 @@ Offen: Wer einen Regler länger als eine Sekunde festhält und dann weiterzieht,
 
 ## Die zwölf Punkte der Nachtliste zusammengeführt (2026-12-26, in `develop`)
 
-Am 2026-12-26 auf sein Wort übernommen, ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die Nachbesserung nach dem Hören. Die Zweige, die Hörpaare und die Messdateien sind gelöscht. Die Bedienung (Weiterwürfeln, Einzähler, Rückgängig, eigene Songs, Export) hat er vorher ausprobiert und nichts beanstandet.
+Am 2026-12-26 auf sein Wort übernommen, ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die Nachbesserung nach dem Hören. Die Zweige, die Hörpaare und die Messdateien sind gelöscht. Vor der Übernahme hatte er die App eine Viertelstunde offen. Ein ausdrückliches Urteil über die Bedienung (Weiterwürfeln, Einzähler, Rückgängig, eigene Songs, Export) gibt es noch nicht.
 
 **Was dabei zusammenpassen musste:**
 
