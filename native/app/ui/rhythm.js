@@ -1,4 +1,5 @@
-// Bedienung des Moduls "Rhythmus" im Rack: Tempo (großer Knopf), Komplexität, Lockerheit, Verzierungen, Taktart (LED-Tasten) und Groove der Taktart (LCD-Auswahl).
+// Bedienung des Moduls "Rhythmus" im Rack: Tempo (großer Knopf), Komplexität, Lockerheit, Verzierungen, Taktart (LED-Tasten) und Groove der Taktart (LCD-Auswahl);
+// dazu die Fülle der angeschlagenen Akkorde, deren Knopf im Modul "Folge" hinter den Griffen steht.
 // Die Regeln stehen in der Sitzung (setMeter, setGroove, setRhythmKnob); das Tempo schickt app.js (setTempo).
 import { t } from './i18n/index.js';
 import { session, send, holds } from './session.js';
@@ -26,7 +27,7 @@ export function initRhythm() {
   grooveSelect.addEventListener('change', () => send({ action: 'setGroove', groove: grooveSelect.value }, grooveSelect));
   // Komplexität, Lockerheit (Mikrotiming) und Verzierungen (Artikulations-Schicht: Slides, Dead Notes, Flams ...; 0 = keine): jeder Schritt eine
   // Aktion; einen Schritt, dem schon der nächste desselben Knopfs folgt, lässt die Hülle aus
-  const sliders = ['complexity', 'loose', 'ornaments'].map((knob) => {
+  const sliders = ['complexity', 'loose', 'ornaments', 'fullness'].map((knob) => {
     const slider = $(knob);
     createKnob(slider, { origin: 'center', kind: 'teal' });
     slider.addEventListener('input', () => {
@@ -40,7 +41,11 @@ export function initRhythm() {
     const percent = holds(slider) ? slider.value : String(Math.round(session.derived.rhythm[field] * 100));
     if (slider.value !== percent) slider.value = percent;
     const shown = t('ui.percent', { n: percent });
-    setText($(`${field}-out`), shown);
+    if (field === 'fullness') { // wie die kleinen Knöpfe der Instrumente: beim Überfahren und Bedienen der Wert; ausgegraut, solange kein Teil die Akkorde anschlägt
+      const off = !session.derived.usesFullness;
+      if (slider.disabled !== off) slider.disabled = off;
+      setAttr(slider.closest('.knob-cell'), 'data-hint', off ? t('ui.knobUnused') : shown);
+    } else setText($(`${field}-out`), shown);
     setAttr(slider, 'aria-valuetext', shown);
   }
 

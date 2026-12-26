@@ -35,7 +35,7 @@ struct Music {
     std::map<std::string, Mode> modes;                                                        // MODES
     std::set<std::string> meters, grooves;                                                    // keys of METERS and GROOVES
     std::vector<Tag> tags;                                                                    // TAG_CATEGORIES
-    std::vector<std::string> partTypes, transitions;                                          // form-types.js
+    std::vector<std::string> partTypes, transitions, attacks;                                          // form-types.js
     double parts = 0, bars = 0, length = 0, levelMin = 0, levelMax = 0, densityMin = 0, densityMax = 0, dynamicsMax = 0; // FORM_LIMITS, DYNAMICS_MAX
     std::vector<std::pair<std::string, double>> feelDefaults;                                 // FEEL_DEFAULTS in order
 };
@@ -65,6 +65,7 @@ const Music& music() {
         const Json& form = j.at("form");
         m.partTypes = form.at("partTypes").get<std::vector<std::string>>();
         m.transitions = form.at("transitions").get<std::vector<std::string>>();
+        m.attacks = form.at("attacks").get<std::vector<std::string>>();
         const Json& limits = form.at("limits");
         m.parts = limits.at("parts").get<double>(); m.bars = limits.at("bars").get<double>(); m.length = limits.at("length").get<double>();
         m.levelMin = limits.at("levelMin").get<double>(); m.levelMax = limits.at("levelMax").get<double>();
@@ -240,7 +241,7 @@ double formLength(Val form) {
     return sum;
 }
 
-const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "locked" };
+const std::vector<std::string> SECTION_KEYS { "type", "bars", "level", "density", "transition", "crash", "attack", "locked", "progression" };
 
 // only the known own fields that are not null
 Json pick(const Json& source, const std::vector<std::string>& keys) {
@@ -309,6 +310,18 @@ std::vector<NamedChord> diatonicChords(const Json& key) {
 
 constexpr double MIN_BPM = 20, MAX_BPM = 400, MAX_BEATS = 16;
 const double MAX_LENGTH = 512;
+
+// progressions: 1 to 3 spans { start, length } of whole numbers in entries of `bars`, each where the one before ends (the first at 0), 1 to 32 bars long, together all `count` bars
+bool isValidProgressionList(Val list, size_t count) {
+    if (list == nullptr || !list->is_array() || list->empty() || list->size() > MAX_PROGRESSIONS) return false;
+    double at = 0;
+    for (const Json& p : *list) {
+        Val start = isRecord(&p) ? own(p, "start") : nullptr, length = isRecord(&p) ? own(p, "length") : nullptr;
+        if (!isInteger(start) || !isInteger(length) || start->get<double>() != at || length->get<double>() < 1 || length->get<double>() > static_cast<double>(MAX_PROGRESSION_BARS)) return false;
+        at += length->get<double>();
+    }
+    return at == static_cast<double>(count);
+}
 
 // tags: missing/null or { category: [tag ids] }
 void checkTags(Val tags, const Add& add) {
@@ -389,13 +402,15 @@ Json validateTrackValue(const Json& track) {
     number01("complexity", "badComplexity");
     number01("loose", "badLoose");
     number01("ornaments", "badOrnaments");
+    number01("fullness", "badFullness");
+    if (Val band = own(t, "band"); !isNullish(band) && !(band->is_number() && (*band == 1 || *band == 2 || *band == 3 || *band == 4 || *band == 5 || *band == 6 || *band == 7))) add("badBand", Json::object({ { "band", show(band) } }));
+    if (Val keys = own(t, "keys"); !isNullish(keys) && !(keys->is_number() && *keys == 1)) add("badKeys", Json::object({ { "keys", show(keys) } }));
     checkVoices(own(t, "voices"), add);
     checkJobs(own(t, "jobs"), add);
     Val form = own(t, "form");
     checkForm(form == nullptr ? Json() : *form, add);
     Val key = own(t, "key");
-    const bool keyOk = isValidKey(key);
-    if (!keyOk) add("badKey", Json::object());
+    if (!isValidKey(key)) add("badKey", Json::object());
     checkTags(own(t, "tags"), add);
     Val bars = own(t, "bars");
     if (bars == nullptr || !bars->is_array() || bars->empty()) {
@@ -403,16 +418,13 @@ Json validateTrackValue(const Json& track) {
         return errors;
     }
 
-    // the key is not valid: no check of the chords against it, badKey is reported; else the steps of the key as (pitch class, base)
-    std::vector<std::pair<int, std::string>> steps;
-    if (keyOk) for (const Json& c : allowedChords(*key)) steps.emplace_back(noteToPc(&c.at("root")), c.at("quality").get<std::string>());
-
+    // a chord is valid with a note name as root and a quality of the register; it may lie outside the key (an E7 before Am in C major)
     for (size_t i = 0; i < bars->size(); ++i) {
         Val b = &(*bars)[i];
         const int bar = static_cast<int>(i) + 1;
         Val chord = isObject(b) ? own(*b, "chord") : nullptr;
         Val root = isObject(chord) ? own(*chord, "root") : nullptr;
-        if (!isString(root)) { add("badBar", Json::object({ { "bar", bar } })); continue; }
+        if (!isNoteName(root)) { add("badBar", Json::object({ { "bar", bar } })); continue; }
         Val quality = own(*chord, "quality");
         const ChordSpec* spec = nullptr; // isChordQuality: only own entries of the register
         if (isString(quality)) for (const ChordSpec& c : music().chords) if (c.id == quality->get<std::string>()) spec = &c;
@@ -421,17 +433,20 @@ Json validateTrackValue(const Json& track) {
         const std::string name = spec ? rootName + spec->symbol : rootName + jsString(&shownQuality);
         Val beats = own(*b, "beats");
         if (!isPosInt(beats) || beats->get<double>() > MAX_BEATS) add("badBeats", Json::object({ { "bar", bar }, { "beats", show(beats) } }));
-        if (spec == nullptr) {
-            add("unknownQuality", Json::object({ { "bar", bar }, { "chord", name } }));
-        } else if (keyOk) {
-            bool inKey = false;
-            if (isNoteName(root)) {
-                const int pc = noteToPc(root);
-                for (const auto& [stepPc, base] : steps) inKey = inKey || (stepPc == pc && has(spec->on, base));
-            }
-            if (!inKey) add("chordNotInKey", Json::object({ { "bar", bar }, { "chord", name } }));
+        if (spec == nullptr) add("unknownQuality", Json::object({ { "bar", bar }, { "chord", name } }));
+        // a second chord in the bar (a half-bar chord): { at: the beat it starts on, 1 to beats - 1; chord: a note name and a known quality }
+        Val change = own(*b, "change");
+        if (change != nullptr && !change->is_null()) {
+            Val at = isObject(change) ? own(*change, "at") : nullptr, second = isObject(change) ? own(*change, "chord") : nullptr;
+            Val root2 = isObject(second) ? own(*second, "root") : nullptr, quality2 = isObject(second) ? own(*second, "quality") : nullptr;
+            const ChordSpec* spec2 = nullptr;
+            if (isString(quality2)) for (const ChordSpec& c : music().chords) if (c.id == quality2->get<std::string>()) spec2 = &c;
+            const bool ok = isPosInt(at) && isPosInt(beats) && at->get<double>() < beats->get<double>() && isNoteName(root2) && spec2 != nullptr;
+            if (!ok) add("badChange", Json::object({ { "bar", bar } }));
         }
     }
+    // missing or null: one progression over all bars
+    if (Val progressions = own(t, "progressions"); !isNullish(progressions) && !isValidProgressionList(progressions, bars->size())) add("badProgressions", Json::object());
     return errors;
 }
 
@@ -699,7 +714,11 @@ void checkForm(const Json& form, const std::function<void(const char*, Json)>& a
         if (!isNullish(density) && !inRange(density, m.densityMin, m.densityMax)) bad("density");
         if (!isNullish(transition) && !(isString(transition) && has(m.transitions, transition->get<std::string>()))) bad("transition");
         if (!isNullish(crash) && !crash->is_boolean()) bad("crash");
+        Val attack = own(s, "attack");
+        if (!isNullish(attack) && !(isString(attack) && has(m.attacks, attack->get<std::string>()))) bad("attack");
         if (!isNullish(locked) && !locked->is_boolean()) bad("locked");
+        Val progression = own(s, "progression"); // the index of the part's progression; one the track does not have plays progression 0, so only its form is checked
+        if (!isNullish(progression) && !(isInteger(progression) && progression->get<double>() >= 0)) bad("progression");
     }
     if (formLength(&form) > m.length) bad("length");
 }
@@ -729,13 +748,17 @@ Json normalizeForm(const Json& form) {
     return out;
 }
 
-Json allowedChords(const Json& key) {
+const Json& allowedChords(const Json& key) {
+    // a list of what a code can be asks for the same key's chords thousands of times
+    thread_local std::map<std::string, Json> known; // by root and mode, all a key's chords depend on; only valid keys, so at most 21 roots by the modes
+    Val root = own(key, "root"), mode = own(key, "mode");
+    const std::string name = (root ? root->dump() : "") + "/" + (mode ? mode->dump() : ""); // as JSON: ["minor"] reads as a mode too, but has no major dominant
+    if (const auto held = known.find(name); held != known.end()) return held->second;
     std::vector<NamedChord> chords = diatonicChords(key);
-    Val mode = own(key, "mode");
     if (isString(mode) && mode->get<std::string>() == "minor") chords.emplace_back(chords[4].first, "maj"); // the major dominant: E in A minor
     Json out = Json::array();
-    for (const auto& [root, quality] : chords) out.push_back(Json::object({ { "root", root }, { "quality", quality } }));
-    return out;
+    for (const auto& [note, quality] : chords) out.push_back(Json::object({ { "root", note }, { "quality", quality } }));
+    return known[name] = std::move(out);
 }
 
 Json chordOptions(const Json& key) {
@@ -792,6 +815,14 @@ Json spreadValue(const Json& source) { Json out = Json::object(); spread(out, &s
 Json normalizedTrack(const Json& track) { return normalizeTrackValue(track); }
 Json trackErrors(const Json& track) { return validateTrackValue(track); }
 Json parsedText(const std::string& text) { return parseTrack(text); }
+bool isValidProgressions(const Json& progressions, size_t bars) { return isValidProgressionList(&progressions, bars); }
+
+Json progressionSpans(const Json& track) {
+    Val bars = own(track, "bars"), list = own(track, "progressions");
+    const size_t count = bars != nullptr && bars->is_array() ? bars->size() : 0;
+    if (list != nullptr && isValidProgressionList(list, count)) return *list;
+    return Json::array({ Json::object({ { "start", 0 }, { "length", count } }) });
+}
 
 } // namespace btg::detail
 

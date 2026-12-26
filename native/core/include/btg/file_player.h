@@ -31,6 +31,7 @@ public:
     void prepare(double sampleRate);                      // before the audio runs; allocates
     // Audio thread: overwrites the buffers, never waits.
     void render(float* left, float* right, int frames, const Transport::Block& block);
+    bool sounds() const;                                  // audio thread: it plays, or what it played still fades out
 
 private:
     struct Impl;

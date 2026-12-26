@@ -19,6 +19,34 @@ FetchContent_Declare(signalsmith-stretch
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(signalsmith-linear signalsmith-stretch)
 
+# NAM amp models (NeuralAmpModelerCore, MIT) and its linear algebra (Eigen, MPL-2.0), pinned. The core's json.hpp is ours (the same 3.12.0).
+FetchContent_Declare(nam
+    URL https://github.com/sdatkinson/NeuralAmpModelerCore/archive/refs/tags/v0.6.2.tar.gz
+    URL_HASH SHA256=c5431689c06970f4314d7457558b0de6a399a7a2ec373cd9c41a3a28517ed4af
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_Declare(eigen
+    URL https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz
+    URL_HASH SHA256=e9c326dc8c05cd1e044c71f30f1b2e34a6161a3b6ecf445d56b53ff1669e3dec
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_GetProperties(nam)
+if(NOT nam_POPULATED)
+    FetchContent_Populate(nam)
+endif()
+FetchContent_GetProperties(eigen)
+if(NOT eigen_POPULATED)
+    FetchContent_Populate(eigen) # headers only: Eigen's own CMake builds tests and docs we do not want
+endif()
+file(GLOB btg_nam_sources ${nam_SOURCE_DIR}/NAM/*.cpp ${nam_SOURCE_DIR}/NAM/*/*.cpp)
+list(FILTER btg_nam_sources EXCLUDE REGEX "/a2_fast\\.cpp$") # ours instead: the same with a fast path for AVX2
+add_library(btg_nam STATIC ${btg_nam_sources} src/nam_a2_fast.cpp)
+target_include_directories(btg_nam SYSTEM PUBLIC ${nam_SOURCE_DIR} ${eigen_SOURCE_DIR} ${json_SOURCE_DIR}/single_include/nlohmann)
+target_compile_definitions(btg_nam PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST EIGEN_MPL2_ONLY PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN) # EIGEN_MPL2_ONLY: a part of Eigen under another licence does not compile
+target_compile_features(btg_nam PUBLIC cxx_std_20)
+# The models register their parsers in static initialisers: whoever links btg_nam takes it whole (LINK_LIBRARY:WHOLE_ARCHIVE), or none is found
+if(MSVC)
+    target_compile_options(btg_nam PRIVATE /O2 /W0 /bigobj)
+endif()
+
 # FLAC decoder for the sample packs: one header, pinned to a commit.
 set(dr_libs_dir ${CMAKE_BINARY_DIR}/dr_libs)
 set(dr_libs_url https://raw.githubusercontent.com/mackron/dr_libs/c2d31fed078120f67263fd36237c0dcaae6bc07b)
@@ -42,6 +70,17 @@ endforeach()
 
 add_library(btg_core STATIC
     src/generator.cpp
+    src/band.cpp
+    src/band_rock.cpp
+    src/band_reggae_country.cpp
+    src/band_soft.cpp
+    src/band_synth.cpp
+    src/band_ballad.cpp
+    src/band_funk_blues.cpp
+    src/keys.cpp
+    src/drone.cpp
+    src/sequence.cpp
+    src/shapes.cpp
     src/articulation.cpp
     src/articulation_harmony.cpp
     src/organ.cpp
@@ -54,10 +93,15 @@ add_library(btg_core STATIC
     src/convolver.cpp
     src/compressor.cpp
     src/guitar_fx.cpp
+    src/amp_model.cpp
+    src/amp_probe.cpp
+    src/nam_amp.cpp
     src/mod_fx.cpp
     src/osc.cpp
     src/param.cpp
     src/patch.cpp
+    src/modeld.cpp
+    src/synth_values.cpp
     src/voices/classic.cpp
     src/voices/drums.cpp
     src/voices/epiano.cpp
@@ -65,6 +109,7 @@ add_library(btg_core STATIC
     src/voices/organ_chain.cpp
     src/voices/percussion.cpp
     src/voices/string.cpp
+    src/voices/modeld.cpp
     src/string_model.cpp
     src/analysis.cpp
     src/file_player.cpp
@@ -73,6 +118,7 @@ add_library(btg_core STATIC
     src/sound_data.cpp
     src/track.cpp
     src/harmony.cpp
+    src/guide.cpp
     src/form_roll.cpp
     src/form_edit.cpp
     src/timbre.cpp
@@ -86,6 +132,7 @@ add_library(btg_core STATIC
     ${CMAKE_CURRENT_BINARY_DIR}/collation_bytes.cpp)
 target_include_directories(btg_core PUBLIC include PRIVATE ${dr_libs_dir})
 target_link_libraries(btg_core PRIVATE nlohmann_json::nlohmann_json signalsmith-stretch)
+target_link_libraries(btg_core PUBLIC "$<LINK_LIBRARY:WHOLE_ARCHIVE,btg_nam>") # the NAM models register their parsers in static initialisers
 # For measuring only: the numbers of the analysis can then be set through the environment (native/tools/analysis-sweep.ps1).
 option(BTG_TUNING "Let the environment set the numbers of the analysis (for measuring)" OFF)
 if(BTG_TUNING)
@@ -137,7 +184,7 @@ if(BTG_BEAT_MODEL)
         set_target_properties(btg_onnxruntime PROPERTIES IMPORTED_LOCATION ${ort_dir}/libonnxruntime.so.1)
     endif()
 
-    add_library(btg_beats STATIC src/beat_model.cpp)
+    add_library(btg_beats STATIC src/beat_model.cpp src/note_model.cpp)
     target_include_directories(btg_beats PUBLIC include)
     target_link_libraries(btg_beats PRIVATE btg_onnxruntime)
     get_filename_component(btg_models "${PROJECT_SOURCE_DIR}/models" ABSOLUTE)
@@ -164,15 +211,35 @@ get_filename_component(btg_samples "${PROJECT_SOURCE_DIR}/assets/samples" ABSOLU
 
 add_executable(btg_engine_tests tests/test_engine.cpp)
 target_link_libraries(btg_engine_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_engine_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models" BTG_SAMPLES="${btg_samples}")
 # On CI (GitHub sets CI) the engine test prints its load and does not assert it; told by an argument (std::getenv warns under MSVC).
 if(DEFINED ENV{CI})
     set(btg_on_ci --ci)
 endif()
 add_test(NAME engine COMMAND btg_engine_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json ${btg_on_ci})
 
+# The NAM core: its example models (from the fetched source tree) load and play
+add_executable(btg_nam_tests tests/test_nam.cpp)
+target_link_libraries(btg_nam_tests PRIVATE btg_core)
+target_compile_definitions(btg_nam_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+add_test(NAME nam COMMAND btg_nam_tests)
+
+add_executable(btg_switch_tests tests/test_switch.cpp)
+target_link_libraries(btg_switch_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_switch_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+add_test(NAME switch COMMAND btg_switch_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
+
+add_executable(btg_modeld_tests tests/test_modeld.cpp)
+target_link_libraries(btg_modeld_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME modeld COMMAND btg_modeld_tests)
+
 add_executable(btg_fx_tests tests/test_fx.cpp)
 target_link_libraries(btg_fx_tests PRIVATE btg_core)
 add_test(NAME fx COMMAND btg_fx_tests)
+
+add_executable(btg_count_in_tests tests/test_count_in.cpp)
+target_link_libraries(btg_count_in_tests PRIVATE btg_core)
+add_test(NAME count_in COMMAND btg_count_in_tests)
 
 # The building blocks of the synth voices: wave tables and oscillator, AudioParam timeline, the synth tone.
 add_executable(btg_synth_tests tests/test_synth.cpp)
@@ -183,11 +250,21 @@ add_executable(btg_analysis_tests tests/test_analysis.cpp)
 target_link_libraries(btg_analysis_tests PRIVATE btg_core)
 btg_uses_beats(btg_analysis_tests)
 add_test(NAME analysis COMMAND btg_analysis_tests)
+if(BTG_BEAT_MODEL)
+    add_executable(btg_notes_tests tests/test_notes.cpp)
+    target_link_libraries(btg_notes_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+    btg_uses_beats(btg_notes_tests)
+    add_test(NAME notes COMMAND btg_notes_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests ${btg_models}/nmp.onnx)
+endif()
 
 # Offline render to WAV. As a test: the real packs load and the song is not silent.
 add_executable(btg_render tools/render.cpp)
 target_link_libraries(btg_render PRIVATE btg_core nlohmann_json::nlohmann_json)
 add_test(NAME render COMMAND btg_render ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json ${btg_samples} ${PROJECT_BINARY_DIR}/render-test.wav)
+
+# An amp preset alone on a raw file, for native/tools/amp-fit.mjs (fitting the presets to the user's Helix renders).
+add_executable(btg_amp tools/amp.cpp)
+target_link_libraries(btg_amp PRIVATE btg_core nlohmann_json::nlohmann_json)
 
 # The compressor alone on a raw file, for native/tools/compressor-compare.mjs (against Chromium's DynamicsCompressorNode).
 add_executable(btg_compressor tools/compressor.cpp)
@@ -210,7 +287,24 @@ add_test(NAME parity COMMAND btg_parity_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/
 # The logic of the core function by function against the frozen set: per function a file of cases with the checksum of the result (see tests/test_logic.cpp).
 add_executable(btg_logic_tests tests/test_logic.cpp)
 target_link_libraries(btg_logic_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+target_compile_definitions(btg_logic_tests PRIVATE BTG_NAM_EXAMPLES="${nam_SOURCE_DIR}/example_models")
+if(MSVC)
+    target_compile_options(btg_logic_tests PRIVATE /bigobj) # its many lambdas outgrow the sections of a plain object file
+endif()
 add_test(NAME logic COMMAND btg_logic_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/logic)
+
+# The band's plan and its players (see tests/test_band.cpp).
+add_executable(btg_band_tests tests/test_band.cpp)
+target_link_libraries(btg_band_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME band COMMAND btg_band_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
+add_executable(btg_undo_tests tests/test_undo.cpp)
+target_link_libraries(btg_undo_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME undo COMMAND btg_undo_tests)
+
+# "Weiterwürfeln": what the next song takes over and what it rolls, the way back
+add_executable(btg_roll_on_tests tests/test_roll_on.cpp)
+target_link_libraries(btg_roll_on_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME roll_on COMMAND btg_roll_on_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/music.json)
 
 # Not for the tests of this folder: the app's ui_imports needs it.
 find_program(NODE node)

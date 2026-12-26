@@ -32,8 +32,9 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
                 c.stop = after == "stop" && i == last;
                 c.fill = sec.fillAtEnd && i == last;
                 c.roll = after == "roll" && i == last;
-                c.change = i > 0 && !(bars[i].chord == bars[i - 1].chord);
-                c.nextChange = i + 1 < static_cast<int>(bars.size()) && !(bars[i].next == bars[i].chord);
+                // against the chord a bar ends with: a half-bar chord's second
+                c.change = i > 0 && !(bars[i].chord == chordAt(bars[i - 1], bars[i - 1].steps));
+                c.nextChange = i + 1 < static_cast<int>(bars.size()) && !(bars[i].next == chordAt(bars[i], bars[i].steps));
                 ctx[i] = c;
             }
             ++phrase;
@@ -42,12 +43,29 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
     return ctx;
 }
 
+std::string softMood(const Track& track) {
+    if (track.band < 4 || track.band >= 6 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
+    return track.tag("mood", "dreamy") ? "dreamy" : track.tag("mood", "psychedelic") ? "psych" : "";
+}
+
+// by the rules 5 the tag swing or one of its two sounds makes the blues, which has straight songs too
+bool isNewBlues(const Track& track) {
+    return track.band == 5 && (track.tag("rhythm", "swing") || ((track.tag("chordSound", "mellow") || track.tag("bassSound", "round")) && !track.tag("rhythm", "funky")
+        && !track.tag("drums", "driving") && !track.tag("drums", "halftime")));
+}
+
 std::string profileOf(const Track& track) {
     const std::string groove = grooveIdFor(track);
     if (groove == "slowBlues") return "slowBlues";
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
+    if (track.band >= 6) return track.band == 6 ? "rock" : "ballad"; // synthwave and the ballad, whatever their tags
+    if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
+    if (isNewBlues(track)) return "shuffle";
+    // by the rules 3 country swings too, and one of its two sounds is enough
+    if (track.band >= 3 && (track.tag("chordSound", "ringing") || track.tag("bassSound", "plucky")) && !track.tag("drums", "driving") && !track.tag("rhythm", "funky")
+        && !track.tag("drums", "halftime") && !track.tag("mood", "dreamy")) return "country";
     if (track.tag("rhythm", "swing")) return "shuffle";
     if (track.tag("rhythm", "funky")) return "funk";
     if (track.tag("drums", "halftime") && track.tag("rhythm", "syncopated")) return "reggae";
@@ -117,6 +135,8 @@ void drumRules(Env& env) {
         const int index = byBar[k].first;
         const Bar& b = env.bars[index];
         const Context& c = env.ctx[index];
+        const BandBar* plan = env.band.at(index);
+        const bool train = plan && plan->way == BandWay::train;
         const std::vector<Event*> hits = byBar[k].second; // the hits of the bar as they are now
         std::vector<Event*> hats;
         for (Event* e : hits) if (e->name == "hat") hats.push_back(e);
@@ -133,13 +153,14 @@ void drumRules(Env& env) {
         for (Event* e : hits) {
             if (e->name != "snare") continue;
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
-            if ((c.fill && *e->beat >= b.beats - 2) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
-            const std::string stick = P.stick;
+            if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
+            const std::string stick = plan && plan->ballad() ? "" : P.stick; // real ballads hardly have one
+            if (train) continue; // the snare itself keeps the time
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
-            else if (P.rimshot && !c.verse) e->name = "rimshot";
+            else if (P.rimshot && !c.verse && !(plan && plan->synthwave())) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad()))) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }
@@ -197,8 +218,10 @@ void bassRules(Env& env) {
     std::vector<double> kicks; // band rule 1: slides only where a kick is
     for (Event* e : env.out) if (e->layer == "drums" && e->name == "kick") kicks.push_back(e->t);
 
+    const bool rings = env.band && env.band.bars.front().hasWay(); // the plan of a way says how long a tone sounds, and how the bass leads over
+
     // approach: before a chord change, on the last eighth, a tone one step below or above the first note of the next bar
-    if (P.approach > 0) {
+    if (P.approach > 0 && !rings) {
         static const std::map<std::string, std::vector<int>> MODES { { "minor", { 0, 2, 3, 5, 7, 8, 10 } }, { "major", { 0, 2, 4, 5, 7, 9, 11 } }, { "dorian", { 0, 2, 3, 5, 7, 9, 10 } },
             { "phrygian", { 0, 1, 3, 5, 7, 8, 10 } }, { "lydian", { 0, 2, 4, 6, 7, 9, 11 } }, { "mixolydian", { 0, 2, 4, 5, 7, 9, 10 } } };
         static const std::map<char, int> letters { { 'C', 0 }, { 'D', 2 }, { 'E', 4 }, { 'F', 5 }, { 'G', 7 }, { 'A', 9 }, { 'B', 11 } };
@@ -212,7 +235,7 @@ void bassRules(Env& env) {
             const Context& c = ctx[b.index];
             const auto found = first.find(b.index + 1);
             const int s = b.steps - (b.sub == 4 ? 2 : 1);
-            if (!c.nextChange || c.stop || c.fill || found == first.end() || !playing.count(b.index) || !(env.roll(c, "bass", "approach") < env.p(P.approach))) continue;
+            if (!c.nextChange || c.stop || env.fillBeats(b.index) || found == first.end() || !playing.count(b.index) || !(env.roll(c, "bass", "approach") < env.p(P.approach))) continue;
             const Event& target = *found->second;
             const int dir = target.midi > 50 || (target.midi >= 30 && env.roll(c, "bass", "approachDir") < 0.6) ? -1 : 1;
             int midi = target.midi + dir;
@@ -228,7 +251,7 @@ void bassRules(Env& env) {
     }
 
     // dead: on a free weak sixteenth right before a note, a dead note on its pitch
-    if (P.dead > 0) {
+    if (P.dead > 0 && !rings) {
         const std::vector<Event*> list = env.notes("bass");
         for (size_t i = 0; i < list.size(); ++i) {
             const Event& n = *list[i];
@@ -238,7 +261,7 @@ void bassRules(Env& env) {
             if (s == 0 && n.bar == 0) continue;
             const Bar& at = s > 0 ? b : bars[n.bar - 1];
             const int slot = s > 0 ? s - 1 : at.steps - 1;
-            if (at.sub != 4 || !playing.count(at.index) || (at.index != b.index && ctx[at.index].stop) || (ctx[at.index].fill && slot >= at.steps - 2 * at.sub)) continue;
+            if (at.sub != 4 || !playing.count(at.index) || (at.index != b.index && ctx[at.index].stop) || slot >= at.steps - env.fillBeats(at.index) * at.sub) continue;
             const Context& c = ctx[at.index];
             const Event* prev = i > 0 ? list[i - 1] : nullptr;
             if ((prev && prev->bar == at.index && env.stepOf(*prev) >= slot) || !(env.roll(c, "bass", "dead", slot) < env.p(P.dead))) continue;
@@ -259,7 +282,7 @@ void bassRules(Env& env) {
         const Context& c = ctx[n.bar];
         const Event* next = i + 1 < list.size() ? list[i + 1] : nullptr;
         // length: the profile's way of holding (rock is short only with a pick); the last note before a stop is always short
-        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold ? P.hold : env.profile == "rock" && variant == "pick" ? "staccato" : "";
+        const std::string hold = c.stop && (!next || next->bar != n.bar) ? "staccato" : *P.hold && !rings ? P.hold : env.profile == "rock" && variant == "pick" && !rings ? "staccato" : "";
         if (hold == "staccato") {
             n.dur = r6(std::max(0.03, n.dur * (0.3 + 0.3 * env.roll(c, "bass", "staccato"))));
             if (n.art.empty()) n.art = "staccato";
@@ -271,7 +294,7 @@ void bassRules(Env& env) {
         // slideIn: on the one at a chord change or the start of a phrase or part, from below, not into the silence of a stop.
         // Band rules: into the one of the chorus always (6); else not after a fill (2) and only where a kick is (1)
         const bool intoChorus = c.first && c.kind == "chorus";
-        const bool afterFill = n.bar > 0 && ctx[n.bar - 1].fill, afterStop = n.bar > 0 && ctx[n.bar - 1].stop;
+        const bool afterFill = n.bar > 0 && env.fillBeats(n.bar - 1) > 0, afterStop = n.bar > 0 && ctx[n.bar - 1].stop;
         const bool fits = intoChorus || (!afterFill && std::any_of(kicks.begin(), kicks.end(), [&](double t) { return std::fabs(t - n.t) <= b.stepSec + 1e-6; }));
         if ((P.slideIn > 0 || intoChorus) && env.stepOf(n) == 0 && n.art != "approach" && (c.change || c.phraseStart || c.first) && !afterStop && fits
             && (intoChorus || env.roll(c, "bass", "slideIn") < env.p(P.slideIn))) {
@@ -285,13 +308,14 @@ void bassRules(Env& env) {
 
 // flam: a quiet grace hit of the same name 15 to 30 ms before, in the fill and rarely on the backbeat, never in the roll
 void drumRulesB(Env& env) {
+    if (env.band && env.band.bars.front().synthwave()) return; // a machine has no second stick
     std::vector<Event*> hits;
     for (Event* e : env.out) if (isHit(*e, "drums")) hits.push_back(e);
     for (Event* e : hits) {
         const Bar& b = env.bars[e->bar];
         const Context& c = env.ctx[e->bar];
         const int s = env.stepOf(*e);
-        const bool inFill = c.fill && *e->beat >= b.beats - 2;
+        const bool inFill = *e->beat >= b.beats - env.fillBeats(e->bar);
         const bool body = (e->name == "snare" || e->name == "tomHigh" || e->name == "tomMid" || e->name == "tomLow" || e->name == "rimshot") && e->vel >= 0.3;
         const double d = 0.015 + 0.015 * env.roll(c, "drumsB", "flamTime", s);
         if (!body || e->t - d < b.start || (c.roll && *e->beat >= b.beats / 2.0) || !(env.roll(c, "drumsB", "flam", s) < env.p(inFill ? 0.25 : 0.08))) continue;
@@ -319,13 +343,15 @@ void bassRulesB(Env& env) {
         const Event* next = i + 1 < notes.size() ? notes[i + 1] : nullptr;
         const bool ends = (c.stop && (!next || next->bar != n.bar)) || !next || (c.phraseEnd && next->t - (n.t + n.dur) >= beat);
         const double room = b.end - n.t - 0.005; // the tone ends in the bar
-        if (P.slideOff > 0 && ends && room >= 0.1 && env.roll(c, "bassB", "slideOff", s) < env.p(P.slideOff)) {
+        const BandBar* plan = env.band.at(n.bar);
+        const bool rock = plan && plan->hasWay();
+        if (P.slideOff > 0 && ends && !(rock && plan->end == "stop") && room >= 0.1 && env.roll(c, "bassB", "slideOff", s) < env.p(P.slideOff)) {
             const double time = r6(std::min(room, clamp((0.1 + 0.15 * env.roll(c, "bassB", "slideOffTime", s)) * env.tempo, 0.1, 0.25)));
             n.art = "slideOff";
             n.artSemi = -3 - std::floor(5 * env.roll(c, "bassB", "slideOffSemi", s));
             n.artTime = time;
             n.dur = r6(std::min(room, std::max(n.dur, time)));
-        } else if (P.palmMute > 0 && c.verse && env.roll(c, "bassB", "palmMute") < env.p(P.palmMute)) {
+        } else if (P.palmMute > 0 && c.verse && !rock && env.roll(c, "bassB", "palmMute") < env.p(P.palmMute)) {
             n.art = "palmMute";
         } else if (P.octavePop > 0 && b.sub == 4 && s % 4 >= 2 && n.midi <= 40 && env.roll(c, "bassB", "octavePop", s) < env.p(P.octavePop)) {
             n.art = "octavePop";
@@ -342,18 +368,20 @@ void bassRulesB(Env& env) {
     }
 }
 
-// Pad and strings: voice leading, and a swell at the start of a part (in a ballad at every chord change).
+// Pad and strings: voice leading, and a swell at the start of a part (in a ballad at every chord change). A planned pad (keys.h) has its places: only the swell.
 void padRules(Env& env) {
-    std::map<int, std::vector<Event*>> byBar; // in the order of the stream
-    for (Event* e : env.out) if (isNote(*e, "pad")) byBar[e->bar].push_back(e);
-    std::vector<int> prev; // where the basic voices lay in the bar before
+    // per bar, a split bar per half (its second chord's notes start after beat 0), in the order of the stream
+    std::map<std::pair<int, int>, std::vector<Event*>> byBar;
+    for (Event* e : env.out) if (isNote(*e, "pad")) byBar[{ e->bar, e->beat && *e->beat > 0 ? 1 : 0 }].push_back(e);
+    std::vector<int> prev; // where the basic voices lay in the bar (or half) before
     int prevBar = -2;
-    for (auto& [index, notes] : byBar) {
+    for (auto& [key, notes] : byBar) {
+        const auto [index, half] = key;
         const Context& c = env.ctx[index];
-        const size_t n = chordTones(env.bars[index].chord, 3).size(), base = std::min(n, notes.size());
+        const size_t n = chordTones(half ? env.bars[index].second : env.bars[index].chord, 3).size(), base = std::min(n, notes.size());
         // every chord tone takes the octave nearest to a tone of the chord before (shared tones stay), within 48..72;
         // the doubling of a wide pad follows. After a gap the voicing starts anew
-        if (prevBar == index - 1) {
+        if (!env.keys && prevBar == (half ? index : index - 1)) {
             for (size_t k = 0; k < base; ++k) {
                 Event& e = *notes[k];
                 int best = e.midi, dist = std::numeric_limits<int>::max();
@@ -371,7 +399,7 @@ void padRules(Env& env) {
         for (size_t k = 0; k < base; ++k) prev.push_back(notes[k]->midi);
         prevBar = index;
         // swell: 0.3 to 1.5 s, at most half the note
-        if (c.first || (env.profile == "ballad" && c.change)) {
+        if (!half && (c.first || (!env.keys && env.profile == "ballad" && c.change))) {
             const double time = clamp((0.3 + 1.2 * env.roll(c, "pad", "swell")) * env.tempo, 0.3, 1.5);
             for (Event* e : notes) {
                 e->art = "swell";
@@ -384,28 +412,31 @@ void padRules(Env& env) {
 } // namespace
 
 std::vector<Event> articulate(const std::vector<Event>& events, const Track& track, const std::vector<Bar>& bars,
-                              const std::vector<Section>& sections, const Params& params, const Rng& rng) {
+                              const std::vector<Section>& sections, const Params& params, const Rng& rng, const BandPlan& band, const KeysPlan& keys) {
     const double amount = track.ornaments.value_or(0.5);
     if (!(amount > 0)) return events;
-    Env env { track, bars, params, rng, barContexts(bars, sections, params), profileOf(track),
+    Env env { track, bars, params, rng, band, keys, barContexts(bars, sections, params), profileOf(track),
               clamp(110 / track.bpm, 0.5, 1.2),                      // rule 7: fast = fewer and shorter
               amount <= 0.5 ? 2 * amount : 1 + 6 * (amount - 0.5),   // ornamentFactor
               {}, {} };
     for (const Event& e : events) env.add(e);
-    // the order of the groups is the order of RULES in the JavaScript
+    // the order of the groups is the order of RULES in the JavaScript. A preview's one strike (track.strum) stays as struck: the chords' groups would add chucks, choke it
+    // or play it short
+    const bool chords = track.layer("chords") && !track.strum;
     if (track.layer("drums")) drumRules(env);
     if (track.layer("bass")) bassRules(env);
-    if (track.layer("chords")) keyRules(env);
+    if (chords) keyRules(env);
     if (track.layer("lead")) leadRules(env);
     if (track.layer("pad")) padRules(env);
-    if (track.layer("chords")) chordRules(env);
-    if (track.layer("chords")) keyRulesB(env);
+    if (chords) chordRules(env);
+    if (chords) keyRulesB(env);
     if (track.layer("drums")) drumRulesB(env);
     if (track.layer("bass")) bassRulesB(env);
-    if (track.layer("chords")) organRules(env, sections);
+    if (chords) organRules(env, sections);
     sortByTime(env.out);
     std::vector<Event> out;
-    for (const Event* e : env.out) out.push_back(*e);
+    out.reserve(env.out.size());
+    for (Event* e : env.out) out.push_back(std::move(*e));
     return out;
 }
 

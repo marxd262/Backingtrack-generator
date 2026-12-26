@@ -61,4 +61,26 @@ std::vector<float> monoOf(const AudioClip& clip) {
     return mono;
 }
 
+AudioClip stereoOf(AudioClip clip) {
+    const size_t channels = static_cast<size_t>(clip.channels), frames = clip.samples.size() / std::max<size_t>(1, channels);
+    if (channels <= 2) return clip;
+    // the order of WAV and of the system's decoders: left, right, centre, bass effects, then pairs of surrounds; four are two pairs.
+    // shortcut: other orders (a single rear channel in seven, Vorbis) are read as this one, upgrade: when such a file sounds wrong
+    const size_t pairs = channels == 4 ? 2 : channels >= 6 ? 4 : 3; // where the surrounds begin
+    std::vector<float> out(2 * frames);
+    float peak = 1.0f;
+    for (size_t i = 0; i < frames; ++i)
+        for (size_t side = 0; side < 2; ++side) {
+            const float* x = clip.samples.data() + i * channels;
+            float sum = channels == 4 ? 0.0f : x[2];
+            for (size_t c = pairs + side; c < channels; c += 2) sum += x[c];
+            out[2 * i + side] = x[side] + 0.70710678f * sum;
+            peak = std::max(peak, std::fabs(out[2 * i + side]));
+        }
+    for (float& x : out) x /= peak;
+    clip.samples = std::move(out);
+    clip.channels = 2;
+    return clip;
+}
+
 } // namespace btg

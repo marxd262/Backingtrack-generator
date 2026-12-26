@@ -137,7 +137,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 4
+        "value": 6.2
       },
       "decay": {
         "min": 0.2,
@@ -181,7 +181,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 4.65
+        "value": 6.65
       },
       "decay": {
         "min": 0.2,
@@ -225,7 +225,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 1.5
+        "value": 2.17
       },
       "decay": {
         "min": 0.2,
@@ -237,7 +237,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -361,7 +361,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 1.95
+        "value": 1.4
       }
     },
     "pad/sample/warm": {
@@ -384,6 +384,226 @@
         "max": 10,
         "step": 0.1,
         "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/growly": {
+      "level": {
+        "min": 0.05,
+        "max": 12,
+        "step": 0.05,
+        "value": 5.55
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/fashion": {
+      "level": {
+        "min": 0.05,
+        "max": 12,
+        "step": 0.05,
+        "value": 7
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/meat": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 5.1
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/legacyfinger": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 3.2
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2.5
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.3
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 2500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 1.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.6
+      }
+    },
+    "bass/sample/legacypick": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 5.85
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 2
       },
       "velExp": {
         "min": 0.5,
@@ -465,7 +685,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 4.9
+        "value": 2.55
       },
       "decay": {
         "min": 0.2,
@@ -477,7 +697,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -539,7 +759,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -601,7 +821,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -663,7 +883,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -713,7 +933,7 @@
         "min": 0.05,
         "max": 8,
         "step": 0.05,
-        "value": 1
+        "value": 5.3
       },
       "decay": {
         "min": 0.2,
@@ -725,7 +945,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -787,7 +1007,7 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -849,7 +1069,311 @@
         "min": 0,
         "max": 0.05,
         "step": 0.002,
-        "value": 0.012
+        "value": 0.006
+      },
+      "strumUp": {
+        "min": 0,
+        "max": 2,
+        "step": 1,
+        "value": 2
+      },
+      "strumTilt": {
+        "min": 0,
+        "max": 0.6,
+        "step": 0.05,
+        "value": 0.25
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.6
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 3500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 1
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 2.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.8
+      }
+    },
+    "chords/sample/wurli": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 0.45
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 20000
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 0
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0
+      }
+    },
+    "chords/sample/cp80": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 0.43
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 20000
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 0
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 0
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0
+      }
+    },
+    "chords/sample/legacyguitar": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 1.05
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "strum": {
+        "min": 0,
+        "max": 0.05,
+        "step": 0.002,
+        "value": 0.006
+      },
+      "strumUp": {
+        "min": 0,
+        "max": 2,
+        "step": 1,
+        "value": 2
+      },
+      "strumTilt": {
+        "min": 0,
+        "max": 0.6,
+        "step": 0.05,
+        "value": 0.25
+      },
+      "lowDb": {
+        "min": -12,
+        "max": 12,
+        "step": 0.5,
+        "value": 5
+      },
+      "midDb": {
+        "min": -12,
+        "max": 6,
+        "step": 0.5,
+        "value": -6
+      },
+      "midHz": {
+        "min": 500,
+        "max": 5000,
+        "step": 50,
+        "value": 2400
+      },
+      "highDb": {
+        "min": -12,
+        "max": 6,
+        "step": 0.5,
+        "value": -4
+      },
+      "highHz": {
+        "min": 1500,
+        "max": 8000,
+        "step": 100,
+        "value": 2600
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.6
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 3500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 1
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 2.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.8
+      }
+    },
+    "chords/sample/legacyfunk": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 1
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "strum": {
+        "min": 0,
+        "max": 0.05,
+        "step": 0.002,
+        "value": 0.006
+      },
+      "strumUp": {
+        "min": 0,
+        "max": 2,
+        "step": 1,
+        "value": 2
+      },
+      "strumTilt": {
+        "min": 0,
+        "max": 0.6,
+        "step": 0.05,
+        "value": 0.25
+      },
+      "velExp": {
+        "min": 0.5,
+        "max": 3,
+        "step": 0.05,
+        "value": 1.6
+      },
+      "softHz": {
+        "min": 800,
+        "max": 20000,
+        "step": 100,
+        "value": 3500
+      },
+      "oneShot": {
+        "min": 0,
+        "max": 1,
+        "step": 1,
+        "value": 1
+      },
+      "humanCents": {
+        "min": 0,
+        "max": 10,
+        "step": 0.5,
+        "value": 2.5
+      },
+      "humanDb": {
+        "min": 0,
+        "max": 3,
+        "step": 0.1,
+        "value": 0.8
+      }
+    },
+    "chords/sample/legacyjazz": {
+      "level": {
+        "min": 0.05,
+        "max": 8,
+        "step": 0.05,
+        "value": 4.9
+      },
+      "decay": {
+        "min": 0.2,
+        "max": 10,
+        "step": 0.1,
+        "value": 3
+      },
+      "strum": {
+        "min": 0,
+        "max": 0.05,
+        "step": 0.002,
+        "value": 0.006
       },
       "strumUp": {
         "min": 0,
@@ -1491,7 +2015,7 @@
         "min": 0,
         "max": 1,
         "step": 0.05,
-        "value": 0.25
+        "value": 0
       },
       "swell": {
         "min": 0,
@@ -1685,7 +2209,7 @@
         "min": 0,
         "max": 1,
         "step": 0.05,
-        "value": 0.5
+        "value": 0.25
       },
       "swell": {
         "min": 0,
@@ -1879,7 +2403,7 @@
         "min": 0,
         "max": 1,
         "step": 0.05,
-        "value": 0.25
+        "value": 0
       },
       "swell": {
         "min": 0,
@@ -2073,7 +2597,7 @@
         "min": 0,
         "max": 1,
         "step": 0.05,
-        "value": 0.25
+        "value": 0
       },
       "swell": {
         "min": 0,
@@ -2330,19 +2854,29 @@
     "drums/sample/808": "drums-808",
     "drums/sample/muldjord": "drums-muldjord",
     "drums/sample/legacy": "drums-standard",
-    "bass/sample/finger": "bass-finger",
-    "bass/sample/pick": "bass-pick",
+    "bass/sample/finger": "bass-darkblack",
+    "bass/sample/pick": "bass-babyblue",
     "bass/sample/upright": "bass-upright",
-    "chords/sample/guitar": "chords-guitar",
+    "bass/sample/growly": "bass-growly",
+    "bass/sample/fashion": "bass-fashion",
+    "bass/sample/meat": "bass-meat",
+    "bass/sample/legacyfinger": "bass-finger",
+    "bass/sample/legacypick": "bass-pick",
+    "chords/sample/guitar": "chords-emily",
     "chords/sample/epiano": "chords-epiano",
     "chords/sample/muted": "chords-muted",
-    "chords/sample/jazz": "chords-jazz",
-    "chords/sample/funk": "chords-funk",
+    "chords/sample/jazz": "chords-black",
+    "chords/sample/funk": "chords-green",
     "chords/sample/steel": "chords-steel",
     "chords/sample/nylon": "chords-nylon",
     "chords/sample/twelve": "chords-twelve",
     "chords/sample/freepats": "chords-freepats",
     "chords/sample/freepatsjazz": "chords-freepatsjazz",
+    "chords/sample/wurli": "chords-wurli",
+    "chords/sample/cp80": "chords-cp80",
+    "chords/sample/legacyguitar": "chords-guitar",
+    "chords/sample/legacyfunk": "chords-funk",
+    "chords/sample/legacyjazz": "chords-jazz",
     "pad/sample/strings": "pad-strings",
     "pad/sample/warm": "pad-warm",
     "lead/sample/flute": "lead-flute",
@@ -2435,6 +2969,7 @@
       ]
     },
     "bass": {
+      "modeld": [],
       "synth": [
         "bass.sub",
         "bass.pluck",
@@ -2453,6 +2988,7 @@
       ]
     },
     "chords": {
+      "modeld": [],
       "synth": [
         "chords.brightness",
         "chords.length",
@@ -2475,6 +3011,7 @@
       ]
     },
     "pad": {
+      "modeld": [],
       "synth": [
         "pad.attack",
         "pad.cutoff",
@@ -2489,6 +3026,7 @@
       ]
     },
     "lead": {
+      "modeld": [],
       "synth": [],
       "sample": []
     },
@@ -2496,5 +3034,1282 @@
       "synth": [],
       "sample": []
     }
+  },
+  "amps": {
+    "voices": {
+      "chords": [
+        "chords/string/electric",
+        "chords/epiano/rhodes",
+        "chords/sample/guitar",
+        "chords/sample/epiano",
+        "chords/sample/muted",
+        "chords/sample/jazz",
+        "chords/sample/funk",
+        "chords/sample/steel",
+        "chords/sample/nylon",
+        "chords/sample/twelve",
+        "chords/sample/freepats",
+        "chords/sample/freepatsjazz",
+        "chords/sample/wurli",
+        "chords/sample/cp80",
+        "chords/sample/legacyguitar",
+        "chords/sample/legacyfunk",
+        "chords/sample/legacyjazz"
+      ],
+      "lead": [
+        "lead/sample/guitar"
+      ],
+      "bass": [
+        "bass/string/finger",
+        "bass/sample/finger",
+        "bass/sample/pick",
+        "bass/sample/upright",
+        "bass/sample/growly",
+        "bass/sample/fashion",
+        "bass/sample/meat",
+        "bass/sample/legacyfinger",
+        "bass/sample/legacypick"
+      ]
+    },
+    "presets": [
+      {
+        "id": "clean",
+        "kind": "guitar",
+        "gain": -6.75,
+        "level": -7.68,
+        "gainLevels": [[-36,-3.08],[-30,-3.09],[-24,-3.13],[-18,-3.22],[-12,-3.14],[-6,-2.49],[0,0],[6,3.46],[12,7.04],[18,10.74],[24,14.59]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 21.81,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 3394.113,
+              "gain": -25.5
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 100.889,
+              "q": 0.325
+            },
+            {
+              "type": "lp",
+              "hz": 5823.933,
+              "q": 5.265
+            },
+            {
+              "type": "peak",
+              "hz": 450.924,
+              "gain": -18.733,
+              "q": 0.45
+            },
+            {
+              "type": "peak",
+              "hz": 4257.917,
+              "gain": -8.76,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 5997.197,
+              "gain": -6.333,
+              "q": 6.556
+            },
+            {
+              "type": "peak",
+              "hz": 41.998,
+              "gain": -21.113,
+              "q": 2.755
+            },
+            {
+              "type": "peak",
+              "hz": 1276.032,
+              "gain": -5.91,
+              "q": 7.426
+            },
+            {
+              "type": "peak",
+              "hz": 16661.823,
+              "gain": -14.901,
+              "q": 1.091
+            },
+            {
+              "type": "peak",
+              "hz": 4989.048,
+              "gain": 3.164,
+              "q": 4.838
+            },
+            {
+              "type": "peak",
+              "hz": 6522.763,
+              "gain": 0.776,
+              "q": 2.815
+            }
+          ],
+          "drive": 21.75,
+          "bias": 0.206,
+          "knee": 1.2,
+          "out": 25.062,
+          "sagThreshold": -26.25,
+          "sagRatio": 1.834,
+          "sagAttack": 0.01477,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "cleanjc",
+        "kind": "guitar",
+        "gain": -9,
+        "level": -4.2,
+        "gainLevels": [[-36,-0.11],[-30,-0.11],[-24,-0.11],[-18,-0.11],[-12,-0.1],[-6,-0.1],[0,0],[6,2.62],[12,7.1],[18,11.86],[24,16.74]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1697.056,
+              "gain": -21.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 205.361,
+              "q": 0.3
+            },
+            {
+              "type": "lp",
+              "hz": 5614.896,
+              "q": 1.462
+            },
+            {
+              "type": "peak",
+              "hz": 515.561,
+              "gain": -18.695,
+              "q": 0.303
+            },
+            {
+              "type": "peak",
+              "hz": 6623.871,
+              "gain": -11.403,
+              "q": 6.7
+            },
+            {
+              "type": "peak",
+              "hz": 805.942,
+              "gain": -6.126,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 1195.637,
+              "gain": -4.869,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 4198.015,
+              "gain": -6.426,
+              "q": 4.649
+            },
+            {
+              "type": "peak",
+              "hz": 15912.274,
+              "gain": -18.446,
+              "q": 1.937
+            },
+            {
+              "type": "peak",
+              "hz": 3441.335,
+              "gain": 4.96,
+              "q": 0.749
+            },
+            {
+              "type": "peak",
+              "hz": 2326.202,
+              "gain": -4.645,
+              "q": 7.604
+            }
+          ],
+          "drive": 27,
+          "bias": 0.169,
+          "knee": 21.075,
+          "out": 26.224,
+          "sagThreshold": -24,
+          "sagRatio": 3.668,
+          "sagAttack": 0.04757,
+          "sagRelease": 0.2873
+        }
+      },
+      {
+        "id": "warm",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 2.45,
+        "gainLevels": [[-36,-13.53],[-30,-13.52],[-24,-13.35],[-18,-12.42],[-12,-10.07],[-6,-5.4],[0,0],[6,5.49],[12,11.06],[18,16.69],[24,22.38]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 3394.113,
+              "gain": -9
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 102.82,
+              "q": 2.326
+            },
+            {
+              "type": "lp",
+              "hz": 5991.883,
+              "q": 4.312
+            },
+            {
+              "type": "peak",
+              "hz": 7347.69,
+              "gain": -11.47,
+              "q": 1.937
+            },
+            {
+              "type": "peak",
+              "hz": 2552.6,
+              "gain": 7.073,
+              "q": 1.352
+            },
+            {
+              "type": "peak",
+              "hz": 12653.255,
+              "gain": 11.777,
+              "q": 2.273
+            },
+            {
+              "type": "peak",
+              "hz": 846.194,
+              "gain": 3.577,
+              "q": 3.442
+            },
+            {
+              "type": "peak",
+              "hz": 4739.764,
+              "gain": 4.218,
+              "q": 2.886
+            },
+            {
+              "type": "peak",
+              "hz": 4346.382,
+              "gain": -2.855,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 5434.249,
+              "gain": -3.183,
+              "q": 5.665
+            },
+            {
+              "type": "peak",
+              "hz": 6146.713,
+              "gain": -3.55,
+              "q": 6.552
+            }
+          ],
+          "drive": 30.75,
+          "bias": 0.188,
+          "knee": 7.451,
+          "out": 8.788,
+          "sagThreshold": -24.75,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01477,
+          "sagRelease": 0.1945
+        }
+      },
+      {
+        "id": "chime",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 3.78,
+        "gainLevels": [[-36,-16.42],[-30,-16.22],[-24,-15.38],[-18,-13.38],[-12,-10.2],[-6,-5.53],[0,0],[6,5.6],[12,11.26],[18,16.98],[24,22.75]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 46.266,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 2400,
+              "gain": -9.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 77.271,
+              "q": 0.622
+            },
+            {
+              "type": "lp",
+              "hz": 2939.693,
+              "q": 0.629
+            },
+            {
+              "type": "peak",
+              "hz": 4678.649,
+              "gain": 21.398,
+              "q": 1.361
+            },
+            {
+              "type": "peak",
+              "hz": 1427.914,
+              "gain": -10.088,
+              "q": 2.581
+            },
+            {
+              "type": "peak",
+              "hz": 14073.986,
+              "gain": -19.704,
+              "q": 0.764
+            },
+            {
+              "type": "peak",
+              "hz": 10944.87,
+              "gain": 9.599,
+              "q": 3.854
+            },
+            {
+              "type": "peak",
+              "hz": 236.16,
+              "gain": 5.955,
+              "q": 1.996
+            },
+            {
+              "type": "peak",
+              "hz": 3355.981,
+              "gain": 6.511,
+              "q": 6.898
+            },
+            {
+              "type": "peak",
+              "hz": 2570.357,
+              "gain": 5.723,
+              "q": 2.83
+            },
+            {
+              "type": "peak",
+              "hz": 1680.264,
+              "gain": 5.002,
+              "q": 2.267
+            }
+          ],
+          "drive": 35.25,
+          "bias": 0.112,
+          "knee": 3.416,
+          "out": 11.691,
+          "sagThreshold": -24.75,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01915,
+          "sagRelease": 0.15
+        }
+      },
+      {
+        "id": "crunch",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 4.42,
+        "gainLevels": [[-36,-17.74],[-30,-17.4],[-24,-16.46],[-18,-14.32],[-12,-10.81],[-6,-5.63],[0,0],[6,5.69],[12,11.43],[18,17.21],[24,23.03]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 55.02,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 4036.303,
+              "gain": -6
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 83.923,
+              "q": 1.374
+            },
+            {
+              "type": "lp",
+              "hz": 4753.615,
+              "q": 2.475
+            },
+            {
+              "type": "peak",
+              "hz": 6637.026,
+              "gain": -7.746,
+              "q": 3.751
+            },
+            {
+              "type": "peak",
+              "hz": 3771.507,
+              "gain": -7.953,
+              "q": 7.346
+            },
+            {
+              "type": "peak",
+              "hz": 1396.566,
+              "gain": -3.868,
+              "q": 1.33
+            },
+            {
+              "type": "peak",
+              "hz": 144.822,
+              "gain": -5.355,
+              "q": 1.616
+            },
+            {
+              "type": "peak",
+              "hz": 2996.64,
+              "gain": 3.486,
+              "q": 3.477
+            },
+            {
+              "type": "peak",
+              "hz": 2499.478,
+              "gain": -4.593,
+              "q": 1.991
+            },
+            {
+              "type": "peak",
+              "hz": 2150.334,
+              "gain": 5.019,
+              "q": 6.177
+            },
+            {
+              "type": "peak",
+              "hz": 4530.768,
+              "gain": -3.018,
+              "q": 3.812
+            }
+          ],
+          "drive": 35.25,
+          "bias": 0.281,
+          "knee": 2.98,
+          "out": 14.506,
+          "sagThreshold": -26.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.03221,
+          "sagRelease": 0.2215
+        }
+      },
+      {
+        "id": "drive",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 9.45,
+        "gainLevels": [[-36,-26.87],[-30,-25.12],[-24,-21.81],[-18,-17.17],[-12,-11.79],[-6,-5.94],[0,0],[6,5.95],[12,11.91],[18,17.88],[24,23.86]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 42.426,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 2200.81,
+              "gain": -3
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 128.554,
+              "q": 1.436
+            },
+            {
+              "type": "lp",
+              "hz": 3750.877,
+              "q": 2.85
+            },
+            {
+              "type": "peak",
+              "hz": 14470.726,
+              "gain": -24,
+              "q": 1.352
+            },
+            {
+              "type": "peak",
+              "hz": 1252.484,
+              "gain": -8.992,
+              "q": 0.94
+            },
+            {
+              "type": "peak",
+              "hz": 562.723,
+              "gain": -8.974,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 10666.933,
+              "gain": 6.418,
+              "q": 3.206
+            },
+            {
+              "type": "peak",
+              "hz": 465.273,
+              "gain": -5.226,
+              "q": 3.802
+            },
+            {
+              "type": "peak",
+              "hz": 2891.781,
+              "gain": -4.419,
+              "q": 2.667
+            },
+            {
+              "type": "peak",
+              "hz": 3780.761,
+              "gain": -4.38,
+              "q": 4.09
+            },
+            {
+              "type": "peak",
+              "hz": 3948.15,
+              "gain": -2.61,
+              "q": 1.121
+            }
+          ],
+          "drive": 45.75,
+          "bias": 0.431,
+          "knee": 12.531,
+          "out": 21.599,
+          "sagThreshold": -28.5,
+          "sagRatio": 3.668,
+          "sagAttack": 0.03221,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "highgain",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 9.43,
+        "gainLevels": [[-36,-22.33],[-30,-20.84],[-24,-18.27],[-18,-14.87],[-12,-10.81],[-6,-5.63],[0,0],[6,5.68],[12,11.39],[18,17.14],[24,22.92]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 65.43,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1427.049,
+              "gain": -12
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 116.615,
+              "q": 2.39
+            },
+            {
+              "type": "lp",
+              "hz": 5240.302,
+              "q": 4.964
+            },
+            {
+              "type": "peak",
+              "hz": 4862.922,
+              "gain": -9.451,
+              "q": 5.726
+            },
+            {
+              "type": "peak",
+              "hz": 2869.592,
+              "gain": 7.179,
+              "q": 2.239
+            },
+            {
+              "type": "peak",
+              "hz": 14356.485,
+              "gain": 13.596,
+              "q": 0.334
+            },
+            {
+              "type": "peak",
+              "hz": 12348.354,
+              "gain": -22.348,
+              "q": 2.339
+            },
+            {
+              "type": "peak",
+              "hz": 5142.875,
+              "gain": -9.339,
+              "q": 3.7
+            },
+            {
+              "type": "peak",
+              "hz": 11400.399,
+              "gain": -8.827,
+              "q": 1.806
+            },
+            {
+              "type": "peak",
+              "hz": 7136.572,
+              "gain": -9.937,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 551.81,
+              "gain": -4.732,
+              "q": 2.118
+            }
+          ],
+          "drive": 46.5,
+          "bias": 0.356,
+          "knee": 1.2,
+          "out": 14.142,
+          "sagThreshold": -25.5,
+          "sagRatio": 3.668,
+          "sagAttack": 0.00878,
+          "sagRelease": 0.1317
+        }
+      },
+      {
+        "id": "metal",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 7.43,
+        "gainLevels": [[-36,-25.34],[-30,-23.73],[-24,-20.8],[-18,-16.61],[-12,-11.55],[-6,-5.92],[0,0],[6,5.95],[12,11.91],[18,17.88],[24,23.86]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 100.908,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1308.609,
+              "gain": -5.25
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 82.014,
+              "q": 0.919
+            },
+            {
+              "type": "lp",
+              "hz": 3171.226,
+              "q": 3.597
+            },
+            {
+              "type": "peak",
+              "hz": 1280.837,
+              "gain": -9.707,
+              "q": 0.3
+            },
+            {
+              "type": "peak",
+              "hz": 5580.01,
+              "gain": 10.885,
+              "q": 6.592
+            },
+            {
+              "type": "peak",
+              "hz": 566.955,
+              "gain": -6.9,
+              "q": 3.188
+            },
+            {
+              "type": "peak",
+              "hz": 2455.873,
+              "gain": 5.011,
+              "q": 3.544
+            },
+            {
+              "type": "peak",
+              "hz": 3003.432,
+              "gain": -6.217,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 12447.032,
+              "gain": 3.832,
+              "q": 1.077
+            },
+            {
+              "type": "peak",
+              "hz": 11169.4,
+              "gain": -7.289,
+              "q": 5.645
+            },
+            {
+              "type": "peak",
+              "hz": 2252.992,
+              "gain": -1.505,
+              "q": 8
+            }
+          ],
+          "drive": 47.25,
+          "bias": 0.431,
+          "knee": 21.075,
+          "out": 25.837,
+          "sagThreshold": -23.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.01915,
+          "sagRelease": 0.1708
+        }
+      },
+      {
+        "id": "fuzz",
+        "kind": "guitar",
+        "gain": 0,
+        "level": 8.17,
+        "gainLevels": [[-36,-23.3],[-30,-22.06],[-24,-19.67],[-18,-16.06],[-12,-11.43],[-6,-5.82],[0,0],[6,5.86],[12,11.75],[18,17.66],[24,23.59]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 71.352,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1200,
+              "gain": -3.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 97.796,
+              "q": 4.141
+            },
+            {
+              "type": "lp",
+              "hz": 6420.202,
+              "q": 1.75
+            },
+            {
+              "type": "peak",
+              "hz": 2354.938,
+              "gain": 11.619,
+              "q": 0.491
+            },
+            {
+              "type": "peak",
+              "hz": 7508.583,
+              "gain": -15.934,
+              "q": 2.455
+            },
+            {
+              "type": "peak",
+              "hz": 543.945,
+              "gain": -8.65,
+              "q": 0.99
+            },
+            {
+              "type": "peak",
+              "hz": 9793.958,
+              "gain": -6.001,
+              "q": 5.439
+            },
+            {
+              "type": "peak",
+              "hz": 1623.437,
+              "gain": -4.996,
+              "q": 4.135
+            },
+            {
+              "type": "peak",
+              "hz": 1106.741,
+              "gain": -4.869,
+              "q": 7.978
+            },
+            {
+              "type": "peak",
+              "hz": 2535.853,
+              "gain": 3.716,
+              "q": 3.553
+            },
+            {
+              "type": "peak",
+              "hz": 2542.729,
+              "gain": -2.11,
+              "q": 1.552
+            }
+          ],
+          "drive": 47.25,
+          "bias": 0.431,
+          "knee": 2.98,
+          "out": 15.467,
+          "sagThreshold": -29.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.04177,
+          "sagRelease": 0.1157
+        }
+      },
+      {
+        "id": "basswarm",
+        "kind": "bass",
+        "gain": -6,
+        "level": -7.68,
+        "gainLevels": [[-24,-1.56],[-12,-1.57],[0,0],[12,6.84],[24,15.5]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 21.213,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1200,
+              "gain": -24
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 86.461,
+              "q": 1.999
+            },
+            {
+              "type": "lp",
+              "hz": 3388.728,
+              "q": 2.722
+            },
+            {
+              "type": "peak",
+              "hz": 2013.513,
+              "gain": 19.934,
+              "q": 1.158
+            },
+            {
+              "type": "peak",
+              "hz": 3789.338,
+              "gain": -12.015,
+              "q": 7.882
+            },
+            {
+              "type": "peak",
+              "hz": 5599.658,
+              "gain": 8.949,
+              "q": 5.964
+            },
+            {
+              "type": "peak",
+              "hz": 1082.804,
+              "gain": -5.306,
+              "q": 1.801
+            },
+            {
+              "type": "peak",
+              "hz": 1247.951,
+              "gain": 6.947,
+              "q": 7.466
+            },
+            {
+              "type": "peak",
+              "hz": 1554.16,
+              "gain": 2.573,
+              "q": 7.548
+            },
+            {
+              "type": "peak",
+              "hz": 786.606,
+              "gain": 2.51,
+              "q": 6.24
+            },
+            {
+              "type": "peak",
+              "hz": 31.064,
+              "gain": -7.359,
+              "q": 3.357
+            }
+          ],
+          "drive": 19.5,
+          "bias": 0.412,
+          "knee": 1.2,
+          "out": 6.038,
+          "sagThreshold": -27,
+          "sagRatio": 2,
+          "sagAttack": 0.04177,
+          "sagRelease": 0.4243
+        }
+      },
+      {
+        "id": "bassgrowl",
+        "kind": "bass",
+        "gain": 0,
+        "level": -1.63,
+        "gainLevels": [[-24,-18.06],[-12,-10.11],[0,0],[12,10.57],[24,21.19]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 35.676,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 1427.049,
+              "gain": -15.75
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 82.236,
+              "q": 1.287
+            },
+            {
+              "type": "lp",
+              "hz": 3184.132,
+              "q": 2.27
+            },
+            {
+              "type": "peak",
+              "hz": 923.245,
+              "gain": -19.326,
+              "q": 0.915
+            },
+            {
+              "type": "peak",
+              "hz": 5951.004,
+              "gain": 16.253,
+              "q": 2.356
+            },
+            {
+              "type": "peak",
+              "hz": 462.271,
+              "gain": -10.564,
+              "q": 3.906
+            },
+            {
+              "type": "peak",
+              "hz": 1864.105,
+              "gain": -6.788,
+              "q": 3.384
+            },
+            {
+              "type": "peak",
+              "hz": 30.605,
+              "gain": -10.428,
+              "q": 1.308
+            },
+            {
+              "type": "peak",
+              "hz": 7507.83,
+              "gain": -11.896,
+              "q": 1.586
+            },
+            {
+              "type": "peak",
+              "hz": 350.522,
+              "gain": 3.749,
+              "q": 1.556
+            },
+            {
+              "type": "peak",
+              "hz": 6115.561,
+              "gain": -1.35,
+              "q": 0.953
+            }
+          ],
+          "drive": 42.75,
+          "bias": 0.094,
+          "knee": 4.43,
+          "out": 23.81,
+          "sagThreshold": -26.25,
+          "sagRatio": 2.594,
+          "sagAttack": 0.01297,
+          "sagRelease": 0.0409
+        }
+      },
+      {
+        "id": "bassdrive",
+        "kind": "bass",
+        "gain": 0,
+        "level": -1.54,
+        "gainLevels": [[-24,-14.77],[-12,-9.38],[0,0],[12,10.72],[24,21.36]],
+        "params": {
+          "pre": [
+            {
+              "type": "hp",
+              "hz": 30,
+              "q": 0.7
+            },
+            {
+              "type": "highshelf",
+              "hz": 848.528,
+              "gain": 6
+            }
+          ],
+          "post": [
+            {
+              "type": "hp",
+              "hz": 92.767,
+              "q": 0.916
+            },
+            {
+              "type": "lp",
+              "hz": 2138.622,
+              "q": 0.465
+            },
+            {
+              "type": "peak",
+              "hz": 1140.043,
+              "gain": -16.299,
+              "q": 1.701
+            },
+            {
+              "type": "peak",
+              "hz": 7630.795,
+              "gain": -23.637,
+              "q": 1.781
+            },
+            {
+              "type": "peak",
+              "hz": 3565.855,
+              "gain": -6.076,
+              "q": 5.711
+            },
+            {
+              "type": "peak",
+              "hz": 718.061,
+              "gain": -7.542,
+              "q": 3.616
+            },
+            {
+              "type": "peak",
+              "hz": 5025.886,
+              "gain": 7.119,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 312.379,
+              "gain": -5.975,
+              "q": 7.527
+            },
+            {
+              "type": "peak",
+              "hz": 3023.98,
+              "gain": 6.452,
+              "q": 8
+            },
+            {
+              "type": "peak",
+              "hz": 33.285,
+              "gain": -8.362,
+              "q": 1.86
+            }
+          ],
+          "drive": 36,
+          "bias": 0.262,
+          "knee": 1.772,
+          "out": 20.095,
+          "sagThreshold": -29.25,
+          "sagRatio": 3.668,
+          "sagAttack": 0.00771,
+          "sagRelease": 0.0688
+        }
+      }
+    ],
+    "input": {
+      "bass/string/finger": 1.1,
+      "bass/sample/finger": -3.1,
+      "bass/sample/pick": -4.1,
+      "bass/sample/upright": -3.1,
+      "bass/sample/growly": -3.1,
+      "bass/sample/fashion": -5.8,
+      "bass/sample/meat": -0.6,
+      "bass/sample/legacyfinger": -3.1,
+      "bass/sample/legacypick": -3.1
+    },
+    "level": {
+      "chords/string/electric": -21.3,
+      "chords/epiano/rhodes": -20.5,
+      "chords/sample/guitar": -26.7,
+      "chords/sample/epiano": -23.1,
+      "chords/sample/muted": -24.9,
+      "chords/sample/jazz": -29.3,
+      "chords/sample/funk": -26.3,
+      "chords/sample/steel": -26.5,
+      "chords/sample/nylon": -28,
+      "chords/sample/twelve": -27.2,
+      "chords/sample/freepats": -27.2,
+      "chords/sample/freepatsjazz": -28.2,
+      "chords/sample/wurli": -22.6,
+      "chords/sample/cp80": -22.7,
+      "chords/sample/legacyguitar": -30.1,
+      "chords/sample/legacyfunk": -27.7,
+      "chords/sample/legacyjazz": -27.9,
+      "lead/sample/guitar": -23.9
+    },
+    "tags": ["clean", "warm", "chime", "crunch", "drive", "highgain", "fuzz", "basswarm", "bassgrowl", "bassdrive"],
+    "bassTags": ["basswarm", "bassgrowl", "bassdrive"],
+    "presetTags": { "clean": "clean", "cleanjc": "clean", "warm": "warm", "chime": "chime", "crunch": "crunch", "drive": "drive", "highgain": "highgain", "metal": "highgain",
+                    "fuzz": "fuzz", "basswarm": "basswarm", "bassgrowl": "bassgrowl", "bassdrive": "bassdrive" },
+    "recommended": [
+      {"toneId": "69174", "title": "Fender Deluxe Reverb Reissue Iconic Clean A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/fender-deluxe-reverb-reissue-iconic-clean-a2-69174", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/di92rvz3lcs.jpg", "tags": ["clean"]},
+      {"toneId": "104093", "title": "Two-Rock SSS - Ultimate Clean", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/two-rock-sss-ultimate-clean-104093", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/ay74pqnu1ah.jpg", "tags": ["clean"]},
+      {"toneId": "10912", "title": "Roland JC 120B Jazz Chorus", "creator": "TONE3000", "license": "T3K", "url": "https://www.tone3000.com/tones/roland-jc-120b-jazz-chorus-10912", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/ojwvyl34bka.jpg", "tags": ["clean"]},
+      {"toneId": "68983", "title": "Engelic Clean", "creator": "primalnerd", "license": "T3K", "url": "https://www.tone3000.com/tones/engelic-clean-68983", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/hza3unyalwh.jpg", "tags": ["clean"]},
+      {"toneId": "88775", "title": "Fender Super Reverb 1965 - Edge of Breakup - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/fender-super-reverb-1965-edge-of-breakup-a2-88775", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/dr16x6nddma.jpg", "tags": ["warm"]},
+      {"toneId": "101934", "title": "Tone King Imperial MKII - Edge of Breakup - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/tone-king-imperial-mkii-edge-of-breakup-a2-101934", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/f8rc7kscgyk.jpg", "tags": ["warm"]},
+      {"toneId": "110434", "title": "Matchless HC-30 - EF86 - Edge of Breakup", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/matchless-hc-30-ef86-edge-of-breakup-110434", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/020cf6d1-e367-4e0d-a948-9bd992f85336.jpg", "tags": ["warm", "crunch"]},
+      {"toneId": "82521", "title": "1964 VOX AC30 Top Boost Super Twin - Edge of Breakup - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/1964-vox-ac30-top-boost-super-twin-edge-of-breakup-a2-82521", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/16yxiy3p8e5.jpg", "tags": ["chime"]},
+      {"toneId": "2696", "title": "VOX AC30 TOP BOOST Greenback", "creator": "darkwaverec", "license": "T3K", "url": "https://www.tone3000.com/tones/vox-ac30-top-boost-full-rig-greenback--2696", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/7pdpp5m3ndt.jpg", "tags": ["chime"]},
+      {"toneId": "90842", "title": "Fender Tweed Deluxe 5E3 1957 - Crunch - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/fender-tweed-deluxe-5e3-1957-crunch-a2-90842", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/6bmfk933z6b.jpg", "tags": ["crunch"]},
+      {"toneId": "80590", "title": "1967 Marshall Super Bass \"REX\" - CRUNCH - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/1967-marshall-super-bass-rex-crunch-a2-80590", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/ft5v9roeiq.jpg", "tags": ["crunch"]},
+      {"toneId": "98643", "title": "Marshall JMP-100 2203 / JCM800 1975 - Drive - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/marshall-jmp-100-2203-jcm800-1975-drive-a2-98643", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/xblehim3fan.jpg", "tags": ["drive"]},
+      {"toneId": "117833", "title": "Friedman BE-100 Deluxe - BE Channel - Drive", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/friedman-be-100-deluxe-be-channel-drive-117833", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/8de8abef-2d1c-47c7-841b-bc905348ec91.jpg", "tags": ["drive"]},
+      {"toneId": "108393", "title": "Soldano SLO-100 - Drive", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/soldano-slo-100-drive-108393", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/1ad36c32-f7fd-4e7d-9f45-83a7ebcedc28.jpg", "tags": ["drive"]},
+      {"toneId": "86614", "title": "Two-Rock CRS + Bad Cat Era 30 Dual Amp capture with Silver Klon - Boosted Edge of Breakup - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/two-rock-crs-bad-cat-era-30-dual-amp-capture-with-silver-klon-boosted-edge-of-breakup-a2-86614", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/6tawdwoxrr9.jpg", "tags": ["drive"], "pedal": "Silver Klon Centaur"},
+      {"toneId": "106343", "title": "Mesa Boogie Dual Rectifier Rev F - Red Channel + OD808 - High Gain", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/mesa-boogie-dual-rectifier-rev-f-red-channel-od808-high-gain-106343", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/4c9ac054-f731-4dd9-961e-5b406823aee2.jpg", "tags": ["highgain"], "pedal": "Maxon OD808"},
+      {"toneId": "115002", "title": "Peavey 5150 Block Letter - Boosted High Gain", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/peavey-5150-block-letter-boosted-high-gain-115002", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/31e7ba3c-1897-477f-9184-fabe28b6e591.jpg", "tags": ["highgain"], "pedal": "TS9"},
+      {"toneId": "89509", "title": "Diezel VH4 Channel III - High Gain - A2", "creator": "AmalgamAudio", "license": "T3K", "url": "https://www.tone3000.com/tones/diezel-vh4-channel-iii-high-gain-a2-89509", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/i4maiicta7.jpg", "tags": ["highgain"]},
+      {"toneId": "87866", "title": "Mesa 90s Dual Rectifier RI - Red Modern FULL RIG", "creator": "Mad Hatter Amp Lab", "license": "T3K", "url": "https://www.tone3000.com/tones/mesa-90s-dual-rectifier-ri-red-modern-full-rig-87866", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/vb3z2gtyav.jpg", "tags": ["highgain"], "pedal": "Maxon OD808"},
+      {"toneId": "47240", "title": "British Stoner Doom Essentials", "creator": "harmlessmagnitude", "license": "T3K", "url": "https://www.tone3000.com/tones/british-stoner-doom-essentials-47240", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/2o8f9bx21oc.jpg", "tags": ["fuzz"], "pedal": "Fuzz Face, Big Muff, Green Russian"},
+      {"toneId": "28676", "title": "Marshall JTM45 with Fuzz Pedals", "creator": "maxpietri", "license": "T3K", "url": "https://www.tone3000.com/tones/fuzz-28676", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/ie71erjy1cp.jpg", "tags": ["fuzz"], "pedal": "Tone Bender"},
+      {"toneId": "28202", "title": "Ampeg SVT Classic with 6x10", "creator": "TONE3000", "license": "T3K", "url": "https://www.tone3000.com/tones/ampeg-svt-classic-with-6x10-28202", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/qkpbgjk0uf.jpg", "tags": ["basswarm"]},
+      {"toneId": "26828", "title": "Ampeg B-15 Fliptop", "creator": "TONE3000", "license": "T3K", "url": "https://www.tone3000.com/tones/ampeg-b-15-fliptop-26828", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/pirb9zkoey.jpg", "tags": ["basswarm"]},
+      {"toneId": "5865", "title": "Ampeg BA-210 V2 Bass Amp Combo", "creator": "StudioAmpCaptures", "license": "T3K", "url": "https://www.tone3000.com/tones/ampeg-ba-210-v2-bass-amp-combo-5865", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/12qgwdrspzn.jpg", "tags": ["basswarm"]},
+      {"toneId": "29376", "title": "Ampeg SVT 4 Pro", "creator": "noamp", "license": "T3K", "url": "https://www.tone3000.com/tones/ampeg-svt-4-pro-29376", "image": "", "tags": ["bassgrowl"], "model": "Dirt - Full Rig"},
+      {"toneId": "30750", "title": "Acoustic 320 with Ampeg Cab", "creator": "TONE3000", "license": "T3K", "url": "https://www.tone3000.com/tones/acoustic-320-with-ampeg-cab-30750", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/clbeafvtgt8.jpg", "tags": ["bassgrowl"]},
+      {"toneId": "27698", "title": "Darkglass B7K Ultra", "creator": "Darkglass", "license": "T3K", "url": "https://www.tone3000.com/tones/darkglass-b7k-ultra-27698", "image": "https://assets.tone3000.com/cdn-cgi/image/width=1000,fit=scale-down,format=auto,quality=80,onerror=redirect/3ibd3ordrlf.jpg", "tags": ["bassdrive"], "pedal": "Darkglass B7K Ultra"},
+      {"toneId": "21", "title": "Pultec EQ - SansAmp Drive - Ampeg SVT - Cab - RE20", "creator": "devcrawford", "license": "T3K", "url": "https://www.tone3000.com/tones/pultec-eq-sansamp-drive-ampeg-svt-cab-re20-21", "image": "", "tags": ["bassdrive"], "pedal": "SansAmp"},
+      {"toneId": "5832", "title": "Agressive Metal Bass (Full Rig)", "creator": "braindeadtx", "license": "T3K", "url": "https://www.tone3000.com/tones/agressive-metal-bass-full-rig-5832", "image": "", "tags": ["bassdrive"]}
+    ],
+    "probes": {
+      "mix": { "kinds": ["guitar", "bass"],
+        "guitar": { "style": "rock", "bpm": 100, "root": "E", "mode": "minor", "chords": [["E", "min"], ["C", "maj"], ["G", "maj"], ["D", "maj"]],
+                    "parts": [{ "type": "verse", "bars": 4, "level": -9 }, { "type": "chorus", "bars": 4, "level": 0 }], "layers": ["chords", "lead"] },
+        "bass": { "style": "rock", "bpm": 100, "root": "E", "mode": "minor", "chords": [["E", "min"], ["C", "maj"], ["G", "maj"], ["D", "maj"]],
+                  "parts": [{ "type": "verse", "bars": 4, "level": -9 }, { "type": "chorus", "bars": 4, "level": 0 }], "layers": ["bass"], "bass": "finger" } },
+      "chords": { "kinds": ["guitar"],
+        "guitar": { "style": "funk", "bpm": 98, "root": "A", "mode": "minor", "chords": [["A", "min7"], ["D", "min7"], ["E", "min7"], ["A", "min7"]],
+                    "parts": [{ "type": "verse", "bars": 4 }], "layers": ["chords"] } },
+      "riff": { "kinds": ["guitar"],
+        "guitar": { "style": "hardrock", "bpm": 124, "root": "E", "mode": "minor", "chords": [["E", "min"], ["C", "maj"], ["D", "maj"], ["E", "min"]],
+                    "parts": [{ "type": "chorus", "bars": 4 }], "layers": ["chords"] } },
+      "melody": { "kinds": ["guitar"],
+        "guitar": { "style": "dreamy", "bpm": 80, "root": "D", "mode": "major", "chords": [["D", "maj"], ["G", "maj"], ["B", "min"], ["A", "maj"]],
+                    "parts": [{ "type": "verse", "bars": 4 }], "layers": ["lead"] } },
+      "finger": { "kinds": ["bass"],
+        "bass": { "style": "reggae", "bpm": 90, "root": "A", "mode": "minor", "chords": [["A", "min"], ["D", "min"], ["E", "min"], ["A", "min"]],
+                  "parts": [{ "type": "verse", "bars": 4 }], "layers": ["bass"], "bass": "finger" } },
+      "pick": { "kinds": ["bass"],
+        "bass": { "style": "poppunk", "bpm": 150, "root": "E", "mode": "minor", "chords": [["E", "min"], ["C", "maj"], ["G", "maj"], ["D", "maj"]],
+                  "parts": [{ "type": "chorus", "bars": 4 }], "layers": ["bass"], "bass": "pick" } }
+    }
+  },
+  "synth": {
+    "values": [
+      {"key": "tune", "law": "linear", "min": -2, "max": 2, "default": 0, "step": 0.05},
+      {"key": "octave", "law": "int", "min": -2, "max": 2, "default": 0},
+      {"key": "glide", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "glideOn", "switch": true, "default": false},
+      {"key": "modMix", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "modLeft", "choices": ["osc3", "filterEg"], "default": "osc3"},
+      {"key": "modRight", "choices": ["noise", "lfo"], "default": "lfo"},
+      {"key": "lfoRate", "law": "linear", "min": 0, "max": 10, "default": 3, "step": 0.1},
+      {"key": "lfoShape", "choices": ["tri", "square"], "default": "tri"},
+      {"key": "modAmount", "law": "percent", "min": 0, "max": 100, "default": 0},
+      {"key": "oscMod", "switch": true, "default": false},
+      {"key": "filterMod", "switch": true, "default": false},
+      {"key": "osc1Range", "choices": ["lo", "32", "16", "8", "4", "2"], "default": "8"},
+      {"key": "osc1Wave", "choices": ["tri", "trisaw", "saw", "square", "wide", "narrow"], "default": "saw"},
+      {"key": "osc2Range", "choices": ["lo", "32", "16", "8", "4", "2"], "default": "8"},
+      {"key": "osc2Freq", "law": "fine", "min": -7, "max": 7, "default": 0},
+      {"key": "osc2Wave", "choices": ["tri", "trisaw", "saw", "square", "wide", "narrow"], "default": "saw"},
+      {"key": "osc3Range", "choices": ["lo", "32", "16", "8", "4", "2"], "default": "8"},
+      {"key": "osc3Freq", "law": "fine", "min": -7, "max": 7, "default": 0},
+      {"key": "osc3Wave", "choices": ["tri", "revsaw", "saw", "square", "wide", "narrow"], "default": "saw"},
+      {"key": "osc3Kbd", "switch": true, "default": true},
+      {"key": "mix1", "law": "linear", "min": 0, "max": 10, "default": 10, "step": 0.1},
+      {"key": "mix1On", "switch": true, "default": true},
+      {"key": "mix2", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "mix2On", "switch": true, "default": false},
+      {"key": "mix3", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "mix3On", "switch": true, "default": false},
+      {"key": "noise", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "noiseOn", "switch": true, "default": false},
+      {"key": "noisePink", "switch": true, "default": false},
+      {"key": "drive", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "driveOn", "switch": true, "default": false},
+      {"key": "cutoff", "law": "linear", "min": -5, "max": 5, "default": 0, "step": 0.1},
+      {"key": "emphasis", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "contour", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "kbd1", "switch": true, "default": false},
+      {"key": "kbd2", "switch": true, "default": false},
+      {"key": "fAttack", "law": "time", "min": 1, "max": 10000, "default": 10},
+      {"key": "fDecay", "law": "time", "min": 1, "max": 10000, "default": 300},
+      {"key": "fSustain", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "aAttack", "law": "time", "min": 1, "max": 10000, "default": 10},
+      {"key": "aDecay", "law": "time", "min": 1, "max": 10000, "default": 300},
+      {"key": "aSustain", "law": "linear", "min": 0, "max": 10, "default": 10, "step": 0.1},
+      {"key": "decayOn", "switch": true, "default": true},
+      {"key": "volume", "law": "linear", "min": 0, "max": 10, "default": 7, "step": 0.1},
+      {"key": "chorus", "law": "linear", "min": 0, "max": 10, "default": 0, "step": 0.1},
+      {"key": "trim", "law": "linear", "min": -40, "max": 20, "default": 0, "step": 0.01}
+    ],
+    "presets": [
+      {"id":"funk-bass","kind":"bass","name":{"de":"Funk-Bass","en":"Funk bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":9.5,"modLeft":"osc3","modRight":"lfo","lfoRate":4,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"2","osc1Wave":"narrow","osc2Range":"16","osc2Freq":0,"osc2Wave":"narrow","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":9,"mix2On":true,"mix3":9.5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-4,"emphasis":7,"contour":6,"kbd1":false,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":4,"aAttack":10,"aDecay":800,"aSustain":9.5,"decayOn":false,"volume":7,"chorus":0,"trim":10.41}},
+      {"id":"air-bass","kind":"bass","name":{"de":"Luft-Bass","en":"Airy bass"},"values":{"tune":0,"octave":2,"glide":3,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"saw","osc3Range":"16","osc3Freq":0,"osc3Wave":"narrow","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":2,"mix2On":true,"mix3":3,"mix3On":true,"noise":1.5,"noiseOn":true,"noisePink":false,"drive":0.5,"driveOn":false,"cutoff":-3,"emphasis":3,"contour":6,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":150,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":9.5,"decayOn":true,"volume":7,"chorus":0,"trim":3.17}},
+      {"id":"saw-bass","kind":"bass","name":{"de":"Säge-Bass","en":"Saw bass"},"values":{"tune":0,"octave":2,"glide":1,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":9,"lfoShape":"tri","modAmount":100,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"saw","osc3Range":"32","osc3Freq":0,"osc3Wave":"revsaw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":9,"driveOn":true,"cutoff":-4.5,"emphasis":7,"contour":8,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":5000,"fSustain":0,"aAttack":10,"aDecay":5000,"aSustain":9,"decayOn":true,"volume":7,"chorus":0,"trim":-2.94}},
+      {"id":"push-bass","kind":"bass","name":{"de":"Druck-Bass","en":"Punch bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"32","osc2Freq":0,"osc2Wave":"tri","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":8,"driveOn":true,"cutoff":-1,"emphasis":0,"contour":8,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":120,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":8.5,"decayOn":true,"volume":7,"chorus":0,"trim":-1.3}},
+      {"id":"bubble-bass","kind":"bass","name":{"de":"Blubber-Bass","en":"Bubble bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"narrow","osc2Range":"32","osc2Freq":0,"osc2Wave":"wide","osc3Range":"32","osc3Freq":0,"osc3Wave":"square","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":5,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":7,"driveOn":true,"cutoff":-5,"emphasis":6.5,"contour":8,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":1000,"fSustain":0,"aAttack":10,"aDecay":800,"aSustain":9,"decayOn":true,"volume":7,"chorus":0,"trim":1.86}},
+      {"id":"bounce-bass","kind":"bass","name":{"de":"Hüpf-Bass","en":"Bounce bass"},"values":{"tune":0,"octave":2,"glide":6,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0,"osc2Wave":"trisaw","osc3Range":"lo","osc3Freq":4.5,"osc3Wave":"tri","osc3Kbd":false,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-2,"emphasis":6,"contour":8,"kbd1":true,"kbd2":true,"fAttack":60,"fDecay":200,"fSustain":3,"aAttack":10,"aDecay":1000,"aSustain":10,"decayOn":false,"volume":7,"chorus":0,"trim":-1.09}},
+      {"id":"sub-bass","kind":"bass","name":{"de":"Sub-Bass","en":"Sub bass"},"values":{"tune":0,"octave":2,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":1,"lfoShape":"tri","modAmount":100,"oscMod":true,"filterMod":false,"osc1Range":"32","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":5,"emphasis":0,"contour":0,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":10,"aSustain":10,"decayOn":true,"volume":7,"chorus":0,"trim":-4.86}},
+      {"id":"soft-bass","kind":"bass","name":{"de":"Weicher Rez-Bass","en":"Soft resonant bass"},"values":{"tune":0,"octave":1,"glide":1,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"16","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":5,"contour":5,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":2,"aAttack":10,"aDecay":200,"aSustain":10,"decayOn":true,"volume":7,"chorus":0,"trim":10.71}},
+      {"id":"runner-bass","kind":"bass","name":{"de":"Lauf-Bass","en":"Runner bass"},"values":{"tune":0,"octave":2,"glide":1,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0.06,"osc2Wave":"square","osc3Range":"16","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":7,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-2.5,"emphasis":3.5,"contour":5.5,"kbd1":true,"kbd2":true,"fAttack":1,"fDecay":220,"fSustain":1.5,"aAttack":3,"aDecay":400,"aSustain":8,"decayOn":false,"volume":7,"chorus":0,"trim":6.8}},
+      {"id":"dirt-bass","kind":"bass","name":{"de":"Dreck-Bass","en":"Dirt bass"},"values":{"tune":0,"octave":2,"glide":1,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":0,"lfoShape":"tri","modAmount":7,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"saw","osc2Range":"16","osc2Freq":0.08,"osc2Wave":"square","osc3Range":"32","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":8,"mix2On":true,"mix3":9,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":9,"driveOn":true,"cutoff":-2.5,"emphasis":6.5,"contour":5,"kbd1":true,"kbd2":true,"fAttack":1,"fDecay":260,"fSustain":2,"aAttack":3,"aDecay":500,"aSustain":8.5,"decayOn":false,"volume":7,"chorus":0,"trim":3.3}},
+      {"id":"brass-chord","kind":"chords","name":{"de":"Blech","en":"Brass"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0.09,"osc2Wave":"saw","osc3Range":"16","osc3Freq":-0.05,"osc3Wave":"saw","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":8,"mix2On":true,"mix3":5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1,"emphasis":1.5,"contour":5.5,"kbd1":true,"kbd2":false,"fAttack":70,"fDecay":600,"fSustain":5,"aAttack":25,"aDecay":350,"aSustain":8.5,"decayOn":true,"volume":7,"chorus":2.5,"trim":-15.45}},
+      {"id":"pluck-chord","kind":"chords","name":{"de":"Zupf-Akkord","en":"Pluck chord"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0.07,"osc2Wave":"narrow","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":9,"mix1On":true,"mix2":8,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1.6,"emphasis":3.5,"contour":7.5,"kbd1":true,"kbd2":false,"fAttack":1,"fDecay":260,"fSustain":2.5,"aAttack":2,"aDecay":900,"aSustain":5.5,"decayOn":true,"volume":7,"chorus":4,"trim":-14.37}},
+      {"id":"soft-keys","kind":"chords","name":{"de":"Weiche Tasten","en":"Soft keys"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"tri","osc2Range":"8","osc2Freq":-0.06,"osc2Wave":"narrow","osc3Range":"4","osc3Freq":0,"osc3Wave":"tri","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":4.5,"mix2On":true,"mix3":3,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-0.6,"emphasis":1,"contour":4,"kbd1":true,"kbd2":true,"fAttack":3,"fDecay":700,"fSustain":4,"aAttack":5,"aDecay":1300,"aSustain":7,"decayOn":true,"volume":7,"chorus":5,"trim":-18.09}},
+      {"id":"funk-stab","kind":"chords","name":{"de":"Funk-Stich","en":"Funk stab"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"narrow","osc2Range":"4","osc2Freq":0.05,"osc2Wave":"square","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":9,"mix1On":true,"mix2":4,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":2,"driveOn":true,"cutoff":-1.2,"emphasis":4.5,"contour":6.5,"kbd1":true,"kbd2":false,"fAttack":1,"fDecay":140,"fSustain":2.5,"aAttack":2,"aDecay":220,"aSustain":7,"decayOn":false,"volume":7,"chorus":1.5,"trim":-15.15}},
+      {"id":"square-organ","kind":"chords","name":{"de":"Rechteck-Orgel","en":"Square organ"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"square","osc2Range":"4","osc2Freq":0.04,"osc2Wave":"square","osc3Range":"16","osc3Freq":0,"osc3Wave":"tri","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":4.5,"mix2On":true,"mix3":7,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0.8,"emphasis":0.5,"contour":0.5,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":200,"fSustain":5,"aAttack":6,"aDecay":300,"aSustain":10,"decayOn":false,"volume":7,"chorus":5,"trim":-19.17}},
+      {"id":"warm-pad","kind":"pad","name":{"de":"Warme Fläche","en":"Warm pad"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0.1,"osc2Wave":"saw","osc3Range":"16","osc3Freq":-0.06,"osc3Wave":"saw","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":8,"mix2On":true,"mix3":4,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-0.9,"emphasis":1,"contour":2.5,"kbd1":true,"kbd2":false,"fAttack":900,"fDecay":2500,"fSustain":6,"aAttack":450,"aDecay":1800,"aSustain":9,"decayOn":true,"volume":7,"chorus":5,"trim":-16.9}},
+      {"id":"dark-pad","kind":"pad","name":{"de":"Dunkle Fläche","en":"Dark pad"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":false,"osc1Range":"8","osc1Wave":"tri","osc2Range":"16","osc2Freq":0.07,"osc2Wave":"saw","osc3Range":"8","osc3Freq":-0.08,"osc3Wave":"square","osc3Kbd":true,"mix1":9,"mix1On":true,"mix2":6.5,"mix2On":true,"mix3":4,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1.3,"emphasis":2,"contour":2,"kbd1":true,"kbd2":true,"fAttack":1400,"fDecay":3000,"fSustain":6,"aAttack":700,"aDecay":2200,"aSustain":9,"decayOn":true,"volume":7,"chorus":3.5,"trim":-18.89}},
+      {"id":"airy-pad","kind":"pad","name":{"de":"Luftige Fläche","en":"Airy pad"},"values":{"tune":0,"octave":0,"glide":0,"glideOn":false,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":0.6,"lfoShape":"tri","modAmount":12,"oscMod":false,"filterMod":true,"osc1Range":"8","osc1Wave":"narrow","osc2Range":"4","osc2Freq":0.08,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":4.5,"mix2On":true,"mix3":0,"mix3On":false,"noise":2,"noiseOn":true,"noisePink":true,"drive":0,"driveOn":false,"cutoff":0.3,"emphasis":1.5,"contour":1.5,"kbd1":true,"kbd2":false,"fAttack":1200,"fDecay":3000,"fSustain":6,"aAttack":600,"aDecay":2500,"aSustain":9,"decayOn":true,"volume":7,"chorus":7,"trim":-15.63}},
+      {"id":"deep-drone","kind":"pad","name":{"de":"Tiefe Drohne","en":"Deep drone"},"values":{"tune":0,"octave":0,"glide":2,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":0,"lfoShape":"tri","modAmount":10,"oscMod":false,"filterMod":true,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0.07,"osc2Wave":"saw","osc3Range":"8","osc3Freq":-0.05,"osc3Wave":"square","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":8,"mix2On":true,"mix3":4,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1.4,"emphasis":2.5,"contour":1.5,"kbd1":true,"kbd2":false,"fAttack":1500,"fDecay":4000,"fSustain":6,"aAttack":350,"aDecay":1500,"aSustain":9.5,"decayOn":true,"volume":7,"chorus":3,"trim":-14.93}},
+      {"id":"wandering-drone","kind":"pad","name":{"de":"Wandernde Drohne","en":"Wandering drone"},"values":{"tune":0,"octave":0,"glide":2,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":0,"lfoShape":"tri","modAmount":34,"oscMod":false,"filterMod":true,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0.09,"osc2Wave":"narrow","osc3Range":"16","osc3Freq":-0.06,"osc3Wave":"saw","osc3Kbd":true,"mix1":8,"mix1On":true,"mix2":7,"mix2On":true,"mix3":5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1,"emphasis":4.5,"contour":0.5,"kbd1":true,"kbd2":false,"fAttack":1500,"fDecay":4000,"fSustain":6,"aAttack":400,"aDecay":1800,"aSustain":9.5,"decayOn":true,"volume":7,"chorus":4.5,"trim":-14.93}},
+      {"id":"flute-lead","kind":"lead","name":{"de":"Flöten-Lead","en":"Flute lead"},"values":{"tune":0,"octave":-2,"glide":4.5,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"2","osc1Wave":"tri","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":0,"contour":1,"kbd1":true,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":400,"aSustain":10,"decayOn":true,"volume":7,"chorus":0,"trim":5.62}},
+      {"id":"classic-lead","kind":"lead","name":{"de":"Klassik-Lead","en":"Classic lead"},"values":{"tune":0,"octave":-1,"glide":5,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":2,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":false,"osc1Range":"4","osc1Wave":"square","osc2Range":"16","osc2Freq":0,"osc2Wave":"tri","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":3,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":6,"contour":5,"kbd1":false,"kbd2":true,"fAttack":10,"fDecay":10,"fSustain":6,"aAttack":10,"aDecay":600,"aSustain":8,"decayOn":true,"volume":7,"chorus":0,"trim":9.66}},
+      {"id":"violin-lead","kind":"lead","name":{"de":"Geigen-Lead","en":"Violin lead"},"values":{"tune":0,"octave":-1,"glide":2,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"4","osc1Wave":"saw","osc2Range":"4","osc2Freq":0,"osc2Wave":"narrow","osc3Range":"8","osc3Freq":0,"osc3Wave":"saw","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":2,"mix2On":true,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":1.5,"contour":3,"kbd1":true,"kbd2":false,"fAttack":70,"fDecay":350,"fSustain":6,"aAttack":80,"aDecay":1200,"aSustain":6,"decayOn":true,"volume":7,"chorus":0,"trim":3.35}},
+      {"id":"fuzz-lead","kind":"lead","name":{"de":"Fuzz-Lead","en":"Fuzz lead"},"values":{"tune":0,"octave":1,"glide":2,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":false,"filterMod":true,"osc1Range":"16","osc1Wave":"square","osc2Range":"4","osc2Freq":0,"osc2Wave":"saw","osc3Range":"32","osc3Freq":0,"osc3Wave":"wide","osc3Kbd":true,"mix1":6,"mix1On":true,"mix2":7,"mix2On":true,"mix3":4,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":0,"emphasis":2,"contour":2,"kbd1":true,"kbd2":true,"fAttack":80,"fDecay":400,"fSustain":7,"aAttack":120,"aDecay":600,"aSustain":6,"decayOn":true,"volume":7,"chorus":0,"trim":-5.97}},
+      {"id":"square-lead","kind":"lead","name":{"de":"Drei-Rechteck-Lead","en":"Three-square lead"},"values":{"tune":0,"octave":1,"glide":3,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"16","osc1Wave":"square","osc2Range":"16","osc2Freq":0,"osc2Wave":"square","osc3Range":"16","osc3Freq":0,"osc3Wave":"square","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":5,"mix2On":true,"mix3":5,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":5,"emphasis":0,"contour":0,"kbd1":false,"kbd2":false,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":800,"aSustain":10,"decayOn":false,"volume":7,"chorus":0,"trim":-16.42}},
+      {"id":"strike-lead","kind":"lead","name":{"de":"Schlag-Lead","en":"Strike lead"},"values":{"tune":0,"octave":-1,"glide":1,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":100,"oscMod":true,"filterMod":false,"osc1Range":"4","osc1Wave":"trisaw","osc2Range":"4","osc2Freq":0,"osc2Wave":"square","osc3Range":"32","osc3Freq":0,"osc3Wave":"square","osc3Kbd":true,"mix1":5,"mix1On":true,"mix2":3,"mix2On":true,"mix3":3,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-3,"emphasis":0,"contour":10,"kbd1":true,"kbd2":false,"fAttack":10,"fDecay":300,"fSustain":0,"aAttack":10,"aDecay":1000,"aSustain":10,"decayOn":true,"volume":7,"chorus":0,"trim":7.58}},
+      {"id":"meow-lead","kind":"lead","name":{"de":"Miau-Lead","en":"Meow lead"},"values":{"tune":0,"octave":2,"glide":4,"glideOn":true,"modMix":10,"modLeft":"osc3","modRight":"lfo","lfoRate":4,"lfoShape":"square","modAmount":100,"oscMod":false,"filterMod":true,"osc1Range":"32","osc1Wave":"square","osc2Range":"8","osc2Freq":0,"osc2Wave":"wide","osc3Range":"4","osc3Freq":6,"osc3Wave":"narrow","osc3Kbd":true,"mix1":10,"mix1On":true,"mix2":10,"mix2On":true,"mix3":10,"mix3On":true,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-5,"emphasis":6,"contour":8,"kbd1":false,"kbd2":false,"fAttack":600,"fDecay":600,"fSustain":4,"aAttack":10,"aDecay":600,"aSustain":7,"decayOn":false,"volume":7,"chorus":0,"trim":-3.79}},
+      {"id":"ghost-lead","kind":"lead","name":{"de":"Geister-Lead","en":"Ghost lead"},"values":{"tune":0,"octave":0,"glide":7,"glideOn":true,"modMix":0,"modLeft":"osc3","modRight":"lfo","lfoRate":3,"lfoShape":"tri","modAmount":0,"oscMod":true,"filterMod":true,"osc1Range":"8","osc1Wave":"saw","osc2Range":"8","osc2Freq":0,"osc2Wave":"saw","osc3Range":"lo","osc3Freq":3,"osc3Wave":"tri","osc3Kbd":true,"mix1":0,"mix1On":false,"mix2":0,"mix2On":false,"mix3":0,"mix3On":false,"noise":0,"noiseOn":false,"noisePink":false,"drive":0,"driveOn":false,"cutoff":-1.28,"emphasis":10,"contour":0,"kbd1":true,"kbd2":true,"fAttack":10,"fDecay":10,"fSustain":0,"aAttack":10,"aDecay":500,"aSustain":8,"decayOn":false,"volume":7,"chorus":0,"trim":-2.47}}
+    ],
+    "probes": {"chords": {"style": "dreamy", "bpm": 90, "root": "A", "mode": "minor", "chords": [["A", "min"], ["F", "maj"], ["G", "maj"], ["A", "min"]], "parts": [{"type": "chorus", "bars": 4}], "layers": ["chords"]}, "pad": {"style": "dreamy", "bpm": 90, "root": "A", "mode": "minor", "chords": [["A", "min"], ["F", "maj"], ["G", "maj"], ["A", "min"]], "parts": [{"type": "chorus", "bars": 4}], "layers": ["pad"]}, "bass": {"style": "funk", "bpm": 100, "root": "E", "mode": "minor", "chords": [["E", "min"], ["A", "min"]], "parts": [{"type": "verse", "bars": 2}], "layers": ["bass"]}, "lead": {"style": "rock", "bpm": 100, "root": "A", "mode": "minor", "chords": [["A", "min"], ["F", "maj"]], "parts": [{"type": "verse", "bars": 2}], "layers": ["lead"]}}
   }
 }

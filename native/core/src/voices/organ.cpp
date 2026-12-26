@@ -102,7 +102,7 @@ public:
         const double pedal = std::pow(10.0, fine.swell * (std::isnan(e.swell) ? 0.0 : e.swell) / 20);
         if (std::isnan(chain->pedal)) chain->swell.setValueAtTime(static_cast<float>(pedal), t);
         else if (pedal != chain->pedal)
-            chain->swell.setTargetAtTime(static_cast<float>(pedal), t, (e.art == Art::swell && e.artTime > 0 ? e.artTime : std::min(end / sr, GLIDE)) / 3, sr);
+            chain->swell.setTargetAtTime(static_cast<float>(pedal), t, (e.artTime > 0 ? e.artTime : std::min(end / sr, GLIDE)) / 3, sr);
         chain->pedal = pedal;
         // 109 to 112: the preamp
         const double gain = DRIVE_MAX * fine.drive;
@@ -113,6 +113,7 @@ public:
         const int midi = std::clamp(e.midi, 0, 127), bus = state.chain * 3;
         const float cents = static_cast<float>(wheelCents(((e.midi % 12) + 12) % 12));
         const double f = hz(e.midi), stop = end + (RELEASE + 0.01) * sr;
+        const double soft = e.art == Art::dead ? 0.5 : 1; // not in the web: a ghost note, the left hand of reggae's bubble (keys.h)
         // 115 to 126: an oscillator through a short ramp at the key, into an entry of the chain
         const auto key = [&](SynthTone& tone, int o, double peak, int entry) {
             const int amp = tone.gain(1.0f);
@@ -127,7 +128,7 @@ public:
         };
         // 127 to 129: the wheels, one oscillator on the sub-octave with the key's wave
         SynthTone& wheels = tones.startSynth(layer, time, state.serial, RELEASE);
-        key(wheels, wheels.osc(*waves[midi], static_cast<float>(f / 2), cents, 0, stop), NOTE, OrganChain::wheels);
+        key(wheels, wheels.osc(*waves[midi], static_cast<float>(f / 2), cents, 0, stop), NOTE * soft, OrganChain::wheels);
 
         // 131 to 140: the key click, a burst of the noise at the key's start and, softer, at its end, each with its level and its place in
         // the noise from the voice's rng (level, then place; the start's, then the end's)
@@ -136,7 +137,7 @@ public:
         int first = -1, sum = -1;
         for (int k = 0; k < 2; ++k) {
             if (!(amount[k] > 0)) continue;
-            const double level = amount[k] * (0.7 + 0.6 * state.rng.next()), offset = 0.9 * state.rng.next();
+            const double level = soft * amount[k] * (0.7 + 0.6 * state.rng.next()), offset = 0.9 * state.rng.next();
             if (!clicks) {
                 clicks = &tones.startSynth(layer, time, state.serial, RELEASE);
                 clicks->bus = bus + OrganChain::clicks;
@@ -166,7 +167,7 @@ public:
             }
             chain->held = std::max(chain->held, static_cast<double>(t) + end);
             SynthTone& perc = tones.startSynth(layer, time, state.serial, RELEASE);
-            key(perc, perc.osc(Wave::sine, static_cast<float>(f * fine.percHarm), cents, 0, stop), NOTE * fine.perc, OrganChain::percussion);
+            key(perc, perc.osc(Wave::sine, static_cast<float>(f * fine.percHarm), cents, 0, stop), NOTE * soft * fine.perc, OrganChain::percussion);
         } else chain->held = std::max(chain->held, static_cast<double>(t) + end);
     }
 };

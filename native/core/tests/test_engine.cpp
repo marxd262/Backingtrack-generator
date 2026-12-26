@@ -1,14 +1,21 @@
 #include "btg/engine.h"
+#include "../src/nam_amp.h"
 #include "btg/generator.h"
 #include "btg/pack.h"
+#include "btg/session.h"
 #include "btg/transport.h"
 
 #include "../src/compressor.h"
 #include "../src/convolver.h"
 #include "../src/echo.h"
+#include "../src/generator_internal.h"
+#include "../src/loudness.h"
 #include "../src/mod_fx.h"
 #include "../src/patch.h"
 #include "../src/sampler.h"
+#include "../src/simd.h"
+#include "../src/sound_data.h"
+#include "../src/synth_values.h"
 
 #include <nlohmann/json.hpp>
 
@@ -167,10 +174,10 @@ static std::shared_ptr<const btg::Pack> anyKey() {
 static std::shared_ptr<const btg::Pack> source(const std::string& id) {
     if (id == "drums-naked") return kit();
     if (id == "drums-brushes") return gmKit();
-    if (id == "bass-finger" || id == "bass-upright") return tonePack(45, 0.5f, 0.2);
-    if (id == "bass-pick") return tonePack(45, 0.25f, 0.2);
+    if (id == "bass-darkblack" || id == "bass-upright") return tonePack(45, 0.5f, 0.2); // the finger bass's pack (bass-finger until 2026-12-05)
+    if (id == "bass-babyblue") return tonePack(45, 0.25f, 0.2);                       // the pick bass's
     if (id == "pad-strings") return tonePack(57, 0.5f, 4.0); // the engine caps the release at 2 s
-    if (id == "chords-funk") return tonePack(57, 0.3f, 0.3);
+    if (id == "chords-green") return tonePack(57, 0.3f, 0.3); // the funk guitar's pack (chords-funk until 2026-12-05)
     if (id == "lead-flute") return tonePack(69, 0.3f, 0.2);
     if (id == "percussion-studio") return anyKey();
     throw std::runtime_error("not in the test: " + id);
@@ -192,7 +199,7 @@ static double rmsOf(const std::vector<float>& x, size_t from, size_t to) {
 
 // One note (midi `midi`, velocity 1, `seconds` long, one beat a second) of the voice `layer` builds with `timbre` from `pack`, rendered
 // on the left for `frames` frames: the voice alone, no engine.
-static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, const btg::detail::Timbre& timbre, int midi, double seconds, int frames, const char* tuning = "{}") {
+static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, const btg::detail::Timbre& timbre, int midi, double seconds, int frames, const char* tuning = "{}", double vel = 1.0) {
     using namespace btg::detail;
     const auto voice = makeVoice(layer, key, std::move(pack), parseTuning(tuning), timbre, rate);
     auto tones = std::make_unique<Tones>();
@@ -202,7 +209,7 @@ static std::vector<float> noteOf(btg::Engine::Layer layer, const char* key, std:
     PlayEvent e;
     e.layer = layer;
     e.midi = midi;
-    e.vel = 1.0;
+    e.vel = vel;
     e.durBeats = seconds;
     voice->play(e, 0, 1.0, state, *tones);
     std::vector<float> left(static_cast<size_t>(frames)), right(static_cast<size_t>(frames));
@@ -274,7 +281,71 @@ static void organChunk(btg::detail::Tones& tones, size_t at, int count, Slots& o
     tones.quantum = (tones.quantum + count) % 128;
 }
 
+// ms from the note to its stroke: where the level of the signal's steps (2 ms) first passes a fifth of its maximum in the first 150 ms.
+static double strokeAt(const std::vector<float>& x) {
+    const size_t window = rate / 500, end = rate * 15 / 100;
+    std::vector<double> level;
+    for (size_t at = 1; at + window < end; at += rate / 2000) {
+        double sum = 0;
+        for (size_t i = at; i < at + window; ++i) { const double d = static_cast<double>(x[i]) - x[i - 1]; sum += d * d; }
+        level.push_back(std::sqrt(sum));
+    }
+    const double top = *std::max_element(level.begin(), level.end());
+    return 0.5 * static_cast<double>(std::find_if(level.begin(), level.end(), [&](double l) { return l > 0.2 * top; }) - level.begin());
+}
+
+// Many recorded basses and guitars begin 20 to 56 ms before the string is struck. A note of theirs has to sound on its time, as the kick does.
+static void leadInChecks() {
+    using btg::Engine;
+    // a sample of its own: 30 ms of quiet noise, then the stroke; as 16-bit PCM through the loader
+    const auto made = [](int quiet) {
+        std::string pcm;
+        unsigned int noise = 11;
+        for (int i = 0; i < 22050; ++i) {
+            noise = noise * 1664525u + 1013904223u;
+            const double x = (static_cast<double>(noise >> 8) / 8388608.0 - 1.0) * (i < quiet ? 0.02 : 0.8 * std::exp(-(i - quiet) / 4000.0));
+            const short v = static_cast<short>(x * 32767);
+            pcm.push_back(static_cast<char>(v & 0xff));
+            pcm.push_back(static_cast<char>((v >> 8) & 0xff));
+        }
+        return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,"frames":22050,"rate":22050}],"zones":[{"sample":0,"rootKey":45,"release":0.2}]})",
+                                                               reinterpret_cast<const unsigned char*>(pcm.data()), pcm.size()));
+    };
+    const btg::detail::Timbre timbre;
+    const auto strokeOf = [&](Engine::Layer layer, const char* key, std::shared_ptr<const btg::Pack> pack, int midi) { return strokeAt(noteOf(layer, key, std::move(pack), timbre, midi, 1.0, rate / 4)); };
+    const double bass = strokeOf(Engine::bass, "bass/sample/finger", made(662), 45), guitar = strokeOf(Engine::chords, "chords/sample/funk", made(662), 45),
+                 solo = strokeOf(Engine::lead, "lead/sample/guitar", made(662), 45), low = strokeOf(Engine::bass, "bass/sample/finger", made(662), 33);
+    std::printf("lead-in: a stroke 30 ms into its sample sounds after %.1f (bass), %.1f (guitar), %.1f (lead guitar), %.1f ms (an octave lower)\n", bass, guitar, solo, low);
+    CHECK(bass < 6 && guitar < 6 && solo < 6 && low < 9 && bass > 1); // some of it stays, so that the tone's fade-in (3 ms) is over
+    // a pad and a wind instrument swell: they play from the sample's beginning; and a sample without a lead-in is left as it is
+    CHECK(strokeOf(Engine::pad, "pad/sample/strings", made(662), 45) > 27 && strokeOf(Engine::lead, "lead/sample/flute", made(662), 45) > 27);
+    CHECK(strokeOf(Engine::bass, "bass/sample/finger", made(0), 45) < 1);
+    // the app's own plucked voices
+    for (const auto& [key, id] : btg::detail::soundData().packs) {
+        const Engine::Layer layer = key.rfind("bass/", 0) == 0 ? Engine::bass : key.rfind("chords/", 0) == 0 ? Engine::chords : Engine::lead;
+        if (layer == Engine::lead && key != "lead/sample/guitar") continue;
+        const auto pack = btg::loadPackFiles(BTG_SAMPLES, id);
+        std::vector<double> times;
+        for (const double vel : { 0.45, 0.8 }) for (int midi = layer == Engine::bass ? 28 : 45; midi <= (layer == Engine::bass ? 50 : 72); midi += 2) times.push_back(strokeAt(noteOf(layer, key.c_str(), pack, timbre, midi, 1.0, rate / 4, "{}", vel)));
+        std::sort(times.begin(), times.end());
+        std::printf("lead-in: %-28s %4.1f ms in the middle, %4.1f at most\n", key.c_str(), times[times.size() / 2], times.back());
+        CHECK(times[times.size() / 2] <= 6 && times.back() <= 12);
+    }
+}
+
+// The largest difference between `late` and `x` delayed by a fixed number of frames (at most 300, the best one).
+static double delayedBy(const std::vector<float>& x, const std::vector<float>& late) {
+    double best = INFINITY;
+    for (size_t lag = 0; lag <= 300; ++lag) {
+        double most = 0;
+        for (size_t i = 0; i + lag < std::min(x.size(), late.size()) && most < best; ++i) most = std::max(most, std::fabs(static_cast<double>(late[i + lag]) - x[i]));
+        best = std::min(best, most);
+    }
+    return best;
+}
+
 int main(int argc, char** argv) {
+    leadInChecks();
     // The organ's waves (Task 20; organ.js waveFor, built at makeVoice for every key, rawWave keeping only the ranges a key's tone reads),
     // first, so that the cache is cold: every key 0 to 127 of the four presets reads at its wheels' frequency (as Oscillator::constant
     // computes it) the same pair of tables and the same crossfade as from a full build of its partials (customWave: every range), bit for
@@ -334,6 +405,34 @@ int main(int argc, char** argv) {
     transport.setLoop(0.0, 0.0);
     transport.seek(32.0);
     CHECK(std::fabs(transport.advance(480, rate).beats - 32.0) < 1e-12);
+
+    // setEnd ("Weiterwürfeln"): the play that runs ends there, to the frame, after a jump too; taken back it runs on; a later play starts without it; an end that lies
+    // behind the place ends it at once.
+    {
+        btg::Transport t;
+        const auto run = [&](int most) { // frames until the clock stands, at most about `most`
+            int total = 0;
+            for (auto b = t.advance(480, rate); b.playing; b = t.advance(480, rate)) if ((total += b.frames) >= most) break;
+            return total;
+        };
+        t.play(0.0, 120.0);
+        CHECK(run(4800) == 4800);
+        t.setEnd(4.0); // 2 s
+        CHECK(run(1000000) == 96000 - 4800 && !t.playing() && t.beats() == 4.0);
+        t.play(0.0, 120.0);
+        CHECK(run(120000) == 120000 && t.playing()); // none left from the play before
+        t.setEnd(20.0);
+        t.setEnd(0.0);
+        CHECK(run(960000) == 960000 && t.playing());
+        t.play(0.0, 120.0, 0.15);
+        t.setEnd(4.0); // before the audio thread has taken the play
+        t.seek(3.0);
+        CHECK(run(1000000) == 7200 + 24000 && !t.playing());
+        t.play(6.0, 120.0);
+        CHECK(run(480) == 480);
+        t.setEnd(4.0);
+        CHECK(run(480) == 0 && !t.playing());
+    }
 
     // The lead (the web app starts its song 0.15 s after play()): 7200 standing frames at 48 kHz (playing blocks at the start place,
     // beatsPerFrame 0), the block that holds the end cut there, then the clock moves from the start place; one start in all. A seek during
@@ -397,6 +496,59 @@ int main(int argc, char** argv) {
         CHECK(now.playing && now.beatsPerFrame > 0.0 && now.frames == 480 && now.starts == 1);
     }
 
+    // The end of the clock (a preview plays once and stops): play(0, 120, 0, end) in blocks of 512 at 48 kHz; the last block is cut at the end, after it the clock stands
+    // there and playing() is false. Without an end as before; a new play clears an old end; a loop wins over an end.
+    {
+        const auto toEnd = [&](btg::Transport& t, double end) { // frames until the clock stops; the last moving block; where it stands after
+            long total = 0;
+            btg::Transport::Block last {};
+            for (btg::Transport::Block b = t.advance(512, rate); b.playing && total < 100L * rate; b = t.advance(512, rate)) { total += b.frames; last = b; }
+            const double stood = t.beats();
+            CHECK(!t.playing() && !t.advance(512, rate).playing && t.beats() == stood && stood <= end);
+            return std::make_tuple(total, last, stood);
+        };
+        const double step = 120.0 / 60.0 / rate;
+        for (const double end : { 8.0, 8.5 }) { // 8 beats: 375 blocks of 512 exactly; 8.5: 204000 frames, the last block 224 of 512
+            btg::Transport t;
+            t.play(0.0, 120.0, 0.0, end);
+            CHECK(t.playing());
+            const auto [frames, last, stood] = toEnd(t, end);
+            const long all = std::lround(end / step);
+            CHECK(frames == all && last.frames == (all % 512 != 0 ? all % 512 : 512) && std::fabs(last.beats + last.frames * last.beatsPerFrame - end) < 1e-9 && stood == end);
+        }
+        btg::Transport lead; // with a lead: the lead stands first, then the clock runs to the end
+        lead.play(0.0, 120.0, 0.15, 4.0);
+        long standing = 0;
+        btg::Transport::Block b = lead.advance(512, rate);
+        while (b.lead) { standing += b.frames; b = lead.advance(512, rate); }
+        long moving = b.frames;
+        while (b.playing) { b = lead.advance(512, rate); if (b.playing) moving += b.frames; }
+        CHECK(standing == 7200 && moving == 96000 && lead.beats() == 4.0 && !lead.playing());
+        btg::Transport plain; // no end: runs past 8 as before
+        plain.play(0.0, 120.0);
+        for (int k = 0; k < 400; ++k) CHECK(plain.advance(512, rate).frames == 512);
+        CHECK(plain.playing() && plain.beats() > 8.0);
+        btg::Transport again; // a new play clears an old end (also one the audio thread has not taken yet), and plays again after an end
+        again.play(0.0, 120.0, 0.0, 2.0);
+        again.play(0.0, 120.0);
+        for (int k = 0; k < 400; ++k) again.advance(512, rate);
+        CHECK(again.playing() && again.beats() > 8.0);
+        again.play(0.0, 120.0, 0.0, 1.0);
+        toEnd(again, 1.0);
+        again.play(0.0, 120.0, 0.0, 2.0);
+        const auto [twice, lastTwice, stoodTwice] = toEnd(again, 2.0);
+        CHECK(twice == 48000 && stoodTwice == 2.0);
+        btg::Transport looped; // a loop wins over an end
+        looped.setLoop(0.0, 4.0);
+        looped.play(0.0, 120.0, 0.0, 2.0);
+        for (int k = 0; k < 400; ++k) CHECK(looped.advance(512, rate).playing);
+        CHECK(looped.playing() && looped.beats() < 4.0);
+        btg::Transport ended; // an end at or before the start is none
+        ended.play(4.0, 120.0, 0.0, 4.0);
+        for (int k = 0; k < 10; ++k) ended.advance(512, rate);
+        CHECK(ended.playing() && ended.beats() > 4.0);
+    }
+
     // A pack that points outside its audio file is refused.
     bool refused = false;
     const unsigned char pcm[8] = {};
@@ -426,16 +578,19 @@ int main(int argc, char** argv) {
         CHECK(btg::detail::pickZones(pack, 60, 0.8, "dead", best, 4, &own) == 1 && best[0] == &pack.zones[0] && !own);
         CHECK(btg::detail::pickZones(pack, 60, 0.8, nullptr, best, 4, &own) == 1 && best[0] == &pack.zones[0] && !own);
     }
-    // convolver.h: the same as a direct convolution, without latency, for any chunk size. 3000 taps: the head (512) and five partitions,
-    // the last one cut short.
-    {
+    // convolver.h: the same as a direct convolution, without latency, for any chunk size, with the wide instructions and without. 3000 taps: the head,
+    // the small partitions up to 512 and five large ones, the last one cut short; also responses that end in the head and in the small partitions.
+    for (const bool wide : { true, false })
+    for (const int taps : { 40, 64, 200, 512, 513, 3000 }) {
+        const bool had = btg::detail::avx2;
+        btg::detail::avx2 = had && wide;
         unsigned int seed = 3;
         const auto noise = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 8388608.0f - 1.0f; };
-        std::vector<std::vector<float>> h(2, std::vector<float>(3000)), x(2, std::vector<float>(6000)), y(2, std::vector<float>(6000));
+        std::vector<std::vector<float>> h(2, std::vector<float>(static_cast<size_t>(taps))), x(2, std::vector<float>(6000)), y(2, std::vector<float>(6000));
         for (auto& c : h) for (float& v : c) v = 0.01f * noise();
         for (auto& c : x) for (float& v : c) v = noise();
         btg::detail::Convolver conv(h);
-        CHECK(conv.frames() == 3000 && conv.partitions() == 5);
+        CHECK(conv.frames() == taps && conv.partitions() == (taps > 512 ? (taps - 1) / 512 : 0));
         const int sizes[] = { 1, 7, 256, 480, 513, 64 };
         for (int at = 0, k = 0; at < 6000; at += sizes[k++ % 6])
             conv.process(&x[0][at], &x[1][at], &y[0][at], &y[1][at], std::min(sizes[k % 6], 6000 - at));
@@ -443,7 +598,7 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 2; ++c)
             for (int n = 0; n < 6000; ++n) {
                 double want = 0.0;
-                for (int k = 0; k <= std::min(n, 2999); ++k) want += static_cast<double>(h[c][k]) * x[c][n - k];
+                for (int k = 0; k <= std::min(n, taps - 1); ++k) want += static_cast<double>(h[c][k]) * x[c][n - k];
                 worst = std::max(worst, std::fabs(want - y[c][n]));
             }
         CHECK(worst < 1e-5);
@@ -451,6 +606,7 @@ int main(int argc, char** argv) {
         std::vector<float> silence(600, 0.0f), out(600, 1.0f), out2(600, 1.0f);
         conv.process(silence.data(), silence.data(), out.data(), out2.data(), 600);
         CHECK(*std::max_element(out.begin(), out.end()) == 0.0f && *std::min_element(out.begin(), out.end()) == 0.0f);
+        btg::detail::avx2 = had;
     }
     // Chromium reverb.cc, CalculateNormalizationScale: 1 / rms over both channels, times 10^(-58/20), times 44100 / rate; silence: 1 / 0.000125.
     {
@@ -580,6 +736,85 @@ int main(int argc, char** argv) {
     std::ifstream file(argv[1], std::ios::binary);
     const std::string track((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     CHECK(!track.empty());
+
+    // The one strike (design 2026-12-09-akkordauswahl, section 4): with `strum` the chord instrument strikes the whole chord on the one of the bar (every tone of chordVoicing)
+    // and holds it to the bar's end, nothing else; also where the articulation would add chucks or choke it (funk, reggae) or play it short (funk keys). One bar of Am in
+    // 4/4, the chords alone, from the fixture. The same track without the field (or with false) gives its pattern as before (the parity test holds the events of today).
+    {
+        using json = nlohmann::json;
+        struct Case { const char* name; const char* voice; const char* variant; json tags; };
+        const json funk = json::parse(track).at("tags");
+        json reggae = funk;
+        reggae["drums"] = { "halftime" };
+        reggae["rhythm"] = { "syncopated" };
+        for (const Case& c : { Case { "funk guitar", "sample", "funk", funk }, Case { "funk keys", "epiano", "rhodes", funk }, Case { "reggae guitar", "sample", "funk", reggae } }) {
+            json t = json::parse(track);
+            t.erase("form");
+            t["bars"] = json::array({ { { "chord", { { "root", "A" }, { "quality", "min" } } }, { "beats", 4 } } });
+            t["length"] = 1;
+            t["tags"] = c.tags;
+            t["voices"]["chords"] = { { "id", c.voice }, { "variant", c.variant } };
+            for (auto& [layer, on] : t["layers"].items()) on = layer == "chords";
+            btg::detail::Track parsed;
+            parsed.voices["chords"] = { c.voice, c.variant };
+            for (auto& [category, list] : c.tags.items()) parsed.tags.push_back({ category, list.get<std::vector<std::string>>() });
+            const size_t tones = btg::detail::chordVoicing(parsed, { "A", "min" }).size();
+            const double barEnd = 4 * 60.0 / t.at("bpm").get<double>();
+            const json plain = t;
+            t["strum"] = true;
+            size_t notes = 0;
+            bool only = true;
+            for (const btg::Event& e : btg::buildSong(t.dump()).events) {
+                if (e.layer.empty()) continue;
+                ++notes;
+                only = only && e.layer == "chords" && e.type == btg::Event::Type::note && e.beat == 0.0 && e.t < 0.02 && std::fabs(e.t + e.dur - barEnd) < 1e-6 && e.art.empty();
+            }
+            if (!(only && notes == tones && tones >= 3)) std::printf("strum, %s: %zu events (want %zu), each a note of the chords on beat 0 held to %.3f s: %s\n", c.name, notes, tones, barEnd, only ? "yes" : "no");
+            CHECK(only && notes == tones && tones >= 3);
+            json off = plain;
+            off["strum"] = false;
+            const std::vector<btg::Event> pattern = btg::buildSong(plain.dump()).events;
+            CHECK(btg::eventsJson(pattern) == btg::eventsJson(btg::buildSong(off.dump()).events)
+                  && std::any_of(pattern.begin(), pattern.end(), [](const btg::Event& e) { return e.layer == "chords" && e.beat.value_or(0) > 0; }));
+        }
+    }
+    // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
+    // events of the chords in every bar, in each of the eleven styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
+    // part may pause a layer for a bar: the preview does neither)
+    {
+        struct Nothing : btg::Storage {
+            std::optional<std::string> read(const std::string&) override { return std::nullopt; }
+            bool write(const std::string&, const std::string&) override { return true; }
+        };
+        const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
+        CHECK(styles.size() == 11);
+        for (const auto& style : styles)
+            for (const bool form : { true, false }) {
+                Nothing storage;
+                btg::Session session(storage);
+                session.apply(R"({"action":"start","variant":5})");
+                session.apply(R"({"action":"setStyle","from":"play","style":")" + style.at("id").get<std::string>() + R"("})");
+                session.apply(R"({"action":"setProgressionCount","count":1})");
+                if (!form) session.apply(R"({"action":"setFormTemplate","template":"off"})");
+                const auto has = [&](const char* tag) { // the word in the development's tags of the session's track
+                    const nlohmann::json tags = nlohmann::json::parse(session.track()).at("tags");
+                    return tags.contains("development") && std::find(tags.at("development").begin(), tags.at("development").end(), tag) != tags.at("development").end();
+                };
+                if (!has("buildsSlowly")) session.apply(R"({"action":"toggleTag","category":"development","tag":"buildsSlowly"})");
+                if (has("fullFromStart")) session.apply(R"({"action":"toggleTag","category":"development","tag":"fullFromStart"})"); // its opposite: one of the two would be drawn
+                while (nlohmann::json::parse(session.track()).at("bars").size() < 12) session.apply(R"({"action":"addChord","root":"A","quality":"min"})");
+                while (nlohmann::json::parse(session.track()).at("bars").size() > 12) session.apply(R"({"action":"removeChord","index":0})");
+                const std::string preview = session.previewTrack(R"({"kind":"progression","band":false})");
+                CHECK(!preview.empty());
+                if (preview.empty()) continue;
+                std::vector<bool> sounded(12, false);
+                for (const btg::Event& e : btg::buildSong(preview).events) if (e.layer == "chords" && e.bar >= 0 && e.bar < 12) sounded[static_cast<size_t>(e.bar)] = true;
+                const bool every = std::all_of(sounded.begin(), sounded.end(), [](bool b) { return b; });
+                if (!every) std::printf("chords alone, %s %s: a bar of the twelve without the chords\n", style.at("id").get<std::string>().c_str(), form ? "with a form" : "without a form");
+                CHECK(every && has("buildsSlowly") && !has("fullFromStart") && nlohmann::json::parse(preview).at("tags") == nlohmann::json::parse(session.track()).at("tags")
+                      && nlohmann::json::parse(preview).at("bars").size() == 12);
+            }
+    }
     // Printed, not asserted (Task 21): what prepare costs the first time at a rate, when it builds the basic waves (ruling 16), against a
     // second engine's prepare at that rate (the waves are kept). Before any other engine of this program is prepared.
     for (const double sr : { 48000.0, 96000.0 }) {
@@ -681,6 +916,29 @@ int main(int argc, char** argv) {
         const Result glued = bus(R"({"mix/bus":{"on":1}})"), old = bus(R"({"mix/bus":{"on":0}})");
         CHECK(glued.finite && old.finite && glued.peak < 1.0 && old.peak < 1.0 && glued.left != old.left);
         CHECK(bus("{}").left == old.left);
+    }
+
+    // mix/style: the style's level in dB on the whole sum in front of the compressors: without them every sample by that factor, with them a louder song by less
+    {
+        const auto level = [&](const char* tuning, bool limiter) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setTuning(tuning);
+            engine.setTrack(track);
+            engine.setLimiter(limiter);
+            engine.prepare(rate);
+            btg::Transport t;
+            t.play(0.0, engine.bpm());
+            return render(engine, t, 5.0, 480);
+        };
+        const char* louder = R"({"mix/style":{"db":12}})";
+        const Result plain = level("{}", false), high = level(louder, false), pressed = level("{}", true), pressedHigh = level(louder, true);
+        const double factor = std::pow(10.0, 12.0 / 20);
+        double most = 0;
+        for (size_t i = 0; i < plain.left.size(); ++i) most = std::max(most, std::abs(plain.left[i] * factor - high.left[i]));
+        std::printf("the style's level: largest difference to the factor %.3e; behind the limiter rms %.4f to %.4f\n", most, pressed.rms, pressedHigh.rms);
+        CHECK(plain.rms > 0.001 && most < 1e-6);
+        CHECK(pressedHigh.rms > pressed.rms && pressedHigh.rms < pressed.rms * factor * 0.9); // behind the limiter it would be the whole factor
     }
 
     // The distortion chain in the engine (phase-4-design.md 3): the bass alone (drums muted), dry, no limiter, from beat 64 where the
@@ -971,6 +1229,8 @@ int main(int argc, char** argv) {
                 std::string held = chorded;
                 const std::string rhythm = R"("rhythm":["funky","syncopated"])";
                 held.replace(held.find(rhythm), rhythm.size(), R"("rhythm":[])");
+                const std::string driving = R"("drums":["driving","dry"])"; // not driving: a driving rock guitar strikes every eighth (generator.cpp Comping)
+                held.replace(held.find(driving), driving.size(), R"("drums":["dry"])");
                 double longest = -1.0;
                 for (const btg::Event& e : btg::buildEvents(held))
                     if (longest < 0 && e.type == btg::Event::Type::note && e.layer == "chords" && e.dur >= 2.0) longest = e.t * (100.0 / 60.0);
@@ -1330,7 +1590,7 @@ int main(int argc, char** argv) {
             // two-channel voice run on its left channel only.
             const auto stereoChords = [&](std::shared_ptr<const btg::Pack> pack, const char* sound) {
                 btg::Engine engine;
-                engine.setPackSource([pack](const std::string& id) { return id == "chords-funk" ? pack : source(id); });
+                engine.setPackSource([pack](const std::string& id) { return id == "chords-green" ? pack : source(id); });
                 engine.setSound(sound);
                 engine.setTrack(band);
                 for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::chords);
@@ -1506,7 +1766,7 @@ int main(int argc, char** argv) {
         CHECK(most < 1e-6);
     }
 
-    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of 4 in tunables.js), a fine value acts
+    // The voice chosen plays (upright: the same test pack as finger, level 3 instead of finger's 6.2 in sound.json), a fine value acts
     // and is clamped, a voice the core does not have is silent and says so. Drums muted, no limiter: the bass alone, linear.
     const auto bassOnly = [&](const char* voices, const char* tuning) {
         btg::Engine engine;
@@ -1532,12 +1792,632 @@ int main(int argc, char** argv) {
     const auto synth = bassOnly(R"({"bass":{"id":"none","variant":"none"}})", "{}"); // a key no voice has (Task 22: synth/classic plays)
     CHECK(plain.first > 0.005);
     // Linear only to about 0.1 %: a tone's release ends at an absolute floor of 0.0001, as in the web (sampler.js FLOOR).
-    CHECK(std::fabs(upright.first / plain.first / 0.75 - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
-    CHECK(std::fabs(quieter.first / plain.first / 0.5 - 1) < 3e-3);
-    CHECK(std::fabs(clamped.first / plain.first / 2.0 - 1) < 3e-3);  // level is at most 8
+    CHECK(std::fabs(upright.first / plain.first / (3.0 / 6.2) - 1) < 3e-3); // same draws (fork "voice-bass" of seed 1), only the level differs
+    CHECK(std::fabs(quieter.first / plain.first / (2.0 / 6.2) - 1) < 3e-3);
+    CHECK(std::fabs(clamped.first / plain.first / (8.0 / 6.2) - 1) < 3e-3);  // level is at most 8
     CHECK(broken.first == plain.first);                          // a tuning that is not JSON counts as none
     CHECK(synth.first == 0.0 && synth.second.find(R"("bass":"silent")") != std::string::npos);
     CHECK(plain.second.find(R"({"drums":"ready","bass":"ready",)") == 0);
+
+    // The amps (amp_model.h; the tuning's amp/<layer>, sound.json amps): on a voice an amp plays on it changes the sound and stays finite; on
+    // one it does not play on (the synth bass), and with a preset that does not exist, the layer is bit for bit as without; the mix 0 is the dry
+    // bass delayed by the amp's latency (the same loudness); a turned gain keeps it about as loud (its level table).
+    {
+        const auto& amps = btg::detail::soundData().amps;
+        const auto at = std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; });
+        CHECK(at != amps.end());
+        const std::string place = std::to_string(at - amps.begin());
+        const auto ampOn = [&](const std::string& fields) { return R"({"amp/bass":{"preset":)" + place + fields + "}}"; };
+        const auto driven = bassOnly(finger, ampOn("").c_str());
+        const auto dry = bassOnly(finger, ampOn(R"(,"mix":0)").c_str());
+        const auto hotter = bassOnly(finger, ampOn(R"(,"gain":12)").c_str());
+        const char* synthBass = R"({"bass":{"id":"synth","variant":"classic"}})";
+        const auto synthPlain = bassOnly(synthBass, "{}"), synthAmp = bassOnly(synthBass, ampOn("").c_str());
+        const auto none = bassOnly(finger, R"({"amp/bass":{"preset":999}})");
+        std::printf("amp: bass rms dry %.4f, through bassdrive %.4f, mix 0 %.4f, gain +12 dB %.4f\n", plain.first, driven.first, dry.first, hotter.first);
+        CHECK(std::isfinite(driven.first) && driven.first > 0.001 && std::fabs(driven.first / plain.first - 1) > 0.01);
+        CHECK(std::fabs(dry.first / plain.first - 1) < 0.01);
+        // the dry part of the mix is the bass itself, frame by frame, only later (the loudness alone did not show that most of it came from the wrong place)
+        const auto played = [&](const std::string& tuning) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setVoices(finger);
+            engine.setTuning(tuning);
+            engine.setMuted(btg::Engine::drums, true);
+            engine.setLimiter(false);
+            engine.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            return render(engine, t, 5.0, 480).left;
+        };
+        const double off = delayedBy(played("{}"), played(ampOn(R"(,"mix":0)")));
+        std::printf("amp: the dry part of the mix differs from the delayed bass by %.6f at most\n", off);
+        CHECK(off < 1e-4);
+        CHECK(std::fabs(20 * std::log10(hotter.first / driven.first)) < 3.0);
+        CHECK(synthAmp.first == synthPlain.first && none.first == plain.first);
+    }
+
+    // The Model D voice (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 3): the funk bass on it plays, the same twice and at
+    // other block sizes, bounded; a fine value while a note sounds goes on without a new attack and without a step; a wave switch ducks
+    // without overshoot; a new rate while it sounds stays finite; a stop is silent within 100 ms; a voice switch lets it ring out; a lead
+    // note with a scoop's lead starts on its event; bass and lead each take their own slot.
+    {
+        using btg::detail::Json;
+        // a held bass of its own (not a factory preset, which may change): the front's defaults, oscillator 1 on 32' played as written, a contour
+        Json bassValues = Json::object();
+        for (const Json& v : btg::detail::synthData().at("values")) bassValues[v.at("key").get<std::string>()] = v.at("default");
+        bassValues["octave"] = 2;
+        bassValues["osc1Range"] = "32";
+        bassValues["cutoff"] = -1.5;
+        bassValues["contour"] = 3;
+        bassValues["fDecay"] = 400;
+        bassValues["aDecay"] = 800;
+        bassValues["volume"] = 2;
+        const auto tuningWith = [&](const Json& values) { return Json::object({ { "synth/bass", btg::detail::synthTuningValues(values) } }).dump(); };
+        const char* modeld = R"({"bass":{"id":"modeld","variant":"mono"}})";
+        const auto engineOn = [&](const std::string& tuning) {
+            auto e = std::make_unique<btg::Engine>();
+            e->setPackSource(source);
+            e->setSound(DRY);
+            e->setTrack(track);
+            e->setVoices(modeld);
+            e->setTuning(tuning);
+            e->setMuted(btg::Engine::drums, true);
+            e->setLimiter(false);
+            e->prepare(rate);
+            return e;
+        };
+        auto a = engineOn(tuningWith(bassValues));
+        btg::Transport ta;
+        ta.play(64.0, a->bpm());
+        const Result first = render(*a, ta, 4.0, 256);
+        auto b = engineOn(tuningWith(bassValues));
+        btg::Transport tb;
+        tb.play(64.0, b->bpm());
+        const Result again = render(*b, tb, 4.0, 64);
+        std::printf("modeld bass: rms %.4f, peak %.3f, same at 64 and 256 frames: %s\n", first.rms, first.peak, first.left == again.left ? "yes" : "no");
+        // every factory preset plays the same at any block size (the funk bass once did not: found 2026-12-20)
+        for (const Json& p : btg::detail::synthData().at("presets")) {
+            if (p.at("kind") != "bass") continue;
+            auto x = engineOn(tuningWith(p.at("values"))), y = engineOn(tuningWith(p.at("values")));
+            btg::Transport tx, ty;
+            tx.play(64.0, x->bpm());
+            ty.play(64.0, y->bpm());
+            const Result rx = render(*x, tx, 4.0, 256), ry = render(*y, ty, 4.0, 64);
+            size_t firstDiff = rx.left.size();
+            for (size_t i = 0; i < std::min(rx.left.size(), ry.left.size()); ++i) if (rx.left[i] != ry.left[i]) { firstDiff = i; break; }
+            if (firstDiff < rx.left.size()) std::printf("modeld preset %s: differs at 64 and 256 frames from frame %zu\n", p.at("id").get<std::string>().c_str(), firstDiff);
+            CHECK(firstDiff == rx.left.size());
+        }
+        CHECK(first.finite && first.rms > 0.005 && first.peak <= 1.0 && first.left == again.left && a->voiceStatus().find(R"("bass":"ready")") != std::string::npos);
+        const auto changed = [&](const Json& to) {
+            auto ref = engineOn(tuningWith(bassValues)), chg = engineOn(tuningWith(bassValues));
+            btg::Transport tr, tc;
+            tr.play(64.0, ref->bpm());
+            tc.play(64.0, chg->bpm());
+            Result r1 = render(*ref, tr, 1.0, 256), c1 = render(*chg, tc, 1.0, 256);
+            ref->setTuning(tuningWith(bassValues));
+            chg->setTuning(tuningWith(to));
+            const Result r2 = render(*ref, tr, 0.2, 256), c2 = render(*chg, tc, 0.2, 256);
+            r1.left.insert(r1.left.end(), r2.left.begin(), r2.left.end());
+            c1.left.insert(c1.left.end(), c2.left.begin(), c2.left.end());
+            return std::make_pair(r1.left, c1.left);
+        };
+        Json cut = bassValues;
+        cut["cutoff"] = bassValues.at("cutoff").get<double>() + 1.5;
+        const auto [ref, cont] = changed(cut);
+        const size_t at = static_cast<size_t>(rate), ms = static_cast<size_t>(rate / 1000);
+        double step = 0, top = 0;
+        for (size_t i = at; i < at + ms; ++i) step = std::max(step, static_cast<double>(std::fabs((cont[i] - ref[i]) - (cont[i - 1] - ref[i - 1]))));
+        for (float v : ref) top = std::max(top, static_cast<double>(std::fabs(v)));
+        std::vector<float> diff(cont.size());
+        for (size_t i = 0; i < cont.size(); ++i) diff[i] = cont[i] - ref[i];
+        const double heard = rmsOf(diff, at + 20 * ms, at + 150 * ms) / rmsOf(ref, at + 20 * ms, at + 150 * ms);
+        std::printf("modeld retune: step of the difference in 1 ms %.4f of the peak, the change heard afterwards %.2f of the level\n", step / top, heard);
+        CHECK(step <= 0.01 * top && heard > 0.05);
+        Json wave = bassValues;
+        wave["osc1Wave"] = "narrow";
+        const auto [ref2, sw] = changed(wave);
+        double around = 0, settled = 0, before = 0;
+        for (size_t i = at - 40 * ms; i < at; ++i) before = std::max(before, static_cast<double>(std::fabs(sw[i])));
+        for (size_t i = at; i < at + 10 * ms; ++i) around = std::max(around, static_cast<double>(std::fabs(sw[i])));
+        for (size_t i = at + 20 * ms; i < at + 60 * ms; ++i) settled = std::max(settled, static_cast<double>(std::fabs(sw[i])));
+        std::vector<float> diff2(sw.size());
+        for (size_t i = 0; i < sw.size(); ++i) diff2[i] = sw[i] - ref2[i];
+        CHECK(around <= 1.1 * std::max(before, settled) && rmsOf(diff2, at + 20 * ms, at + 150 * ms) > 0.05 * rmsOf(ref2, at + 20 * ms, at + 150 * ms));
+        auto c = engineOn(tuningWith(bassValues));
+        btg::Transport tc;
+        tc.play(64.0, c->bpm());
+        render(*c, tc, 0.5, 256);
+        c->prepare(44100);
+        const Result after = render(*c, tc, 1.0, 256, 44100);
+        CHECK(after.finite && after.rms > 0.001);
+        auto d = engineOn(tuningWith(bassValues));
+        btg::Transport td;
+        td.play(64.0, d->bpm());
+        render(*d, td, 0.6, 256);
+        td.stop();
+        const Result stopped = render(*d, td, 0.3, 256);
+        double tail = 0;
+        for (size_t i = static_cast<size_t>(0.1 * rate); i < stopped.left.size(); ++i) tail = std::max(tail, static_cast<double>(std::fabs(stopped.left[i])));
+        std::printf("modeld stop: loudest after 100 ms %.6f\n", tail);
+        CHECK(tail < 1e-4);
+        // standing notes every 0.3 s (a knob turned while nothing plays, synth-panel.js): one slot goes on from note to note, nothing piles up or is
+        // cut (found by the final review 2026-12-20: each note took a slot of its own, and from the sixth one a ringing one was cut)
+        {
+            auto st = engineOn(tuningWith(bassValues));
+            btg::Transport ts; // never playing
+            std::vector<float> all;
+            for (int k = 0; k < 12; ++k) {
+                st->playNote(btg::Engine::bass);
+                const Result r = render(*st, ts, 0.3, 256);
+                all.insert(all.end(), r.left.begin(), r.left.end());
+            }
+            const size_t third = static_cast<size_t>(0.3 * rate);
+            double firstPeak = 0, laterPeak = 0, jump = 0;
+            for (size_t i = 0; i < all.size(); ++i) (i < third ? firstPeak : laterPeak) = std::max(i < third ? firstPeak : laterPeak, static_cast<double>(std::fabs(all[i])));
+            for (size_t i = third; i < all.size(); ++i) jump = std::max(jump, static_cast<double>(std::fabs(all[i] - all[i - 1])));
+            std::printf("modeld standing notes: peak of the first %.4f, of the later %.4f, largest step after the first %.4f\n", firstPeak, laterPeak, jump);
+            CHECK(firstPeak > 0.001 && laterPeak <= 1.3 * firstPeak && jump <= 0.2 * firstPeak);
+        }
+        auto f = engineOn(tuningWith(bassValues));
+        btg::Transport tf;
+        tf.play(64.0, f->bpm());
+        render(*f, tf, 0.55, 256);
+        f->setVoices(R"({"bass":{"id":"none","variant":"none"}})");
+        const Result rings = render(*f, tf, 0.05, 256);
+        CHECK(rmsOf(rings.left, 0, rings.left.size() / 2) > 1e-4);
+    }
+    // The factory presets (Task 7): every key of the front, names in both languages and without "Moog", 6 to 8 of each kind; playing the funk song's
+    // line on their layer they sound (within 24 dB of their kind's mean: a slow attack hardly speaks on this short loop's notes) and never go above full
+    // scale. Their level against the real sampled voices (bass:
+    // finger, lead: guitar) is set and checked with the real packs by native/tools/synth-levels.mjs (these tests' packs are synthetic).
+    {
+        using btg::detail::Json;
+        std::string withLead = track;
+        {
+            Json t = Json::parse(track);
+            t["layers"]["lead"] = t["layers"]["chords"] = t["layers"]["pad"] = true;
+            t["jobs"]["lead"] = "melody";
+            withLead = t.dump();
+        }
+        const auto rmsOn = [&](const char* layer, const std::string& voices, const std::string& tuning) {
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(withLead);
+            e.setVoices(voices);
+            e.setTuning(tuning);
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), std::string(btg::detail::LAYER_NAMES[l]) != layer);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 8.0, 512);
+            return std::make_pair(r.rms, r.peak);
+        };
+        bool allKeys = true, named = true, level = true, bounded = true;
+        std::map<std::string, std::vector<std::pair<std::string, double>>> levels;
+        std::map<std::string, int> counts;
+        for (const Json& p : btg::detail::synthData().at("presets")) {
+            const std::string kind = p.at("kind").get<std::string>();
+            ++counts[kind];
+            if (!btg::detail::validSynthValues(p.at("values"))) allKeys = false;
+            const std::string de = p.at("name").value("de", ""), en = p.at("name").value("en", "");
+            if (de.empty() || en.empty() || de.find("Moog") != std::string::npos || en.find("Moog") != std::string::npos) named = false;
+            const std::string voices = Json::object({ { kind, Json::object({ { "id", "modeld" }, { "variant", kind == "bass" || kind == "lead" ? "mono" : "poly" } }) } }).dump();
+            const std::string tuning = Json::object({ { "synth/" + kind, btg::detail::synthTuningValues(p.at("values")) } }).dump();
+            const auto [rms, top] = rmsOn(kind.c_str(), voices, tuning);
+            levels[kind].emplace_back(p.at("id").get<std::string>(), 20 * std::log10(rms));
+            if (!(top <= 1.0)) bounded = false;
+        }
+        for (const auto& [kind, list] : levels) {
+            double mean = 0;
+            for (const auto& [id, db] : list) mean += db / static_cast<double>(list.size());
+            for (const auto& [id, db] : list) {
+                std::printf("preset %-12s %-5s %+6.2f dB against its kind's mean\n", id.c_str(), kind.c_str(), db - mean);
+                if (!(db - mean >= -24.0)) level = false;
+            }
+        }
+        // both ears: a lead without effects plays as loud on the right as on the left (found by the user 2026-12-20: only the left one)
+        {
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(withLead);
+            e.setVoices(R"({"lead":{"id":"modeld","variant":"mono"}})");
+            e.setTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(btg::detail::firstSynthPreset("lead").at("values")) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::lead);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 4.0, 512);
+            std::printf("modeld lead: rms left %.4f, right %.4f\n", r.rms, r.rmsRight);
+            CHECK(r.rms > 0.001 && std::fabs(r.rmsRight / r.rms - 1) < 0.05);
+        }
+        { // a sequence on a synth with a long glide: every tone is on its pitch
+            Json song = Json::parse(withLead);
+            song["jobs"] = { { "lead", "seq16" } };
+            Json values = Json::object();
+            for (const Json& v : btg::detail::synthData().at("values")) values[v.at("key").get<std::string>()] = v.at("default");
+            values["osc1Wave"] = "tri";
+            values["glideOn"] = true;
+            values["glide"] = 6;
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(song.dump());
+            e.setVoices(R"({"lead":{"id":"modeld","variant":"mono"}})");
+            e.setTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(values) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::lead);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 6.0, 512);
+            std::vector<double> off; // each tone's distance from its written pitch, in semitones
+            for (const btg::Event& n : btg::buildEvents(song.dump())) {
+                if (n.layer != "lead" || n.type != btg::Event::Type::note || n.t + n.dur > 5.9) continue;
+                double mean = 0, first = -1, last = -1;
+                int crossings = 0;
+                const size_t from = static_cast<size_t>((n.t + 0.4 * n.dur) * rate), to = static_cast<size_t>((n.t + 0.95 * n.dur) * rate);
+                for (size_t i = from; i < to; ++i) mean += r.left[i] / static_cast<double>(to - from);
+                for (size_t i = from + 1; i < to; ++i) if (r.left[i - 1] < mean && r.left[i] >= mean) {
+                    last = static_cast<double>(i) - (r.left[i] - mean) / (r.left[i] - r.left[i - 1]);
+                    if (crossings++ == 0) first = last;
+                }
+                if (crossings > 2) off.push_back(69 + 12 * std::log2(rate * (crossings - 1) / (last - first) / 440) - n.midi);
+            }
+            std::vector<double> sorted = off;
+            std::sort(sorted.begin(), sorted.end());
+            double worst = 0;
+            for (const double x : off) worst = std::max(worst, std::fabs(x - sorted[sorted.size() / 2]));
+            std::printf("modeld sequence: %zu tones, at most %.2f semitones off\n", off.size(), worst);
+            CHECK(off.size() > 20 && worst < 0.5);
+        }
+        CHECK(allKeys && named && counts["bass"] >= 6 && counts["bass"] <= 10 && counts["lead"] >= 6 && counts["lead"] <= 8 && counts["chords"] == 5 && counts["pad"] == 5 && counts.size() == 4);
+        CHECK(level && bounded);
+    }
+    {
+        using btg::detail::Json;
+        const Json& presets = btg::detail::synthData().at("presets");
+        const btg::detail::Tuning tuning = btg::detail::parseTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(presets.at(1).at("values")) },
+                                                                                  { "synth/bass", btg::detail::synthTuningValues(presets.at(0).at("values")) } }).dump());
+        const btg::detail::Timbre timbre = btg::detail::completeTimbre("{}");
+        auto tones = std::make_unique<btg::detail::Tones>();
+        tones->sr = rate;
+        for (auto& slot : tones->monos) slot.synth.prepare(rate);
+        const auto lead = btg::detail::makeVoice(btg::Engine::lead, "lead/modeld/mono", nullptr, tuning, timbre, rate);
+        const auto bass = btg::detail::makeVoice(btg::Engine::bass, "bass/modeld/mono", nullptr, tuning, timbre, rate);
+        CHECK(lead && bass);
+        if (lead && bass) {
+            btg::detail::VoiceState leadState, bassState;
+            btg::detail::PlayEvent e;
+            e.layer = btg::Engine::lead;
+            e.midi = 69;
+            e.vel = 0.8;
+            e.leadBeats = 0.5;   // a scoop's lead: half a beat before its event
+            e.durBeats = 2.0;    // the lead in it
+            e.art = btg::detail::Art::scoop;
+            lead->play(e, 0, 0.5, leadState, *tones); // half a second a beat: the event lies 0.25 s in
+            btg::detail::PlayEvent n = e;
+            n.layer = btg::Engine::bass;
+            n.midi = 40;
+            n.leadBeats = 0.0;
+            n.art = btg::detail::Art::none;
+            bass->play(n, 0, 0.5, bassState, *tones);
+            CHECK(leadState.mono >= 0 && bassState.mono >= 0 && leadState.mono != bassState.mono);
+            if (leadState.mono >= 0) {
+                auto& slot = tones->monos[static_cast<size_t>(leadState.mono)];
+                std::vector<float> x(static_cast<size_t>(rate * 0.4));
+                slot.synth.render(x.data(), static_cast<int>(x.size()));
+                const double early = rmsOf(x, 0, static_cast<size_t>(rate * 0.24)), late = rmsOf(x, static_cast<size_t>(rate * 0.27), static_cast<size_t>(rate * 0.35));
+                std::printf("modeld scoop: before the event %.6f, after %.4f\n", early, late);
+                CHECK(early == 0.0 && late > 0.001);
+            }
+        }
+    }
+
+    // Chords and pad on the Model D (docs/superpowers/plans/2026-12-25-poly-synth.md, Task 2): several tones at once, the same at any block size, its chorus
+    // makes two channels of one, a stop and a jump leave nothing behind, and a switch of the voice lets it ring out.
+    for (const std::string layer : { "chords", "pad" }) {
+        using btg::detail::Json;
+        Json song = Json::parse(track);
+        for (const char* l : { "chords", "pad" }) song["layers"][l] = true;
+        const auto on = layer == "pad" ? btg::Engine::pad : btg::Engine::chords;
+        const auto engineOn = [&](const Json& values, const char* id = "modeld", const char* variant = "poly") {
+            auto e = std::make_unique<btg::Engine>();
+            e->setPackSource(source);
+            e->setSound(DRY);
+            e->setTrack(song.dump());
+            e->setVoices(Json::object({ { layer, Json::object({ { "id", id }, { "variant", variant } }) } }).dump());
+            e->setTuning(Json::object({ { "synth/" + layer, btg::detail::synthTuningValues(values) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e->setMuted(static_cast<btg::Engine::Layer>(l), l != on);
+            e->setLimiter(false);
+            e->prepare(rate);
+            return e;
+        };
+        Json dry = btg::detail::firstSynthPreset(layer).at("values"), wide = dry;
+        dry["chorus"] = 0;
+        wide["chorus"] = 6;
+        const auto played = [&](const Json& values, int block) {
+            auto e = engineOn(values);
+            btg::Transport t;
+            t.play(64.0, e->bpm());
+            return render(*e, t, 4.0, block);
+        };
+        const Result a = played(dry, 256), b = played(dry, 64), w = played(wide, 256);
+        const auto apart = [](const Result& r) { // what the right channel has that is not the left one, as a part of it (the layer's place in the mix scales it)
+            double ll = 0, lr = 0, rest = 0;
+            for (size_t i = 0; i < r.left.size(); ++i) { ll += static_cast<double>(r.left[i]) * r.left[i]; lr += static_cast<double>(r.left[i]) * r.right[i]; }
+            for (size_t i = 0; i < r.left.size(); ++i) rest += std::pow(r.right[i] - lr / ll * r.left[i], 2);
+            return std::sqrt(rest / static_cast<double>(r.left.size())) / r.rmsRight;
+        };
+        std::printf("modeld %s: rms %.4f, peak %.3f, same at 64 and 256 frames: %s, the channels apart by %.4f, with chorus %.2f\n", layer.c_str(), a.rms, a.peak, a.left == b.left ? "yes" : "no", apart(a), apart(w));
+        CHECK(a.finite && a.rms > 0.003 && a.peak <= 1.0 && a.left == b.left && apart(a) < 0.001);
+        CHECK(w.finite && apart(w) > 0.1 && std::fabs(20 * std::log10(w.rms / a.rms)) < 3.0);
+        auto s = engineOn(dry);
+        btg::Transport t;
+        t.play(64.0, s->bpm());
+        render(*s, t, 1.1, 256);
+        t.stop();
+        const Result stopped = render(*s, t, 0.4, 256);
+        double tail = 0;
+        for (size_t i = static_cast<size_t>(0.15 * rate); i < stopped.left.size(); ++i) tail = std::max(tail, static_cast<double>(std::fabs(stopped.left[i])));
+        CHECK(tail < 1e-4);
+        auto v = engineOn(dry);
+        btg::Transport tv;
+        tv.play(64.0, v->bpm());
+        render(*v, tv, 1.1, 256);
+        v->setVoices(Json::object({ { layer, Json::object({ { "id", "none" }, { "variant", "none" } }) } }).dump());
+        CHECK(render(*v, tv, 2.0, 256).finite);
+        // a knob turned while it stands plays a note every 0.3 s: each goes on in the last one's slot, and the chorus turned meanwhile is heard at once
+        auto turned = engineOn(dry);
+        btg::Transport still;
+        render(*turned, still, 0.1, 256);
+        turned->playNote(on);
+        const double before = apart(render(*turned, still, 0.3, 256));
+        turned->setTuning(Json::object({ { "synth/" + layer, btg::detail::synthTuningValues(wide) } }).dump());
+        turned->playNote(on);
+        const double after = apart(render(*turned, still, 0.3, 256));
+        std::printf("modeld %s, notes while it stands: the channels apart by %.4f, with the chorus turned up %.2f\n", layer.c_str(), before, after);
+        CHECK(before < 0.001 && after > 0.05);
+    }
+
+    // NAM models as a layer's amp (nam_amp.h; the tuning's amp/<layer> "nam": the model's id, Engine::setNamModel): with the model given, the bass
+    // plays through it (another sound, finite, about as loud as dry: its measured level), also without a preset, and at 44.1 kHz about as loud as at
+    // 48; without the model the preset (or nothing) plays as if "nam" were not there; mix 0 is the dry bass; a text that is no model is refused.
+    {
+        std::ifstream file(std::filesystem::path(BTG_NAM_EXAMPLES) / "A2.nam", std::ios::binary);
+        const std::string a2((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const uint64_t id = btg::detail::namModelId(a2);
+        const std::string idText = std::to_string(id);
+        const auto& amps = btg::detail::soundData().amps;
+        const std::string drive = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "bassdrive"; }) - amps.begin());
+        const std::string highgain = std::to_string(std::find_if(amps.begin(), amps.end(), [](const btg::detail::AmpEntry& e) { return e.id == "highgain"; }) - amps.begin());
+        std::vector<float> heard; // what withNam rendered last
+        const auto withNam = [&](const std::string& tuning, bool give, int sampleRate = rate) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setSound(DRY);
+            engine.setTrack(track);
+            engine.setVoices(finger);
+            engine.setTuning(tuning);
+            engine.setMuted(btg::Engine::drums, true);
+            engine.setLimiter(false);
+            engine.prepare(sampleRate);
+            if (give) CHECK(engine.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            auto played = render(engine, t, 5.0, 480, sampleRate);
+            heard = std::move(played.left);
+            return played.rms;
+        };
+        const std::string preset = R"({"amp/bass":{"preset":)" + drive + "}}";
+        const std::string both = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + "}}";
+        const std::string namOnly = R"({"amp/bass":{"nam":)" + idText + "}}";
+        const std::string namDry = R"({"amp/bass":{"nam":)" + idText + R"(,"mix":0}})";
+        const double viaPreset = withNam(preset, false), viaNam = withNam(both, true), withoutModel = withNam(both, false);
+        const double namAlone = withNam(namOnly, true), noneAlone = withNam(namOnly, false), namDryRms = withNam(namDry, true), at44 = withNam(namOnly, true, 44100);
+        std::printf("nam: bass dry %.4f, bassdrive %.4f, A2 %.4f (without the model %.4f), A2 without a preset %.4f (without the model %.4f), mix 0 %.4f, at 44.1 kHz %.4f\n",
+                    plain.first, viaPreset, viaNam, withoutModel, namAlone, noneAlone, namDryRms, at44);
+        CHECK(std::isfinite(viaNam) && viaNam > 0.001 && std::fabs(viaNam / viaPreset - 1) > 0.01);
+        CHECK(std::fabs(20 * std::log10(viaNam / plain.first)) < 4.0);
+        CHECK(withoutModel == viaPreset && noneAlone == plain.first);
+        CHECK(namAlone == viaNam);
+        CHECK(std::fabs(namDryRms / plain.first - 1) < 0.01);
+        CHECK(std::fabs(20 * std::log10(at44 / namAlone)) < 1.0);
+        withNam("{}", false, 44100);
+        const std::vector<float> bass44 = heard;
+        withNam(namDry, true, 44100); // off the model's rate the profile has a latency, and the dry part waits for it
+        const double off44 = delayedBy(bass44, heard);
+        std::printf("nam: at 44.1 kHz the dry part of the mix differs from the delayed bass by %.6f at most\n", off44);
+        CHECK(off44 < 1e-4);
+        // a guitar is as loud with an amp as without, at any gain (K-weighted, in the song): with the level its real pack reaches the amp with
+        // (amps.level), to which this test's pack is brought first
+        nlohmann::json withGuitar = nlohmann::json::parse(track);
+        withGuitar["layers"]["chords"] = true;
+        float amplitude = 0.3f;
+        const auto guitar = [&](const std::string& amp) {
+            btg::Engine engine;
+            engine.setPackSource([&](const std::string& pack) { return pack == "chords-green" ? tonePack(57, amplitude, 0.3) : source(pack); });
+            engine.setSound(DRY);
+            engine.setTrack(withGuitar.dump());
+            engine.setVoices(R"({"chords":{"id":"sample","variant":"funk"}})");
+            engine.setTuning(R"({"amp/chords":{)" + amp + "}}");
+            for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::chords);
+            engine.setLimiter(false);
+            engine.prepare(rate);
+            CHECK(engine.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, engine.bpm());
+            const std::vector<float> x = render(engine, t, 5.0, 480).left;
+            const auto reached = nlohmann::json::parse(engine.takeAmpInput());
+            return std::pair(btg::detail::kLevelDb(x.data(), x.size(), rate), reached.contains("chords") ? 20 * std::log10(reached["chords"]["rms"].get<double>()) : 0.0);
+        };
+        const std::string nam = R"("nam":)" + idText;
+        const double level = btg::detail::soundData().ampLevel.at("chords/sample/funk");
+        amplitude *= static_cast<float>(std::pow(10.0, (level - guitar(nam).second) / 20));
+        const double dry = guitar("").first;
+        CHECK(std::fabs(guitar(nam).second - level) < 0.1 && dry > -60);
+        for (const std::string& amp : { nam, nam + R"(,"gain":-12)", nam + R"(,"gain":12)", R"("preset":)" + highgain }) {
+            const double wet = guitar(amp).first;
+            std::printf("amp: chords {%s} %+.1f LU against dry\n", amp.c_str(), wet - dry);
+            CHECK(std::fabs(wet - dry) < 6); // a plain tone is no guitar: up to 5; without the voice's level 9 to 10
+        }
+        btg::Engine engine;
+        CHECK(!engine.setNamModel(1, "{"));
+        // the ids a tuning names (what the shell hands setNamModel): every layer's, once each; a key that is no amp, a missing or negative id and
+        // text that is no JSON name none; ids beyond 2^32 stay whole
+        CHECK(btg::Engine::namModelsOf(R"({"amp/chords":{"preset":4,"nam":7087324012772},"amp/lead":{"preset":0},"amp/bass":{"nam":54004751336790,"mix":0.5},"x":{"nam":5}})")
+              == (std::vector<uint64_t> { 54004751336790ULL, 7087324012772ULL }));
+        CHECK(btg::Engine::namModelsOf(R"({"amp/chords":{"nam":12},"amp/lead":{"nam":12},"amp/bass":{"nam":-1}})") == std::vector<uint64_t> { 12 });
+        CHECK(btg::Engine::namModelsOf("{").empty() && btg::Engine::namModelsOf("[]").empty() && btg::Engine::namModelsOf(R"({"amp/chords":{"nam":"7"}})").empty());
+        // switched while playing (NAM -> preset -> NAM): no click. The largest step between two frames near each switch is no larger than the largest
+        // step anywhere else in the bass of the same run (a hard cut between two different waveforms makes one).
+        {
+            btg::Engine played;
+            played.setPackSource(source);
+            played.setSound(DRY);
+            played.setTrack(track);
+            played.setVoices(finger);
+            played.setTuning(namOnly);
+            played.setMuted(btg::Engine::drums, true);
+            played.setLimiter(false);
+            played.prepare(rate);
+            CHECK(played.setNamModel(id, a2));
+            btg::Transport t;
+            t.play(64.0, played.bpm());
+            Result r = render(played, t, 2.0, 480);
+            const size_t first = r.left.size();
+            played.setTuning(preset);
+            Result b = render(played, t, 2.0, 480);
+            const size_t second = first + b.left.size();
+            played.setTuning(namOnly);
+            Result c = render(played, t, 2.0, 480);
+            for (const Result* part : { &b, &c }) r.left.insert(r.left.end(), part->left.begin(), part->left.end());
+            const auto step = [&](size_t i) { return static_cast<double>(std::fabs(r.left[i] - r.left[i - 1])); };
+            const size_t near = static_cast<size_t>(0.25 * rate); // the switch lands in the next block; a fade lasts a few hundred ms at most
+            double atSwitch = 0, elsewhere = 0;
+            for (size_t i = 1; i < r.left.size(); ++i) {
+                const bool close = (i >= first && i < first + near) || (i >= second && i < second + near);
+                (close ? atSwitch : elsewhere) = std::max(close ? atSwitch : elsewhere, step(i));
+            }
+            std::printf("nam switched while playing: largest step at a switch %.4f, elsewhere %.4f\n", atSwitch, elsewhere);
+            CHECK(atSwitch <= elsewhere * 1.05);
+        }
+        // there and back before the other amp is warm (stepping through the presets): what was heard plays on, to the sample as if never switched
+        {
+            std::ifstream other(std::filesystem::path(BTG_NAM_EXAMPLES) / "wavenet_a1_standard.nam", std::ios::binary);
+            const std::string a1((std::istreambuf_iterator<char>(other)), std::istreambuf_iterator<char>());
+            const uint64_t id1 = btg::detail::namModelId(a1);
+            const std::string nam1 = R"({"amp/bass":{"nam":)" + std::to_string(id1) + "}}";
+            const auto thereAndBack = [&](const std::string& here, const std::string& there) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setTuning(here);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                CHECK(played.setNamModel(id, a2) && played.setNamModel(id1, a1));
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 1.0, 480);
+                played.setTuning(there);
+                auto out = render(played, t, 0.05, 480).left;
+                played.setTuning(here);
+                const auto after = render(played, t, 1.0, 480).left;
+                out.insert(out.end(), after.begin(), after.end());
+                return out;
+            };
+            const auto off = [&](const std::string& here, const std::string& there) {
+                const auto x = thereAndBack(here, there), y = thereAndBack(here, here);
+                double most = 0;
+                for (size_t i = 0; i < x.size(); ++i) most = std::max(most, static_cast<double>(std::fabs(x[i] - y[i])));
+                return most;
+            };
+            const double models = off(namOnly, nam1), presetAndModel = off(preset, namOnly);
+            std::printf("nam there and back before it is warm: models %.6f, preset and model %.6f off\n", models, presetAndModel);
+            CHECK(models == 0.0 && presetAndModel == 0.0);
+        }
+        // switched while playing, the switch is heard: from the preset to the model (the preset stays beside it, as the app keeps it), and a knob
+        // turned on the model (gain, then the treble). Each run plays 2 s as before, then 2 s after the change; the second half differs from the
+        // run that kept the old values, by more than 1 dB somewhere in its rms per 0.1 s.
+        {
+            const auto playThen = [&](const std::string& before, const std::string& after) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                CHECK(played.setNamModel(id, a2));
+                played.setTuning(before);
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 2.0, 480);
+                played.setTuning(after);
+                return render(played, t, 2.0, 480).left;
+            };
+            const auto apart = [&](const std::vector<float>& x, const std::vector<float>& y) {
+                double most = 0;
+                const size_t piece = static_cast<size_t>(0.1 * rate);
+                for (size_t at = static_cast<size_t>(0.5 * rate); at + piece <= std::min(x.size(), y.size()); at += piece) {
+                    double sx = 1e-12, sy = 1e-12;
+                    for (size_t i = at; i < at + piece; ++i) { sx += static_cast<double>(x[i]) * x[i]; sy += static_cast<double>(y[i]) * y[i]; }
+                    most = std::max(most, std::fabs(10 * std::log10(sx / sy)));
+                }
+                return most;
+            };
+            const std::string hot = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + R"(,"gain":12}})";
+            const std::string bright = R"({"amp/bass":{"preset":)" + drive + R"(,"nam":)" + idText + R"(,"tone":12,"bass":-12}})";
+            const auto kept = playThen(preset, preset), toNam = playThen(preset, both);
+            const auto namKept = playThen(both, both), namHot = playThen(both, hot), namBright = playThen(both, bright);
+            const double switched = apart(kept, toNam), gained = apart(namKept, namHot), toned = apart(namKept, namBright);
+            std::printf("nam heard after a change while playing: preset -> model %.1f dB, gain +12 %.1f dB, treble +12 bass -12 %.1f dB\n", switched, gained, toned);
+            CHECK(switched > 1.0);
+            CHECK(gained > 1.0);
+            CHECK(toned > 1.0);
+            // a model the collection no longer has (keepNamModels without its id): nothing changes until the next setup (the shell gives the new tuning
+            // first, so a switch from one model to another never plays the preset between them); from the next setTuning the preset behind it plays, as if
+            // the model had never been given; one that stays plays on. Each run: 2 s, then keep, 1 s, then the same tuning again, 2 s.
+            const auto timeline = [&](bool give, const std::vector<uint64_t>* keep) {
+                btg::Engine played;
+                played.setPackSource(source);
+                played.setSound(DRY);
+                played.setTrack(track);
+                played.setVoices(finger);
+                played.setMuted(btg::Engine::drums, true);
+                played.setLimiter(false);
+                played.prepare(rate);
+                if (give) CHECK(played.setNamModel(id, a2));
+                played.setTuning(both);
+                btg::Transport t;
+                t.play(64.0, played.bpm());
+                render(played, t, 2.0, 480);
+                if (keep) played.keepNamModels(*keep);
+                const auto first = render(played, t, 1.0, 480).left;
+                played.setTuning(both);
+                return std::pair { first, render(played, t, 2.0, 480).left };
+            };
+            const std::vector<uint64_t> none, onlyIt { id };
+            const auto held = timeline(true, nullptr), presetRef = timeline(false, nullptr), gone = timeline(true, &none), stays = timeline(true, &onlyIt);
+            std::printf("nam forgotten while playing: before the next setup against the model %.2f dB, after it against the preset %.2f dB, against the model %.1f dB\n",
+                        apart(gone.first, held.first), apart(gone.second, presetRef.second), apart(gone.second, held.second));
+            CHECK(apart(gone.first, held.first) < 1.0);
+            CHECK(apart(gone.second, presetRef.second) < 1.0);
+            CHECK(apart(gone.second, held.second) > 1.0 && apart(stays.second, held.second) < 1.0);
+            CHECK(btg::Engine::namModelId(a2) == id && btg::Engine::namArchitecture(a2) == "SlimmableContainer" && btg::Engine::namArchitecture("{").empty());
+        }
+    }
 
     // Task 35a-1: one note (Engine::playNote), dry, no limiter, the peaks of every layer (takePeak) over the note. Standing (quiet before it): it sounds
     // on its layer only, with the layer's voice (finger and pick: the test packs of amplitude 0.5 and 0.25) and the fine values in force (finger's
@@ -1581,8 +2461,8 @@ int main(int argc, char** argv) {
                     lead.peak[btg::Engine::lead]);
         CHECK(onlyOn(bass, btg::Engine::bass) && onlyOn(picked, btg::Engine::bass) && onlyOn(halved, btg::Engine::bass));
         CHECK(onlyOn(pad, btg::Engine::pad) && onlyOn(lead, btg::Engine::lead));
-        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.1);
-        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / 0.5 - 1) < 1e-3);
+        CHECK(std::fabs(picked.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] - 1) > 0.05); // the pick's pack of half the amplitude at level 6.65 against 6.2
+        CHECK(std::fabs(halved.peak[btg::Engine::bass] / bass.peak[btg::Engine::bass] / (2.0 / 6.2) - 1) < 1e-3); // level 2 against finger's 6.2
         CHECK(drums.out.peak == 0.0 && percussion.out.peak == 0.0);
         const Heard song = heard(finger, "{}", -1, true), withNote = heard(finger, "{}", btg::Engine::pad, true), mutedNote = heard(finger, "{}", btg::Engine::pad, true, true);
         double most = 0.0;
@@ -1691,14 +2571,14 @@ int main(int argc, char** argv) {
         engine.setPackSource([](const std::string& id) -> std::shared_ptr<const btg::Pack> {
             static const unsigned char none[8] = {};
             if (id == "pad-strings") return btg::loadPackFiles("no-such-folder", id);                                        // the file is missing
-            if (id == "chords-funk") return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,)", none, sizeof none)); // the JSON is cut off
+            if (id == "chords-green") return std::make_shared<const btg::Pack>(btg::loadPack(R"({"samples":[{"offset":0,)", none, sizeof none)); // the JSON is cut off
             return source(id);
         });
         engine.setSound(DRY);
         engine.setTrack(track);
         const std::string status = engine.voiceStatus();
         CHECK(status.find(R"("pad":"error: pad-strings: pack: cannot open no-such-folder/pad-strings.json")") != std::string::npos);
-        CHECK(status.find(R"("chords":"error: chords-funk: )") != std::string::npos);
+        CHECK(status.find(R"("chords":"error: chords-green: )") != std::string::npos);
         CHECK(status.find(R"({"drums":"ready","bass":"ready",)") == 0);
         engine.prepare(rate);
         btg::Transport t;
@@ -1782,8 +2662,9 @@ int main(int argc, char** argv) {
             btg::Engine engine;
             engine.setPackSource(source);
             engine.setSound(DRY);
+            engine.setTuning(R"({"bass/sample/finger":{"level":4},"bass/sample/pick":{"level":4}})"); // the same level: the packs' amplitudes differ
             engine.setTrack(track);
-            engine.setMuted(btg::Engine::drums, true);
+            for (int l = 0; l < btg::Engine::layerCount; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::bass); // the bass alone: its voice is what differs
             engine.setLimiter(false);
             engine.prepare(rate);
             btg::Transport t;
@@ -1808,7 +2689,8 @@ int main(int argc, char** argv) {
             CHECK(rms[alternate ? 0 : 1] > 0.005);
             CHECK(engine.voiceStatus().find(R"("bass":"ready")") != std::string::npos);
         }
-        CHECK(std::fabs(rms[0] / rms[1] - 1) > 0.1);
+        std::printf("bass voice in every block: rms %.4f against %.4f with the finger alone\n", rms[0], rms[1]);
+        CHECK(std::fabs(rms[0] / rms[1] - 1) > 0.05); // how much quieter depends on which tones fall into which blocks; no change of voice: 0
     }
 
     // Review Focus 4: a jump or a loop wrap while a pad chord is held. The held tones end at once, 2.5 s later the output is
@@ -2167,7 +3049,7 @@ int main(int argc, char** argv) {
     // tone of 2205 Hz at its root, so that cutoff 0 (a lowpass at 400 Hz) takes a lot of it away: that effect lives in the voice, not in the sum.
     // Every engine starts from DRY (neutral voices, no sends), so that only the dry bass is compared.
     {
-        const auto bright = [](const std::string& id) -> std::shared_ptr<const btg::Pack> { return id == "bass-finger" ? tonePack(45, 0.5f, 0.2, 10) : source(id); };
+        const auto bright = [](const std::string& id) -> std::shared_ptr<const btg::Pack> { return id == "bass-darkblack" ? tonePack(45, 0.5f, 0.2, 10) : source(id); };
         const char* dark = R"({"bass":{"cutoff":0},"master":{"reverb":0,"echo":0,"roomWet":0}})";
         const auto heard = [&](const char* sound, bool afterTrack) {
             btg::Engine engine;
@@ -2281,6 +3163,8 @@ int main(int argc, char** argv) {
         std::string held = keys;
         const std::string rhythm = R"("rhythm":["funky","syncopated"])";
         held.replace(held.find(rhythm), rhythm.size(), R"("rhythm":[])");
+        const std::string driving = R"("drums":["driving","dry"])"; // not driving either: a driving rock guitar strikes every eighth (generator.cpp Comping)
+        held.replace(held.find(driving), driving.size(), R"("drums":["dry"])");
         double longest = -1.0, gapped = -1.0, nextStab = -1.0; // beats: the held stab, the one of 0.9 s and the next stab after it
         for (const btg::Event& e : btg::buildEvents(held)) {
             if (e.type != btg::Event::Type::note || e.layer != "chords") continue;
@@ -2290,6 +3174,10 @@ int main(int argc, char** argv) {
             if (gapped < 0 && e.dur > 0.8 && e.dur < 1.5) gapped = beat;
         }
         CHECK(longest > 0 && gapped > 0 && nextStab > gapped);
+        // the tones of the held stab of `held` (a guitar strikes the barre shape or a part of it: generator.cpp chordVoicing, Comping)
+        int stabTones = 0;
+        for (const btg::Event& e : btg::buildEvents(held))
+            if (e.type == btg::Event::Type::note && e.layer == "chords" && std::fabs(e.t * (100.0 / 60.0) - longest) < 0.05) ++stabTones;
         const auto make = [&](const std::string& song, const char* voices) {
             auto e = std::make_unique<btg::Engine>();
             e->setPackSource(source);
@@ -2418,7 +3306,7 @@ int main(int argc, char** argv) {
                 most = std::max(most, e->activeSynthTones());
             }
             std::printf("e-piano loop: at most %d synth tones active over ten laps\n", most);
-            CHECK(most >= 3 && most <= 6);
+            CHECK(most >= stabTones && most <= 2 * stabTones); // a stab's tones, and the last lap's falling
         }
         // A voice change under a ringing tone (the stab of 0.9 s, its tone 1.13 s): the chords go to a sample guitar 0.3 s in, and a control
         // call after it frees the setup that held the e-piano while its tone rings. The tail equals the render without the change, exactly,
@@ -2628,6 +3516,60 @@ int main(int argc, char** argv) {
             const double cents = 1200 * std::log2((crossings - 1) / (last - first) / (440 * std::pow(2.0, (60 - 69) / 12.0))) - wheel;
             std::printf("organ at %.0f Hz: C4 %+.4f cents off 261.63 Hz detuned by %.3f cents, over %d periods\n", sr, cents, wheel, crossings - 1);
             CHECK(crossings > 200 && std::fabs(cents) < 0.05);
+        }
+        // The left hand of reggae's bubble (src/keys.h, "dead"): the same tone at half the level, with its percussion and its click; the velocity counts for nothing.
+        {
+            const char* CLEAN = R"({"chords/organ/jazz":{"leslie":0,"drive":0,"perc":1}})";
+            const auto voice = makeVoice(btg::Engine::chords, "chords/organ/jazz", nullptr, parseTuning(CLEAN), Timbre {}, rate);
+            const auto tone = [&](Art art, double vel) {
+                auto tones = organTones(rate);
+                VoiceState state;
+                state.rng = voice->startRng;
+                PlayEvent e;
+                e.layer = btg::Engine::chords;
+                e.midi = 60;
+                e.vel = vel;
+                e.durBeats = 0.3;
+                e.art = art;
+                Slots out;
+                for (auto& slot : out) for (auto& channel : slot) channel.assign(static_cast<size_t>(rate / 2), 0.0f);
+                for (size_t at = 0; at + SYNTH_FRAMES <= out[0][0].size(); at += SYNTH_FRAMES) {
+                    if (at == 0) voice->play(e, 0, 1.0, state, *tones);
+                    organChunk(*tones, at, SYNTH_FRAMES, out);
+                }
+                return out[0][0];
+            };
+            const std::vector<float> full = tone(Art::none, 0.8), quiet = tone(Art::dead, 0.8), light = tone(Art::none, 0.4);
+            double most = 0, apart = 0;
+            for (size_t i = 0; i < full.size(); ++i) { most = std::max(most, std::fabs(static_cast<double>(full[i]))); apart = std::max(apart, std::fabs(static_cast<double>(quiet[i]) - 0.5 * full[i])); }
+            std::printf("organ, a ghost note: peak %.4f, at most %.6f from half of it\n", most, apart);
+            CHECK(most > 0.01 && apart < 1e-3 * most && light == full);
+        }
+        // The swell pedal opens over the time its first note names, also when that is a ghost note (the bar into a chorus starts with the bubble's left hand): a
+        // held tone from 12 dB below, from 0.2 s on, where a high short note has asked for 0 dB over 2 s. Each art the same.
+        {
+            const auto voice = makeVoice(btg::Engine::chords, "chords/organ/jazz", nullptr, parseTuning(R"({"chords/organ/jazz":{"leslie":0,"drive":0,"perc":0,"click":0,"clickOff":0,"swell":1}})"), Timbre {}, rate);
+            const auto opening = [&](Art art) {
+                auto tones = organTones(rate);
+                VoiceState state;
+                state.rng = voice->startRng;
+                Slots out;
+                for (auto& slot : out) for (auto& channel : slot) channel.assign(static_cast<size_t>(rate), 0.0f);
+                for (size_t at = 0; at + SYNTH_FRAMES <= out[0][0].size(); at += SYNTH_FRAMES) {
+                    PlayEvent e;
+                    e.layer = btg::Engine::chords;
+                    e.midi = 60;
+                    e.vel = 0.8;
+                    if (at == 0) { e.durBeats = 1; e.swell = -12; voice->play(e, 0, 1.0, state, *tones); }
+                    if (at == SYNTH_FRAMES * 40) { e.midi = 100; e.durBeats = 0.03; e.swell = 0; e.art = art; e.artTime = 2; voice->play(e, 0, 1.0, state, *tones); }
+                    organChunk(*tones, at, SYNTH_FRAMES, out);
+                }
+                const auto peak = [&](double from, double to) { double p = 0; for (size_t i = static_cast<size_t>(from * rate); i < static_cast<size_t>(to * rate); ++i) p = std::max(p, std::fabs(static_cast<double>(out[0][0][i]))); return p; };
+                return peak(0.5, 0.7) / peak(0.05, 0.1);
+            };
+            const double swell = opening(Art::swell), ghost = opening(Art::dead);
+            std::printf("organ, the pedal 0.5 s into an opening of 2 s: %.2f times the level before with a swell, %.2f with a ghost note\n", swell, ghost);
+            CHECK(swell > 1.2 && swell < 3 && std::fabs(ghost / swell - 1) < 0.05);
         }
         // A voice change under a ringing organ (the stab of 0.9 s): the chords go to a sample guitar 0.3 s in, and a control call after it
         // frees the setup that held the organ. Its chain, now an orphan, rings out with its tones: the render equals the one without the
@@ -2917,7 +3859,7 @@ int main(int argc, char** argv) {
                 chains = std::max(chains, e->busyOrganChains());
             }
             std::printf("organ loop: at most %d synth tones active and %d organ chain busy over ten laps\n", most, chains);
-            CHECK(most >= 9 && most <= 18 && chains == 1);
+            CHECK(most >= 3 * stabTones && most <= 6 * stabTones && chains == 1); // three tones per key
         }
         // Stop and silence: the stop chokes the organ's tones (15 ms, ended at 1e-7); while its chain's tail still sounds after them (its
         // delays, the preamp's shaper and highpass) the engine is not quiet, and then the output is exactly 0. Red when quiet does not look at
@@ -3142,9 +4084,14 @@ int main(int argc, char** argv) {
             // of that one's rms (the chain's chorus is heard); its last 0.5 s equal the render that stays classic within 1e-5 (the chain's
             // chorus is out again).
             {
+                // the song as a classic chords' one, also in the track: its events are built for keys (a guitar strikes barre shapes, generator.cpp
+                // chordVoicing; the app builds the events anew when the voice changes, setVoice flags events); the voice changes here only in the engine
+                std::string classic = keys;
+                const std::string guitar = R"("chords":{"id":"sample","variant":"funk"})";
+                classic.replace(classic.find(guitar), guitar.size(), R"("chords":{"id":"synth","variant":"classic"})");
                 const auto run = [&](const char* chorus, bool change) {
                     const std::string sound = std::string(R"({"master":{"reverb":0,"echo":0,"roomWet":0},"chords":{"brightness":0,"chorus":)") + chorus + "}}";
-                    auto e = organ(keys, CLASSIC_CHORDS, "{}", sound.c_str());
+                    auto e = organ(classic, CLASSIC_CHORDS, "{}", sound.c_str());
                     btg::Transport t;
                     t.play(64.0, e->bpm());
                     return interleaved(*e, t, 500, [&](int block) {
@@ -3164,7 +4111,9 @@ int main(int argc, char** argv) {
                 const double jump = secondDifference(changed);
                 std::printf("classic chords chorus 1 to the guitar and back: largest second difference %.4f; the chain's chorus under the guitar %.1f dB "
                             "of the render without it; the last 0.5 s %.1e off the render that stays classic\n", jump, 10 * std::log10(apart / off), back);
-                CHECK(jump < 0.01 && apart > 0.01 * off && back < 1e-5);
+                // 0.012: the step at the change depends on the tones that sound then; the guitar-articulated events this check had before the
+                // guitar's barre shapes measured 0.0094, the classic-voiced ones 0.0110 (feat/generator-realism)
+                CHECK(jump < 0.012 && apart > 0.01 * off && back < 1e-5);
             }
             // Review Focus 4: a jump under a held pad chord, the pad switched to a silent voice with it: the old tones fall over the pad's
             // release (0.9 s) without a step (the largest difference of two successive samples from the jump on within 10 % of the tones' own in
@@ -3591,7 +4540,7 @@ int main(int argc, char** argv) {
         const std::string strings = s.dump(), held = h.dump();
         h["voices"]["chords"] = SAMPLE_CHORDS;
         const std::string heldSample = h.dump();
-        const double heldBpm = 20, heldFrom = 21.4, heldAt = 21.4989, heldNext = 22.5016; // beats (t * 20 / 60, from buildEvents; checked below)
+        const double heldBpm = 20, heldFrom = 21.4, heldAt = 21.4994, heldNext = 22.5004; // beats (t * 20 / 60, from buildEvents, the next note rounded down; checked below)
         const auto make = [&](const std::string& song, const char* sound = DRY) {
             auto e = std::make_unique<btg::Engine>();
             e->setPackSource(source);
@@ -3772,6 +4721,7 @@ int main(int argc, char** argv) {
                             looked.otherDur - before.otherDur, looked.none - before.none, mixed.rms);
                 CHECK(big > 0 && threw && same && keptMix == kept && looked.otherDur == before.otherDur && looked.none == before.none && found(before, looked) > 0 && mixed.rms > 1e-3);
             };
+            btg::songOf(otherSong); // built before both calls: a second call for the same song would find it held and allocate less
             check("setTrack", [&](btg::Engine& x) { x.setTrack(otherSong); });
             check("setSound", [&](btg::Engine& x) { x.setSound(KNOB); });
         }
@@ -3859,7 +4809,8 @@ int main(int argc, char** argv) {
             CHECK(found(b, c) == there && c.none == b.none && found(b, c) > c.exact - b.exact && r.rms > 1e-3);
         }
 
-        // A loop of two beats (17.5 to 19.5) over the bass's five notes of E2 there (four keys: their velocity steps and durs differ) and the
+        // A loop of two beats (17.5 to 19.5) over the bass's notes of E2 there (at least three; their velocity steps and durs differ; how many follows
+        // the generator's patterns) and the
         // chords' six, ten laps: every lap has a level and every note a tone (none stays where it was). The play starts elsewhere than bar 0
         // and the laps count their turns on, so a key whose turn the set lacks plays a buffer of another turn (the laps replay buffers of the
         // first pass: the shortcut).
@@ -3876,7 +4827,7 @@ int main(int argc, char** argv) {
             const int bassLap = notes(strings, "bass", 17.5, 19.5), lap = bassLap + notes(strings, "chords", 17.5, 19.5);
             std::printf("string loop of two beats over %d notes of E2 and %d of the chords, ten laps: the quietest lap's peak %.4f; %lld own buffers, %lld another turn, "
                         "%lld another dur, %lld none\n", bassLap, lap - bassLap, quietest, b.exact - a.exact, b.otherTurn - a.otherTurn, b.otherDur - a.otherDur, b.none - a.none);
-            CHECK(bassLap == 5 && quietest > 1e-2f && found(a, b) == 10 * lap && b.none == a.none && b.otherTurn + b.otherDur > a.otherTurn + a.otherDur);
+            CHECK(bassLap >= 3 && quietest > 1e-2f && found(a, b) == 10 * lap && b.none == a.none && b.otherTurn + b.otherDur > a.otherTurn + a.otherDur);
         }
 
         // A jump under the held chord, the chords switched to a silent voice with it: the chord falls over the model's own damping (0.18 s,

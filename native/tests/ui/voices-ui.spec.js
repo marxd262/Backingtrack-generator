@@ -47,7 +47,7 @@ test('je Instrument ein Select Stimme, nach Art gruppiert, eine Zeile je Variant
   const values = (layer) => voice(page, layer).locator('option').evaluateAll((els) => els.map((e) => e.value).sort());
   const expected = (layer) => Object.entries(VOICES[layer]).filter(([, v]) => !v.hidden).flatMap(([id, v]) => v.variants.map((variant) => `${id}/${variant}`)).sort();
   for (const layer of [...LAYERS, 'drums', 'lead', 'percussion']) expect(await values(layer), layer).toEqual(expected(layer));
-  await expect(voice(page, 'bass').locator('option[value="sample/finger"]')).toHaveText('E-Bass Finger (Sample)');
+  await expect(voice(page, 'bass').locator('option[value="sample/finger"]')).toHaveText('E-Bass Finger (Darkblack, Sample)');
   await expect(voice(page, 'chords').locator('option[value="epiano/rhodes"]')).toHaveText('Rhodes');
 });
 
@@ -142,7 +142,7 @@ test('Stile schlagen Stimmen vor: Start mit den Stimmen von Funk, ein Stilwechse
   await voice(page, 'chords').selectOption('epiano/rhodes');
   await voice(page, 'lead').selectOption('sample/sax');
   await chooseStyle(page, 'country');
-  await expect(voice(page, 'bass')).toHaveValue('sample/upright');
+  await expect(voice(page, 'bass')).toHaveValue('sample/meat'); // Meatbass statt des alten Kontrabasses (Urteil des Nutzers, 2026-12-05)
   await expect(voice(page, 'chords')).toHaveValue('sample/steel'); // der Stil setzt seine Stimme wie seine Schlagworte
   await expect(voice(page, 'drums')).toHaveValue('sample/brushes');
   await expect(voice(page, 'lead')).toHaveValue('sample/sax'); // kein Vorschlag für Lead: die Wahl bleibt
@@ -163,7 +163,7 @@ test('Stilwechsel während der Wiedergabe: die Stimmen des Stils gehen live an d
   await page.locator('#style-select').selectOption('reggae');
   await settled(page); // die Antwort und was die Engine mit ihr tut
   await expect(voice(page, 'drums')).toHaveValue('sample/rimshot');
-  await expect(voice(page, 'chords')).toHaveValue('sample/muted');
+  await expect(voice(page, 'chords')).toHaveValue('sample/guitar');
   await expect(page.locator('#play-position')).toHaveText(/^Takt [2-9] von/, { timeout: 15_000 });
   expect(await contexts(page)).toBe(before);
   await expect(page.locator('#play-go')).toHaveText('Stopp');
@@ -213,7 +213,7 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await voice(page, 'bass').focus();
   await page.keyboard.press('ArrowUp');
   await answered(page); // die Auswahl zeigt die Hand bis zur Antwort
-  await expect(voice(page, 'bass')).toHaveValue('synth/classic');
+  await expect(voice(page, 'bass')).toHaveValue('modeld/mono'); // der Synth nach Model D: der letzte der Synths, direkt über den Samples
   await expect(kind(page, 'bass')).toHaveText('SYN');
   await page.keyboard.press('ArrowDown');
   await answered(page);
@@ -226,10 +226,15 @@ test('Tastatur: das Select ist fokussierbar und mit den Pfeiltasten umschaltbar,
   await next.click();
   await answered(page);
   await expect(voice(page, 'bass')).toHaveValue('sample/upright');
+  for (const value of ['sample/growly', 'sample/fashion', 'sample/meat', 'sample/legacyfinger', 'sample/legacypick']) { // the basses after the upright; the last one ends the list
+    await next.click();
+    await answered(page);
+    await expect(voice(page, 'bass')).toHaveValue(value);
+  }
   await expect(next).toBeDisabled();
   await prev.click();
   await answered(page);
-  await expect(voice(page, 'bass')).toHaveValue('sample/pick');
+  await expect(voice(page, 'bass')).toHaveValue('sample/legacyfinger');
 });
 
 test('Tasten ‹ › haben eine 44-px-Trefferfläche und überlappen das Display nicht; das Display ist mindestens 44 px hoch', async ({ page }) => {
@@ -257,9 +262,9 @@ test('Orgel: Leslie und Orgel-Zerre erscheinen nur mit der Orgel, in Zeile 2 des
   await expect(page.locator('label[for="organ-drive"]')).toHaveText('Orgel-Zerre');
   await expect(leslie).toHaveValue('2');
   await expect(leslie).toHaveAttribute('aria-valuetext', 'automatisch');
-  await expect(drive).toHaveValue('25'); // Preset Jazz
+  await expect(drive).toHaveValue('0'); // Preset Jazz
   await choose(page, 'chords', 'organ/rock');
-  await expect(drive).toHaveValue('50'); // Preset Rock, solange nichts gewählt ist
+  await expect(drive).toHaveValue('25'); // Preset Rock, solange nichts gewählt ist
   // Platz: dieselbe Zeile, unter Helligkeit und Länge, über Fuzz und Overdrive
   const y = (id) => page.locator(`.knob:has(#${id})`).evaluate((el) => Math.round(el.getBoundingClientRect().y));
   const x = (id) => page.locator(`.knob:has(#${id})`).evaluate((el) => Math.round(el.getBoundingClientRect().x));
@@ -326,7 +331,7 @@ test('Orgel: Wähler und Zerre gehen als Feinwerte an den Player (beim Start und
   // Doppelklick: zurück zur Zerre des Presets
   await page.locator('.knob:has(#organ-drive)').dblclick();
   await answered(page);
-  await expect(page.locator('#organ-drive')).toHaveValue('25');
+  await expect(page.locator('#organ-drive')).toHaveValue('0');
   expect((await state()).drive).toBeNull();
 });
 

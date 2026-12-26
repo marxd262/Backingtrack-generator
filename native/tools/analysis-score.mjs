@@ -1,10 +1,12 @@
 // Runs the analysis of the core on every labelled track of a folder and scores it against the labels.
-//   node native/tools/analysis-score.mjs <folder> [more folders ...] [--stems <folder>] [--held-out] [--beats <folder>] [--confusions] [--timing]
+//   node native/tools/analysis-score.mjs <folder> [more folders ...] [--stems <folder>] [--held-out] [--beats <folder>] [--chords <folder>] [--confusions] [--timing]
 //   node native/tools/analysis-score.mjs --self-test      checks the timing numbers on made-up beats and chords
 // --confusions: per track, the label chords heard as something else, by seconds.
 // --timing: per track, the distance between found and labelled chord changes for every 30 s of the track.
 // --beats: a folder with <track name>.beats.json ({ beats, downbeats } in seconds, e.g. from the Beat This! reference);
 // the analysis then takes those instead of its own beats.
+// --chords: a folder with <track name>.lab from another chord recognizer; its chords are scored instead of the
+// analysis's (tempo, meter and key stay the analysis's).
 // Labels with "heldOut": true are left out, so nothing is tuned on them; --held-out scores only those.
 // --stems: a folder with <track name>/drums.wav, bass.wav, other.wav (as a separation model writes them);
 // tracks that have stems there are scored a second time with them.
@@ -43,7 +45,7 @@ function fitCycle(label, found, seconds) {
   let best = { hits: -1 };
   for (const bars of [].concat(label.cycle.bars ?? [1, 2])) {
     for (let scale = 0.985; scale <= 1.0151; scale += 0.001) {
-      const each = bars * (label.meter[1] === 8 ? label.meter[0] / 3 : label.meter[0]) * 60 / label.bpm * scale; // seconds a chord lasts
+      const each = bars * (label.meter[1] === 8 ? label.meter[0] / 3 : label.meter[0]) * 60 / (label.bpm ?? found.bpm) * scale; // seconds a chord lasts; a label without a tempo takes the found one
       for (let start = 0; start < each * names.length; start += 0.05) {
         let hits = 0;
         for (let i = 0; i < rootAt.length; i++) {
@@ -138,6 +140,15 @@ function tempoAt(beats) {
   const at = beats.map((_, i) => { const a = Math.max(0, i - 4), b = Math.min(beats.length - 1, i + 4); return 60 * (b - a) / (beats[b] - beats[a]); });
   return (t) => at[nearest(beats, t)];
 }
+// The chords of another recognizer from its .lab (start end label per line, Harte's notation: E, C#:min7; N and X
+// are no chord and left out, so the chord before them goes on), as the analysis gives them.
+const LAB_KIND = { '': 'maj', maj: 'maj', min: 'min', 7: 'dom7', maj7: 'maj7', min7: 'min7', maj6: 'maj6', min6: 'min6', minmaj7: 'min', dim: 'dim', dim7: 'dim7', hdim7: 'm7b5', aug: 'aug', sus2: 'sus2', sus4: 'sus4', 5: 'power', 9: 'dom9', min9: 'min9', add9: 'add9' };
+function fromLab(text) {
+  return text.trim().split(/\r?\n/).map((line) => line.trim().split(/\s+/)).filter(([, , name]) => name && name !== 'N' && name !== 'X').map(([start, end, name]) => {
+    const [root, quality = ''] = name.split(':');
+    return { t: +start, end: +end, root: pitchClass(root), kind: LAB_KIND[quality] ?? 'maj', minor: /^(min|dim|hdim)/.test(quality), chord: name };
+  });
+}
 // beats: every labelled time against the nearest found one. median: found minus label; within: share inside 50 ms.
 function hits(want, got) {
   if (!want?.length || !got.length) return { median: NaN, within: NaN };
@@ -168,6 +179,8 @@ if (process.argv.includes('--self-test')) {
   assert.equal(tempoSteady(slowing, 1, tempoAt(slowing)).off, 0);      // against its own tempo curve it is right
   const beat = hits([0, 1, 2, 3], [0.01, 1.01, 2.2, 3.01]);
   assert.ok(Math.abs(beat.median - 0.01) < 1e-9 && beat.within === 0.75);
+  const lab = fromLab('0.0 1.5 N\n1.5 4.0 E\n4.0 6.0 C#:min7\r\n6.0 8.0 Bb:hdim7\n8.0 9.0 X\n9.0 10.0 E:5\n10.0 11.0 A:min9\n');
+  assert.deepEqual(lab.map((c) => [c.t, c.end, c.root, c.kind, c.minor]), [[1.5, 4, 4, 'maj', false], [4, 6, 1, 'min7', true], [6, 8, 10, 'm7b5', true], [9, 10, 4, 'power', false], [10, 11, 9, 'min9', true]]);
   console.log('self-test ok');
   process.exit(0);
 }
@@ -176,6 +189,7 @@ const args = process.argv.slice(2);
 const stemsRoot = args.includes('--stems') ? args.splice(args.indexOf('--stems'), 2)[1] : null;
 const heldOut = args.includes('--held-out') ? args.splice(args.indexOf('--held-out'), 1).length > 0 : false;
 const beatsRoot = args.includes('--beats') ? args.splice(args.indexOf('--beats'), 2)[1] : null;
+const chordsRoot = args.includes('--chords') ? args.splice(args.indexOf('--chords'), 2)[1] : null;
 const confusions = args.includes('--confusions') ? args.splice(args.indexOf('--confusions'), 1).length > 0 : false;
 const byTime = args.includes('--timing') ? args.splice(args.indexOf('--timing'), 1).length > 0 : false;
 const rows = [];
@@ -192,6 +206,8 @@ for (const folder of args) {
     const beats = beatsRoot ? join(beatsRoot, file.replace(/\.[^.]+$/, '.beats.json')) : null;
     execFileSync(analyze, [join(folder, file), out, ...stems, ...(beats && existsSync(beats) ? ['--beats', beats] : [])], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
     const found = JSON.parse(readFileSync(out, 'utf8'));
+    const lab = chordsRoot ? join(chordsRoot, file.replace(/\.[^.]+$/, '.lab')) : null;
+    if (lab && existsSync(lab)) found.chords = fromLab(readFileSync(lab, 'utf8'));
 
     const seconds = found.chords.at(-1)?.end ?? 0;
     if (label.cycle) {

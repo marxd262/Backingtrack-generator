@@ -5,6 +5,7 @@
 // die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { recordPositions, positionsSince, shownBar, expectContinuous, sets, contexts, countContexts } from './count-helpers.js';
+import { oneProgression } from './chord-helpers.js';
 
 const FEEL = ['structure', 'dynamics', 'pauses', 'randomness'];
 const RAW_KEY = /\b(ui|form|group)\.[A-Za-z.]+\b/;
@@ -212,9 +213,11 @@ test('mit Form läuft die Akkordfolge in jedem Teil neu: Anzeige, aria-current u
   // keinen Teil glatt, jede Teilgrenze bricht den Kreis
   const names = ['Am', 'Dm', 'E', 'F', 'G'];
   const chords = [['A', 'min'], ['D', 'min'], ['E', 'maj'], ['F', 'maj'], ['G', 'maj']];
-  const count = (await state(page)).track.bars.length;
+  // eine Folge (der Würfel gibt einem Song mit Refrain oft zwei); bis auf einen ganzen Takt entfernen: ein geteilter verliert beim ersten Mal nur seinen zweiten Akkord
+  await oneProgression(page);
+  const { bars } = (await state(page)).track;
   await sendAll(page, [
-    ...Array.from({ length: count - 1 }, () => ({ action: 'removeChord', index: 0 })),
+    ...bars.flatMap((b, i) => Array((i < bars.length - 1 ? 1 : 0) + (b.change ? 1 : 0)).fill({ action: 'removeChord', index: 0 })),
     ...chords.map(([root, quality]) => ({ action: 'addChord', root, quality })),
     { action: 'removeChord', index: 0 },
     { action: 'setFormTemplate', template: 'pop' },
@@ -240,7 +243,7 @@ test('mit Form läuft die Akkordfolge in jedem Teil neu: Anzeige, aria-current u
         inLoop: Number(shown[1]) - 1,
         now: document.getElementById('play-now').textContent,
         next: document.getElementById('play-next').textContent,
-        aria: [...document.querySelectorAll('#progression button')].findIndex((b) => b.getAttribute('aria-current') === 'true'),
+        aria: [...document.querySelectorAll('#progression .chip')].findIndex((b) => b.getAttribute('aria-current') === 'true'),
       };
     });
     if (r) {

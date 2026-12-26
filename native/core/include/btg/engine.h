@@ -2,9 +2,12 @@
 
 #include "btg/transport.h"
 
+#include <array>
 #include <functional>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace btg {
 
@@ -34,9 +37,27 @@ public:
     // call changes nothing, here and on the audio side (only a pack it read stays in the engine's cache), and the caller catches it (the
     // shell's control()); the same holds for setVoices, setTuning and setSound.
     void setTrack(const std::string& trackJson);
+    // Song, timbre and fine values at once, with the NAM models the tuning names (id and text, as setNamModel; the ones given before are forgotten): what
+    // setSound, setNamModel, keepNamModels, setTuning and setTrack do one after the other, but the audio thread takes all of it in one block. A song that
+    // plays goes over to the new one there: its notes end and ring out through their own amps and effects, the new song sounds through its own from its
+    // first frame, and long notes that lie across the place begin at it. anew = false, for a song that is the same but for a knob: what sounds goes on, as after
+    // the single calls. Throws like setTrack, then nothing changes.
+    void setSong(const std::string& trackJson, const std::string& timbreJson, const std::string& tuningJson, const std::vector<std::pair<uint64_t, std::string>>& models = {}, bool anew = true);
     void setVoices(const std::string& voicesJson); // {"bass":{"id":"sample","variant":"pick"},...}; a layer not named keeps its voice. Reads the packs it does not have yet, here; until then the old voice plays. A pack that fails to read is reported in voiceStatus, not thrown; computing a string voice's buffers can still throw (out of memory): then nothing changes (setTrack), the caller catches it
     void setTuning(const std::string& tuningJson); // overrides of the fine values as setTuning of the web app ({"bass/sample/finger":{"level":3}}); replaces the earlier ones. Text that is no valid JSON or holds invalid values never throws and counts as the default; building a voice (or a convolver) can still throw (out of memory): then nothing changes (setTrack), the caller catches it
     void setSound(const std::string& timbreJson);  // the timbre of the web app's resolveTrackTimbre(track); what is missing or invalid counts as DEFAULT_TIMBRE; replaces the earlier one. Text that is no valid JSON or holds invalid values never throws and counts as DEFAULT_TIMBRE; building a voice (or a convolver) can still throw (out of memory): then nothing changes (setTrack), the caller catches it
+    void setDraft(bool on); // for a picture instead of ears (the waveform): NAM amps play at their small size whatever the tuning asks for; from the next setTuning, setTrack or setSong on
+    // A NAM amp model (its .nam text) under its id (detail::namModelId of the text), for the tuning's amp/<layer> {"nam": id}: until it is given,
+    // that layer plays the tuning's preset as if "nam" were not there. Builds it here (it allocates; some ms, and about 40 ms more when a layer first
+    // plays it: its loudness there is measured), and the setup again so that a layer waiting for it plays it. False, and nothing changes, when the text is no model it can play.
+    bool setNamModel(uint64_t id, const std::string& json);
+    void keepNamModels(const std::vector<uint64_t>& ids); // forgets every model given with another id (one the collection no longer has): from the next setTuning, setSound or setTrack a layer that chose it plays its preset
+    static uint64_t namModelId(const std::string& text);        // the id of a model's text (FNV-1a over its bytes, the lower 48 bits)
+    static std::string namArchitecture(const std::string& text); // the architecture of a model the engine can play, empty for any other text
+    // The same, and what the model sounds like, for the start of its knobs (Session, setNamLibrary's `sound`): the highest gain (dB, 0 to -24) at which a
+    // guitar stays clean through it, the share of its highs (4 to 7 kHz, dB) there, and at gain 0. Plays up to 16 s of audio through it: 0.1 to 3 s.
+    static std::string namSound(const std::string& text, std::array<double, 3>& sound);
+    static std::vector<uint64_t> namModelsOf(const std::string& tuningJson); // the ids a tuning's amp/<layer> {"nam": id} name, once each, in key order; none for text that is no valid JSON
     std::string voiceStatus() const;              // {"drums":"ready","bass":"error: bass-pick: <reason>","chords":"silent",...}, layers in enum order
     double lengthBeats() const;
     double bpm() const;      // of the track last set
@@ -59,6 +80,9 @@ public:
     float takePeak(int channel);             // a Layer, or layerCount for the output: peak since the last call
     int activeSynthTones() const;            // tests only, never while render runs (it reads the audio side): the synth tones that sound
     int busyOrganChains() const;             // tests only, as activeSynthTones: the organ chains with a tone or a tail to process
+    // tools and tests (native/tools/amp-levels.mjs through btg_render --amp-input): what reached each layer's amp since the last call, as the amp
+    // hears it (its input scale applied): {"bass":{"peak":0.5,"rms":0.1},...}, only layers whose amp ran
+    std::string takeAmpInput();
     int keptBuffers() const;                 // tests only, a control call: the sets of buffers of the string voices the control side keeps (a
                                              // voice or a ringing tone holds each; one that nothing holds is freed at the next publish)
 

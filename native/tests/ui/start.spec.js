@@ -143,6 +143,19 @@ test('Weitermachen: die Sitzung wird beim Stopp gemerkt, übersteht das Neuladen
   await expect(page.locator('#tempo-btn')).toHaveText('200 bpm');
 });
 
+test('was im Stand geändert wurde, ist nach dem Schließen der App unter „Weitermachen“ da; ein Song, an dem nichts geändert wurde, ersetzt den letzten nicht', async ({ page, app }) => {
+  await chooseStyle(page, 'Classic Rock');
+  await chooseTempo(page, 77);
+  await answered(page);
+  await app.close();
+  page = await app.restart();
+  await expect(page.locator('#last-summary')).toContainText('Classic Rock');
+  await expect(page.locator('#last-summary')).toContainText('77 bpm');
+  await app.close(); // nur geöffnet und wieder geschlossen
+  page = await app.restart();
+  await expect(page.locator('#last-summary')).toContainText('77 bpm');
+});
+
 test('Zuletzt gespielt: kaputter oder unvollständiger Speicher zeigt nichts und stört nicht', async ({ page, app }) => {
   for (const raw of ['{kaputt', '{"parts":{"tempo":{"bpm":100}},"bar":3}', '[]', '7']) {
     page = await app.restart({ 'session.json': raw });

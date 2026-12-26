@@ -19,18 +19,29 @@
       "synth": [
         "classic"
       ],
+      "modeld": [
+        "mono"
+      ],
       "string": [
         "finger"
       ],
       "sample": [
         "finger",
         "pick",
-        "upright"
+        "upright",
+        "growly",
+        "fashion",
+        "meat",
+        "legacyfinger",
+        "legacypick"
       ]
     },
     "chords": {
       "synth": [
         "classic"
+      ],
+      "modeld": [
+        "poly"
       ],
       "string": [
         "electric"
@@ -54,12 +65,20 @@
         "nylon",
         "twelve",
         "freepats",
-        "freepatsjazz"
+        "freepatsjazz",
+        "wurli",
+        "cp80",
+        "legacyguitar",
+        "legacyfunk",
+        "legacyjazz"
       ]
     },
     "pad": {
       "synth": [
         "classic"
+      ],
+      "modeld": [
+        "poly"
       ],
       "sample": [
         "strings",
@@ -69,6 +88,9 @@
     "lead": {
       "synth": [
         "classic"
+      ],
+      "modeld": [
+        "mono"
       ],
       "sample": [
         "flute",
@@ -91,6 +113,10 @@
       "sample/organ": {
         "id": "organ",
         "variant": "jazz"
+      },
+      "sample/emily": {
+        "id": "sample",
+        "variant": "guitar"
       }
     }
   },
@@ -101,15 +127,26 @@
     },
     "bass": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "line",
+        "seq8",
+        "seq16"
+      ]
     },
     "chords": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "barre",
+        "led"
+      ]
     },
     "pad": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "pad",
+        "follow",
+        "stay"
+      ]
     },
     "lead": {
       "defaultOn": true,
@@ -119,7 +156,9 @@
         "arpeggio",
         "melody",
         "callResponse",
-        "riff"
+        "riff",
+        "seq8",
+        "seq16"
       ]
     },
     "percussion": {
@@ -750,7 +789,8 @@
       "padWidth": 0.2
     },
     "swing": {
-      "swing": 0.5
+      "swing": 0.5,
+      "shuffle": 0.9
     },
     "funky": {
       "swing": 0.25,
@@ -761,7 +801,8 @@
     },
     "straight": {
       "swing": -1,
-      "syncopation": -0.3
+      "syncopation": -0.3,
+      "shuffle": -1
     },
     "buildsSlowly": {
       "buildUp": "slow"
@@ -804,6 +845,15 @@
       "roll",
       "stop"
     ],
+    "attacks": [
+      "strum",
+      "pick",
+      "mix"
+    ],
+    "progressionOf": {
+      "chorus": 1,
+      "bridge": 2
+    },
     "limits": {
       "parts": 64,
       "bars": 64,
@@ -1213,7 +1263,9 @@
       "poppunk": "pop",
       "blues": "blues",
       "rock": "rock",
-      "hardrock": "rock"
+      "hardrock": "rock",
+      "synthwave": "pop",
+      "ballad": "pop"
     },
     "targetSizes": [
       24,
@@ -1247,7 +1299,11 @@
           0,
           3,
           7
-        ]
+        ],
+        "styles": {
+          "synthwave": 0.3,
+          "ballad": 0.3
+        }
       },
       {
         "name": "i-VI-III-VII",
@@ -1256,7 +1312,12 @@
           5,
           2,
           6
-        ]
+        ],
+        "styles": {
+          "dreamy": 3,
+          "synthwave": 3,
+          "ballad": 3
+        }
       },
       {
         "name": "i-VII-VI-VII",
@@ -1265,7 +1326,11 @@
           6,
           5,
           6
-        ]
+        ],
+        "styles": {
+          "synthwave": 2.5,
+          "ballad": 2
+        }
       },
       {
         "name": "i-iv-i-V",
@@ -1274,7 +1339,357 @@
           3,
           0,
           7
-        ]
+        ],
+        "styles": {
+          "synthwave": 0.3,
+          "ballad": 0.3
+        }
+      },
+      {
+        "name": "i-bVII-bVI-V",
+        "degrees": [
+          0,
+          6,
+          5,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 3,
+          "dreamy": 1,
+          "rock": 1,
+          "psych": 1,
+          "ballad": 1.5
+        }
+      },
+      {
+        "name": "i-iv-V-i",
+        "degrees": [
+          0,
+          3,
+          7,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 2,
+          "blues": 1
+        }
+      },
+      {
+        "name": "i-bVI-bVII-i",
+        "degrees": [
+          0,
+          5,
+          6,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 2,
+          "rock": 2,
+          "hardrock": 1,
+          "psych": 1,
+          "poppunk": 1,
+          "synthwave": 2,
+          "ballad": 1.5
+        }
+      },
+      {
+        "name": "i-bVII-iv-bVI",
+        "degrees": [
+          0,
+          6,
+          3,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2,
+          "rock": 1,
+          "synthwave": 1,
+          "ballad": 1.5
+        }
+      },
+      {
+        "name": "i-bIII-bVII-iv",
+        "degrees": [
+          0,
+          2,
+          6,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2,
+          "rock": 1
+        }
+      },
+      {
+        "name": "i-bIII-iv-i",
+        "degrees": [
+          0,
+          2,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 3,
+          "rock": 2
+        }
+      },
+      {
+        "name": "i-bVI-iv-bVII",
+        "degrees": [
+          0,
+          5,
+          3,
+          6
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1,
+          "rock": 1,
+          "synthwave": 1.5,
+          "ballad": 2
+        }
+      },
+      {
+        "name": "minor blues",
+        "degrees": [
+          0,
+          0,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          0,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 6
+        }
+      },
+      {
+        "name": "minor blues, quick change",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          0,
+          7
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 4
+        }
+      },
+      {
+        "name": "i-i-bVI bVII-i",
+        "degrees": [
+          0,
+          0,
+          [
+            5,
+            6
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 7,
+          "hardrock": 4,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "i-iv-bVII-bVI V",
+        "degrees": [
+          0,
+          3,
+          6,
+          [
+            5,
+            7
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 4,
+          "rock": 4
+        }
+      },
+      {
+        "name": "i-iv bVII vamp",
+        "degrees": [
+          0,
+          [
+            3,
+            6
+          ],
+          0,
+          [
+            3,
+            6
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 4
+        }
+      },
+      {
+        "name": "minor blues, turnaround",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          7,
+          3,
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            7
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 16
+        }
+      },
+      {
+        "name": "bVI-bVII-i-i",
+        "degrees": [
+          5,
+          6,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "psych": 0.6,
+          "dreamy": 1.05,
+          "rock": 2.45,
+          "hardrock": 2.3,
+          "reggae": 0.45,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 2,
+          "ballad": 1
+        }
+      },
+      {
+        "name": "bVI-bIII-bVII-i",
+        "degrees": [
+          5,
+          2,
+          6,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1.05,
+          "poppunk": 0.7,
+          "psych": 0.6,
+          "reggae": 0.45,
+          "synthwave": 1,
+          "ballad": 1.5
+        }
+      },
+      {
+        "name": "iv-bVI-i-bVII",
+        "degrees": [
+          3,
+          5,
+          0,
+          6
+        ],
+        "styles": {
+          "*": 0,
+          "hardrock": 2.3,
+          "rock": 2.45
+        }
+      },
+      {
+        "name": "bVII-bVI-V-i",
+        "degrees": [
+          6,
+          5,
+          7,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "psych": 0.6
+        }
+      },
+      {
+        "name": "bVI-V-i-i",
+        "degrees": [
+          5,
+          7,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "reggae": 0.45
+        }
+      },
+      {
+        "name": "iv-V-i-i",
+        "degrees": [
+          3,
+          7,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1.5,
+          "country": 0.65
+        }
+      },
+      {
+        "name": "bIII-bVII-i-bVI",
+        "degrees": [
+          2,
+          6,
+          0,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 1.05,
+          "poppunk": 0.7,
+          "rock": 2.45,
+          "synthwave": 1,
+          "ballad": 1
+        }
       }
     ],
     "major": [
@@ -1313,6 +1728,238 @@
           3,
           4
         ]
+      },
+      {
+        "name": "I-IV-V-I",
+        "degrees": [
+          0,
+          3,
+          4,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 2,
+          "poppunk": 1,
+          "rock": 1
+        }
+      },
+      {
+        "name": "I-V-IV-I",
+        "degrees": [
+          0,
+          4,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1,
+          "country": 1
+        }
+      },
+      {
+        "name": "blues",
+        "degrees": [
+          0,
+          0,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 6
+        }
+      },
+      {
+        "name": "blues, quick change",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 4
+        }
+      },
+      {
+        "name": "I-IV-V IV-I",
+        "degrees": [
+          0,
+          3,
+          [
+            4,
+            3
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 4,
+          "country": 1,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "I-vi-IV V-I",
+        "degrees": [
+          0,
+          5,
+          [
+            3,
+            4
+          ],
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 3,
+          "country": 1,
+          "poppunk": 1
+        }
+      },
+      {
+        "name": "blues, turnaround",
+        "degrees": [
+          0,
+          3,
+          0,
+          0,
+          3,
+          3,
+          0,
+          0,
+          4,
+          3,
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            4
+          ]
+        ],
+        "styles": {
+          "*": 0,
+          "blues": 16
+        }
+      },
+      {
+        "name": "IV-I-V-vi",
+        "degrees": [
+          3,
+          0,
+          4,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 1.05,
+          "hardrock": 0.55,
+          "reggae": 0.45,
+          "country": 0.75,
+          "poppunk": 0.8,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      },
+      {
+        "name": "vi-IV-I-V",
+        "degrees": [
+          5,
+          3,
+          0,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "dreamy": 0.65,
+          "poppunk": 0.8,
+          "reggae": 0.45,
+          "psych": 0.6,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      },
+      {
+        "name": "IV-V-I-I",
+        "degrees": [
+          3,
+          4,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 0.75,
+          "poppunk": 0.8,
+          "rock": 1.05
+        }
+      },
+      {
+        "name": "IV-I-IV-V",
+        "degrees": [
+          3,
+          0,
+          3,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1.05,
+          "country": 0.75
+        }
+      },
+      {
+        "name": "V-IV-I-I",
+        "degrees": [
+          4,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "rock": 1.05,
+          "hardrock": 0.55
+        }
+      },
+      {
+        "name": "ii-V-I-I",
+        "degrees": [
+          1,
+          4,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "country": 0.75,
+          "reggae": 0.45,
+          "funk": 0.7
+        }
       }
     ],
     "dorian": [
@@ -1351,6 +1998,101 @@
           3,
           0
         ]
+      },
+      {
+        "name": "i-IV vamp",
+        "degrees": [
+          0,
+          3,
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 3
+        }
+      },
+      {
+        "name": "i-IV bVII vamp",
+        "degrees": [
+          0,
+          [
+            3,
+            6
+          ],
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 1
+        }
+      },
+      {
+        "name": "IV-i-IV-i",
+        "degrees": [
+          3,
+          0,
+          3,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45,
+          "synthwave": 0.45,
+          "ballad": 0.45
+        }
+      },
+      {
+        "name": "bVII-IV-i-i",
+        "degrees": [
+          6,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45,
+          "synthwave": 0.45,
+          "ballad": 0.45
+        }
+      },
+      {
+        "name": "bIII-IV-i-i",
+        "degrees": [
+          2,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.95,
+          "psych": 0.4,
+          "dreamy": 0.45,
+          "rock": 0.4,
+          "hardrock": 0.4,
+          "reggae": 0.45,
+          "country": 0.45,
+          "poppunk": 0.45,
+          "synthwave": 0.45,
+          "ballad": 0.45
+        }
       }
     ],
     "phrygian": [
@@ -1389,6 +2131,50 @@
           1,
           0
         ]
+      },
+      {
+        "name": "bII-i-bII-i",
+        "degrees": [
+          1,
+          0,
+          1,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      },
+      {
+        "name": "bIII-bII-i-i",
+        "degrees": [
+          2,
+          1,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
       }
     ],
     "lydian": [
@@ -1427,6 +2213,50 @@
           1,
           0
         ]
+      },
+      {
+        "name": "II-I-II-I",
+        "degrees": [
+          1,
+          0,
+          1,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      },
+      {
+        "name": "vii-II-I-I",
+        "degrees": [
+          6,
+          1,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
       }
     ],
     "mixolydian": [
@@ -1465,6 +2295,514 @@
           6,
           3
         ]
+      },
+      {
+        "name": "bVII-IV-I-I",
+        "degrees": [
+          6,
+          3,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      },
+      {
+        "name": "IV-I-bVII-IV",
+        "degrees": [
+          3,
+          0,
+          6,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "funk": 0.7,
+          "psych": 0.6,
+          "dreamy": 0.65,
+          "rock": 0.65,
+          "hardrock": 0.55,
+          "reggae": 0.7,
+          "country": 0.65,
+          "poppunk": 0.7,
+          "synthwave": 0.65,
+          "ballad": 0.65
+        }
+      }
+    ]
+  },
+  "blocks": {
+    "chance": {
+      "layout": 0.8,
+      "ending": 0.7,
+      "spice": 0.5
+    },
+    "rollMaxBars": 8,
+    "count": {
+      "simple": [
+        1,
+        0,
+        0
+      ],
+      "medium": [
+        0.25,
+        0.75,
+        0
+      ],
+      "rich": [
+        0,
+        0.5,
+        0.5
+      ]
+    },
+    "sameStart": 0.12,
+    "layouts": [
+      {
+        "id": "wide",
+        "steps": 4,
+        "bars": [
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "styles": {
+          "blues": 0
+        }
+      },
+      {
+        "id": "fast",
+        "steps": 4,
+        "bars": [
+          [
+            0,
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "styles": {
+          "dreamy": 0,
+          "funk": 0.15,
+          "rock": 0.05,
+          "hardrock": 0.25,
+          "poppunk": 0.5,
+          "country": 0.5,
+          "synthwave": 0,
+          "ballad": 0
+        }
+      },
+      {
+        "id": "longStart",
+        "steps": 4,
+        "bars": [
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "styles": {
+          "dreamy": 0.15,
+          "rock": 0.05,
+          "hardrock": 0.3,
+          "funk": 0.15,
+          "synthwave": 0.15,
+          "ballad": 0.15
+        }
+      },
+      {
+        "id": "longEnd",
+        "steps": 4,
+        "bars": [
+          [
+            0,
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "styles": {
+          "dreamy": 0.15,
+          "rock": 0.05,
+          "hardrock": 0.3,
+          "funk": 0.15,
+          "synthwave": 0.15,
+          "ballad": 0.15
+        }
+      },
+      {
+        "id": "home",
+        "steps": 4,
+        "bars": [
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "styles": {
+          "blues": 0
+        }
+      },
+      {
+        "id": "pendulum",
+        "steps": 4,
+        "bars": [
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            0
+          ],
+          [
+            1
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ],
+          [
+            2
+          ],
+          [
+            3
+          ]
+        ],
+        "styles": {
+          "blues": 0
+        }
+      },
+      {
+        "id": "pushPull",
+        "steps": 4,
+        "bars": [
+          [
+            0,
+            1
+          ],
+          [
+            2
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            3
+          ]
+        ],
+        "styles": {
+          "dreamy": 0.15,
+          "funk": 0.15,
+          "rock": 0.05,
+          "hardrock": 0.3,
+          "poppunk": 0.5,
+          "country": 0.5,
+          "synthwave": 0.15,
+          "ballad": 0.15
+        }
+      },
+      {
+        "id": "lateChange",
+        "steps": 4,
+        "bars": [
+          [
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            2
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "styles": {
+          "dreamy": 0.15,
+          "funk": 0.15,
+          "rock": 0.05,
+          "hardrock": 0.3,
+          "country": 0.5,
+          "synthwave": 0.15,
+          "ballad": 0.15
+        }
+      }
+    ],
+    "endings": [
+      {
+        "id": "turnV",
+        "byMode": {
+          "minor": [
+            {
+              "degree": 7
+            }
+          ],
+          "major": [
+            {
+              "degree": 4
+            }
+          ],
+          "lydian": [
+            {
+              "degree": 4
+            }
+          ],
+          "dorian": [
+            {
+              "semis": 7,
+              "quality": "maj"
+            }
+          ]
+        },
+        "styles": {
+          "blues": 0
+        }
+      },
+      {
+        "id": "halfV",
+        "byMode": {
+          "minor": [
+            null,
+            {
+              "degree": 7
+            }
+          ],
+          "major": [
+            null,
+            {
+              "degree": 4
+            }
+          ],
+          "lydian": [
+            null,
+            {
+              "degree": 4
+            }
+          ],
+          "dorian": [
+            null,
+            {
+              "semis": 7,
+              "quality": "maj"
+            }
+          ]
+        },
+        "styles": {
+          "blues": 0,
+          "dreamy": 0,
+          "rock": 0,
+          "hardrock": 0.5,
+          "country": 0.5,
+          "funk": 0.15,
+          "synthwave": 0,
+          "ballad": 0
+        }
+      },
+      {
+        "id": "halfFlatSeven",
+        "byMode": {
+          "minor": [
+            null,
+            {
+              "degree": 6
+            }
+          ],
+          "dorian": [
+            null,
+            {
+              "degree": 6
+            }
+          ],
+          "mixolydian": [
+            null,
+            {
+              "degree": 6
+            }
+          ]
+        },
+        "styles": {
+          "blues": 0,
+          "dreamy": 0,
+          "funk": 0,
+          "rock": 0.1,
+          "hardrock": 0.25,
+          "synthwave": 0,
+          "ballad": 0
+        }
+      },
+      {
+        "id": "hold",
+        "last": [
+          "hold"
+        ],
+        "styles": {
+          "blues": 0
+        }
+      },
+      {
+        "id": "home",
+        "last": [
+          {
+            "degree": 0
+          }
+        ],
+        "styles": {
+          "blues": 0
+        }
+      }
+    ],
+    "spices": [
+      {
+        "id": "susHome",
+        "kind": "quality",
+        "on": {
+          "degree": 0
+        },
+        "to": "sus2",
+        "styles": {
+          "blues": 0,
+          "hardrock": 0,
+          "poppunk": 0
+        }
+      },
+      {
+        "id": "majorSevenSix",
+        "kind": "quality",
+        "on": {
+          "degree": 5
+        },
+        "to": "maj7",
+        "modes": [
+          "minor",
+          "phrygian"
+        ],
+        "styles": {
+          "hardrock": 0,
+          "poppunk": 0
+        }
+      },
+      {
+        "id": "secondaryDominant",
+        "kind": "approach",
+        "semis": 7,
+        "quality": "dom7",
+        "target": "min",
+        "styles": {
+          "hardrock": 0,
+          "poppunk": 0,
+          "dreamy": 0,
+          "blues": 0,
+          "funk": 0.15,
+          "rock": 0,
+          "country": 0.5,
+          "synthwave": 0,
+          "ballad": 0
+        }
+      },
+      {
+        "id": "minorFour",
+        "kind": "follow",
+        "on": {
+          "degree": 3
+        },
+        "add": {
+          "semis": 5,
+          "quality": "min"
+        },
+        "before": {
+          "degree": 0
+        },
+        "modes": [
+          "major"
+        ],
+        "styles": {
+          "hardrock": 0,
+          "poppunk": 0,
+          "dreamy": 0,
+          "blues": 0,
+          "funk": 0.25,
+          "rock": 0,
+          "country": 0.25,
+          "synthwave": 0,
+          "ballad": 0
+        }
       }
     ]
   },
@@ -1489,22 +2827,39 @@
         "maj": "power",
         "min": "power",
         "dim": "power"
+      },
+      "blues": {
+        "maj": "dom7",
+        "min": "min7",
+        "dim": "m7b5"
+      },
+      "groove": {
+        "maj": "maj",
+        "min": "min7",
+        "dim": "m7b5"
       }
     },
     "dominant": {
       "sevenths": "dom7",
-      "extended": "dom9"
+      "extended": "dom9",
+      "blues": "dom7",
+      "groove": "dom7"
     }
   },
   "styleColors": {
-    "funk": {},
+    "funk": {
+      "chordColor": "groove",
+      "chordColorAlt": "extended"
+    },
     "psych": {},
     "dreamy": {},
     "blues": {
-      "chordColor": "sevenths",
-      "chordColorAlt": "extended"
+      "chordColor": "blues"
     },
-    "rock": {},
+    "rock": {
+      "chordColor": "triads",
+      "chordColorAlt": "power"
+    },
     "hardrock": {
       "chordColor": "power",
       "chordColorAlt": "triads"
@@ -1514,6 +2869,14 @@
     "poppunk": {
       "chordColor": "power",
       "chordColorAlt": "triads"
+    },
+    "synthwave": {
+      "chordColor": "triads",
+      "chordColorAlt": "extended"
+    },
+    "ballad": {
+      "chordColor": "triads",
+      "chordColorAlt": "extended"
     }
   },
   "scales": {
@@ -1707,7 +3070,13 @@
   "styles": [
     {
       "id": "funk",
+      "level": 1.5,
+      "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "chords": {"chance": 0.1, "presets": ["funk-stab", "pluck-chord", "brass-chord"]}, "pad": {"chance": 0.2, "presets": ["warm-pad", "dark-pad"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
+      "tempo": [92, 120],
+      "fullness": 0.15,
+      "band": 5,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -1750,11 +3119,25 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "amps": {
+        "chords": "cleanjc",
+        "lead": "clean",
+        "bass": "off"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
       "id": "psych",
+      "level": -2,
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "chords": {"chance": 0.15, "presets": ["square-organ", "pluck-chord", "soft-keys"]}, "pad": {"chance": 0.35, "presets": ["airy-pad", "dark-pad", "warm-pad"], "drone": {"chance": 0.4, "presets": ["deep-drone", "wandering-drone"]}}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
+      "tempo": [96, 132],
+      "band": 4,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving"
@@ -1801,11 +3184,24 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "amps": {
+        "chords": "chime",
+        "lead": "fuzz",
+        "bass": "bassgrowl"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
       "id": "dreamy",
+      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "chords": {"chance": 0.2, "presets": ["soft-keys", "pluck-chord"]}, "pad": {"chance": 0.35, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.4, "presets": ["deep-drone", "wandering-drone"]}}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
       "bpm": 80,
+      "tempo": [70, 100],
+      "band": 4,
+      "keys": 1,
       "tags": {
         "drums": [
           "halftime",
@@ -1846,17 +3242,32 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "epiano"
+          "variant": "cp80"
         },
         "drums": {
           "id": "sample",
           "variant": "brushes"
         }
+      },
+      "amps": {
+        "chords": "warm",
+        "lead": "warm",
+        "bass": "basswarm"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     },
     {
       "id": "blues",
+      "level": 2.5,
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.1, "presets": ["classic-lead", "fuzz-lead"]}},
       "bpm": 88,
+      "tempo": [70, 130],
+      "fullness": 0.15,
+      "band": 5,
+      "keys": 1,
       "tags": {
         "drums": [
           "loose"
@@ -1867,9 +3278,7 @@
         "synths": [
           "warm"
         ],
-        "rhythm": [
-          "swing"
-        ],
+        "rhythm": [],
         "mood": [],
         "development": [
           "fullFromStart"
@@ -1898,11 +3307,26 @@
           "id": "sample",
           "variant": "jazz"
         }
+      },
+      "amps": {
+        "chords": "crunch",
+        "lead": "crunch",
+        "bass": "basswarm"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
       "id": "rock",
+      "level": 0.5,
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 124,
+      "fullness": 0.15,
+      "tempo": [105, 150],
+      "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -1948,11 +3372,25 @@
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "amps": {
+        "chords": "drive",
+        "lead": "drive",
+        "bass": "bassgrowl"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
       "id": "hardrock",
+      "level": -1,
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 148,
+      "tempo": [105, 160],
+      "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -1993,17 +3431,31 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "amps": {
+        "chords": "highgain",
+        "lead": "highgain",
+        "bass": "bassdrive"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
       "id": "reggae",
+      "level": 3.5,
+      "synth":  {"bass": {"chance": 0.15, "presets": ["sub-bass", "soft-bass"]}, "lead": {"chance": 0, "presets": ["flute-lead"]}},
       "bpm": 76,
+      "tempo": [72, 104],
+      "band": 3,
+      "keys": 1,
       "tags": {
         "drums": [
           "halftime",
@@ -2042,17 +3494,32 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",
           "variant": "rimshot"
         }
+      },
+      "amps": {
+        "chords": "clean",
+        "lead": "clean",
+        "bass": "basswarm"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
       "id": "country",
+      "level": -0.5,
+      "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["classic-lead"]}},
       "bpm": 112,
+      "fullness": 0.3,
+      "tempo": [95, 140],
+      "band": 3,
+      "keys": 1,
       "tags": {
         "drums": [
           "dry"
@@ -2061,9 +3528,7 @@
           "bouncy"
         ],
         "synths": [],
-        "rhythm": [
-          "straight"
-        ],
+        "rhythm": [],
         "mood": [
           "bright"
         ],
@@ -2086,7 +3551,7 @@
       "voices": {
         "bass": {
           "id": "sample",
-          "variant": "upright"
+          "variant": "meat"
         },
         "chords": {
           "id": "sample",
@@ -2096,11 +3561,25 @@
           "id": "sample",
           "variant": "brushes"
         }
+      },
+      "amps": {
+        "chords": "off",
+        "lead": "clean",
+        "bass": "basswarm"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
       }
     },
     {
       "id": "poppunk",
+      "level": -3.5,
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["square-lead", "strike-lead"]}},
       "bpm": 172,
+      "tempo": [145, 195],
+      "band": 2,
+      "keys": 1,
       "tags": {
         "drums": [
           "driving",
@@ -2140,12 +3619,153 @@
         },
         "chords": {
           "id": "sample",
-          "variant": "muted"
+          "variant": "guitar"
         },
         "drums": {
           "id": "sample",
           "variant": "standard"
         }
+      },
+      "amps": {
+        "chords": "highgain",
+        "lead": "highgain",
+        "bass": "bassdrive"
+      },
+      "layers": {
+        "pad": false,
+        "lead": false
+      }
+    },
+    {
+      "id": "synthwave",
+      "level": -2.5,
+      "synth":  {"bass": {"chance": 1, "presets": ["runner-bass", "saw-bass"], "ways": {"cruising": {"job": "seq8"}, "galloping": {"job": "seq16"}, "machine": {"job": "seq16", "presets": ["dirt-bass"]}}},
+                 "chords": {"chance": 0.85, "presets": ["pluck-chord", "soft-keys"], "ways": {"galloping": {"presets": ["brass-chord", "pluck-chord"]}, "machine": {"presets": ["funk-stab", "brass-chord"]}}},
+                 "pad": {"chance": 0.7, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.3, "presets": ["deep-drone", "wandering-drone"]},
+                         "ways": {"machine": {"chance": 1, "presets": ["dark-pad"], "drone": {"chance": 0.7, "presets": ["deep-drone", "wandering-drone"]}}}},
+                 "lead": {"chance": 0.8, "presets": ["classic-lead", "square-lead", "flute-lead"], "ways": {"machine": {"presets": ["fuzz-lead", "strike-lead"]}}}},
+      "bpm": 104,
+      "tempo": [88, 124],
+      "ways": {"machine": {"bpm": 132, "tempo": [124, 144]}},
+      "band": 6,
+      "keys": 1,
+      "tags": {
+        "drums": [
+          "driving"
+        ],
+        "bass": [
+          "deepFat"
+        ],
+        "synths": [
+          "arpeggio",
+          "widePad"
+        ],
+        "rhythm": [
+          "straight"
+        ],
+        "mood": [],
+        "development": [
+          "buildsSlowly"
+        ],
+        "drumSound": [
+          "punchy",
+          "snappy",
+          "roomy"
+        ],
+        "bassSound": [
+          "resonant"
+        ],
+        "chordSound": [
+          "chorused"
+        ],
+        "padSound": [
+          "swelling",
+          "thick"
+        ]
+      },
+      "voices": {
+        "bass": {
+          "id": "synth",
+          "variant": "classic"
+        },
+        "chords": {
+          "id": "synth",
+          "variant": "classic"
+        },
+        "drums": {
+          "id": "synth",
+          "variant": "classic"
+        }
+      },
+      "amps": {
+        "chords": "cleanjc",
+        "lead": "drive",
+        "bass": "off"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
+      }
+    },
+    {
+      "id": "ballad",
+      "level": 0.5,
+      "synth":  {"bass": {"chance": 0, "presets": ["soft-bass"]},
+                 "chords": {"chance": 0.1, "presets": ["soft-keys"]},
+                 "pad": {"chance": 0.25, "presets": ["warm-pad", "airy-pad"]},
+                 "lead": {"chance": 0.15, "presets": ["flute-lead", "violin-lead"]}},
+      "bpm": 72,
+      "tempo": [62, 82],
+      "band": 7,
+      "keys": 1,
+      "tags": {
+        "drums": [],
+        "bass": [
+          "calm"
+        ],
+        "synths": [
+          "widePad"
+        ],
+        "rhythm": [],
+        "mood": [],
+        "development": [
+          "buildsSlowly"
+        ],
+        "drumSound": [
+          "roomy"
+        ],
+        "bassSound": [
+          "round"
+        ],
+        "chordSound": [
+          "chorused"
+        ],
+        "padSound": [
+          "swelling"
+        ]
+      },
+      "voices": {
+        "bass": {
+          "id": "sample",
+          "variant": "finger"
+        },
+        "chords": {
+          "id": "sample",
+          "variant": "guitar"
+        },
+        "drums": {
+          "id": "sample",
+          "variant": "standard"
+        }
+      },
+      "amps": {
+        "chords": "cleanjc",
+        "lead": "warm",
+        "bass": "basswarm"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
       }
     }
   ],
@@ -2214,6 +3834,10 @@
         "kind": "synth",
         "hidden": false
       },
+      "modeld": {
+        "kind": "synth",
+        "hidden": false
+      },
       "string": {
         "kind": "model",
         "hidden": true
@@ -2225,6 +3849,10 @@
     },
     "chords": {
       "synth": {
+        "kind": "synth",
+        "hidden": false
+      },
+      "modeld": {
         "kind": "synth",
         "hidden": false
       },
@@ -2250,6 +3878,10 @@
         "kind": "synth",
         "hidden": false
       },
+      "modeld": {
+        "kind": "synth",
+        "hidden": false
+      },
       "sample": {
         "kind": "sample",
         "hidden": false
@@ -2257,6 +3889,10 @@
     },
     "lead": {
       "synth": {
+        "kind": "synth",
+        "hidden": false
+      },
+      "modeld": {
         "kind": "synth",
         "hidden": false
       },
@@ -2305,5 +3941,334 @@
       "G",
       "D"
     ]
+  },
+  "guide": {
+    "modes": {
+      "minor": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "tension",
+          "home",
+          "move",
+          "tension",
+          "move",
+          "move"
+        ],
+        "mark": -1,
+        "extra": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          }
+        ],
+        "outside": [
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "maj",
+            "group": "move",
+            "why": "dorianSixth"
+          },
+          {
+            "degree": 1,
+            "semis": 1,
+            "base": "maj",
+            "group": "tension",
+            "why": "flatTwo"
+          }
+        ]
+      },
+      "major": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "move",
+          "tension",
+          "home",
+          "tension"
+        ],
+        "mark": -1,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 6,
+            "semis": 10,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSeven"
+          },
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "min",
+            "group": "move",
+            "why": "minorFour"
+          },
+          {
+            "degree": 5,
+            "semis": 8,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSix"
+          },
+          {
+            "degree": 1,
+            "semis": 2,
+            "base": "maj",
+            "group": "tension",
+            "why": "secondary"
+          }
+        ]
+      },
+      "dorian": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "move",
+          "tension",
+          "tension",
+          "move"
+        ],
+        "mark": 3,
+        "markStep": 5,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          },
+          {
+            "degree": 5,
+            "semis": 8,
+            "base": "maj",
+            "group": "move",
+            "why": "flatSixMinor"
+          }
+        ]
+      },
+      "phrygian": {
+        "type": "minor",
+        "groups": [
+          "home",
+          "tension",
+          "home",
+          "move",
+          "tension",
+          "move",
+          "move"
+        ],
+        "mark": 1,
+        "markStep": 1,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 0,
+            "semis": 0,
+            "base": "maj",
+            "group": "home",
+            "why": "majorTonic"
+          },
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "min",
+            "group": "tension",
+            "why": "minorFive"
+          }
+        ]
+      },
+      "lydian": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "home",
+          "tension",
+          "tension",
+          "home",
+          "move"
+        ],
+        "mark": 1,
+        "markStep": 3,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 3,
+            "semis": 5,
+            "base": "maj",
+            "group": "move",
+            "why": "plainFour"
+          },
+          {
+            "degree": 1,
+            "semis": 2,
+            "base": "min",
+            "group": "move",
+            "why": "plainTwo"
+          }
+        ]
+      },
+      "mixolydian": {
+        "type": "major",
+        "groups": [
+          "home",
+          "move",
+          "tension",
+          "move",
+          "tension",
+          "home",
+          "move"
+        ],
+        "mark": 6,
+        "markStep": 6,
+        "extra": [],
+        "outside": [
+          {
+            "degree": 4,
+            "semis": 7,
+            "base": "maj",
+            "group": "tension",
+            "why": "lead"
+          },
+          {
+            "degree": 2,
+            "semis": 3,
+            "base": "maj",
+            "group": "move",
+            "why": "flatThree"
+          }
+        ]
+      }
+    },
+    "motion": {
+      "fifthDown": 5,
+      "stepUp": 4,
+      "stepDown": 4,
+      "fifthUp": 3,
+      "thirdUp": 3,
+      "thirdDown": 3,
+      "sameRoot": 1,
+      "same": 0,
+      "tritone": 0
+    },
+    "flow": {
+      "tension>home": 3,
+      "move>tension": 1,
+      "home>move": 1,
+      "move>home": 1,
+      "tension>tension": -1
+    },
+    "diminished": -3,
+    "softTension": -0.5,
+    "toNext": 1,
+    "letters": {
+      "maj": [
+        0,
+        2,
+        4
+      ],
+      "min": [
+        0,
+        2,
+        4
+      ],
+      "dim": [
+        0,
+        2,
+        4
+      ],
+      "aug": [
+        0,
+        2,
+        4
+      ],
+      "sus2": [
+        0,
+        1,
+        4
+      ],
+      "sus4": [
+        0,
+        3,
+        4
+      ],
+      "power": [
+        0,
+        4
+      ],
+      "dom7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "maj7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "min7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "m7b5": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "dim7": [
+        0,
+        2,
+        4,
+        6
+      ],
+      "maj6": [
+        0,
+        2,
+        4,
+        5
+      ],
+      "min6": [
+        0,
+        2,
+        4,
+        5
+      ],
+      "add9": [
+        0,
+        2,
+        4,
+        1
+      ],
+      "dom9": [
+        0,
+        2,
+        4,
+        6,
+        1
+      ],
+      "min9": [
+        0,
+        2,
+        4,
+        6,
+        1
+      ]
+    }
   }
 }

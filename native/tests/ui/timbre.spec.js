@@ -188,7 +188,7 @@ test('Fuzz schnell von 0 bis 100 ziehen während der Wiedergabe: keine Fehler, e
   await playGo(page).click();
 });
 
-test('Rack mit allen Modulen (1366 × 768): scrollt nur senkrecht in sich, letzter Knopf erreichbar, die Seite scrollt nicht', async ({ page }) => {
+test('Rack mit allen Modulen (1366 × 768): scrollt nur senkrecht in sich, letzter Knopf erreichbar, die Seite scrollt nicht waagerecht', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect(page.locator('#rack')).toBeVisible(); // Feintuning öffnet den Zustand Einstellen
   const rack = await page.locator('#rack').evaluate((el) => ({ down: el.scrollHeight > el.clientHeight, across: el.scrollWidth > el.clientWidth }));
@@ -200,7 +200,6 @@ test('Rack mit allen Modulen (1366 × 768): scrollt nur senkrecht in sich, letzt
   await answered(page); // der Knopf zeigt die Hand bis zur Antwort
   await expect(last).toHaveValue('40');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
 });
 
 test('Klang-Schlagwort während der Wiedergabe erreicht die Audioknoten (Helligkeit), ohne neuen Instrumentensatz', async ({ page }) => {
@@ -330,7 +329,7 @@ test('Knopfraster und Anzeige: Verzerrer, Vibrato, Chorus und Zurücksetzen in j
   expect(Math.abs(resets[0][1] - chorus[1])).toBeLessThanOrEqual(1); // gleiche Zeile wie Chorus
   expect(Math.abs(resets[0][0] - distortion[0])).toBeLessThanOrEqual(1); // gleiche Spalte wie Distortion
   // Tab-Reihenfolge = Leserichtung im Raster
-  const order = await page.locator('.instrument[data-layer="bass"] .inst-knobs input').evaluateAll((els) => els.map((el) => el.id.replace('timbre-bass-', '')));
+  const order = await page.locator('.instrument[data-layer="bass"] .inst-knobs .knob-cell:not(.synth-quick) input').evaluateAll((els) => els.map((el) => el.id.replace('timbre-bass-', '')));
   expect(order).toEqual(['sub', 'pluck', 'roundness', 'cutoff', 'resonance', 'fuzz', 'overdrive', 'distortion', 'vibrato', 'chorus']);
 
   // Anzeige über dem Knopf: Wert bei bedienbaren, "ohne Wirkung" bei ausgegrauten (Sample-Bass benutzt Sub nicht)

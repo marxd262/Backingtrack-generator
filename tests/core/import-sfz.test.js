@@ -78,7 +78,7 @@ test('chokeGroups: Mikrofone mit eigenen Gruppennummern, ein Schlag würgt mehre
   assert.deepEqual([out.hat.offBy, out.openHat.offBy, out.hatPedal.chokes], [1, 2, [1, 2]]);
 });
 
-test('Packs im Format 2, die eine Stimme spielt: in native/assets/samples, unter 12 MB, Samples lückenlos, Zonen zeigen auf Samples, Lizenz liegt bei', () => {
+test('Packs im Format 2, die eine Stimme spielt: in native/assets/samples, unter 40 MB (native App, seit 2026-12-05; die Web-Version hatte 12 MB), Samples lückenlos, Zonen zeigen auf Samples, Lizenz liegt bei', () => {
   const dir = new URL('../../native/assets/samples/', import.meta.url);
   // angefangene Einträge ohne Stimme (Bässe, 2026-11-16 pausiert) liegen nicht im Repo
   const used = new Set(Object.values(sound.packs));
@@ -87,7 +87,7 @@ test('Packs im Format 2, die eine Stimme spielt: in native/assets/samples, unter
     const meta = JSON.parse(readFileSync(new URL(`${id}.json`, dir), 'utf8'));
     assert.deepEqual([meta.version, meta.id, meta.channels, meta.license], [2, id, spec.channels, spec.license], id);
     assert.match(meta.file, new RegExp(`^${id}\.[0-9a-f]{10}\.flac$`), id);
-    assert.ok(statSync(new URL(meta.file, dir)).size < 12e6, `${id}: Größe`);
+    assert.ok(statSync(new URL(meta.file, dir)).size < 40 * 1024 * 1024, `${id}: Größe`);
     meta.samples.forEach((s, i) => assert.equal(s.offset, i ? meta.samples[i - 1].offset + meta.samples[i - 1].frames : 0, `${id}: Sample ${i}`));
     for (const z of meta.zones) for (const k of [z.sample, z.room].filter((x) => x !== undefined)) assert.ok(Number.isInteger(k) && k < meta.samples.length, `${id}: Zone`);
     assert.ok(existsSync(new URL(`LICENSE-${id}.md`, dir)), `${id}: Lizenz`);

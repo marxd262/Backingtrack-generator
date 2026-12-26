@@ -71,7 +71,7 @@ Alle übrigen Packs sind Format 1 (MuseScore, FreePats) außer `drums-muldjord` 
 | `attack`, `hold`, `decay` (s), `sustainDb` (Dämpfung in dB), `release` (s) | Hüllkurve wie SoundFont 2 |
 | `velGain` | Format 2: Pegelfaktor am unteren und oberen Ende des Anschlagbereichs (Anschlagkurve der Library) |
 | `trigger: "release"`, `rtDecay` | Format 2: Release-Sample (am Notenende), Abnahme in dB je gehaltener Sekunde |
-| `art` | Format 2: eigene Samples für eine Artikulation (Namen aus `docs/sound-v2/SPEC_PHASE3.md`, Abschnitt 2, z. B. `staccato`, `dead`) |
+| `art` | Format 2: eigene Samples für eine Artikulation (Namen aus `docs/archiv/sound-v2/SPEC_PHASE3.md`, Abschnitt 2, z. B. `staccato`, `dead`) |
 | `room` | Format 2, Schläge: Index des Raum-Samples, das zusammen mit `sample` klingt |
 | `chokes`, `offBy`, `offTime` | Format 2, Schläge: Nummern der Schläge, die dieser abwürgt; eigene Nummer, unter der er abgewürgt wird; Abklingzeit (s) |
 
@@ -141,4 +141,4 @@ Zum Anhören gibt es nativ: `btg_render` (`native/build/core/Release/btg_render.
 | 22 MuseScore-Packs (Bass, Akkorde, Pad, Lead, Kits, Percussion; `drums-standard` als Legacy Drums) | 1, mono | übrige Sample-Stimmen | zusammen etwa 28 MB | MIT |
 | `chords-freepats`, `chords-freepatsjazz` | 1, mono | E-Gitarre clean/jazz, Lead-Gitarre | 10,9 und 7,8 MB | CC0 |
 
-Nicht im Repo (angefangen, nicht freigegeben): `bass-growly`, `bass-fashion` in `C:\dev\samples-raw\built-packs\` (siehe `docs/sound-v2/UEBERGABE_SAMPLES.md`).
+Nicht im Repo (angefangen, nicht freigegeben): `bass-growly`, `bass-fashion` in `C:\dev\samples-raw\built-packs\` (siehe `docs/archiv/sound-v2/UEBERGABE_SAMPLES.md`).

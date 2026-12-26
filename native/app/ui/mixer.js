@@ -43,6 +43,7 @@ export function initMixer() {
       pan = el('input', { type: 'range', id: `pan-${name}`, min: '-100', max: '100', step: '1' });
       const caption = el('span', { className: 'lbl' });
       caption.dataset.i18n = 'ui.mixPan';
+      caption.dataset.i18nHint = 'hint.pan';
       caption.setAttribute('aria-hidden', 'true'); // der Knopf heißt "Pan <Schicht>" (aria-label)
       cell.append(pan, caption);
       ch.append(cell);
@@ -64,8 +65,10 @@ export function initMixer() {
   // Taste mit aria-pressed (true/false/mixed ist dort gültig, bei role="switch" nicht); sichtbare Beschriftung = Name
   const all = el('button', { type: 'button', id: 'all-voices', className: 'all-voices' });
   all.dataset.i18nLabel = 'ui.allVoices';
+  all.dataset.i18nHint = 'hint.allVoices';
   const caption = el('span', { className: 'lbl' });
   caption.dataset.i18n = 'ui.allVoices';
+  caption.dataset.i18nHint = 'hint.allVoices';
   const track = el('span', { className: 'mode-track' });
   const shown = el('span', { className: 'lcd' });
   all.append(caption, track, shown);

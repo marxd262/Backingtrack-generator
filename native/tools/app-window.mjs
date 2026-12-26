@@ -97,20 +97,21 @@ function onAppDesktop(app, script) {
   const find = `Add-Type -Namespace Btg -Name User32 -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int how);
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 public delegate bool Visit(System.IntPtr h, System.IntPtr p);
 [DllImport("user32.dll")] public static extern bool EnumWindows(Visit visit, System.IntPtr p);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint id);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
-public static System.IntPtr Find(uint id) {
+public static System.IntPtr Find(uint id, string kind) {
   System.IntPtr found = System.IntPtr.Zero;
   EnumWindows((h, p) => { uint owner; GetWindowThreadProcessId(h, out owner); var s = new System.Text.StringBuilder(256); GetClassName(h, s, 256);
-    if (owner == id && IsWindowVisible(h) && s.ToString().StartsWith("JUCE_")) { found = h; return false; } return true; }, System.IntPtr.Zero);
+    if (owner == id && IsWindowVisible(h) && s.ToString().StartsWith(kind)) { found = h; return false; } return true; }, System.IntPtr.Zero);
   return found;
 }
 "@
 $id = ${id}
-if ($id) { $window = [Btg.User32]::Find([uint32]$id) }
+if ($id) { $window = [Btg.User32]::Find([uint32]$id, 'JUCE_') }
 if (-not $window -or $window -eq [System.IntPtr]::Zero) { exit 2 }
 `;
   const args = ['-NoProfile', '-NonInteractive', '-Command', find + script];
@@ -134,6 +135,41 @@ const FAILED = { 2: 'the app has no window of its own (a visible top-level JUCE 
 export function showWindow(app, how) {
   const ran = onAppDesktop(app, `[Btg.User32]::ShowWindowAsync($window, ${SW[how]}) | Out-Null${CONFIRM[how]}`);
   if (ran.status !== 0) throw new Error(`the app's window could not be ${how}d: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+}
+
+/** Asks the app to end as its close button does (WM_CLOSE): it writes its settings, which kill() leaves out. */
+export function closeWindow(app) {
+  const ran = onAppDesktop(app, '[Btg.User32]::PostMessage($window, 16, [System.IntPtr]::Zero, [System.IntPtr]::Zero) | Out-Null');
+  if (ran.status !== 0) throw new Error(`the app's window could not be closed: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+}
+
+/** Whether a key the user presses in the app's window reaches the page: the keyboard focus of the window's thread is in the browser, not in JUCE's own window. */
+export function hasKeyboard(app) {
+  const ran = onAppDesktop(app, `Add-Type -Namespace Btg -Name Focus -MemberDefinition @"
+[StructLayout(LayoutKind.Sequential)] public struct Info { public int size, flags; public System.IntPtr active, focus, capture, menu, move, caret; public int l, t, r, b; }
+[DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Info info);
+public static System.IntPtr Of(uint thread) { var i = new Info(); i.size = Marshal.SizeOf(i); GetGUIThreadInfo(thread, ref i); return i.focus; }
+"@
+$owner = [uint32]0
+$focus = [Btg.Focus]::Of([Btg.User32]::GetWindowThreadProcessId($window, [ref]$owner))
+$name = New-Object System.Text.StringBuilder 256
+[Btg.User32]::GetClassName($focus, $name, 256) | Out-Null
+Write-Output "focus: $name"
+if ("$name" -notlike 'Chrome*') { exit 4 }`);
+  if (ran.status !== 0 && ran.status !== 4) throw new Error(`the keyboard focus could not be read: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+  return ran.status === 0;
+}
+
+/** Presses the button `index` (from 0, as the app names them) of the message box the app shows, Windows' own; waits up to 5 s for the box. */
+export function answerBox(app, index) {
+  const FIRST_ID = 0x100; // JUCE's id of a box's first button (juce_NativeMessageBox_windows.cpp, buttonIdOffset); 1126: TDM_CLICK_BUTTON
+  const ran = onAppDesktop(app, `for ($i = 0; $i -lt 50; $i++) {
+  Start-Sleep -Milliseconds 100
+  $box = [Btg.User32]::Find([uint32]$id, '#32770')
+  if ($box -ne [System.IntPtr]::Zero) { [Btg.User32]::PostMessage($box, 1126, [System.IntPtr]${FIRST_ID + index}, [System.IntPtr]::Zero) | Out-Null; exit 0 }
+}
+exit 5`);
+  if (ran.status !== 0) throw new Error(`the app's message box could not be answered: ${{ ...FAILED, 5: 'it shows none' }[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
 }
 
 let reads = 0;

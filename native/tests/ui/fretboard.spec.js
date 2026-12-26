@@ -3,7 +3,7 @@
 // Griffbrett zeichnet mit der Lage, die die Sitzung nach der Antwort gibt); Beschriftung und Bundabstand merkt der Speicher der WebView
 // (backingtrack.layout), ein Neuladen bleibt ein Neuladen; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord } from './chord-helpers.js';
 import { chooseStyle } from './style-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
@@ -19,7 +19,7 @@ const note = (page, string, fret) => page.locator(`#fretboard .fret-note[data-st
 const playGo = (page) => page.locator('#play-go');
 const position = (page) => page.locator('#play-position');
 const shownChords = async (page) => (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim());
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
 const count = async (page) => { await answered(page); return progression(page).count(); };
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -30,18 +30,18 @@ async function openPlayPage(page) {
   await expect(page.locator('#play')).toBeVisible();
 }
 
-// Folge im Modul Harmonie setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen; zurück, wenn die Seite die Antworten
+// Folge im Modul Folge setzen: bis auf einen Akkord entfernen, anfügen, den übrigen ersten entfernen; zurück, wenn die Seite die Antworten
 // zeigt (das Griffbrett zeichnet mit der Lage nach der letzten)
 async function setProgression(page, names) {
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(names);
   await answered(page);
 }
 
 async function playFast(page) {
-  await chooseStyle(page, 'funk');
+  await chooseStyle(page, 'country'); // ein Stil, der bei Dreiklängen bleibt (Funk färbt die eigene Folge zu m7 und 7 um)
   await page.locator('#tuning-tempo').fill('200');
   await playGo(page).click();
   await expect(position(page)).toHaveText(/^Takt 1 von \d+$/, { timeout: BAR_TIMEOUT });
@@ -152,7 +152,7 @@ test('beim Abspielen folgen die Rollen dem Akkord, die Kopfzeile zeigt den folge
 
 test('Folge aus einem einzigen Akkord: kein folgender, nur "Jetzt", auch beim Abspielen', async ({ page }) => {
   await openPlayPage(page);
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   await expect(page.locator('#play-next')).toHaveText('');
   await expect(page.locator('#fretboard-text')).toHaveText(/^Jetzt: \S+ \([^)]+\)$/);
   await expect(page.locator('#fretboard .fret-note[data-role~="next"]')).toHaveCount(0);

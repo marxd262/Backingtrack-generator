@@ -40,8 +40,12 @@ struct Stems {
 // Beats and bar starts found elsewhere (a beat model), in seconds. Empty: the analysis finds them itself.
 struct Grid { std::vector<double> beats, downbeats; };
 
+// A note found elsewhere (a note model): seconds in the track, MIDI pitch (21-108), strength 0..1.
+struct Note { double start, end; int pitch; float amplitude; };
+
 // Analyses a whole track. `progress` gets 0..1 from time to time; returning false cancels (the result is then empty).
-Analysis analyze(const float* mono, size_t frames, double sampleRate, const std::function<bool(double)>& progress = {}, const Stems& stems = {}, const Grid& grid = {});
+Analysis analyze(const float* mono, size_t frames, double sampleRate, const std::function<bool(double)>& progress = {}, const Stems& stems = {}, const Grid& grid = {},
+                 const std::vector<Note>& notes = {});
 
 std::string chordName(int root, bool minor);       // "Bb", "F#m"
 std::string chordName(const Analysis::Chord& chord); // with its kind: "Bb7", "F#m7", "Esus4"

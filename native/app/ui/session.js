@@ -14,11 +14,16 @@ export const session = {
   // "layer id/variant" of every voice the engine reported ready since this load: such a pack is ready again at once (voices-panel.js voiceLoad).
   // shortcut: holds while the engine keeps every pack it read, upgrade: when the engine drops packs, the shell says which are loaded
   loaded: new Set(),
-  engine: { playing: false, standing: false, beats: 0, bpm: 120, peaks: {}, at: 0 },
+  engine: { playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, at: 0 },
+  undo: false, redo: false, // the song has a step back, one forth (undo.js)
+  // the waveform of the session's song as far as the shell has rendered it ({ number, seconds, rate, peaks: Uint8Array, done }; 255: not yet),
+  // and the one before it (a new song: shown faintly where the new one is not rendered yet)
+  wave: null, waveBefore: null,
+  exporting: null, // { phase, progress, error } of the export that runs or ended last (exportAv); null: none, or its end was seen
 };
 
-/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'voices', 'playing' (the transport started or
- *  stopped, or its lead ended), 'language' (with the language the app's strip chose). */
+/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'wave', 'voices', 'exporting', 'playing' (the transport started or
+ *  stopped, its lead ended, or a preview of the chord choice began or ended: engine.preview), 'language' (with the language the app's strip chose). */
 export const listen = (fn) => listeners.add(fn);
 const tell = (what, value) => { for (const fn of listeners) fn(what, value); };
 
@@ -59,11 +64,11 @@ export function correct(action, control, fields = {}) {
   return new Promise((resolve) => corrected.set(n, resolve));
 }
 
-/** "Los": the shell plays the session's song from bar 1. Resolves with the engine's first report of this start (its `run` is the start's number):
+/** "Los": the shell plays the session's song from its cursor, after a count-in when asked for one. Resolves with the engine's first report of this start (its `run` is the start's number):
  *  `playing` false and `error` when the start failed. */
-export function start() {
+export function start(countIn = false) {
   const n = ++sent;
-  post('playSession', { seq: n });
+  post('playSession', { seq: n, countIn });
   return new Promise((resolve) => { starting = { n, resolve }; });
 }
 
@@ -74,6 +79,8 @@ on('derived', (m) => { session.derived = JSON.parse(m.json); }); // comes before
 on('state', (m) => {
   session.state = JSON.parse(m.json);
   session.change = m.change ?? null;
+  session.undo = m.undo;
+  session.redo = m.redo;
   const c = session.change;
   if (c && (c.events || c.voices || c.restart)) session.voicesDue = true;
   const due = [];
@@ -118,6 +125,14 @@ on('saveFile', (m) => {
   saves.get(m.seq)?.(m);
   saves.delete(m.seq);
 });
+/** The session's song as MP3 or MP4 (section 7, exportAv), as it stands after the actions sent before: `fields` the format, the settings and the
+ *  page's texts for the pictures. What the shell reports of it is session.exporting, until the phase is 'saved', 'cancelled' or 'failed'; the
+ *  shell reports an export begun on the page loaded before too. */
+export function exportAv(fields) {
+  session.exporting = { phase: 'place', progress: 0 }; // until the shell answers: its dialog asks for the file
+  post('exportAv', { ...fields, seq: ++sent });
+}
+on('exportAv', (m) => { session.exporting = m; tell('exporting'); });
 on('corrections', (m) => { // before the own songs' page draws it: a control it answers shows the core again
   if (typeof m.seq !== 'number' || m.seq <= first) return;
   release(m.seq);
@@ -126,6 +141,11 @@ on('corrections', (m) => { // before the own songs' page draws it: a control it 
 });
 on('position', (m) => { session.position = JSON.parse(m.json); tell('position'); });
 on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, events: JSON.parse(m.json) }; tell('lanes'); });
+on('wave', (m) => {
+  if (session.wave && session.wave.number !== m.number) session.waveBefore = session.wave;
+  session.wave = { number: m.number, seconds: m.seconds, rate: m.rate, done: m.done, peaks: Uint8Array.from(atob(m.peaks), (ch) => ch.charCodeAt(0)) };
+  tell('wave');
+});
 on('voices', (m) => {
   session.voices = m;
   session.reported = session.derived?.voices ?? null;
@@ -140,7 +160,7 @@ on('engine', (m) => {
     starting.resolve(session.engine);
     starting = null;
   }
-  if (m.playing !== before.playing || m.standing !== before.standing) tell('playing');
+  if (m.playing !== before.playing || m.standing !== before.standing || m.preview !== before.preview) tell('playing');
 });
 on('language', (lang) => tell('language', lang));
 

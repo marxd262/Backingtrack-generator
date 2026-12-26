@@ -3,7 +3,9 @@
 // What the rule groups of the articulation step share (articulation.cpp, articulation_harmony.cpp, organ.cpp).
 // Port of src/core/articulation.js; see generator_internal.h for the rules of the port.
 
+#include "band.h"
 #include "generator_internal.h"
+#include "keys.h"
 
 #include <deque>
 
@@ -18,6 +20,9 @@ struct Context { // per bar, see barContexts in the JavaScript
 
 std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params);
 std::string profileOf(const Track& track);
+bool isNewBlues(const Track& track); // by its tags, in every meter
+std::string softMood(const Track& track); // "psych" or "dreamy" where a song plays that style's plan (track.band 4, straight time), else empty
+bool playsElectricPiano(const Track& track); // articulation_harmony.cpp
 
 // What the rules share (env in the JavaScript). The events live in `store`; `out` is the stream the rules
 // change, append to and delete from, as references like the JavaScript objects.
@@ -26,6 +31,8 @@ struct Env {
     const std::vector<Bar>& bars;
     const Params& params;
     const Rng& rng;
+    const BandPlan& band; // empty: the song plays without one
+    const KeysPlan& keys; // the same
     std::vector<Context> ctx;
     std::string profile;
     double tempo, factor;
@@ -41,7 +48,8 @@ struct Env {
         return rng.fork(again ? key + ":r" + std::to_string(c.rep) : key).next();
     }
     // time of a grid step with swing, without randomness
-    double slotTime(const Bar& b, int s) const { return r6(b.start + s * b.stepSec + (b.sub == 4 && s % 2 ? (params.swing * b.stepSec) / 3 : 0)); }
+    double slotTime(const Bar& b, int s) const { return r6(b.start + s * b.stepSec + stepShift(b, s, params.swing)); }
+    int fillBeats(int bar) const { return band ? band.at(bar)->fillBeats : ctx[bar].fill ? 2 : 0; } // of the drum fill at the bar's end
     int stepOf(const Event& e) const { return static_cast<int>(jsRound(*e.beat * bars[e.bar].sub)); }
     Event* add(const Event& e) { store.push_back(e); out.push_back(&store.back()); return out.back(); }
     std::vector<Event*> notes(const char* layer) const {

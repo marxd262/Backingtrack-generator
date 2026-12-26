@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues-Shuffle', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -110,9 +110,10 @@ const copied = async (page) => {
   return JSON.parse(await page.locator('#profile-text').inputValue());
 };
 // gespeicherten Baum vorgeben und das Fenster neu öffnen (eigene Ordner sind dann zugeklappt); hoch genug, dass der Baum nicht scrollt.
-// Die Web-App legte ihn in den localStorage und lud neu; hier startet die App neu auf dem Ordner mit diesem profiles.json: die neue Seite
+// Die Web-App legte ihn in den localStorage und lud neu; hier startet die App neu auf dem Ordner mit diesem profiles.json: die neue Seite.
+// Version 4, wie die App ihn schreibt (seit dem Halten): ein Rückgängig gibt dann denselben Text Byte für Byte
 const seed = async (nodes, height = 1500) => {
-  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 2, items: nodes }) });
+  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 4, items: nodes }) });
   await page.setViewportSize({ width: 1280, height });
   await page.locator('#tune-btn').click();
   await openWindow(page);
@@ -128,6 +129,10 @@ const storedTree = async (page) => JSON.parse(await stored(page));
 const moveOptions = async (page) => (await page.locator('#profile-move-to option').allTextContents()).map((o) => o.trim());
 const grip = (page, name) => item(page, name).locator('.drag-handle');
 const center = async (locator) => { const b = await locator.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+// Die Mitte, sobald das Element ruht und an seiner Mitte getroffen wird (Playwrights Prüfung vor einer Aktion, ohne die Aktion): Nach einer
+// Größenänderung steht das Profilfenster noch kurz woanders, und eine rohe Berührung per CDP wartet auf nichts. Gemessen in 83 Läufen:
+// dreimal lag der Griff bei (307, 445) statt (631, 395), die Berührung traf die Seite dahinter, und statt des Baums scrollte das Dokument.
+const restingCenter = async (locator) => { await locator.hover({ trial: true }); return center(locator); };
 // Maus: am Griff drücken, in Schritten zum Ziel, dort (noch nicht) loslassen
 const mouseTo = async (page, from, to) => {
   const a = await center(from);
@@ -149,7 +154,7 @@ const buzz = (page) => page.evaluate(() => { window.__buzz = []; navigator.vibra
 // Die Web-App machte für die Touch-Tests einen Kontext mit hasTouch; die App hat eine WebView: auf einer neuen App mit diesem profiles.json
 // schaltet eine CDP-Sitzung der Seite Touch ein (Emulation), dann lädt die Seite neu (sie lädt mit Touch); gibt die Seite und die Sitzung
 const touchPage = async (nodes, viewport) => {
-  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 2, items: nodes }) });
+  const page = await app.restart({ 'profiles.json': JSON.stringify({ version: 4, items: nodes }) }); // Version 4: wie seed
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   if (viewport) await page.setViewportSize(viewport);
@@ -159,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 9 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 11 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
@@ -241,6 +246,23 @@ test('„Nur Rhythmus“ in 4/4 gespeichert, in 6/8 geladen: das Tempo wird umge
   await expect(page.locator('#meter-chips [aria-pressed="true"]')).toHaveAttribute('data-meter', '6/8');
 });
 
+test('Die Fülle der Rhythmusgitarre gehört zum Teil Rhythmus: gespeichert bei 20 %, nach dem Zurückdrehen stellt Laden 20 % wieder her', async ({ page }) => {
+  const fullness = page.locator('#fullness');
+  await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+  if (!(await page.locator('#rack').isVisible())) await page.locator('#mode-switch').click(); // Zustand Einstellen
+  await acted(page, page.locator('#voice-chords').selectOption('sample/guitar'));
+  await acted(page, fullness.fill('20'));
+  await openWindow(page);
+  await page.locator('#profile-save-parts').evaluate((el) => { el.open = true; });
+  await presetParts(page, 'Nur Rhythmus');
+  await saveSession(page, 'Dünn');
+  await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+  await acted(page, fullness.fill('50'));
+  await openWindow(page);
+  await load(page, 'Dünn');
+  await expect(fullness).toHaveValue('20');
+});
+
 test('Werksprofil laden: Stil, Tempo und Kurzbeschreibung wie früher der Stil-Chip', async ({ page }) => {
   await load(page, 'Reggae');
   await expect(tempo(page)).toHaveText('76 bpm');
@@ -253,19 +275,24 @@ test('Werksprofil laden: Stil, Tempo und Kurzbeschreibung wie früher der Stil-C
 });
 
 test('Werksprofil: Kopie in „Meine Profile“, gleichnamig mit „ (2)“; Austausch kopiert die Stil-Teile', async ({ page }) => {
-  await acted(page, item(page, 'Blues-Shuffle').click());
+  await acted(page, item(page, 'Blues').click());
   await acted(page, page.locator('#profile-factory-copy').click());
-  await expect(item(page, 'Blues-Shuffle').last()).toHaveAttribute('aria-selected', 'true'); // die Kopie ist gewählt
-  await acted(page, item(page, 'Blues-Shuffle').first().click());
+  await expect(item(page, 'Blues').last()).toHaveAttribute('aria-selected', 'true'); // die Kopie ist gewählt
+  await acted(page, item(page, 'Blues').first().click());
   await acted(page, page.locator('#profile-factory-copy').click());
-  await expect(items(page).filter({ hasText: 'Blues-Shuffle' })).toHaveText(['Blues-Shuffle', 'Blues-Shuffle', 'Blues-Shuffle (2)']);
-  expect(await storedParts(page, 'Blues-Shuffle')).toEqual(['tempo', 'style', 'sound', 'voices']);
-  await acted(page, item(page, 'Blues-Shuffle').first().click()); // Austausch des Werksprofils
+  await expect(items(page).filter({ hasText: 'Blues' })).toHaveText(['Blues', 'Blues', 'Blues (2)']);
+  expect(await storedParts(page, 'Blues')).toEqual(['tempo', 'style', 'sound', 'voices', 'layers', 'rhythm']);
+  await acted(page, item(page, 'Blues').first().click()); // Austausch des Werksprofils
   const file = await copied(page);
   expect(file.format).toBe('backingtrack-profile');
   expect(file.parts.style.style).toBe('blues');
   expect(file.parts.tempo.bpm).toBe(88);
-  expect(file.parts.sound).toEqual({ timbre: {} });
+  expect(file.parts.rhythm).toEqual({ fullness: 0.15, band: 5, keys: 1 }); // der Startwert der Fülle, der Plan der Band und der Tasten, sonst nichts aus dem Teil
+  // die Klangregler leer, die Amps des Stils (music.json styles[].amps: Blues Crunch, Bass Warm), die Knöpfe in der Mitte
+  expect(file.parts.sound).toEqual({
+    timbre: {},
+    amps: { chords: { preset: 'crunch', gain: 0.5, tone: 0.5 }, lead: { preset: 'crunch', gain: 0.5, tone: 0.5 }, bass: { preset: 'basswarm', gain: 0.5, tone: 0.5, mix: 0.5 } },
+  });
 });
 
 test('Gleichnamig speichern und ohne Namen: Meldung, nichts ersetzt, die Liste bleibt bei einem Eintrag', async ({ page }) => {
@@ -295,16 +322,16 @@ test('Tastatur: ein Tabstopp, Pfeil ab/auf, Rechts/Links klappt Ordner und sprin
   await focused('Werksprofile');
   await acted(page, page.keyboard.press('ArrowRight'));
   await expect(item(page, 'Werksprofile')).toHaveAttribute('aria-expanded', 'true');
-  await expect(items(page)).toHaveCount(12);
+  await expect(items(page)).toHaveCount(STYLES.length + 3);
   await page.keyboard.press('End');
   await focused('Meine Profile');
   await page.keyboard.press('ArrowUp');
-  await focused('Pop-Punk');
+  await focused(STYLES.at(-1));
   await acted(page, page.keyboard.press('Enter'));
-  await expect(item(page, 'Pop-Punk')).toHaveAttribute('aria-selected', 'true');
+  await expect(item(page, STYLES.at(-1))).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#profile-load')).toBeVisible();
-  await focused('Pop-Punk');
+  await focused(STYLES.at(-1));
   await expect(page.locator('#profile-tree [tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('Home');
   await focused('Aktuelle Sitzung');
@@ -350,7 +377,7 @@ test('Import aus einer Datei; zu große Datei und kein JSON werden abgelehnt, oh
   // die Seite liest eine Datei über 5 000 000 Bytes nicht und schickt die Aktion gleich mit der Größe
   await acted(page, page.locator('#profile-import-file').setInputFiles({ name: 'gross.json', mimeType: 'application/json', buffer: Buffer.alloc(5_000_001, 32) }));
   await expect(message(page)).toContainText('kein gültiges Profil');
-  await expect(items(page)).toHaveCount(13);
+  await expect(items(page)).toHaveCount(STYLES.length + 4);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
   await expect(tempo(page)).toHaveText('100 bpm');
 });
@@ -499,7 +526,7 @@ test('defekter gespeicherter Baum: leerer Baum, keine Konsolenfehler', async ({ 
     page = await app.restart({ 'profiles.json': garbage });
     await page.locator('#tune-btn').click();
     await openWindow(page);
-    await expect(items(page), garbage).toHaveCount(12);
+    await expect(items(page), garbage).toHaveCount(STYLES.length + 3);
     await expect(items(page).last()).toHaveText('Meine Profile');
   }
 });
@@ -872,16 +899,16 @@ test('Import in einen Ordner: ein einzelnes Profil wird dort aufgenommen und gew
   expect(paket.items[1].parts).toEqual({ tempo: { bpm: 90 } });
 });
 
-test('Werksprofil kopieren: „Funk-Rock“, beim zweiten Mal „Funk-Rock (2)“, mit den Teilen Tempo, Stil, Klangregler, Stimmen', async ({ page }) => {
+test('Werksprofil kopieren: „Funk-Rock“, beim zweiten Mal „Funk-Rock (2)“, mit den Teilen Tempo, Stil, Klangregler, Stimmen, Schichten, Rhythmus', async ({ page }) => {
   await acted(page, item(page, 'Funk-Rock').click());
   await acted(page, page.locator('#profile-factory-copy').click());
   await acted(page, item(page, 'Funk-Rock').first().click());
   await acted(page, page.locator('#profile-factory-copy').click());
   await expect(items(page).filter({ hasText: 'Funk-Rock' })).toHaveText(['Funk-Rock', 'Funk-Rock', 'Funk-Rock (2)']);
-  expect(await storedParts(page, 'Funk-Rock (2)')).toEqual(['tempo', 'style', 'sound', 'voices']);
+  expect(await storedParts(page, 'Funk-Rock (2)')).toEqual(['tempo', 'style', 'sound', 'voices', 'layers', 'rhythm']);
   await expect(item(page, 'Funk-Rock (2)')).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, 'Funk-Rock (2)')).toBeFocused();
-  await expect(info(page)).toHaveText('Inhalt: Tempo, Stil & Schlagworte, Klangregler, Stimmen & Aufgaben');
+  await expect(info(page)).toHaveText('Inhalt: Tempo, Rhythmus & Länge, Stil & Schlagworte, Klangregler, Stimmen & Aufgaben, Schichten');
   await expect(page.locator('#profile-overwrite')).toBeVisible();
 });
 
@@ -1322,8 +1349,8 @@ test('Touch über Chromes echte Eingabe (CDP): langes Drücken und Ziehen legt a
   await page.setViewportSize({ width: 1280, height: 560 });
   const tree = page.locator('#profile-tree');
   await item(page, 'Q05').evaluate((r) => r.scrollIntoView({ block: 'end' }));
+  const q = await restingCenter(grip(page, 'Q05'));
   const top0 = await tree.evaluate((t) => t.scrollTop);
-  const q = await center(grip(page, 'Q05'));
   await send('touchStart', [q]);
   for (let i = 1; i <= 10; i++) { await send('touchMove', [{ x: q.x, y: q.y - i * 15 }]); await page.waitForTimeout(16); }
   await page.waitForTimeout(500);
@@ -1334,8 +1361,8 @@ test('Touch über Chromes echte Eingabe (CDP): langes Drücken und Ziehen legt a
   await page.setViewportSize({ width: 1280, height: 1500 });
   await tree.evaluate((t) => { t.scrollTop = 0; });
   const before = await stored(page);
-  const a = await center(grip(page, 'P'));
-  const d = await center(item(page, 'D1').locator('.tree-label'));
+  const a = await restingCenter(grip(page, 'P'));
+  const d = await restingCenter(item(page, 'D1').locator('.tree-label'));
   await send('touchStart', [a]);
   await page.waitForTimeout(550);
   await expect(item(page, 'P')).toHaveAttribute('data-dragging', 'true');
@@ -1594,6 +1621,30 @@ test('Dateien von früher (Version 1 mit track, Version 2 mit 9 Teilen) lassen s
   expect(after.form).toEqual(before.form);
   await load(page, 'Importiert');
   await expect(tempo(page)).toHaveText('88 bpm');
+});
+
+test('Die Griffe der Akkordspur reisen mit dem Profil; ein Profil von früher ohne sie lädt „Barré“', async ({ page }) => {
+  const chordsJob = async () => { await answered(page); return (await fromSession(page, 'state')).track.jobs.chords; };
+  // Gitarre und Griffe im Rack wählen (das Fenster geht dafür zu und danach wieder auf)
+  const choose = async (job) => {
+    await page.locator('#profiles-pop').evaluate((el) => el.hidePopover());
+    await acted(page, page.locator('#voice-chords').selectOption('sample/guitar'));
+    await acted(page, page.locator('#job-chords').selectOption(job));
+    await openWindow(page);
+  };
+  await choose('led');
+  await saveSession(page, 'Geführt');
+  await choose('barre');
+  await load(page, 'Geführt');
+  expect(await chordsJob()).toBe('led');
+  // Version 1, ihr Track ohne jobs.chords
+  await acted(page, item(page, 'Aktuelle Sitzung').click());
+  const bars = [['A', 'min'], ['D', 'min']].map(([root, quality]) => ({ chord: { root, quality }, beats: 4 }));
+  const v1 = { format: 'backingtrack-profile', version: 1, track: { key: { root: 'A', mode: 'minor' }, bpm: 88, bars, tags: {}, timbre: {}, seed: 3, variety: true, meter: [4, 4], length: 24, layers: {}, voices: {}, jobs: { lead: 'fills' } }, scale: 'minorPentatonic', style: 'funk', chordColor: 'triads', chordColorFromStyle: true, mix: { master: 0.7 } };
+  await page.locator('#profile-text').fill(JSON.stringify(v1));
+  await acted(page, page.locator('#profile-import-text').click());
+  await load(page, 'Importiert');
+  expect(await chordsJob()).toBe('barre');
 });
 
 test('Export und Import eines Profils mit Songform: Rundlauf; „Alles sichern“ enthält den Teil', async ({ page }) => {

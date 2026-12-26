@@ -5,7 +5,7 @@
 // Portiert aus tests/e2e/flow.spec.js: die App lädt ihre Seite; die Texte der Stile aus native/app/ui/i18n; gelesen wird, wenn die Seite die
 // Antworten auf ihre Aktionen zeigt; die Sprache wählt die Leiste der App (die eigenen Sprachtasten der Seite stehen dort verborgen).
 import { test, expect, answered, chooseLanguage, settled } from './fixture.js';
-import { addChordByName } from './chord-helpers.js';
+import { addChordByName, toOneChord, deleteChord, oneProgression } from './chord-helpers.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
@@ -33,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 const playGo = (page) => page.locator('#play-go');
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const shownChords = async (page) => (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim());
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 // gezählt, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
@@ -46,11 +46,11 @@ async function openPlayPage(page) {
   await expect(page.locator('#play')).toBeVisible();
 }
 
-// Folge im Modul Harmonie setzen (bis auf einen entfernen, anfügen, den übrigen ersten entfernen); Tonart und Leiter bleiben
+// Folge im Modul Folge setzen (bis auf einen entfernen, anfügen, den übrigen ersten entfernen); Tonart und Leiter bleiben
 async function setProgression(page, names) {
-  while (await count(page) > 1) await progression(page).first().click();
+  await toOneChord(page);
   for (const name of names) await addChordByName(page, name);
-  await progression(page).first().click();
+  await deleteChord(page, progression(page).first());
   await expect.poll(() => shownChords(page)).toEqual(names);
 }
 
@@ -199,7 +199,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
         expect(await rawKeys(page), `Spielseite ${lang}`).toEqual([]);
         // das Rack ist weiter sichtbar und gefüllt
         await expect(page.locator('#rack')).toBeVisible();
-        await expect(page.locator('#rack #progression button')).toHaveCount(PROGRESSION.length);
+        await expect(page.locator('#rack #progression .chip')).toHaveCount(PROGRESSION.length);
       }
 
       // Wechsel auf der Startseite, während gespielt wird
@@ -238,7 +238,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
           }
         });
         const all = { attributes: true, childList: true, characterData: true, subtree: true };
-        for (const id of ['mod-harmony', 'mod-rhythm', 'mod-character', 'rack-instruments', 'form-song']) watch(id).observe(document.getElementById(id), all);
+        for (const id of ['mod-harmony', 'mod-progression', 'mod-rhythm', 'mod-character', 'rack-instruments', 'form-song']) watch(id).observe(document.getElementById(id), all);
         window.__nextLog = [];
         new MutationObserver(() => window.__nextLog.push(document.getElementById('play-position').textContent.match(/\d+/)?.[0] ?? ''))
           .observe(document.getElementById('play-next'), { childList: true, characterData: true, subtree: true });
@@ -273,6 +273,7 @@ for (const [locale, L] of Object.entries(TEXT)) {
 
     test('alle drei Stile und alle vier Leitern auf der Spielseite: Leiterton auf jeder Saite, Akkord im Text, Startseite stimmt überein', async ({ page }) => {
       await openPlayPage(page);
+      await oneProgression(page); // Modul und Startzeile zeigen dieselben Takte
       const shownOption = (selector) => page.locator(selector).evaluate((el) => el.selectedOptions[0].textContent);
       for (const style of ['funk', 'psych', 'dreamy']) {
         for (const scale of ['minorPentatonic', 'majorPentatonic', 'blues', 'dorian']) {
@@ -287,9 +288,9 @@ for (const [locale, L] of Object.entries(TEXT)) {
             .filter((g) => !g.hasAttribute('hidden') && g.checkVisibility() && g.getAttribute('data-role').split(' ').includes('scale')).length));
           expect(perString.map((n) => n > 0), label).toEqual([true, true, true, true, true, true]);
 
-          // Textfassung nennt den ersten Akkord der Folge (im Stand der jetzige)
+          // Textfassung nennt den ersten Akkord der Folge (im Stand der jetzige; ein geteilter erster Takt nennt zwei, „Am7 A7“)
           const chords = await shownChords(page);
-          await expect(page.locator('#fretboard-text'), label).toHaveText(new RegExp(`^${L.now}: ${chords[0]} \\(`));
+          await expect(page.locator('#fretboard-text'), label).toHaveText(new RegExp(`^${L.now}: ${chords[0].split(' ')[0]} \\(`));
           expect(await progression(page).allTextContents(), label).toEqual(chords);
 
           // zurück zur Startseite: Satz, Stil, Tempo, Folge und Auswahl im Popover zeigen dasselbe wie die Leisten
@@ -322,7 +323,7 @@ test.describe('Randfälle der Folge', () => {
 
     test('nur ein Akkord, Wiedergabe an: kein Fehler, kein folgender Akkord über mehrere Takte', async ({ page }) => {
       await openPlayPage(page);
-      while (await count(page) > 1) await progression(page).first().click();
+      await toOneChord(page);
       await expect(progression(page)).toHaveCount(1);
       await setTempoFast(page);
       await playGo(page).click();

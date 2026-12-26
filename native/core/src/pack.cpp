@@ -5,12 +5,62 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <future>
 #include <stdexcept>
+#include <thread>
 
 namespace btg {
+
+namespace {
+
+// Many recordings begin 20 to 56 ms before the string is struck. The stroke is where the level of the signal's steps (2 ms) first passes a fifth of its
+// maximum in the first 150 ms; the lead-in ends 4 ms before it, so that a tone's fade-in of 3 ms is over by then.
+int leadInOf(const float* x, int channels, int frames, double rate) {
+    const int window = std::max(1, static_cast<int>(0.002 * rate)), hop = std::max(1, static_cast<int>(0.0005 * rate)), end = std::min(frames, static_cast<int>(0.15 * rate));
+    std::vector<double> level;
+    double top = 0;
+    for (int at = 1; at + window <= end; at += hop) {
+        double sum = 0;
+        for (int i = at * channels; i < (at + window) * channels; ++i) { const double d = static_cast<double>(x[i]) - x[i - channels]; sum += d * d; }
+        level.push_back(sum);
+        top = std::max(top, sum);
+    }
+    const auto stroke = std::find_if(level.begin(), level.end(), [&](double sum) { return sum > 0.04 * top; }); // squares: a fifth of the level
+    return stroke == level.end() ? 0 : std::max(0, static_cast<int>(stroke - level.begin()) * hop + window - static_cast<int>(0.004 * rate));
+}
+
+struct Flac { // an open decoder on a file in memory
+    drflac* const flac;
+    Flac(const unsigned char* audio, size_t size) : flac(drflac_open_memory(audio, size, nullptr)) { if (!flac) throw std::runtime_error("pack: the FLAC file cannot be decoded"); }
+    ~Flac() { drflac_close(flac); }
+    Flac(const Flac&) = delete;
+};
+
+// The whole FLAC file as float, its parts side by side: decoding is most of what loading a pack takes.
+void decode(const unsigned char* audio, size_t size, Pack& pack, int& rate, int& frames) {
+    const Flac head(audio, size);
+    pack.channels = head.flac->channels;
+    rate = static_cast<int>(head.flac->sampleRate);
+    const drflac_uint64 total = head.flac->totalPCMFrameCount;
+    if (total == 0 || total > static_cast<drflac_uint64>(INT_MAX) / pack.channels) throw std::runtime_error("pack: the FLAC file cannot be decoded");
+    frames = static_cast<int>(total);
+    pack.audio.resize(static_cast<size_t>(total) * pack.channels);
+    const auto part = [&](drflac_uint64 from, drflac_uint64 to) {
+        const Flac f(audio, size);
+        if (!drflac_seek_to_pcm_frame(f.flac, from) || drflac_read_pcm_frames_f32(f.flac, to - from, pack.audio.data() + from * pack.channels) != to - from)
+            throw std::runtime_error("pack: the FLAC file cannot be decoded");
+    };
+    const drflac_uint64 parts = std::clamp<drflac_uint64>(total / 200000, 1, std::clamp(std::thread::hardware_concurrency(), 1u, 8u)); // a part of 4 s is worth a thread
+    std::vector<std::future<void>> others;
+    for (drflac_uint64 k = 1; k < parts; ++k) others.push_back(std::async(std::launch::async, part, total * k / parts, total * (k + 1) / parts));
+    part(0, total / parts);
+    for (auto& other : others) other.get();
+}
+
+} // namespace
 
 Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) {
     using json = nlohmann::json;
@@ -22,15 +72,9 @@ Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) 
 
     int decodedFrames = 0;
     if (pack.version == 2) {
-        unsigned int channels = 0, rate = 0;
-        drflac_uint64 frames = 0;
-        float* decoded = drflac_open_memory_and_read_pcm_frames_f32(audio, size, &channels, &rate, &frames, nullptr);
-        if (!decoded) throw std::runtime_error("pack: the FLAC file cannot be decoded");
-        pack.audio.assign(decoded, decoded + frames * channels);
-        drflac_free(decoded, nullptr);
-        if (static_cast<int>(channels) != j.value("channels", 1) || static_cast<int>(rate) != j.value("rate", 44100)) throw std::runtime_error("pack: channels or rate differ from the JSON");
-        pack.channels = static_cast<int>(channels);
-        decodedFrames = static_cast<int>(frames);
+        int rate = 0;
+        decode(audio, size, pack, rate, decodedFrames);
+        if (pack.channels != j.value("channels", 1) || rate != j.value("rate", 44100)) throw std::runtime_error("pack: channels or rate differ from the JSON");
     } else {
         pack.audio.resize(size / 2);
         for (size_t i = 0; i < pack.audio.size(); ++i) // 16 bit signed, little endian
@@ -52,6 +96,7 @@ Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) 
         if (loopStart < 0 || loopStart > frames || loopEnd < 0 || loopEnd > frames) throw std::runtime_error("pack: loop points lie outside their sample");
         sample.loopStart = static_cast<int>(loopStart);
         sample.loopEnd = static_cast<int>(loopEnd);
+        sample.leadIn = leadInOf(pack.audio.data() + static_cast<size_t>(offset) * pack.channels, pack.channels, sample.frames, sample.rate);
         pack.samples.push_back(sample);
     }
     const int count = static_cast<int>(pack.samples.size());
@@ -91,9 +136,10 @@ Pack loadPack(const std::string& text, const unsigned char* audio, size_t size) 
 
 std::shared_ptr<const Pack> loadPackFiles(const std::string& folder, const std::string& id) {
     const auto read = [](const std::string& path) { // UTF-8: a narrow path would be read in Windows' code page
-        std::ifstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary);
-        if (!file) throw std::runtime_error("pack: cannot open " + path);
-        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        std::ifstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::binary | std::ios::ate);
+        std::string text(file ? static_cast<size_t>(file.tellg()) : 0, '\0');
+        if (!file || !file.seekg(0) || !file.read(text.data(), static_cast<std::streamsize>(text.size()))) throw std::runtime_error("pack: cannot open " + path);
+        return text;
     };
     // The id comes from a page: only a plain name may reach the file system.
     const bool plain = !id.empty() && id.find("..") == std::string::npos

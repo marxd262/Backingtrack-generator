@@ -422,7 +422,12 @@ Json overwriteParts(const Json& tree, const Json& id, const Json& parts) {
     if (f.is_null()) return fail("notFound");
     const Json* type = member(f.at("node"), "type");
     if (type == nullptr || *type != "profile") return fail("invalidTarget");
-    const auto merge = [&](const Json& n) { Json copy = n; copy["parts"] = mergeParts(orNull(member(n, "parts")), parts); return copy; };
+    const auto merge = [&](const Json& n) {
+        Json copy = n;
+        copy["parts"] = mergeParts(orNull(member(n, "parts")), parts);
+        if (copy["parts"].contains("style")) copy["parts"]["style"].erase("factory"); // no longer the factory profile's copy
+        return copy;
+    };
     return Json::object({ { "ok", true }, { "tree", editNode(tree, id, merge) }, { "id", id } });
 }
 

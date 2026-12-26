@@ -1,0 +1,98 @@
+[
+ {
+  "start": 0.09288,
+  "end": 1.915646,
+  "pitch": 45,
+  "amplitude": 0.741682
+ },
+ {
+  "start": 0.09288,
+  "end": 1.892426,
+  "pitch": 49,
+  "amplitude": 0.742884
+ },
+ {
+  "start": 0.09288,
+  "end": 1.892426,
+  "pitch": 52,
+  "amplitude": 0.67076
+ },
+ {
+  "start": 0.10449,
+  "end": 1.845986,
+  "pitch": 57,
+  "amplitude": 0.387812
+ },
+ {
+  "start": 0.10449,
+  "end": 1.845986,
+  "pitch": 76,
+  "amplitude": 0.429923
+ },
+ {
+  "start": 1.044898,
+  "end": 1.253878,
+  "pitch": 71,
+  "amplitude": 0.303467
+ },
+ {
+  "start": 1.462857,
+  "end": 1.741497,
+  "pitch": 71,
+  "amplitude": 0.300403
+ },
+ {
+  "start": 2.09108,
+  "end": 3.913846,
+  "pitch": 50,
+  "amplitude": 0.730703
+ },
+ {
+  "start": 2.09108,
+  "end": 3.890626,
+  "pitch": 54,
+  "amplitude": 0.752386
+ },
+ {
+  "start": 2.09108,
+  "end": 3.890626,
+  "pitch": 57,
+  "amplitude": 0.660887
+ },
+ {
+  "start": 2.09108,
+  "end": 3.356567,
+  "pitch": 62,
+  "amplitude": 0.355701
+ },
+ {
+  "start": 2.10269,
+  "end": 3.809356,
+  "pitch": 81,
+  "amplitude": 0.400636
+ },
+ {
+  "start": 2.439379,
+  "end": 2.787678,
+  "pitch": 76,
+  "amplitude": 0.308217
+ },
+ {
+  "start": 3.031488,
+  "end": 3.194028,
+  "pitch": 76,
+  "amplitude": 0.300154
+ },
+ {
+  "start": 4.07767,
+  "end": 5.958486,
+  "pitch": 43,
+  "amplitude": 0.733868
+ },
+ {
+  "start": 4.08928,
+  "end": 5.853996,
+  "pitch": 55,
+  "amplitude": 0.361213
+ }
+]

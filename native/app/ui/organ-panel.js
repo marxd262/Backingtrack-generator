@@ -20,6 +20,7 @@ export function initOrgan() {
     const input = el('input', { type: 'range', id, ...attrs });
     const label = el('label', { htmlFor: id, className: 'lbl' });
     label.dataset.i18n = labelKey;
+    label.dataset.i18nHint = `hint.${labelKey.replace('ui.', '')}`;
     box.append(input, label);
     grid.insertBefore(box, before);
     return { box, input };

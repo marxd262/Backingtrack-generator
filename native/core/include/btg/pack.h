@@ -16,6 +16,7 @@ struct Pack {
         int frames = 0;
         double rate = 44100.0;
         int loopStart = 0, loopEnd = 0;
+        int leadIn = 0; // frames before the stroke that hold only its quiet approach; measured when the pack is loaded
     };
     struct Zone {
         int keyLo = 0, keyHi = 127, velLo = 0, velHi = 127, sample = 0, rootKey = 60;

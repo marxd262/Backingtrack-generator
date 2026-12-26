@@ -1,7 +1,10 @@
 Barlow (barlow-*.woff2) und Share Tech Mono (share-tech-mono-400.woff2), Latin-Teilmenge aus @fontsource.
+Für die Bilder des Video-Exports (die App zeichnet sie selbst und liest kein WOFF2) dieselben Schriften ganz als TrueType aus
+github.com/google/fonts (ofl/barlow, ofl/sharetechmono): barlow-400.ttf, barlow-600.ttf, share-tech-mono-400.ttf.
 Beide stehen unter der SIL Open Font License 1.1:
 
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+Copyright (c) 2012, Carrois Type Design, Ralph du Carrois (post@carrois.com www.carrois.com), with Reserved Font Name 'Share' (Share Tech Mono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

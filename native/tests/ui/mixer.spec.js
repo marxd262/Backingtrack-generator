@@ -12,10 +12,10 @@ import { test, expect, answered, chooseLanguage, fromSession, settled } from './
 import { openSetup } from './style-helpers.js';
 import { contexts, countContexts, lastSent, record } from './count-helpers.js';
 import { core } from './core.js';
+import { SYMBOLS, barName } from './chord-helpers.js';
 
 const BAR_TIMEOUT = 10_000; // ein Takt bei 200 bpm dauert 1,2 s; unter Last großzügig
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
-const SYMBOLS = { maj: '', min: 'm', dim: 'dim' };
 const LAYERS = ['drums', 'bass', 'chords', 'pad'];
 
 test.use({ locale: 'de-DE' });
@@ -41,7 +41,9 @@ const shownBar = async (page) => Number((await position(page).textContent()).mat
 const shownVariant = async (page) => Number((await page.locator('#play-variant').textContent()).match(/\d+/)[0]);
 const noScrollX = (page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 // die Folge, die die Variante in A-Moll erzeugt: eine frische Sitzung auf der Variante (progressionFor der Web-App)
-const expectedChords = (seed) => core([{ action: 'start', variant: seed }]).at(-1).track.bars.map(({ chord }) => chord.root + SYMBOLS[chord.quality]);
+const expectedChords = (seed) => core([{ action: 'start', variant: seed }]).at(-1).track.bars.map((b) => barName(b, (chord) => chord.root + SYMBOLS[chord.quality]));
+// die Akkordzeile der Startseite bei mehreren Folgen („A: Am – F · B: C – G“): die Buchstaben und „ · “ weg, die Akkorde aller Folgen hintereinander wie track.bars
+const flatChords = (text) => text.replace(/ · [A-C]: /g, ' – ').replace(/^A: /, '');
 // das gespeicherte Mischpult (die Web-App: localStorage backingtrack.mix)
 const storedMix = (app) => readFileSync(join(app.folder, 'mix.json'), 'utf8');
 
@@ -208,7 +210,7 @@ test('Variantenknöpfe: vor, zurück, neu, Umbruch 9999 und 1, Fokus bleibt, nic
 
   // gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
   const focusId = async () => { await answered(page); return page.evaluate(() => document.activeElement.id); };
-  const chords = async () => { await answered(page); return page.locator('#chords').textContent(); };
+  const chords = async () => { await answered(page); return flatChords(await page.locator('#chords').textContent()); };
   await page.locator('#variant-next').click();
   await expect(page.locator('#play-variant')).toHaveText('Variante 1');
   expect(await focusId()).toBe('variant-next');
@@ -280,7 +282,7 @@ test('Variante während der Wiedergabe: Neustart im laufenden Takt, Tags, Tempo,
     await expect(playGo(page), id).toHaveText('Stopp');
     expect(await page.evaluate(() => document.activeElement.id), id).toBe(id);
   }
-  await expect(page.locator('#chords')).toHaveText(expectedChords(await shownVariant(page)).join(' – '));
+  await expect.poll(async () => flatChords(await page.locator('#chords').textContent())).toBe(expectedChords(await shownVariant(page)).join(' – '));
   await playGo(page).click();
   await expect(playGo(page)).toHaveText('Los');
 });
@@ -346,7 +348,7 @@ test('Alle Samples: Standard sind Samples; schaltet jede Schicht auf Synth und z
 // gewürfelten Stil ab); was die App über die Stimmen meldet, ist das der Engine und der Hülle.
 const REPO_PACKS = join(import.meta.dirname, '../../assets/samples');
 // je Schicht die Sample-Stimme und ihr Pack (native/core/data/sound.json, packs)
-const IN_FOLDER = { drums: ['legacy', 'drums-standard'], bass: ['finger', 'bass-finger'], chords: ['guitar', 'chords-guitar'], pad: ['strings', 'pad-strings'],
+const IN_FOLDER = { drums: ['legacy', 'drums-standard'], bass: ['finger', 'bass-darkblack'], chords: ['muted', 'chords-muted'], pad: ['strings', 'pad-strings'],
   lead: ['flute', 'lead-flute'], percussion: ['studio', 'percussion-studio'] };
 async function onBrokenBass(app) {
   const packs = join(app.folder, 'packs');
@@ -354,7 +356,7 @@ async function onBrokenBass(app) {
   for (const [layer, [, id]] of Object.entries(IN_FOLDER)) {
     if (layer !== 'bass') for (const file of [`${id}.json`, `${id}.pcm`]) copyFileSync(join(REPO_PACKS, file), join(packs, file));
   }
-  writeFileSync(join(packs, 'bass-finger.json'), '{ kein JSON');
+  writeFileSync(join(packs, `${IN_FOLDER.bass[1]}.json`), '{ kein JSON');
   const page = await app.restart({}, { BTG_PACKS_DIR: packs });
   await openPlayPage(page);
   await showMixer(page);

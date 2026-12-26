@@ -1,5 +1,6 @@
 #include "sampler.h"
 
+#include "generator_internal.h"
 #include "patch.h"
 
 #include <algorithm>
@@ -104,7 +105,7 @@ void Tone::start(const Note& n, double sampleRate, uint64_t number) {
     double release = n.ring ? MAX_RELEASE : art == Art::staccato || art == Art::choke || art == Art::chuck ? 0.03 : std::min(MAX_RELEASE, std::max(MIN_RELEASE, zone.release * n.timeScale)); // 161
     double span = std::max(0.02, dur); // noteEnd
     if (n.oneShot && zone.loop) { // 149: without its loop the sample ends; the release ends with it
-        const double sampleEnd = s.frames / s.rate / pitch;
+        const double sampleEnd = (s.frames - n.skip) / s.rate / pitch;
         span = std::min(span, std::max(0.02, sampleEnd - 0.15));
         release = std::min(release, std::max(MIN_RELEASE, sampleEnd - span));
     }
@@ -142,7 +143,8 @@ void Tone::start(const Note& n, double sampleRate, uint64_t number) {
             break;
         default: break;
     }
-    if (art == Art::hammer) pos = std::min(0.03, s.frames / s.rate / 2) * s.rate; // 235
+    pos = n.skip;
+    if (art == Art::hammer) pos += std::min(0.03, (s.frames - n.skip) / s.rate / 2) * s.rate; // 235
 
     const auto add = [&](const Biquad& f) { filters[filterCount][0] = filters[filterCount][1] = f; ++filterCount; };
     if (n.eq) { // 179: highpass 50 Hz, then the steps of at least 0.05 dB
@@ -294,6 +296,8 @@ class SampleNotes final : public Voice {
 public:
     Eq eq {}; // the guitar's equaliser (tuned midDb finite)
     double filterHz = 20000.0, timeScale = 1.0; // the timbre's lowpass and time scale for this layer (makeVoice)
+    bool plucked = false; // a struck or plucked instrument: a note begins at its sample's stroke (Pack::Sample::leadIn); pads and winds swell from the beginning
+    bool guitar = false; // a sampled guitar of the chords (detail::guitarVariant): its strokes of many strings are softer
 
     void play(const PlayEvent& e, int delay, double secondsPerBeat, VoiceState& state, Tones& tones) const override {
         if (e.hit) return;
@@ -317,6 +321,8 @@ public:
             }
             later = static_cast<int>(jsRound(pos * step * tones.sr));
         }
+        // a barre shape strikes five or six strings where the close voicing had three: each softer, so the stroke stays as loud (strummed or not)
+        if (guitar && e.strumCount > 3) strumGain *= 3.0 / e.strumCount;
         double gain = tuned.level * strumGain, cents = 0.0, filter = filterHz;
         bool oneShot = false;
         if (std::isfinite(tuned.velExp)) { // 79: always both draws, so the sequence stays the same
@@ -339,7 +345,7 @@ public:
         tones.start({ .pack = pack.get(), .zone = zone, .sample = zone->sample, .key = e.midi, .dur = dur, .vel = e.vel, .gain = gain, .cents = cents,
                       .art = own ? Art::none : e.art, .artSemi = e.artSemi, .artTime = e.artTime, .artRate = e.artRate, .filter = filter,
                       .naturalDecay = std::isfinite(tuned.decay) ? tuned.decay : 0.0, .timeScale = timeScale, .lead = e.leadBeats * secondsPerBeat,
-                      .eq = std::isfinite(tuned.midDb) ? &eq : nullptr, .oneShot = oneShot, .ring = e.ring, .delay = delay + later, .layer = layer,
+                      .eq = std::isfinite(tuned.midDb) ? &eq : nullptr, .oneShot = oneShot, .ring = e.ring, .skip = plucked ? pack->samples[zone->sample].leadIn : 0, .delay = delay + later, .layer = layer,
                       .voice = state.serial });
     }
 };
@@ -444,11 +450,14 @@ std::shared_ptr<const Voice> makeVoice(Engine::Layer layer, const std::string& k
         else if (key == "drums/synth/classic") voice = drumsVoice(tuning, timbre, kit);
         else if (key == "percussion/synth/classic") voice = percussionVoice();
         else if (key == "bass/string/finger" || key == "chords/string/electric") voice = stringVoice(layer, key, tuning, timbre);
+        else if (key == "bass/modeld/mono" || key == "lead/modeld/mono" || key == "chords/modeld/poly" || key == "pad/modeld/poly") voice = modelDVoice(layer, key, tuning);
         else return nullptr;
     } else if (layer == Engine::drums || layer == Engine::percussion) {
         voice = std::make_shared<SampleHits>(layer, key, *pack, kit);
     } else {
         auto notes = std::make_shared<SampleNotes>();
+        notes->plucked = layer == Engine::bass || layer == Engine::chords || key == "lead/sample/guitar";
+        notes->guitar = layer == Engine::chords && key.rfind("chords/sample/", 0) == 0 && guitarVariant(key.substr(14));
         notes->eq = { tuned.lowDb, tuned.midDb, tuned.midHz, tuned.highDb, tuned.highHz };
         // sample.js 46 to 75: the lowpass of the brightness knobs and the time scale of the length knobs; the lead has neither
         if (layer == Engine::bass) notes->filterHz = brightnessHz(timbre.bass.cutoff);

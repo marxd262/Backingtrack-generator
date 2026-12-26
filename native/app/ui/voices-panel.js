@@ -33,6 +33,7 @@ export function initVoices({ hidden = false, timbreHint = true } = {}) {
     const slot = document.querySelector(`.instrument[data-layer="${layer}"] .inst-voice`);
     const caption = el('div', { className: 'inst-caption' });
     const label = el('label', { htmlFor: `voice-${layer}`, className: 'lbl' });
+    label.dataset.i18nHint = 'hint.voice';
     // Anzeige: Art-Kennung (SMP/SYN) und Ladezustand der Sample-Stimme
     const display = el('span', { className: 'lcd alt' });
     const kind = el('span', { id: `voice-kind-${layer}` });

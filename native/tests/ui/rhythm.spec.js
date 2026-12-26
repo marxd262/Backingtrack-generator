@@ -4,6 +4,7 @@
 // count-helpers.js; die Ereignisse mit Artikulation sind die des Verlaufs, den die Hülle der Seite schickt; die Sprache wählt die Leiste der App.
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { chooseStyle, currentStyle } from './style-helpers.js';
+import { plainProgression } from './chord-helpers.js';
 import { contexts, countContexts, sets } from './count-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
@@ -28,13 +29,14 @@ const chooseGroove = (page, id) => page.locator('#groove-select').selectOption(i
 const grooveIds = (page) => page.locator('#groove-select option').evaluateAll((els) => els.map((el) => el.value));
 const complexity = (page) => page.locator('#complexity');
 const tempo = (page) => page.locator('#tuning-tempo');
-const progression = (page) => page.locator('#progression button');
+const progression = (page) => page.locator('#progression .chip');
 const pressedMeter = (page) => page.locator('#meter-chips [aria-pressed="true"]').getAttribute('data-meter');
 const pressedGroove = (page) => page.locator('#groove-select').inputValue();
 
-test('Modul Rhythmus: im Rack nach Harmonie und vor den Instrumenten, fünf Taktarten, 4/4 und Standard-Groove gedrückt, Komplexität 50 %', async ({ page }) => {
+test('Modul Rhythmus: im Rack nach Folge und vor den Instrumenten, fünf Taktarten, 4/4 und Standard-Groove gedrückt, Komplexität 50 %', async ({ page }) => {
   const order = await page.locator('#rack .rack-row > *').evaluateAll((els) => els.map((el) => el.id));
-  expect(order.indexOf('mod-rhythm')).toBe(order.indexOf('mod-harmony') + 1);
+  expect(order.indexOf('mod-progression')).toBe(order.indexOf('mod-harmony') + 1); // das Modul Folge steht zwischen Tonart und Rhythmus
+  expect(order.indexOf('mod-rhythm')).toBe(order.indexOf('mod-progression') + 1);
   expect(order.indexOf('mod-rhythm')).toBeLessThan(order.indexOf('rack-instruments'));
   await expect(page.locator('#mod-rhythm')).toBeVisible();
   expect(await page.locator('#meter-chips button').allTextContents()).toEqual(await keys(page));
@@ -56,6 +58,7 @@ test('die Grooves folgen der Taktart, der Standard-Groove ist gewählt', async (
 });
 
 test('Taktartwechsel: Akkorde bleiben, Tempo wird umgerechnet (Achtelgeschwindigkeit bleibt), Rückweg', async ({ page }) => {
+  await plainProgression(page); // ohne gewürfelte Bausteine: ein Schluss, der einen halben Takt braucht, fällt in 3/4 aus der Kette, und die Folge wäre dann halb so lang
   const before = await progression(page).allTextContents();
   await tempo(page).fill('100');
   await meter(page, '3/4').click();
@@ -64,7 +67,8 @@ test('Taktartwechsel: Akkorde bleiben, Tempo wird umgerechnet (Achtelgeschwindig
   await meter(page, '6/8').click();
   await answered(page);
   await expect(tempo(page)).toHaveValue('67');
-  expect(await progression(page).allTextContents()).toEqual(before);
+  // die Akkorde bleiben; ein geteilter Takt (die gewürfelte Variante kann einen haben) verliert in 3/4 seinen zweiten (keine Hälfte, PROTOKOLL.md setMeter)
+  expect(await progression(page).allTextContents()).toEqual(before.map((chords) => chords.split(' ')[0]));
   // zurück zur vorigen Taktart ohne eigene Tempoänderung: das alte Tempo, keine Rundungsabweichung
   await meter(page, '4/4').click();
   await answered(page);
@@ -256,4 +260,81 @@ test('Verzierungen: Knopf im Modul Rhythmus, Standard 50 %, steht im Track, wirk
   await expect(page.locator('#loose')).toHaveValue('50');
   await chooseLanguage(page, 'en');
   await expect(page.locator('label[for="ornaments"]')).toHaveText('Ornaments');
+});
+
+// Fülle: der fünfte Knopf dieser Art steht im Modul „Folge“ neben den Griffen (Platz und Sichtbarkeit: jobs-ui.spec.js)
+test('Fülle: der gewählte Stil setzt seinen Startwert, auch über eine eigene Einstellung', async ({ page }) => {
+  const knob = page.locator('#fullness');
+  for (const [style, value] of [['country', '30'], ['reggae', '50'], ['rock', '15']]) {
+    await chooseStyle(page, style);
+    await answered(page);
+    await expect(knob).toHaveValue(value);
+    await expect(page.locator('#fullness-cell')).toHaveAttribute('data-hint', `${value} %`);
+    await knob.fill('80');
+    await answered(page);
+  }
+});
+
+test('Fülle: gilt auch für das E-Piano der Ballade; mit gezupften Akkorden ist sie ausgegraut, bis ein Teil sie anschlägt', async ({ page }) => {
+  const knob = page.locator('#fullness'), cell = page.locator('#fullness-cell');
+  // die treibende Spielart von Psychedelic zupft den ganzen Song, die beiden anderen schlagen in einem Teil an
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'newVariant', variant: 1 }));
+  await answered(page);
+  await chooseStyle(page, 'dreamy');
+  await expect(cell).toBeVisible();
+  await expect(knob).toBeEnabled();
+  await expect(cell).toHaveAttribute('data-hint', '50 %');
+  await chooseStyle(page, 'psych');
+  await expect(cell).toBeVisible();
+  await expect(knob).toBeDisabled();
+  await expect(cell).toHaveAttribute('data-hint', 'ohne Wirkung');
+  await page.locator('#part-attack').selectOption('strum'); // Akkorde: anschlagen, im gewählten Teil
+  await expect(knob).toBeEnabled();
+  await expect(cell).toHaveAttribute('data-hint', '50 %');
+});
+
+test('Fülle: steht im Track, wirkt live ohne Neustart; 0 % spielt Einzeltöne, 100 % nur ganze Griffe', async ({ page }) => {
+  // eine Spielart ohne tiefe Einzeltöne (Country-Rock); das Feld „Variante“ liegt nicht im Feintuning
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'newVariant', variant: 2 }));
+  await answered(page);
+  await chooseStyle(page, 'country'); // schlägt an, mit der Gitarre auf den hohen Saiten
+  await page.locator('#voice-chords').selectOption('sample/guitar');
+  await page.locator('#ornaments').fill('0'); // die Anschläge, wie der Generator sie spielt
+  await answered(page);
+  const knob = page.locator('#fullness');
+  await knob.fill('50'); // über dem Startwert von Country
+  await answered(page);
+  const track = async () => (await fromSession(page, 'state')).track;
+  expect((await track()).fullness).toBe(0.5);
+  // Töne je Anschlag der Akkordspur im Verlauf, den die Hülle der Seite schickt
+  const sizes = async () => {
+    await settled(page);
+    const strokes = new Map();
+    for (const e of (await fromSession(page, 'lanes')).events) if (e.layer === 'chords' && e.type === 'note') strokes.set(e.t, (strokes.get(e.t) ?? 0) + 1);
+    return [...strokes.values()];
+  };
+  expect(await sizes()).not.toContain(1);
+
+  await page.locator('#tuning-tempo').fill('200');
+  await page.locator('#play-go').click();
+  await expect(page.locator('#play-position')).toHaveText(/^Takt 1 von/, { timeout: 15_000 });
+  const before = { sets: await sets(page), contexts: await contexts(page) };
+  await knob.fill('0');
+  await answered(page); // die Hand zeigt 0 % bis zur Antwort
+  await expect(page.locator('#fullness-cell')).toHaveAttribute('data-hint', '0 %');
+  await expect(knob).toHaveAttribute('aria-valuetext', '0 %');
+  expect((await track()).fullness).toBe(0);
+  expect(await sizes()).toContain(1);
+  await expect(page.locator('#play-position')).toHaveText(/^Takt [2-9] von/, { timeout: 15_000 });
+  expect({ sets: await sets(page), contexts: await contexts(page) }).toEqual(before); // kein Neustart
+  await page.locator('#play-go').click();
+  await knob.fill('100');
+  await answered(page);
+  expect(Math.min(...await sizes())).toBeGreaterThanOrEqual(4);
+  // Doppelklick stellt 50 % wieder her
+  await page.locator('.knob:has(#fullness)').dblclick();
+  await answered(page);
+  await expect(knob).toHaveValue('50');
+  await chooseLanguage(page, 'en');
+  await expect(page.locator('label[for="fullness"]')).toHaveText('Fullness');
 });

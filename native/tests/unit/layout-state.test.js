@@ -15,7 +15,7 @@ const throwing = {
 
 test('Schlüssel und Standardwerte', () => {
   assert.equal(LAYOUT_KEY, 'backingtrack.layout');
-  assert.deepEqual(DEFAULT_LAYOUT, { mode: 'focus', labels: 'names', frets: 'real' });
+  assert.deepEqual(DEFAULT_LAYOUT, { mode: 'focus', labels: 'names', frets: 'real', preview: 'band' });
   assert.ok(Object.isFrozen(DEFAULT_LAYOUT));
 });
 
@@ -29,7 +29,7 @@ test('leerer Speicher liefert gleiche, aber neue Standardwerte', () => {
 
 test('Rundreise saveLayout -> loadLayout', () => {
   const storage = memory();
-  const layout = { mode: 'setup', labels: 'degrees', frets: 'even' };
+  const layout = { mode: 'setup', labels: 'degrees', frets: 'even', preview: 'chords' };
   saveLayout(storage, layout);
   assert.ok(storage.map.has(LAYOUT_KEY));
   assert.deepEqual(loadLayout(storage), layout);
@@ -42,10 +42,10 @@ test('alte Felder (Leisten, Ansichten, Gruppen) werden verworfen', () => {
     groups: { style: false },
     labels: 'degrees',
   });
-  assert.deepEqual(loadLayout(storageWith(old)), { mode: 'focus', labels: 'degrees', frets: 'real' });
+  assert.deepEqual(loadLayout(storageWith(old)), { mode: 'focus', labels: 'degrees', frets: 'real', preview: 'band' });
   const storage = memory();
   saveLayout(storage, { ...JSON.parse(old), mode: 'setup', extra: 1 });
-  assert.deepEqual(JSON.parse(storage.map.get(LAYOUT_KEY)), { mode: 'setup', labels: 'degrees', frets: 'real' });
+  assert.deepEqual(JSON.parse(storage.map.get(LAYOUT_KEY)), { mode: 'setup', labels: 'degrees', frets: 'real', preview: 'band' });
 });
 
 test('ungültige Werte fallen einzeln auf den Standard', () => {
@@ -55,8 +55,10 @@ test('ungültige Werte fallen einzeln auf den Standard', () => {
   assert.equal(loadLayout(storageWith('{"frets":"x"}')).frets, 'real');
   assert.equal(loadLayout(storageWith('{"frets":"even"}')).frets, 'even');
   assert.equal(loadLayout(storageWith('{"labels":"x"}')).labels, 'names');
-  const mixed = loadLayout(storageWith('{"labels":"x","mode":"setup","frets":5}'));
-  assert.deepEqual(mixed, { mode: 'setup', labels: 'names', frets: 'real' });
+  assert.equal(loadLayout(storageWith('{"preview":"x"}')).preview, 'band');
+  assert.equal(loadLayout(storageWith('{"preview":"chords"}')).preview, 'chords');
+  const mixed = loadLayout(storageWith('{"labels":"x","mode":"setup","frets":5,"preview":7}'));
+  assert.deepEqual(mixed, { mode: 'setup', labels: 'names', frets: 'real', preview: 'band' });
 });
 
 test('ungültiges JSON und Nicht-Objekte liefern Standardwerte', () => {

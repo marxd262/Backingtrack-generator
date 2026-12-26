@@ -1,4 +1,4 @@
-// Tonart und Skala: die Chips der Startseite (Popover) und die LCD-Auswahlen im Modul Harmonie; beide schicken setRoot und setScale, die
+// Tonart und Skala: die Chips der Startseite (Popover) und die LCD-Auswahlen im Modul Tonart; beide schicken setRoot und setScale, die
 // Chips mit from "start" (die Sitzung merkt, dass der Nutzer die Tonart gewählt hat), die Auswahlen mit from "play".
 import { t } from './i18n/index.js';
 import { session, send, holds } from './session.js';
@@ -32,7 +32,7 @@ export function buildKeyScale({ keyChips, scaleChips }) {
   };
 }
 
-// LCD-Auswahlen im Modul Harmonie (#key-select, #scale-select); die Einträge der Skala übersetzt data-i18n in render()
+// LCD-Auswahlen im Modul Tonart (#key-select, #scale-select); die Einträge der Skala übersetzt data-i18n in render()
 export function buildKeyScaleSelects({ keySelect, scaleSelect }) {
   const { ROOTS, SCALE_NAMES } = session.tables;
   for (const root of ROOTS) keySelect.append(el('option', { value: root, textContent: root }));

@@ -82,6 +82,7 @@ Json captureParts(const Json& session, const Json& ids);
 Json sanitizeParts(const Json& raw);
 // Domain: `session` as captureParts; `parts` what sanitizeParts or captureParts gave (an object of parts that are objects; null counts as none). A `scale` that is no text, a
 // tempo whose bpm is no number where it has to be converted, and a part that is neither an object nor falsy throw std::invalid_argument. Result { ok: true, session } or { ok: false, errors }.
+// The core's own addition: a harmony part brings its `progressions` (the code of its bars) or, without them, takes the session's away (writeSession puts an entry without a code).
 Json applyParts(const Json& session, const Json& parts);
 Json partIdsOf(const Json& parts);                               // the parts a value has, in PART_IDS order; anything that is no object has none
 Json mergeParts(const Json& base, const Json& over);             // a new object; a part of `over` replaces the one of `base`
@@ -105,16 +106,40 @@ Json parseFile(const Json& input);
 Json factoryProfiles();                                          // [{ key: "factory:<id>", styleId }] in the order of the style presets
 // Domain: the id of a style preset; another id throws std::invalid_argument (the web: a TypeError).
 Json factoryParts(const std::string& styleId);
+// The amps (sound.json amps, amp_model.h; state().amps): the layers that have one, the presets a layer may choose ("off" first, then the presets of
+// its kind), a style's defaults ({ chords: { preset, gain: 0.5, tone: 0.5 }, lead: …, bass: { …, mix: 0.5 } }, music.json styles[].amps),
+// whether a value is a valid amps object (profiles), whether a layer's voice is one an amp plays on, and what the engine gets: amp/<layer> with
+// the preset's place in sound.json, gain and tone in dB (gain: ±24 dB around the preset's own, tone: ±12 dB), the mix (bass; else 1)
+const std::vector<std::string>& ampLayers();
+std::vector<std::string> ampChoices(const std::string& layer);
+Json styleAmps(const std::string& styleId, const Json& voices); // a piano on the chords: "off" there, the style's amp is its guitar's
+bool validAmps(const Json& amps);
+bool playsAmp(const Json& voices, const std::string& layer);
+bool namIdText(const Json& id);                                  // a NAM profile's id as the session keeps it: a text of 1 to 15 digits
+// Where the drive and the treble knob (0..1, whole percents) start with a profile on a layer, from what the shell measured of it (the entry's `sound`: Engine::namSound)
+// and its sound tags (`nams`): a clean one at the highest gain at which it stays clean, one much brighter than real guitars with as much less treble;
+// the middle without a profile, without its measurement or its tags, and on the bass (docs/superpowers/specs/2026-12-23-schrille-amps-design.md)
+struct AmpKnobs { double gain = 0.5, tone = 0.5; };
+AmpKnobs namStartKnobs(const Json& library, const Json& nams, const std::string& layer, const Json& id);
+const Json* playableNam(const Json& library, const std::string& id); // the collection's first playable entry with that id, or nullptr
+Json knownNamTags(const Json& tags);                             // the known sound tags of a list, once each, in sound.json's order
+Json defaultNamSettings();                                        // { quality: "lite", auto: true, probe: "mix" }
+Json namTagsFrom(const Json& names, const std::string& title);    // sound tags from TONE3000's tag names and a title or file name (the design's rule)
+Json ampTuning(const Json& amps, bool fullByDefault = false); // full: a layer's own (true/false), else the settings' default
 Json readSession(const Json& state);                             // the session fields of a state (a field the state has not is left out)
 // Domain: `state` the state of PROTOKOLL.md (track an object), `session` the result of applyParts. Changes `state` as the web's writeSession does, except that it does NOT
-// remember the mix (saveMix): the session writes mix.json itself after it (session.cpp).
+// remember the mix (saveMix): the session writes mix.json itself after it (session.cpp). A session without `progressions` (applyParts of a harmony part from before the codes)
+// gives the entry [{ code: null, roll: the track's seed, held: { …, chords: true } }] and one without `held` { count: false }: the core's own addition, the web had no codes.
 void writeSession(Json& state, const Json& session);
 
 // the names under which the shell stores them (the web: the keys backingtrack.profiles, backingtrack.session and backingtrack.mix; the mixer's is session.cpp's)
 inline constexpr const char* PROFILES_NAME = "profiles.json";
+inline constexpr size_t NAM_NAME_LIMIT = 1000; // bytes of a NAM profile's name: a file name (at most 255 characters)
 inline constexpr const char* SESSION_NAME = "session.json";
 inline constexpr const char* MIX_NAME = "mix.json";
-inline constexpr int STORED_VERSION = 2; // profile-store.js 10: the `version` saveTree writes into profiles.json
+// 3 since the progression blocks (profile-store.js 10: 2): a stored profile may hold a chord outside the key, which a build before them drops; it names a tree of 3 newer and keeps it.
+// 4 since the holds (design 2026-12-08-mehrere-folgen, section 7): an entry { code, roll, held }, which a build of 3 drops as a damaged field
+inline constexpr int STORED_VERSION = 4; // the `version` saveTree writes into profiles.json
 // Domain: `session` as captureParts, `bar` and `at` numbers (the web: Date.now(); the core has no clock, the caller gives it). Writes { parts, bar, at } as JSON text; a write that
 // fails is ignored (the web: no storage); returns the entry.
 Json saveLast(Storage& storage, const Json& session, const Json& bar, const Json& at);

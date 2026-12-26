@@ -1,11 +1,11 @@
-// Merkt sich den Zustand der Spielseite (Fokus/Einstellen), die Beschriftung des Griffbretts und die Bundabstände; der Speicher
-// wird übergeben (keine Browser-Globals). Unbekannte und alte Felder (Leisten, Ansichten, Gruppen) werden verworfen.
+// Merkt sich den Zustand der Spielseite (Fokus/Einstellen), die Beschriftung des Griffbretts, die Bundabstände und was beim Anhören einer Folge spielt
+// (Band oder nur die Akkorde, preview.js); der Speicher wird übergeben (keine Browser-Globals). Unbekannte und alte Felder (Leisten, Ansichten, Gruppen) werden verworfen.
 export const LAYOUT_KEY = 'backingtrack.layout';
 
-export const DEFAULT_LAYOUT = Object.freeze({ mode: 'focus', labels: 'names', frets: 'real' });
+export const DEFAULT_LAYOUT = Object.freeze({ mode: 'focus', labels: 'names', frets: 'real', preview: 'band' });
 
 // je Feld die erlaubten Werte; der erste ist der Standard
-const CHOICES = { mode: ['focus', 'setup'], labels: ['names', 'degrees'], frets: ['real', 'even'] };
+const CHOICES = { mode: ['focus', 'setup'], labels: ['names', 'degrees'], frets: ['real', 'even'], preview: ['band', 'chords'] };
 
 const sanitize = (raw) => {
   const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};

@@ -7,17 +7,19 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, chromium } from '@playwright/test';
-import { shown, startApp, stripButton, stripText } from '../../tools/app-window.mjs';
+import { answerBox, closeWindow, hasKeyboard, shown, startApp, stripButton, stripText } from '../../tools/app-window.mjs';
 
 const exe = join(import.meta.dirname, '../../build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 // The app runs on a Windows desktop of its own (startApp; BTG_SHOW=1 starts the app itself, to watch a test).
 // A start takes 1.3 to 2.6 s (160 starts measured: no step over 2 s), and startApp may hold its spawn back behind the other workers' spawns
 // (START_GAP_MS apart, app-window.mjs; in a run 158 of 377 starts waited, at most 1.7 s). After this deadline the start fails, naming its step;
 // ending the app (at most 10 s) and removing the folder (at most 5 s) still fit in the fixture's 30 s, so the deadline cannot grow. It holds for
-// both tries of a start together (below). At the measured maxima the second try has no time to spare: the first try's wait at the gate (1.7 s),
-// its attach (3.0 s) and NO_PAGE_MS (5 s), and ending its app (well under 1 s, at most 10 s) leave about 4.3 s, which the second try's wait at
-// the gate (1.7 s) and its start (2.6 s) take whole; a second try with less is ended by the deadline. If the 15 s are over when the first try's
-// app is ended, no second try is made.
+// both tries of a start together (below). The second try has room since NO_PAGE_MS is 2 s: with every first try treated as one without a page
+// (40 starts, four workers, a quiet machine, 2026-12-09) the first try stood 3.7 to 5.8 s and the second was done 6.1 to 9.0 s after the launch
+// began. With the 5 s that stood here before, it was done after 9.0 to 12.4 s: 2.6 s to spare when nothing else ran, and two starts of whole
+// runs failed at this deadline with `the browser's pages: []` while other work ran on the machine (whether those were second tries their logs
+// no longer say; the deadline's error names a second try from now on). If the 15 s are over when the first try's app is ended, no second try
+// is made.
 const START_S = 15;
 // shortcut: of two apps spawned within about 100 ms of each other on desktops of their own, one now and then stands with its WebView2 running and
 // no page at all (`the browser's pages: []`; Task 33g's probe, at START_GAP_MS in app-window.mjs: spawned at once in 20 and 23 of 100 starts,
@@ -27,8 +29,9 @@ const START_S = 15;
 // and the app started once more on the same folder and port, with a line in the log ("the app's start was tried again: …") to count it by; every
 // other way a start stands, and every start with BTG_SHOW=1, fails at the deadline as before, upgrade: when it is known what blocks a WebView2
 // that starts beside another. A normal start has a page 6 ms after the attach (mean of 88; at most 562 ms) and the app's own page after 161 ms
-// (at most 1112 ms).
-const NO_PAGE_MS = 5000;
+// (at most 1112 ms); measured again on 120 starts (2026-12-09): a page at most 1 ms after the attach, the app's own at most 218 ms. So 2 s
+// without any page is no slow start, and waiting longer only takes the time the second try needs (above).
+const NO_PAGE_MS = 2000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const portOpen = (port) => fetch(`http://127.0.0.1:${port}/json/version`).then(() => true, () => false);
 // A test's debug port: 9440 + the worker's index, or the same in a later hundred while another program holds it. Until 2026-12-02 it was a fixed
@@ -53,9 +56,10 @@ const drawn = (page) => page.waitForFunction(() => /\S/.test(document.getElement
 async function launch(options) {
   const fresh = () => ({ app: null, browser: null, page: null, closing: false, step: 'check the app and its port', since: Date.now() });
   let run = fresh();
+  let again = ''; // said by the deadline's error: a start that fails in its second try is the retry out of time, not a hanging app
   let timer;
   const deadline = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the app's start did not finish within ${START_S} s, at the step: ${run.step}`)), START_S * 1000);
+    timer = setTimeout(() => reject(new Error(`the app's start did not finish within ${START_S} s, at the step: ${run.step}${again}`)), START_S * 1000);
   });
   deadline.catch(() => {}); // it may come while the first try's app is being ended, before the second try races it
   try {
@@ -69,6 +73,7 @@ async function launch(options) {
       run = fresh(); // already here: the outer catch would end the first try once more, 5 s for an exit that has come (kill() leaves exitCode null)
       await Promise.race([deadline, null]); // the deadline came while that app was being ended: the start fails with it, no second try
       console.log(`the app's start was tried again: port ${options.port}, the first try stood ${stood} ms, its WebView2 without any page for ${e.noPage} ms after the attach`);
+      again = ` (the second try; the first stood ${stood} ms without any page)`;
       await Promise.race([start(run, options, false), deadline]);
     }
     return run;
@@ -102,8 +107,9 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, refus
   run.step = 'wait at the gate of startApp (no two spawns within START_GAP_MS)';
   // BTG_NO_CACHE: a track the app loads is analysed anew, as in a new browser context; without it the analysis would be kept in the test's
   // folder (PluginProcessor.cpp run()) and go with it. corrections.spec.js loads tracks and has each analysed anew
-  // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on)
-  const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder, BTG_SAVE_DIR: join(folder, 'saved'),
+  // a test's env first: it cannot move the fixture's own (the storage onto the user's folder, the sound on); the NAM collection's folder (in the test's
+  // folder, never the user's documents) and deleting without the trash are defaults a test may change
+  const app = (run.app = await startApp(exe, `btg-tests-${port}`, { stdio: 'ignore', env: { ...process.env, BTG_NAM_DIR: join(folder, 'nam'), BTG_NO_TRASH: '1', ...env, BTG_MUTE: '1', BTG_NO_CACHE: '1', BTG_STORAGE_DIR: folder, BTG_SAVE_DIR: join(folder, 'saved'),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --lang=${locale} --disable-accelerated-2d-canvas` } }));
   if (run.closing) { app.kill(); return; } // the deadline came during the wait, and quit() found no app to end
   run.step = `attach to the app's WebView2 on port ${port}`;
@@ -159,9 +165,11 @@ async function start(run, { folder, port, locale, viewport, reducedMotion, refus
     // refusedNavigations (credits.spec.js only): a navigation away from the app's pages fails by design there, the shell refuses it
     // (PluginEditor.cpp Browser) and the spec asserts it; in every other spec such a failure is a problem
     if (refusedNavigations && r.isNavigationRequest() && !r.url().startsWith('https://juce.backend/')) return;
-    const where = r.isNavigationRequest() ? ` [a navigation, ${Date.now() - run.since} ms after the app's start, at the step: ${run.step}]` : '';
+    const where = r.isNavigationRequest() ? ` [a navigation, ${Date.now() - run.since} ms after the app's start, at the step: ${run.step}]` : ` [step: ${run.step}]`;
     problems.push(`request failed: ${r.url()} ${r.failure()?.errorText ?? ''}${where}`);
   });
+  // the pictures of TONE3000 (the recommended amps' cards): a blank one, so that a test stays off the network (no host but 127.0.0.1 resolves)
+  await page.route('https://assets.tone3000.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' }));
   run.step = 'reduced motion, the viewport, the init script';
   if (reducedMotion) await page.emulateMedia({ reducedMotion });
   if (viewport) await page.setViewportSize(viewport);
@@ -240,12 +248,18 @@ export const test = base.extend({
   refusedNavigations: [false, { option: true }],
   app: [async ({ locale, viewport, reducedMotion, refusedNavigations }, use, testInfo) => {
     const folder = mkdtempSync(join(tmpdir(), 'btg-ui-test-'));
+    // the style's automatic choice off (amps and synth: nam.json settings.auto): about every third start would roll a synth bass (Funk) and change the
+    // bass module under the tests; a test that wants it switches it on
+    writeFileSync(join(folder, 'nam.json'), JSON.stringify({ profiles: [], settings: { auto: false } }));
     const port = await debugPort(testInfo.parallelIndex);
     const problems = [];
     const options = { folder, port, locale: locale ?? 'de-DE', viewport, reducedMotion, refusedNavigations, problems };
     let run = null;
+    let seed = null; // the start variant the shell rolled (state.track.seed): a failed test names it, so that it can be reproduced
+    const seedOf = (page) => page.evaluate(async () => (await import('./session.js')).session.state?.track.seed ?? null).catch(() => null);
     try {
       run = await launch(options);
+      seed = await seedOf(run.page);
       await use({
         page: run.page,
         folder,
@@ -256,12 +270,29 @@ export const test = base.extend({
           run = null;
           for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
           run = await launch({ ...options, env });
+          seed = await seedOf(run.page);
           return run.page;
         },
+        async close(answer = null) { // as the user closes it, with its settings written; restart starts it again; answer: the button of the box that asks back
+          run.closing = true;
+          const gone = new Promise((r) => { run.app.once('exit', r); });
+          closeWindow(run.app);
+          if (answer !== null) answerBox(run.app, answer);
+          await gone;
+        },
+        askToClose(answer) { // the app asks back, and lives on
+          closeWindow(run.app);
+          answerBox(run.app, answer);
+        },
+        hasKeyboard: () => hasKeyboard(run.app),
         strip: (press = null) => stripButton(run.app, press),
         stripText: () => stripText(run.app),
       });
     } finally {
+      if (testInfo.status !== testInfo.expectedStatus) {
+        testInfo.annotations.push({ type: 'start variant', description: String(seed) });
+        console.log(`${testInfo.title}: the start variant was ${seed}`);
+      }
       if (run) await quit(run, port);
       await remove(folder);
     }

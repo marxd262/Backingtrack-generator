@@ -5,27 +5,39 @@ import { t, setLanguage } from './i18n/index.js';
 import { session, listen, send, post, start, holds, beatsNow } from './session.js';
 import { $, setText, setAttr, pressed } from './dom.js';
 import { positionLabel } from './position.js';
+import { countIn, initCountIn } from './count-in.js';
 import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js';
+import { initHints } from './hints.js';
 import { initTuning } from './tuning.js';
 import { initMixer } from './mixer.js';
 import { initProfiles } from './profiles.js';
+import { initExportDialog } from './export-dialog.js';
 import { buildKeyScale, buildKeyScaleSelects } from './key-scale.js';
 import { createLcdSelect, syncLcdSelects } from './lcd-select.js';
 import { initTimbrePanel } from './timbre-panel.js';
 import { initVoices, voiceLoad } from './voices-panel.js';
 import { initJobs } from './jobs-panel.js';
+import { initAmps } from './amp-panel.js';
+import { initNamManager } from './nam-manager.js';
 import { initOrgan } from './organ-panel.js';
+import { initSynths } from './synth-panel.js';
 import { initRhythm } from './rhythm.js';
+import { initRollOn } from './roll-on.js';
+import { initProgressionCode, letterOf } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
+import { initChordGuide } from './chord-guide.js';
 import { syncKnobs } from './knob.js';
+import { initSpaceKey } from './space-key.js';
+import { initUndo } from './undo.js';
 
 // Dekoratives 16tel-Bild je Stil, 1 = Schlag
 const RHYTHMS = {
   funk: '1001001010100110', psych: '1010101010101010', dreamy: '1000000010000000',
   blues: '1000100110001001', rock: '1000001010100000', hardrock: '1010001010100010',
   reggae: '0000100000001000', country: '1000001010000010', poppunk: '1011101110111011',
+  synthwave: '1010101010101111', ballad: '1000100011001000',
 };
 
 // --- was die Seite selbst hält: Sprache, Seite, Fokus/Einstellen (Sprache und Speicher des Layouts teilt sie mit der Seite für eigene Tracks) ---
@@ -61,8 +73,9 @@ try {
 } catch { /* Speicher gesperrt: nichts zu übernehmen */ }
 
 // --- Wiedergabe: die Hülle spielt den Song der Sitzung (playSession, stop); die Seite zeigt, wo er steht ---
-const playing = () => session.engine.playing;
-// Die Web-App zeigt Takt, Akkord und Countdown erst ab dem ersten Takt (state.current), nicht im Vorlauf eines Starts (die Uhr steht 0,15 s):
+// eine Vorschau der Akkordauswahl (engine.preview) ist nicht der Song: er steht, Taste „Los“, Taktzeile und Anzeigen laufen nicht
+const playing = () => session.engine.playing && !session.engine.preview;
+// Die Web-App zeigt Takt und Akkord erst ab dem ersten Takt (state.current), nicht im Vorlauf eines Starts (die Uhr steht 0,15 s):
 // hadBar wird wahr, sobald die Uhr in dieser Wiedergabe läuft, und bleibt es über einen Neustart am Takt; ein Neustart ab Takt 1 (die letzte
 // Antwort hat restart ohne inPlace: restartIfPlaying ohne inPlace und Weitermachen setzen state.current auf null) zeigt im Vorlauf nichts
 let hadBar = false;
@@ -72,7 +85,7 @@ let starting = false; // "Los" geschickt, die Engine hat den Start noch nicht ge
 // "Stopp" geschickt, die Engine hat noch nicht gemeldet, dass sie steht, und kein Start kam danach: ein Klick bis dahin startet, wie in der Web-App
 // (stop() setzt state.playing sofort)
 let stopped = false;
-// Takt, Akkord, Countdown und Lichter gehen mit dem Klick aus, wie in stop() der Web-App: startet ein zweiter Klick gleich neu, kommt oft keine
+// Takt, Akkord, Balken und Lichter gehen mit dem Klick aus, wie in stop() der Web-App: startet ein zweiter Klick gleich neu, kommt oft keine
 // Meldung, dass die Engine steht, und der Vorlauf zeigte sonst den alten Lauf
 function stop() {
   post('stop');
@@ -97,7 +110,7 @@ listen((what) => {
     }
   }
   if (what === 'state') for (const layer of [...sounding.keys()]) if (!session.state.track.layers[layer]) endSound(layer); // stumm: die LED geht sofort aus
-  if (what !== 'language') render();
+  if (!['language', 'wave', 'lanes'].includes(what)) render(); // Welle und Verlauf zeichnet tuning.js, die Größe des Exports sein Dialog
 });
 
 // Lichter der Schichten (LED im Modultitel und vor dem Spurnamen), drei Stufen über dem Grundzustand "spielt in diesem Takt" (.on, gedämpft):
@@ -167,7 +180,7 @@ $('surprise').addEventListener('click', () => send({ action: 'surprise', variant
 // Weitermachen: die Sitzung stellt die gemerkte wieder her, die Hülle spielt sie am gemerkten Takt; dann die Spielseite im Fokus
 $('resume').addEventListener('click', async () => {
   stopped = false; // ein Start nach dem Stopp davor: ein Klick auf „Stopp“ hält ihn an (in der Web-App spielt er gleich)
-  const answer = await send({ action: 'resume' });
+  const answer = await send({ action: 'resume', countIn: countIn() }); // `countIn` is the shell's
   errorsHidden = false;
   startFailed = false;
   if (answer.resumed) openFrom('resume', { mode: 'focus' });
@@ -182,11 +195,13 @@ for (const [id, from] of [['tempo', 'start'], ['tuning-tempo', 'play']]) {
   });
 }
 
+// Das Layout merken; was beim Anhören einer Folge spielt (preview), ändert die Liste der Akkordauswahl (preview.js) im Speicher: es bleibt, wie er es hält
+const saveKeepingPreview = () => saveLayout(layoutStorage, { ...layout, preview: loadLayout(layoutStorage).preview });
 // Zustand der Spielseite (Fokus oder Einstellen) setzen und merken
 function setMode(mode) {
   if (layout.mode === mode) return;
   layout = { ...layout, mode };
-  saveLayout(layoutStorage, layout);
+  saveKeepingPreview();
 }
 
 // Seitenwechsel; die Wiedergabe läuft weiter. mode (optional) setzt den Zustand der Spielseite.
@@ -211,7 +226,7 @@ async function playSession() {
   errorsHidden = true;
   startFailed = false;
   render();
-  const report = await start();
+  const report = await start(countIn());
   starting = false;
   stopped = false; // die Meldung des Starts kommt nach dem Stopp davor
   startFailed = !report.playing;
@@ -235,6 +250,7 @@ $('play-go').addEventListener('click', () => {
   if (playing() && !stopped) stop();
   else playSession();
 });
+initSpaceKey(() => $(page === 'play' ? 'play-go' : 'go').click());
 $('tune-btn').addEventListener('click', () => openFrom('tune-btn', { mode: 'setup' }));
 $('to-play').addEventListener('click', () => openFrom('to-play'));
 $('play-back').addEventListener('click', () => showPage('start'));
@@ -264,7 +280,7 @@ for (const button of document.querySelectorAll('[popovertarget]')) {
   pop.addEventListener('toggle', (e) => {
     const open = e.newState === 'open';
     button.setAttribute('aria-expanded', String(open));
-    if (open) (pop.querySelector('[aria-pressed="true"], input') ?? pop.querySelector('button'))?.focus();
+    if (open) (pop.querySelector('[autofocus]') ?? pop.querySelector('[aria-pressed="true"], input') ?? pop.querySelector('button'))?.focus();
     // Fokus, der woanders hin gewandert ist (anderer Knopf geklickt), bleibt dort
     else if (document.activeElement === document.body || pop.contains(document.activeElement)) button.focus();
   });
@@ -273,6 +289,8 @@ for (const button of document.querySelectorAll('[popovertarget]')) {
 // --- Aufbau der Auswahl (einmal, wenn die Festwerte da sind), Texte kommen aus render() ---
 let built = null;
 function build() {
+  initHints();
+  initCountIn($('count-in'), $('play-count-in'));
   const { STYLE_PRESETS, VOICE_LAYERS } = session.tables;
   const keyScales = [
     buildKeyScale({ keyChips: $('key-chips'), scaleChips: $('scale-chips') }),
@@ -306,23 +324,29 @@ function build() {
     // Umschalter im Kopf des Griffbretts: gewählter Wert wird mit der Seite gemerkt
     choose(attr, value) {
       layout = { ...layout, [attr]: value };
-      saveLayout(layoutStorage, layout);
+      saveKeepingPreview();
       render();
     },
   });
   const renderMixer = initMixer();
   const renderProfiles = initProfiles();
+  const renderExport = initExportDialog();
   const renderRhythm = initRhythm();
+  const renderRollOn = initRollOn();
+  const renderProgressionCode = initProgressionCode({ roll: rollVariant });
   const renderForm = initFormPanel({ page: () => page });
   const renderStrip = initFormStrip({ page: () => page, current });
   const renderTimbre = initTimbrePanel(); // baut die Instrument-Module
   const renderVoices = initVoices(); // nach dem Klangpanel: füllt den Platz Stimme in dessen Modulen
   const renderJobs = initJobs(); // ebenso: Aufgabe
+  const renderAmps = initAmps(); // ebenso: der Amp unter der Stimme (Akkorde, Lead, Bass)
+  const renderNamManager = initNamManager(); // die NAM-Sammlung, über die Kopfleiste und „Verwalten …“
   const renderOrgan = initOrgan(); // ebenso: Leslie und Zerre der Orgel im Akkord-Modul
-  // Akkordart-Gruppen im Popover sind <details>: immer offen (keine Klappgruppen)
-  for (const el of document.querySelectorAll('#add-qualities details[data-group]')) el.open = true;
+  const renderSynths = initSynths(); // ebenso: der Synth nach Model D auf Bass, Akkorden, Pad und Lead (Anzeige, Schnellregler, Fenster)
+  const renderGuide = initChordGuide(); // die Liste zum Anfügen eines Akkords (hinter "+" der Folge)
+  const renderUndo = initUndo();
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderVoices, renderJobs, renderOrgan, renderTimbre, renderRhythm, renderForm, renderStrip] };
+  return { keyScales, styleSelect, loading, panels: [renderUndo, renderTuning, renderRollOn, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
 }
 
 // --- Darstellung ---
@@ -330,6 +354,32 @@ const langGroup = document.querySelector('.lang');
 const topBar = document.querySelector('.top');
 const show = (el, on) => { if (el.hidden === on) el.hidden = !on; };
 let lastBeat = -1;
+const said = { notice: '', refusals: 0, again: false }; // die Meldung der Sitzung, wie die Zeilen #message und #play-message sie zuletzt zeigten
+
+// Die festen Beschriftungen (data-i18n…) stehen überall im Dokument; sie alle zu suchen, kostet mehr als der Rest von render(), und render() läuft je Schlag. Also nur
+// in neuer Sprache, oder wenn seit dem letzten Mal ein Element dazukam oder sich an einer Beschriftung etwas geändert hat.
+const labelled = new MutationObserver((records) => { stale ||= touched(records); });
+labelled.observe(document.body, { subtree: true, childList: true, attributeFilter: ['data-i18n', 'data-i18n-label', 'data-i18n-hint', 'aria-label', 'aria-description', 'aria-labelledby', 'id', 'role', 'for'] });
+const touched = (records) => records.some((r) => r.type === 'attributes' || r.target.dataset?.i18n || [...r.addedNodes].some((n) => n.nodeType === Node.ELEMENT_NODE));
+let stale = true;
+let writtenIn = ''; // die Sprache, in der sie stehen
+function renderLabels() {
+  stale ||= touched(labelled.takeRecords());
+  if (!stale && writtenIn === lang) return;
+  stale = false;
+  writtenIn = lang;
+  for (const el of document.querySelectorAll('[data-i18n]')) setText(el, t(el.dataset.i18n));
+  for (const el of document.querySelectorAll('[data-i18n-label]')) setAttr(el, 'aria-label', t(el.dataset.i18nLabel));
+  for (const el of document.querySelectorAll('[data-i18n-hint]')) {
+    const text = t(el.dataset.i18nHint);
+    setAttr(el, 'aria-description', text); // gezeigt wird er von hints.js
+    // was ein Name mit Hinweis benennt (sein Bedienelement, eine Gruppe mit aria-labelledby) und selbst keinen hat, bekommt ihn auch: ein Vorleser sagt die
+    // Beschreibung des Elements mit dem Fokus an, nicht die seines Namens (hints.js zeigt ihn dann am Namen)
+    const named = [el.control, ...(el.id ? document.querySelectorAll(`:is([role="group"], [role="radiogroup"])[aria-labelledby="${el.id}"]`) : [])];
+    for (const control of named) if (control && !control.closest('[data-i18n-hint]')) setAttr(control, 'aria-description', text);
+  }
+  for (const b of document.querySelectorAll('[data-lang]')) pressed(b, b.dataset.lang === lang);
+}
 
 function render() {
   const { tables, state, derived, position } = session;
@@ -339,13 +389,7 @@ function render() {
   setLanguage(lang);
   document.documentElement.lang = lang;
   document.title = t('ui.title');
-  for (const el of document.querySelectorAll('[data-i18n]')) setText(el, t(el.dataset.i18n));
-  for (const el of document.querySelectorAll('[data-i18n-label]')) setAttr(el, 'aria-label', t(el.dataset.i18nLabel));
-  for (const el of document.querySelectorAll('[data-i18n-hint]')) {
-    setAttr(el, 'title', t(el.dataset.i18nHint));
-    setAttr(el, 'aria-description', t(el.dataset.i18nHint));
-  }
-  for (const b of document.querySelectorAll('[data-lang]')) pressed(b, b.dataset.lang === lang);
+  renderLabels();
 
   const bpm = holds($('tempo')) ? $('tempo').value : String(track.bpm); // ein gezogener Regler zeigt die Hand bis zur Antwort
   setText($('key-btn'), t('ui.keyScale', { root: track.key.root, scale: t(`scale.${scale}`) }));
@@ -357,16 +401,18 @@ function render() {
   for (const k of built.keyScales) k.render();
   if (!holds(built.styleSelect) && built.styleSelect.value !== style) built.styleSelect.value = style;
   for (const card of $('style-cards').children) {
-    const { id, bpm: styleBpm } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
+    const { id, bpm: styleBpm, fastest } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
     setText(card.querySelector('.card-name'), t(`style.${id}`));
-    setText(card.querySelector('.card-bpm'), `${styleBpm} ${t('ui.bpm')}`);
+    setText(card.querySelector('.card-bpm'), `${fastest ? `${styleBpm}–${fastest}` : styleBpm} ${t('ui.bpm')}`);
     setText(card.querySelector('.card-hint'), t(`style.${id}.hint`));
     pressed(card, id === style);
   }
 
   // während der Eingabe nicht überschreiben
   if (document.activeElement !== $('variant') && $('variant').value !== String(track.seed)) $('variant').value = String(track.seed);
-  setText($('chords'), position.progression.map((p) => p.name).join(' – '));
+  // die Akkorde je Folge; bei mehreren mit ihrem Buchstaben davor, durch " · " getrennt
+  const chordLines = position.progressions.map((bars) => bars.map((p) => p.name).join(' – '));
+  setText($('chords'), chordLines.length > 1 ? chordLines.map((line, i) => `${letterOf(i)}: ${line}`).join(' · ') : chordLines[0]);
   const place = current();
   const now = place ? position.name : '';
   const bar = place ? positionLabel(position.bar, loopBars) : '';
@@ -374,27 +420,35 @@ function render() {
   const tuned = derived.tunables.flatMap((table) => table.values).filter((v) => v.changed).length;
   const message = [...[...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : [])].map((e) => t(`err.${e.code}`, e.params)),
     ...(tuned ? [t('ui.tunablesInForce', { n: tuned })] : [])].join(' ');
+  // die Meldung der Sitzung (state().notice) auch dort, wo ein Würfel oder die Zahl liegt, während der Baustein „Folge“ nicht zu sehen ist: auf der Startseite
+  // und in der Kopfleiste im Fokus; im Zustand Einstellen sagt sie der Baustein allein (progression-editor.js). Kommt dieselbe wieder (state().refusals zählt
+  // weiter), steht sie einen Frame lang nicht da, damit die Live-Region sie noch einmal ansagt (wie im Baustein)
+  const notice = state.notice ? t(state.notice, { max: tables.MAX_CHORDS }) : '';
+  if (notice && notice === said.notice && state.refusals !== said.refusals) {
+    said.again = true;
+    requestAnimationFrame(() => { said.again = false; render(); });
+  }
+  said.notice = notice;
+  said.refusals = state.refusals;
+  const told = [message, said.again ? '' : notice].filter(Boolean).join(' ');
   const loadingPacks = starting && !playing() && built.loading();
   for (const id of ['go', 'play-go']) {
     setText($(id), t(playing() ? 'ui.stop' : loadingPacks ? 'voice.status.loading' : 'ui.go'));
     setAttr($(id), 'aria-busy', String(loadingPacks));
     $(id).classList.toggle('playing', playing());
   }
-  for (const [id, text] of [['now-chord', now], ['play-now', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
-    ['message', message], ['play-message', message], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
+  for (const [id, text] of [['now-chord', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
+    ['message', told], ['play-message', layout.mode === 'setup' ? message : told], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
     setText($(id), text);
   }
-  // Countdown bis zum nächsten Akkordwechsel und Schlag-LED, nur bei laufender Wiedergabe
-  const n = place ? position.countdown : null;
-  setText($('play-countdown'), n === null ? '' : t(n === 1 ? 'ui.countdownOne' : 'ui.countdownMany', { n }));
+  // Schlag-LED, nur bei laufender Wiedergabe (der klingende und der nächste Akkord stehen im Display, now-display.js)
   if ((place ? position.beat : -1) !== lastBeat) {
     lastBeat = place ? position.beat : -1;
     if (place) flash('beat', '#beat-led');
   }
 
-  // im Stand zeigen die leeren Displays der Kopfleiste gedämpft die Länge und den ersten Akkord (nur als Bild: der Text bleibt leer)
+  // im Stand zeigt das leere Display der Kopfleiste gedämpft die Länge (nur als Bild: der Text bleibt leer)
   setAttr($('play-position'), 'data-idle', t('ui.positionIdle', { n: loopBars }));
-  setAttr($('play-now'), 'data-idle', position.progression[0]?.name ?? '');
   show($('start'), page === 'start');
   show($('play'), page === 'play');
   show($('to-play'), playing());

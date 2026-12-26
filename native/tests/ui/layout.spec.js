@@ -2,7 +2,7 @@
 // Portiert aus tests/e2e/layout.spec.js: die App lädt ihre Seite; AudioContexts und Instrumentensätze zählt count-helpers.js an den Meldungen der
 // Hülle; Fokus/Einstellen merkt der Speicher der WebView (backingtrack.layout), ein Neuladen bleibt ein Neuladen; die Sprache wählt die Leiste
 // der App, die eigenen Sprachtasten der Seite stehen dort verborgen.
-import { test, expect, chooseLanguage } from './fixture.js';
+import { test, expect, answered, chooseLanguage } from './fixture.js';
 import { countContexts, sets, contexts } from './count-helpers.js';
 
 const BAR_TIMEOUT = 10_000;
@@ -45,17 +45,28 @@ test('1600 × 960 im Zustand Einstellen: Seite scrollt nicht, Visualisierung und
   const ys = boxes.map((b) => b.y); // Reihen von oben nach unten in DOM-Reihenfolge
   expect(ys).toEqual([...ys].sort((a, b) => a - b));
   const ids = await page.locator('#rack > .rack-row > *').evaluateAll((els) => els.map((el) => el.id));
-  expect(ids).toEqual(['mod-harmony', 'mod-rhythm', 'mod-character', 'rack-instruments', 'mod-mixer', 'mod-master']);
+  expect(ids).toEqual(['mod-harmony', 'mod-progression', 'mod-rhythm', 'mod-character', 'rack-instruments', 'mod-mixer', 'mod-master']);
 });
 
-test('1366 × 768: Griffbrett, Akkordkreis und Spuren ganz sichtbar, die Seite scrollt nicht, das Rack schon', async ({ page }) => {
+// eine Spur ist so hoch, dass man sieht, wie voll sie spielt (26 px, darin die Balken); unter ihr endet das Modul
+const laneRoom = (page) => page.evaluate(() => {
+  const lanes = document.getElementById('lanes').getBoundingClientRect(), module = document.getElementById('mod-song').getBoundingClientRect();
+  return { lane: lanes.height / document.querySelectorAll('.lane-buttons > *').length, inside: lanes.bottom <= module.bottom };
+});
+
+test('1366 × 768: Griffbrett, Display und Spuren ganz sichtbar, keine Spur gestaucht; die Seite scrollt nur senkrecht, das Rack auch', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
-  for (const id of ['.play-head', '#fretboard', '#wheel', '#lanes']) await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
-  expect(await pageScroll(page)).toEqual({ y: 0, x: 0 });
+  for (const id of ['.play-head', '#fretboard', '#now-lcd', '#lanes']) await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
+  const room = await laneRoom(page);
+  expect(room.lane).toBeGreaterThanOrEqual(26);
+  expect(room.inside).toBe(true);
+  const scroll = await pageScroll(page);
+  expect(scroll.x).toBe(0);
+  expect(scroll.y).toBeLessThan(80);
   expect(await rack(page).evaluate((el) => ({ down: el.scrollHeight > el.clientHeight, across: el.scrollWidth > el.clientWidth }))).toEqual({ down: true, across: false });
-  const boxes = await Promise.all(['.play-head', '#mod-fretboard', '#mod-wheel', '#mod-song'].map((s) => page.locator(s).boundingBox()));
+  const boxes = await Promise.all(['.play-head', '#mod-fretboard', '#mod-now', '#mod-song'].map((s) => page.locator(s).boundingBox()));
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j]), `${i} ${j}`).toBe(false);
 });
 
@@ -73,7 +84,7 @@ test('Schalter Fokus/Einstellen: Rack und Formfelder nur im Zustand Einstellen, 
   await expect(sw).toBeFocused();
   await expect(page.locator('#play')).toHaveAttribute('data-mode', 'focus');
   for (const id of ['#rack', '#form-song', '#form-insp']) await expect(page.locator(id), id).toBeHidden();
-  for (const id of ['#fretboard', '#wheel', '#lanes', '#form-strip']) await expect(page.locator(id), id).toBeVisible();
+  for (const id of ['#fretboard', '#now-lcd', '#lanes', '#form-strip']) await expect(page.locator(id), id).toBeVisible();
   expect(await pageScroll(page)).toEqual({ y: 0, x: 0 });
   expect((await savedLayout(page)).mode).toBe('focus');
 
@@ -85,9 +96,12 @@ test('Schalter Fokus/Einstellen: Rack und Formfelder nur im Zustand Einstellen, 
   await page.reload();
   await expect(page.locator('#play')).toHaveAttribute('data-mode', 'setup');
 
-  // Tastatur: Leertaste schaltet
+  // Tastatur: Leertaste schaltet, wenn man mit Tab dort ist (nach einem Mausklick startet sie den Song, space-key.spec.js)
   await page.locator('#tune-btn').click();
   await sw.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(sw).toBeFocused();
   await page.keyboard.press(' ');
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await expect(rack(page)).toBeHidden();
@@ -109,24 +123,20 @@ test('Los öffnet die Spielseite im Fokus, Feintuning im Zustand Einstellen', as
   expect((await savedLayout(page)).mode).toBe('setup');
 });
 
-test('Umschalten während der Wiedergabe: kein Neustart, Akkordkreis und Spuren zeichnen in der neuen Größe', async ({ page }) => {
+test('Umschalten während der Wiedergabe: kein Neustart, die Spuren zeichnen in der neuen Größe', async ({ page }) => {
   await page.locator('#go').click();
   await expect(page.locator('#play-position')).toHaveText(/^Takt \d+ von \d+$/, { timeout: BAR_TIMEOUT });
   const before = { contexts: await contexts(page), sets: await sets(page) };
   expect(before.contexts).toBe(1);
-  const focus = { wheel: await canvasSize(page, '#wheel'), lanes: await canvasSize(page, '#lanes') };
+  const focus = await canvasSize(page, '#lanes');
   await modeSwitch(page).click();
   await expect(rack(page)).toBeVisible();
-  for (const id of ['#wheel', '#lanes']) {
-    await expect.poll(async () => (await canvasSize(page, id)).fits, id).toBe(true);
-    expect((await canvasSize(page, id)).height, id).not.toBe(focus[id.slice(1)].height);
-  }
+  await expect.poll(async () => (await canvasSize(page, '#lanes')).fits).toBe(true);
+  expect((await canvasSize(page, '#lanes')).height).not.toBe(focus.height);
   await modeSwitch(page).click();
   await expect(rack(page)).toBeHidden();
-  for (const id of ['#wheel', '#lanes']) {
-    await expect.poll(async () => (await canvasSize(page, id)).fits, id).toBe(true);
-    expect((await canvasSize(page, id)).height, id).toBe(focus[id.slice(1)].height);
-  }
+  await expect.poll(async () => (await canvasSize(page, '#lanes')).fits).toBe(true);
+  expect((await canvasSize(page, '#lanes')).height).toBe(focus.height);
   expect({ contexts: await contexts(page), sets: await sets(page) }).toEqual(before);
   await expect(page.locator('#play-go')).toHaveText('Stopp');
 });
@@ -136,7 +146,7 @@ test('Name der App in der Kopfleiste führt zur Startseite, die Wiedergabe läuf
   await expect(page.locator('#play-position')).toHaveText(/^Takt \d+ von \d+$/, { timeout: BAR_TIMEOUT });
   const back = page.locator('.play-head #play-back');
   await expect(back).toHaveText('Backingtrack-Generator');
-  await expect(back).toHaveAttribute('title', 'Zur Startseite');
+  await expect(back).toHaveAttribute('aria-description', 'Zur Startseite');
   const sets0 = await sets(page);
   await back.click();
   await expect(page.locator('#start')).toBeVisible();
@@ -151,7 +161,7 @@ test('Name der App in der Kopfleiste führt zur Startseite, die Wiedergabe läuf
 test('Kopfleiste: genau eine h2 auf der Spielseite, Module mit Titeln, Sprachtasten in der Kopfleiste', async ({ page }) => {
   await page.locator('#tune-btn').click();
   await expect(page.locator('#play h2:not(#profiles-pop h2)')).toHaveCount(1); // das Profil-Fenster ist ein eigener Dialog
-  for (const id of ['mod-key', 'mod-fretboard', 'mod-wheel', 'mod-song', 'mod-harmony', 'mod-rhythm', 'mod-character', 'mod-mixer']) {
+  for (const id of ['mod-key', 'mod-fretboard', 'mod-now', 'mod-song', 'mod-harmony', 'mod-rhythm', 'mod-character', 'mod-mixer']) {
     const mod = page.locator(`#${id}`);
     await expect(mod, id).toHaveJSProperty('tagName', 'SECTION');
     const title = await mod.getAttribute('aria-labelledby');
@@ -162,25 +172,29 @@ test('Kopfleiste: genau eine h2 auf der Spielseite, Module mit Titeln, Sprachtas
   await expect(page.locator('.play-head [data-lang="en"]')).toBeHidden();
   await chooseLanguage(page, 'en');
   await expect(modeSwitch(page)).toHaveAccessibleName('Setup');
-  await expect(page.locator('#mod-harmony-title')).toHaveText('Harmony');
+  await expect(page.locator('#mod-harmony-title')).toHaveText('Key');
   await page.locator('#play-back').click();
   await expect(page.locator('.top [data-lang="en"]')).toBeAttached();
   await expect(page.locator('.top [data-lang="en"]')).toBeHidden();
   await expect(page.locator('[data-lang="en"]')).toHaveCount(1);
 });
 
-test('1280 × 720 im Zustand Einstellen: die Seite scrollt nicht, das Rack hat mindestens 150 px, das Griffbrett behält seine 240 px', async ({ page }) => {
+test('1280 × 720 im Zustand Einstellen: die Seite scrollt nur senkrecht, das Rack hat mindestens 150 px, das Griffbrett behält seine 240 px, die Spuren ihre 26', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
-  expect(await pageScroll(page)).toEqual({ y: 0, x: 0 });
+  const scroll = await pageScroll(page), room = await laneRoom(page);
+  expect(scroll.x).toBe(0);
+  expect(scroll.y).toBeLessThan(130);
+  expect(room.lane).toBeGreaterThanOrEqual(26);
+  expect(room.inside).toBe(true);
   expect((await rack(page).boundingBox()).height).toBeGreaterThanOrEqual(150);
   expect((await page.locator('#fretboard').boundingBox()).height).toBeGreaterThanOrEqual(240);
   // die Kopfleiste bleibt eine Zeile (sonst fehlt dem Rack die Höhe)
   expect((await page.locator('.play-head').boundingBox()).height).toBeLessThan(60);
   // alles bleibt im Fenster und nichts überlappt: Griffbrett ganz, Spuren ganz
-  for (const id of ['#fretboard', '#wheel', '#lanes', '#form-strip']) await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
-  const boxes = await Promise.all(['.play-head', '#mod-fretboard', '#mod-wheel', '#mod-song', '#rack'].map((s) => page.locator(s).boundingBox()));
+  for (const id of ['#fretboard', '#now-lcd', '#lanes', '#form-strip']) await expect(page.locator(id), id).toBeInViewport({ ratio: 1 });
+  const boxes = await Promise.all(['.play-head', '#mod-fretboard', '#mod-now', '#mod-song', '#rack'].map((s) => page.locator(s).boundingBox()));
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i], boxes[j]), `${i} ${j}`).toBe(false);
 });
 
@@ -203,11 +217,11 @@ test('großer Monitor (2560 × 1440) im Fokus: beide Reihen gleich hoch, höchst
   expect(Math.abs(top.height - bottom.height)).toBeLessThanOrEqual(0.5);
   for (const row of [head, top, bottom]) expect(row.width).toBeGreaterThanOrEqual(2550); // keine schwarzen Ränder links und rechts
   // Griffbrett höchstens 1440 px, mittig zwischen Tonart (ganz links) und Akkorden (ganz rechts), dazwischen gleich viel leerer Rackplatz
-  const [key, fret, wheel] = await Promise.all(['#mod-key', '#mod-fretboard', '#mod-wheel'].map((s) => page.locator(s).boundingBox()));
+  const [key, fret, now] = await Promise.all(['#mod-key', '#mod-fretboard', '#mod-now'].map((s) => page.locator(s).boundingBox()));
   expect(fret.width).toBeLessThanOrEqual(1440.5);
   expect(key.x).toBeLessThanOrEqual(top.x + 0.5);
-  expect(wheel.x + wheel.width).toBeGreaterThanOrEqual(top.x + top.width - 0.5);
-  const [left, right] = [fret.x - (key.x + key.width), wheel.x - (fret.x + fret.width)];
+  expect(now.x + now.width).toBeGreaterThanOrEqual(top.x + top.width - 0.5);
+  const [left, right] = [fret.x - (key.x + key.width), now.x - (fret.x + fret.width)];
   expect(left).toBeGreaterThan(100);
   expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
   // senkrecht mittig: gleich viel leerer Rackplatz über und unter den beiden Reihen
@@ -231,11 +245,14 @@ test('eine Reihenhöhe wie im Eurorack: Startseite, Visualisierung und alle Rack
   expect(Math.abs(mid.above - mid.below)).toBeLessThanOrEqual(1);
   await page.locator('#tune-btn').click();
   await expect(rack(page)).toBeVisible();
-  // Einstellen (1600 × 960): 4 Module der Visualisierung, 3 + 6 + 2 im Rack
+  // Einstellen (1600 × 960): 4 Module der Visualisierung, 4 + 6 + 2 im Rack
   const setup = await heights('#play .module');
-  expect(setup).toHaveLength(15);
+  expect(setup).toHaveLength(16);
   expect(new Set(setup)).toEqual(new Set([336]));
-  // kein Rack-Modul muss in sich scrollen
+  // kein Rack-Modul muss in sich scrollen, auch die Folge nicht mit acht Takten (zwei Reihen Chips), wie der Würfel sie oft bringt
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'enterProgressionCode', text: '1.1' }));
+  await answered(page);
+  await expect(page.locator('#progression .chip')).toHaveCount(8);
   const inner = await page.locator('#rack .module').evaluateAll((els) => els.map((el) => el.scrollHeight - el.clientHeight));
   expect(Math.max(...inner)).toBeLessThanOrEqual(0);
   // die Reihen liegen im Raster von Reihenhöhe plus 3 px Fuge
@@ -247,4 +264,131 @@ test('eine Reihenhöhe wie im Eurorack: Startseite, Visualisierung und alle Rack
   expect(focus).toHaveLength(4);
   expect(new Set(focus).size).toBe(1);
   expect(focus[0]).toBeGreaterThan(336);
+});
+
+// Reihe „Lied“: „Tonart“ schmal (nur Tonart und Skala), „Folge“ breit mit zwei Spalten (links was klingt, rechts woraus es gebaut ist)
+const sendAction = (page, action) => page.evaluate(async (a) => (await import('./session.js')).send(a), action);
+const chipRows = (page) => page.locator('#progression .chip').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+const insideRack = (page) => page.locator('#rack .module').evaluateAll((els) => els.map((el) => ({ id: el.id, y: el.scrollHeight - el.clientHeight, x: el.scrollWidth - el.clientWidth })).filter((m) => m.y > 0 || m.x > 0));
+
+test('Reihe „Lied“: Tonart, Folge, Rhythmus, Charakter in dieser Reihenfolge; „Tonart“ hält nur Tonart und Skala, „Folge“ zwei Spalten', async ({ page }) => {
+  await page.locator('#tune-btn').click();
+  await expect(rack(page)).toBeVisible();
+  const row = () => page.locator('#rack .rack-row > .module').evaluateAll((els) => els.slice(0, 4).map((el) => ({ id: el.id, title: el.querySelector('.module-title').textContent, top: Math.round(el.getBoundingClientRect().top) })));
+  const lied = await row();
+  expect(lied.map((m) => m.title)).toEqual(['Tonart', 'Folge', 'Rhythmus', 'Charakter']);
+  expect(new Set(lied.map((m) => m.top)).size, 'bei 1600 px eine Reihe').toBe(1);
+  // „Tonart“: die zwei Auswahlen und nichts von der Folge
+  expect(await page.locator('#mod-harmony select').evaluateAll((els) => els.map((el) => el.id))).toEqual(['key-select', 'scale-select']);
+  expect(await page.locator('#mod-harmony .chips, #mod-harmony .chip:not(.lcd-btn)').count()).toBe(0);
+  // „Folge“: links Akkorde und Akkordfarbe, rechts Muster bis Zahl
+  const inside = (column, ids) => Promise.all(ids.map((id) => page.locator(`#mod-progression ${column} #${id}`).count()));
+  expect(await inside('.prog-chords', ['progression-list', 'progression', 'add-btn', 'tuning-message', 'add-pop', 'chord-color', 'count'])).toEqual([1, 1, 1, 1, 1, 1, 1]);
+  expect(await inside('.prog-build', ['pattern-select', 'roll-progression', 'roll-letter', 'layout-select', 'ending-select', 'spice-select', 'richness', 'progression-code'])).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
+  await expect(page.locator('#progression-code-hint')).toHaveCount(0);
+  const [chords, build] = await Promise.all(['.prog-chords', '.prog-build'].map((s) => page.locator(`#mod-progression ${s}`).boundingBox()));
+  expect(chords.x + chords.width).toBeLessThanOrEqual(build.x + 0.5);
+  expect(Math.abs(chords.y - build.y)).toBeLessThanOrEqual(1);
+  // die Namen der Regler im Rhythmus brechen auch in dieser Reihe nicht um (die vier Bausteine teilen sich die Breite)
+  const lines = await page.locator('#mod-rhythm .knob-cell > .lbl').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))));
+  expect(lines).toEqual([1, 1, 1, 1]);
+  // bei 1280 px brechen die vier Bausteine in zwei Reihen um: Tonart und Folge stehen oben
+  await page.setViewportSize({ width: 1280, height: 960 });
+  const wrapped = await row();
+  expect(wrapped[0].top).toBe(wrapped[1].top);
+  expect(new Set(wrapped.map((m) => m.top)).size).toBe(2);
+});
+
+// der Text eines Selects läuft nicht in scrollWidth ein: gemessen wird der gewählte Name in der Schrift des Selects gegen dessen Inhaltsbreite
+const selectFits = (page, id) => page.locator(id).evaluate((select) => {
+  const s = getComputedStyle(select);
+  const probe = Object.assign(document.createElement('span'), { textContent: select.selectedOptions[0].textContent });
+  Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'pre', font: s.font, letterSpacing: s.letterSpacing });
+  document.body.append(probe);
+  const need = probe.getBoundingClientRect().width;
+  probe.remove();
+  return { text: probe.textContent, need: Math.ceil(need), room: Math.floor(select.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)) };
+});
+
+test('„Tonart“ wächst, wo die Reihe Platz hat: bei 1280 und 1920 px steht „Moll-Pentatonik“ ganz im Display', async ({ page }) => {
+  await page.locator('#tune-btn').click();
+  await expect(rack(page)).toBeVisible();
+  await sendAction(page, { action: 'setScale', scale: 'minorPentatonic', from: 'play' });
+  await answered(page);
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 960 });
+    const { text, need, room } = await selectFits(page, '#scale-select');
+    expect(text).toBe('Moll-Pentatonik');
+    expect(need, `${width} px: ${need} px Text in ${room} px`).toBeLessThanOrEqual(room);
+  }
+});
+
+test('Zahl 1: Aufteilung, Schluss und Würze zeigen ihren Eintrag („schlicht“, „plain“) ganz im Display, bei 1280 und 1600 px', async ({ page }) => {
+  await page.locator('#tune-btn').click();
+  await expect(rack(page)).toBeVisible();
+  await sendAction(page, { action: 'enterProgressionCode', text: '1' });
+  await answered(page);
+  const wrong = [];
+  for (const lang of ['de', 'en']) {
+    if (lang === 'en') { await chooseLanguage(page, 'en'); await answered(page); }
+    for (const width of [1280, 1600]) {
+      await page.setViewportSize({ width, height: 960 });
+      for (const id of ['#layout-select', '#ending-select', '#spice-select']) {
+        const { text, need, room } = await selectFits(page, id);
+        expect(text, `${lang} ${id}`).toBe(lang === 'de' ? 'schlicht' : 'plain');
+        if (need > room) wrong.push(`${lang} ${width} px ${id}: ${need} px Text in ${room} px`);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+});
+
+for (const width of [1600, 1280]) {
+  test(`${width} px: kein Rack-Baustein scrollt in sich, mit acht Takten (1.1) und mit zwölf (ein Blues, von Hand ergänzt: die Zahlen geben keine zwölf Takte)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    await page.locator('#tune-btn').click();
+    await expect(rack(page)).toBeVisible();
+    await sendAction(page, { action: 'enterProgressionCode', text: '1.1' });
+    await answered(page);
+    await expect(page.locator('#progression .chip')).toHaveCount(8);
+    expect(await insideRack(page), 'acht Takte').toEqual([]);
+    await sendAction(page, { action: 'setStyle', style: 'blues', from: 'play' });
+    await answered(page);
+    for (let i = (await page.locator('#progression .chip').count()); i < 12; i++) await sendAction(page, { action: 'addChord', root: 'A', quality: 'min' });
+    await answered(page);
+    await expect(page.locator('#progression .chip')).toHaveCount(12);
+    expect(await insideRack(page), 'zwölf Takte (Blues)').toEqual([]);
+  });
+}
+
+test('1600 px: drei Reihen Chips haben Platz, ohne dass der Baustein „Folge“ in sich scrollt', async ({ page }) => {
+  await page.locator('#tune-btn').click();
+  await expect(rack(page)).toBeVisible();
+  await sendAction(page, { action: 'enterProgressionCode', text: '1' });
+  await answered(page);
+  for (let i = 0; i < 32 && (await chipRows(page)) < 3; i++) {
+    await sendAction(page, { action: 'addChord', root: 'A', quality: 'min' });
+    await answered(page); // sonst liest chipRows vor dem Zeichnen und das Anfügen schießt über die Reihen hinaus
+  }
+  await answered(page);
+  expect(await chipRows(page)).toBe(3);
+  expect(await insideRack(page)).toEqual([]);
+  // die Akkordfarbe unter den Chips steht ganz im Baustein
+  const [box, colors] = await Promise.all(['#mod-progression', '#chord-color'].map((s) => page.locator(s).boundingBox()));
+  expect(colors.y + colors.height).toBeLessThanOrEqual(box.y + box.height);
+});
+
+test('1280 px: zwei Reihen Chips haben Platz, ohne dass der Baustein „Folge“ in sich scrollt', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.locator('#tune-btn').click();
+  await expect(rack(page)).toBeVisible();
+  await sendAction(page, { action: 'enterProgressionCode', text: '1' });
+  await answered(page);
+  for (let i = 0; i < 32 && (await chipRows(page)) < 2; i++) {
+    await sendAction(page, { action: 'addChord', root: 'A', quality: 'min' });
+    await answered(page); // sonst liest chipRows vor dem Zeichnen und das Anfügen schießt über die Reihen hinaus
+  }
+  await answered(page);
+  expect(await chipRows(page)).toBe(2);
+  expect(await insideRack(page)).toEqual([]);
 });

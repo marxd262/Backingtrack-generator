@@ -273,7 +273,8 @@ try {
   }
   // the input after the corrections above (back to none) gets its own answer, and the page shows it
   const edited = await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length);
-  await page.locator('#reset').click();
+  await page.locator('#reset').click(); // asks first
+  await page.locator('#reset-yes').click();
   await corrected(page);
   await sleep(300);
   result.reset = { sent: await page.evaluate(() => window.sent.filter((s) => s.type === 'fix').length) - edited, fix: (await lastView(page))?.fix };
@@ -288,7 +289,7 @@ try {
   result.quick.play = await page.evaluate(() => {
     const from = window.sent.length;
     document.getElementById('play').click();
-    dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
     return window.sent.slice(from).map((s) => s.type);
   });
   await sleep(1100); // the page's last wish (the stop) gives way after a second: the seek below, through the bridge, is none of the page's
@@ -327,6 +328,7 @@ try {
   await corrected(page);
   result.quick.edit = { firsts, edited: Object.keys((await lastView(page)).fix.edits).map(Number) }; // the core's corrections: the bar it found at the place sent
   await page.locator('#reset').click(); // the song as analysed for the steps below
+  await page.locator('#reset-yes').click();
   await corrected(page);
   await sleep(300);
   if (JSON.stringify(result.quick.edit.edited) !== JSON.stringify([result.quick.edit.firsts[1]]))

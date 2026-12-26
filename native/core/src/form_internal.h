@@ -32,9 +32,9 @@ Json rollForm(const Json& args);
 // where it would coerce (an `index` that is no number, `sections` that is no list, a part whose `bars` is a text, a boolean, a list or an object).
 Json limits(const Json& form, const Json& index);
 
-// form-ui.js. Domain as limits, and `patch` an object of the fields { type, bars, level, density, transition, crash } (a field set to `undefined` on purpose is a discarded
-// value: it resets the field). Returns { form, index } or null. A `bars` that is null or undefined (set to it on purpose) gives null, as in the web (Math.round makes 0 and NaN of
-// them: no part of that length); a `bars` that is a text, a boolean, a list or an object throws (the web rounds it as a number). A patch that is no object throws too.
+// form-ui.js. Domain as limits, and `patch` an object of the fields { type, bars, level, density, transition, crash, attack, progression } (a field set to `undefined` on purpose
+// is a discarded value: it resets the field; a progression that checkForm refuses gives null). Returns { form, index } or null. A `bars` that is null or undefined (set to
+// it on purpose) gives null, as in the web (Math.round makes 0 and NaN of them: no part of that length); a `bars` that is a text, a boolean, a list or an object throws (the web rounds it as a number). A patch that is no object throws too.
 Json editPart(const Json& form, const Json& index, const Json& patch);
 // form-ui.js. Domain as limits; `locked` any value (the web stores what it gets). Returns { form, index } or null.
 Json setLocked(const Json& form, const Json& index, const Json& locked);
@@ -50,6 +50,12 @@ Json movePart(const Json& form, const Json& index, const Json& dir);
 
 // form-types.js FORM_LIMITS (music.json): "parts", "bars", "length", "levelMin", "levelMax", "densityMin" or "densityMax".
 double formLimit(const char* name);
+
+// The rule of the parts (design 2026-12-08-mehrere-folgen, section 3; music.json form.progressionOf): the progression a part of this type plays where there is one
+// (chorus 1, bridge 2, any other type 0). progressionCap: how many progressions the rule uses in `form` (any value): 1 without a valid form or without a chorus, 2 with
+// a chorus, 3 with a chorus and a bridge.
+int progressionOfType(const Json& type);
+int progressionCap(const Json& form);
 
 // form-types.js resolveSection, as the typed result of generator.cpp (generator_internal.h: bars, layers, density, level, transition, crash). Domain: a part of a valid form
 // and the form's feel (anything: `feel?.dynamics`).

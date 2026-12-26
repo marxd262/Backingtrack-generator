@@ -11,11 +11,11 @@
 //     the song (state and lanes) is the session's for these actions; "Los" plays it: every layer has a level where the lanes give it a note, the
 //     position line and the lanes move, the position shows no bar before the engine's clock moves; the window minimised for a moment and restored
 //     leaves the page as it was (the same document, still the play page, the position moving on); while it plays the fretboard (and its text
-//     version), the wheel, the strip and the progression show the bar of position(); a restart from bar 1 shows no bar during its lead; every layer
+//     version), the display (the sounding and the next chord), the strip and the progression show the bar of position(); a restart from bar 1 shows no bar during its lead; every layer
 //     has a level at its first note on the song's own voices and again on the synth voices; with every layer on its synth voice and every layer
 //     effect on, the effects reach the session and the engine (levels, a peak moved by 1.5 dB) and the engine stays under 25 % load without a dropout.
 // (a) Each rebuilt control sends its action and shows the answer: one control of every rebuilt building block of the first group, and the second
-//     group operated through (the progression: another root, add, remove, the wheel, the ninth chord refused; the form: template, roll, a part's
+//     group operated through (the progression: another root, add, remove, the chord over the limit refused; the form: template, roll, a part's
 //     selection, level, density, transition, add, move, remove, the level back to its default; the profile window: save, a folder, save into it with
 //     a choice of parts, rename, select, load, overwrite, delete with its question, undo, the drag, export to a file and import it, a newer version,
 //     a damaged file), operated as a user does (a click, a select's choice, a knob's or fader's input event, the mouse), then what the page shows is
@@ -27,7 +27,7 @@
 // is the one the page got; the times of the way page -> shell -> page are measured (no bar). Then the app starts once more on a folder where
 // mix.json and session.json are folders (unreadable, and mix.json cannot be written): the lines at the mixer and at the box of the last session say
 // so; and on a folder whose profiles.json is a tree of version 99: the profile window names the version and shows what this version knows of it,
-// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 2. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
+// and after a save it names profiles.newer.json, which holds the old bytes, beside a profiles.json of version 4. Last, the one-time take-over: the old page's entries in the WebView's storage are sent once with
 // importLegacy, a second load sends nothing, and with the app's own texts stored other entries take nothing over; a storage whose profiles.json
 // cannot be read (or is damaged) at the first start leaves no mark, and a later start on a working storage takes the profiles.
 // Writes .superpowers/native-screens/page-check.json and prints it.
@@ -52,7 +52,7 @@ mkdirSync(out, { recursive: true });
 const PORT = 9336;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fnv = (text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16); };
-const VARIANT = Number(process.argv[2] ?? process.env.BTG_UI_VARIANT ?? 5); // the variable as native/UEBERGABE.md names it, before Task 32d
+const VARIANT = Number(process.argv[2] ?? process.env.BTG_UI_VARIANT ?? 5); // the variable as docs/archiv/native/UEBERGABE-bis-2026-12-03.md names it, before Task 32d
 // what the app served before Task 32d and must not serve now: the web's page and modules, its fonts, the old own songs' page (asked for below: the
 // app answers each with an empty text, never from the network)
 const UNSERVED = ['/ui/index.html', '/core/music.js', '/audio/play.js', '/assets/fonts/barlow-400.woff2', '/native/track.html'];
@@ -103,7 +103,7 @@ async function launch(folder, { prepare = null } = {}) {
   // what the shell sends and what the page sends, recorded from the start of the document (an init script runs before the page's modules)
   await page.addInitScript(() => {
     const backend = window.__JUCE__.backend;
-    window.got = { state: [], derived: [], tables: [], events: [], position: [], engine: [], voices: [], profiles: [] };
+    window.got = { state: [], derived: [], tables: [], events: [], position: [], engine: [], voices: [], profiles: [], chordGuide: [] };
     for (const name of Object.keys(window.got)) {
       backend.addEventListener(name, (m) => {
         const list = window.got[name];
@@ -206,7 +206,7 @@ try {
   // lights flash with their notes and hits (.hit, .sound) and the beat LED with the beats
   result.moves = await page.evaluate(async () => {
     const canvas = document.getElementById('lanes');
-    const texts = [document.getElementById('play-position').textContent], pictures = [canvas.toDataURL()], countdown = new Set();
+    const texts = [document.getElementById('play-position').textContent], pictures = [canvas.toDataURL()], display = new Set(), fills = new Set();
     const lit = new Set();
     const watch = new MutationObserver((list) => { for (const m of list) if (/\b(hit|sound)\b/.test(m.target.className)) lit.add(m.target.dataset.layer ?? m.target.dataset.activity ?? m.target.id); });
     for (const el of document.querySelectorAll('#lane-buttons [data-layer], #beat-led')) watch.observe(el, { attributes: true, attributeFilter: ['class'] });
@@ -215,16 +215,17 @@ try {
       await window.wait(500);
       texts.push(document.getElementById('play-position').textContent);
       pictures.push(canvas.toDataURL());
-      countdown.add(document.getElementById('play-countdown').textContent);
+      display.add(`${document.getElementById('play-now').textContent} ${document.getElementById('play-next').textContent}`);
+      fills.add(document.getElementById('now-bar').style.transform);
     }
     watch.disconnect();
     const bars = texts.map((s) => Number(/\d+/.exec(s)?.[0] ?? NaN));
-    return { texts: [...new Set(texts)], bars, pictures: new Set(pictures).size, countdown: [...countdown], lit: [...lit], ledsOn: [...document.querySelectorAll('#lane-buttons .on')].map((b) => b.dataset.layer),
+    return { texts: [...new Set(texts)], bars, pictures: new Set(pictures).size, display: [...display], barSteps: fills.size, lit: [...lit], ledsOn: [...document.querySelectorAll('#lane-buttons .on')].map((b) => b.dataset.layer),
       beats: [+from.toFixed(2), +window.lastEngine().beats.toFixed(2)] };
   });
   const bars = result.moves.bars;
   if (!(result.moves.texts.length >= 2 && bars.every((b, i) => Number.isFinite(b) && (i === 0 || b >= bars[i - 1])))) problems.push(`(b) the position line does not count the bars: ${JSON.stringify(result.moves.texts)}`);
-  if (!result.moves.countdown.some((c) => /\d/.test(c))) problems.push(`(b) the countdown shows nothing while playing: ${JSON.stringify(result.moves.countdown)}`);
+  if (!result.moves.display.some((d) => /\S/.test(d)) || !(result.moves.barSteps >= 3)) problems.push(`(b) the display shows no chord or its bar does not move while playing: ${JSON.stringify([result.moves.display, result.moves.barSteps])}`);
   if (!(result.moves.pictures >= 2)) problems.push('(b) the lanes do not move');
   // which lights must have flashed follows the song: the beat LED, and every layer that is not muted and whose lane (as the shell sent it) has a
   // note or hit starting inside the watched stretch (a tenth of a beat after its start up to half a beat before its end: the frames at its edges)
@@ -254,44 +255,43 @@ try {
     || String(h.minimised.at) === String(h.before.at) || String(h.after.at) !== String(h.before.at))
     problems.push(`(b) the window minimised and restored while it plays: the page did not stay as it was: ${JSON.stringify(h)}`);
 
-  // while it plays, the fretboard, its text version, the wheel, the strip and the progression show the bar of the last position() the page got:
-  // the fretboard its tones and roles, the wheel its sounding node in the first colour and the next in the second (the fill under the label),
+  // while it plays, the fretboard, its text version, the display, the strip and the progression show the bar of the last position() the page got:
+  // the fretboard its tones and roles, the display the sounding chord and the next one (and no dimming), the bars under it the entry that plays (role-now),
   // the strip and the progression the part and the entry that play (aria-current)
   result.playing = [];
   for (let i = 0; i < 6; i++) {
     await sleep(400);
     result.playing.push(await page.evaluate(async () => {
-      const { layoutWheel } = await import('./wheel-geometry.js');
       const p = JSON.parse(window.got.position.at(-1).json);
       const roles = (n) => [n.scale && 'scale', n.current && n.next ? 'both' : n.current ? 'current' : n.next && 'next', n.root && 'root', n.third && 'third', n.seventh && 'seventh', !n.scale && 'outside'].filter(Boolean).join(' ');
       const degrees = document.getElementById('labels-degrees').getAttribute('aria-pressed') === 'true';
-      const canvas = document.getElementById('wheel');
-      const css = getComputedStyle(canvas);
-      const rgb = (color) => { const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); c.fillStyle = color; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
-      const l = layoutWheel(canvas.clientWidth), dpr = window.devicePixelRatio || 1;
-      const fill = (k) => { if (k === null) return null; const n = l.nodes[k]; return [...canvas.getContext('2d').getImageData(Math.round(n.x * dpr), Math.round((n.y + 0.7 * n.r) * dpr), 1, 1).data.slice(0, 3)]; };
       return {
         bar: p.bar, name: p.name, nextName: p.nextName,
         board: [...document.querySelectorAll('#fretboard g.fret-note:not([hidden])')].map((g) => `${g.dataset.string}:${g.dataset.fret}:${g.dataset.role}:${g.querySelector('text').textContent}`).sort().join(' '),
         boardWanted: p.fretboard.map((n) => `${n.string}:${n.fret}:${roles(n)}:${degrees ? n.degree : n.name}`).sort().join(' '),
         text: document.getElementById('fretboard-text').textContent, p: { name: p.name, notes: p.notes, nextName: p.nextName, nextNotes: p.nextNotes },
-        wheel: { current: fill(p.wheel.current), next: fill(p.wheel.next), accent: rgb(css.getPropertyValue('--accent').trim()), accent2: rgb(css.getPropertyValue('--accent2').trim()), at: p.wheel },
+        display: { now: document.getElementById('play-now').textContent, next: document.getElementById('play-next').textContent, idle: document.getElementById('now-lcd').hasAttribute('data-idle'),
+          playing: [...document.querySelectorAll('#now-bars > *')].findIndex((el) => el.classList.contains('role-now')), index: p.index },
         strip: [[...document.querySelectorAll('#form-strip [role="option"]')].findIndex((el) => el.hasAttribute('aria-current')), p.part?.index ?? -1],
-        progression: [[...document.querySelectorAll('#progression button')].findIndex((el) => el.hasAttribute('aria-current')), p.index],
+        // one chip is current, in the row of the progression that sounds (position().playing; the song has up to three), and it is bar p.index of it
+        progression: (() => {
+          const current = [...document.querySelectorAll('#progression-list [aria-current]')];
+          const chips = [...(document.querySelectorAll('#progression-list .prog-line')[p.playing]?.querySelectorAll('.chip[class*="role-"]') ?? [])];
+          return [current.length === 1 ? chips.indexOf(current[0]) : -2, p.index];
+        })(),
       };
     }));
   }
-  const near = (a, b) => a && b && a.every((v, k) => Math.abs(v - b[k]) <= 8);
   for (const s of result.playing) {
     const text = `${tr('ui.fretboardNow', { chord: s.p.name, notes: s.p.notes.join(', ') })}${s.p.nextNotes ? `. ${tr('ui.fretboardNext', { chord: s.p.nextName, notes: s.p.nextNotes.join(', ') })}` : ''}`;
-    const wrong = [s.board !== s.boardWanted && 'the fretboard', s.text !== text && 'its text version', s.wheel.at.current !== null && !near(s.wheel.current, s.wheel.accent) && 'the wheel\'s sounding node',
-      s.wheel.at.next !== null && !near(s.wheel.next, s.wheel.accent2) && 'the wheel\'s next node', s.strip[0] !== s.strip[1] && 'the strip', s.progression[0] !== s.progression[1] && 'the progression'].filter(Boolean);
+    const wrong = [s.board !== s.boardWanted && 'the fretboard', s.text !== text && 'its text version', (s.display.now !== s.name || s.display.next !== (s.nextName ?? '') || s.display.idle) && 'the display\'s chords',
+      s.display.playing !== s.display.index && 'the display\'s bars', s.strip[0] !== s.strip[1] && 'the strip', s.progression[0] !== s.progression[1] && 'the progression'].filter(Boolean);
     if (wrong.length) problems.push(`(b) while it plays at bar ${s.bar + 1} (${s.name}, next ${s.nextName}): ${wrong.join(', ')} not as position() says: ${JSON.stringify(s)}`);
   }
-  if (!result.playing.some((s) => s.wheel.at.current !== null && s.wheel.at.next !== null)) problems.push('(b) while it plays: no sample had a sounding and a next node on the wheel');
+  if (!result.playing.some((s) => s.nextName)) problems.push('(b) while it plays: no sample had a sounding and a next chord in the display');
   for (const s of result.playing) { delete s.board; delete s.boardWanted; }
 
-  // the fonts the play page shows (its text, its LCDs, the wheel's middle) are the page's own: Barlow and Share Tech Mono loaded from its folder, no
+  // the fonts the play page shows (its text, its LCDs) are the page's own: Barlow and Share Tech Mono loaded from its folder, no
   // face of them failed (a fallback), and the text and the LCDs are set in them
   result.fonts = await page.evaluate(async () => {
     await document.fonts.ready;
@@ -314,7 +314,9 @@ try {
     let sampling = true;
     const frame = () => { const e = window.lastEngine(); frames.push({ standing: e.playing && e.standing, text: field.textContent }); if (sampling) requestAnimationFrame(frame); };
     const color = JSON.parse(window.got.tables.at(-1).json).CHORD_COLORS[1];
-    document.querySelector(`#chord-color [data-color="${color}"]`).click();
+    const select = document.getElementById('color-select'); // the colour is a select (the keys are gone)
+    select.value = color;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
     const state = await window.answered();
     requestAnimationFrame(frame);
     await window.wait(1500);
@@ -420,14 +422,14 @@ try {
   const steps = [
     // [name, how the user operates it, what the page shows afterwards (in the page), what the session's texts say it must show: (state, derived)]
     ['root', () => setValue('#key-select', 'D', ['change']), () => page.evaluate(() => [document.getElementById('key-select').value, document.getElementById('play-key').textContent]),
-      (s) => [s.track.key.root, `${s.track.key.root}${s.track.key.mode === 'minor' ? 'm' : ''}`]],
+      (s) => [s.track.key.root, s.track.key.root]],
     ['scale', () => setValue('#scale-select', 'dorian', ['change']), () => page.evaluate(() => document.getElementById('scale-select').value), (s) => s.scale],
     ['tempo', () => setValue('#tuning-tempo', 104, ['input']), () => page.evaluate(() => document.getElementById('tuning-tempo-out').textContent), (s) => `${s.track.bpm} bpm`],
     ['tag', () => page.evaluate(([c, w]) => document.querySelector(`#tags button[data-category="${c}"][data-tag="${w}"]`).click(), [tag.id, tag.tags[0]]),
       () => page.evaluate(([c, w]) => document.querySelector(`#tags button[data-category="${c}"][data-tag="${w}"]`).getAttribute('aria-pressed'), [tag.id, tag.tags[0]]),
       (s) => String((s.track.tags[tag.id] ?? []).includes(tag.tags[0]))],
-    ['chord colour', () => page.evaluate((c) => document.querySelector(`#chord-color [data-color="${c}"]`).click(), tables.CHORD_COLORS[2]),
-      () => page.evaluate(() => [...document.querySelectorAll('#chord-color [aria-pressed="true"]')].map((b) => b.dataset.color)), (s) => [s.chordColor]],
+    ['chord colour', () => setValue('#color-select', tables.CHORD_COLORS[2], ['change']),
+      () => page.evaluate(() => [document.getElementById('color-select').value]), (s) => [s.chordColor]],
     ['fader', () => setValue('#mix-bass', 60, ['input']), () => page.evaluate(() => [document.getElementById('mix-bass').value, document.getElementById('mix-bass').closest('.mix-ch').querySelector('output').textContent]),
       (s) => [String(Math.round(s.mix.bass * 100)), `${Math.round(s.mix.bass * 100)} %`]],
     ['pan', () => setValue('#pan-bass', -30, ['input']), () => page.evaluate(() => document.getElementById('pan-bass').value), (s) => String(Math.round(s.pan.bass * 100))],
@@ -464,7 +466,7 @@ try {
   // One operation of a control of the second group: exactly one action (or none: `sends` 0), its answer, then what the page shows against what the
   // session's texts say, compared after the display's next ticks (the position comes with them, not with the answer)
   const sentCount = () => page.evaluate(() => window.sent.filter((s) => s.type === 'action').length);
-  const texts = () => page.evaluate(() => Object.fromEntries(['state', 'derived', 'position', 'profiles'].map((n) => [n, window.got[n]?.at(-1) ? JSON.parse(window.got[n].at(-1).json) : null])));
+  const texts = () => page.evaluate(() => Object.fromEntries(['state', 'derived', 'position', 'profiles', 'chordGuide'].map((n) => [n, window.got[n]?.at(-1) ? JSON.parse(window.got[n].at(-1).json) : null])));
   async function operation(name, operate, shown, wanted, { sends = 1 } = {}) {
     const before = await sentCount();
     await operate();
@@ -481,49 +483,51 @@ try {
   }
   const click = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
 
-  // ---------- the progression (progression-editor.js): add with another root chosen, remove, fill up; the ninth chord is refused and the notice shows ----------
+  // ---------- the progression (progression-editor.js, chord-guide.js): the list for adding a chord against the session's chordGuide answer, add from it, remove, fill up to
+  // tables().MAX_CHORDS; the next chord is refused and the notice shows ----------
   const progressionShown = () => page.evaluate(() => ({
-    chords: [...document.querySelectorAll('#progression button')].map((b) => [b.textContent, b.dataset.degree, b.className, b.disabled]),
+    // a field per bar: a split bar has two halves (.chip-half), each with its name and degree
+    chords: [...document.querySelectorAll('#progression .chip')].map((b) => [b.textContent, [...b.querySelectorAll('.chip-half')].map((h) => h.dataset.degree).join(' ') || b.dataset.degree, b.className.replace(' chip-split', '')]),
     notice: document.getElementById('tuning-message').textContent,
   }));
+  // progression A is the one chosen on the page (the first row): its bars lie first in track.bars, track.progressions[0] says how many
+  const lengthOfA = (state) => state.track.progressions?.[0].length ?? state.track.bars.length;
   const progressionWanted = ({ state, position }) => ({
-    chords: position.progression.length === state.track.bars.length ? position.progression.map((p) => [p.name, p.degree, `chip role-${p.role}`, position.progression.length === 1]) : 'the position is not the state\'s',
-    notice: state.notice ? de[state.notice].replace('{max}', '8') : '',
+    chords: position.progressions[0].length === lengthOfA(state) ? position.progressions[0].map((p) => [p.name, p.degree, `chip role-${p.role}`]) : 'the position is not the state\'s',
+    notice: state.notice ? de[state.notice].replace('{max}', String(tables.MAX_CHORDS)) : '',
   });
-  const qualitiesShown = () => page.evaluate(() => ({
-    roots: [...document.querySelectorAll('#add-roots button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
-    qualities: [...document.querySelectorAll('#add-qualities button')].map((b) => [b.dataset.quality, b.textContent, b.disabled]),
+  // the list for adding a chord: "+" asks the session (chordGuide) and draws its answer; its rows are the answer's candidates in the answer's order, with name, degree and group
+  const listShown = () => page.evaluate(() => ({
+    title: document.querySelector('#add-pop .guide-title')?.textContent ?? null,
+    rows: [...document.querySelectorAll('#add-pop .guide-row')].map((r) => [r.querySelector('.guide-name').textContent, r.querySelector('.guide-deg').textContent, r.dataset.group]),
   }));
-  const qualitiesWanted = (index) => ({ derived }) => ({
-    roots: derived.chordOptions.map((o, i) => [o.root, String(i === index)]),
-    qualities: tables.CHORD_GROUPS.flatMap((g) => Object.keys(tables.CHORDS).filter((q) => tables.CHORDS[q].group === g))
-      .map((q) => [q, derived.chordOptions[index].names[q], !derived.chordOptions[index].qualities.includes(q)]),
-  });
-  await click('#add-btn');
-  await operation('progression root', () => click('#add-roots button:nth-child(2)'), qualitiesShown, qualitiesWanted(1), { sends: 0 });
-  await operation('progression add', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
-  await operation('progression remove', () => click('#progression button:nth-child(2)'), progressionShown, progressionWanted);
-  // the wheel: a click on a node that carries an allowed chord not in the progression adds that chord (derived().wheel)
+  const listWanted = ({ chordGuide: answer }) => ({ title: de['guide.title.add'].replace('{chord}', answer.before), rows: [...answer.inKey, ...answer.outside].map((c) => [c.name, c.degree, c.group]) });
+  const openList = async () => {
+    await click('#add-btn');
+    await page.waitForFunction(() => document.querySelectorAll('#add-pop .guide-row').length > 0, null, { timeout: 5000 });
+  };
+  // a row chosen (it only listens: a `preview`, no action) and taken: one addChord, the list closes
+  const addFromList = async () => {
+    await openList();
+    await click('#add-pop .guide-row');
+    await click('#guide-take');
+  };
+  await openList();
+  await operation('progression list', async () => {}, listShown, listWanted, { sends: 0 });
   await page.evaluate(() => document.getElementById('add-pop').hidePopover());
-  const spot = await page.evaluate(async () => {
-    const { layoutWheel } = await import('./wheel-geometry.js');
-    const nodes = JSON.parse(window.got.derived.at(-1).json).wheel.nodes;
-    const canvas = document.getElementById('wheel');
-    const r = canvas.getBoundingClientRect(), l = layoutWheel(canvas.clientWidth);
-    const d = nodes.find((n) => n.allowed && !n.inProgression);
-    const n = l.nodes[(d.ring === 'outer' ? 0 : 12) + d.index];
-    return { x: r.left + n.x, y: r.top + n.y, chord: d.allowed };
-  });
-  const [picked] = await operation('wheel pick', () => page.mouse.click(spot.x, spot.y), progressionShown, progressionWanted);
-  if (picked?.action !== 'addChord' || picked.root !== spot.chord.root || picked.quality !== spot.chord.quality) problems.push(`(a) the wheel's node of ${JSON.stringify(spot.chord)} sent ${JSON.stringify(picked)}`);
-  await click('#add-btn');
-  for (let i = 0; i < 8 && (await texts()).state.track.bars.length < 8; i++) await operation('progression fill', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
-  const [ninth] = await operation('progression ninth', () => click('#add-qualities button:not(:disabled)'), progressionShown, progressionWanted);
+  await operation('progression add', addFromList, progressionShown, progressionWanted);
+  // the Delete key on the second chord removes it (a click plays it, a double click changes it)
+  await operation('progression remove', async () => {
+    await page.evaluate(() => { const field = document.querySelector('#progression .chip:nth-child(2)'); (field.querySelector('button') ?? field).focus(); });
+    await page.keyboard.press('Delete');
+  }, progressionShown, progressionWanted);
+  // (the play page has no wheel any more: adding a chord is the "+" above)
+  for (let i = 0; i < tables.MAX_CHORDS && lengthOfA((await texts()).state) < tables.MAX_CHORDS; i++) await operation('progression fill', addFromList, progressionShown, progressionWanted);
+  const [over] = await operation('progression over the limit', addFromList, progressionShown, progressionWanted);
   const refused = await texts();
-  result.controls['progression ninth'].state = { bars: refused.state.track.bars.length, notice: refused.state.notice, refusals: refused.state.refusals };
-  if (ninth?.action !== 'addChord' || refused.state.track.bars.length !== 8 || refused.state.notice !== 'ui.progressionFull' || !result.controls['progression ninth'].shows.notice)
-    problems.push(`(a) the ninth chord: ${JSON.stringify(result.controls['progression ninth'])}`);
-  await page.evaluate(() => document.getElementById('add-pop').hidePopover());
+  result.controls['progression over the limit'].state = { bars: lengthOfA(refused.state), notice: refused.state.notice, refusals: refused.state.refusals };
+  if (over?.action !== 'addChord' || over.progression !== 0 || lengthOfA(refused.state) !== tables.MAX_CHORDS || refused.state.notice !== 'ui.progressionFull' || !result.controls['progression over the limit'].shows.notice)
+    problems.push(`(a) the chord over the limit: ${JSON.stringify(result.controls['progression over the limit'])}`);
 
   // ---------- the form (form-panel.js, form-strip.js): template, roll, select a part, its level, density and transition, add, move, remove a part,
   // the level back to its default; every block, label and button against derived().form and state() ----------
@@ -547,7 +551,7 @@ try {
       song: [derived.formChoice, String(on ? formTarget : track.length), tr(on ? 'ui.formTarget' : 'ui.length'),
         ...['structure', 'dynamics', 'pauses', 'randomness'].map((k) => [String(Math.round(feel[k] * 100)), tr('ui.percent', { n: Math.round(feel[k] * 100) })])],
       blocks: f.blocks.map((x, k) => [x.type, String(x.bars), String(x.bars), +(x.height * 100).toFixed(1),
-        `${tr('form.partLabel', { name: tr(`form.part.${x.type}`), bars: barsText(x.bars), from: x.from, to: x.to })}${x.locked ? `, ${tr('form.locked')}` : ''}`, String(k === i), false]),
+        `${tr('form.partLabel', { name: tr(`form.part.${x.type}`), bars: barsText(x.bars), from: x.from, to: x.to })}${state.progressions.length > 1 ? `, ${tr('ui.progressionLetter', { letter: String.fromCharCode(65 + x.progression) })}` : ''}${x.locked ? `, ${tr('form.locked')}` : ''}`, String(k === i), false]),
       part: [tr('form.insp.chip', { n: i + 1 }), b.type, p.transition, String(p.crash), barsText(b.bars), String(p.levelValue), label(p.levelLabel), String(p.densityValue), label(p.densityLabel),
         s.level == null, s.density == null, String(s.locked === true), !lim.canLeft, !lim.canRight, !lim.canCopy, !lim.canDelete, !lim.canAdd, !lim.canShorter, !lim.canLonger,
         [...(rollNote ? ['form.note.allLocked'] : []), ...lim.reasons].map((k) => tr(k)).join(' ')],
@@ -909,7 +913,10 @@ try {
   })));
   result.credits = licences.map(({ href, status, type, text }) => ({ href, status, type, chars: text?.length ?? null }));
   const ofPacks = licences.filter((l) => l.href.startsWith('/samples/'));
-  if (ofPacks.length !== 4) problems.push(`credits.html links ${ofPacks.length} licence texts of the packs, not the packs' 4`);
+  // the packs' licence files are counted in their folder, not written here: the 4 that stood here were true until the voices of 2026-12-05
+  const packLicences = readdirSync(packs).filter((name) => /^LICENSE-.+\.md$/.test(name));
+  for (const name of packLicences) if (!ofPacks.some((l) => l.href === `/samples/${name}`)) problems.push(`credits.html does not link the packs' ${name}`);
+  if (ofPacks.length !== packLicences.length) problems.push(`credits.html links ${ofPacks.length} licence texts of the packs, not the packs' ${packLicences.length}`);
   for (const l of licences) {
     const file = l.href.startsWith('/samples/') ? join(packs, l.href.slice('/samples/'.length)) : join(pages, l.href);
     if (l.text !== readFileSync(file, 'utf8') || !l.type?.startsWith('text/plain')) problems.push(`credits.html: ${l.href} gives ${l.status} ${l.type}, not the text of ${file}`);
@@ -961,7 +968,7 @@ try {
   if (atStart.storage.mix !== 'unreadable' || atStart.mix !== text('ui.storage.mix.unreadable')) problems.push(`storage: an unreadable mix.json is not told at the mixer: ${JSON.stringify(atStart)}`);
   if (afterWrite.storage.mix !== 'notStored' || afterWrite.mix !== text('ui.storage.mix.notStored')) problems.push(`storage: a mix.json that cannot be written is not told at the mixer: ${JSON.stringify(afterWrite)}`);
   // Task 32e, the user's decision of 2026-11-24: a stored tree of version 99 (a field and a part this version does not know): the profile window names it with the
-  // version and shows the profiles this version knows; after a save its line names profiles.newer.json, which holds the old bytes, and profiles.json is version 2
+  // version and shows the profiles this version knows; after a save its line names profiles.newer.json, which holds the old bytes, and profiles.json is version 4
   await quit();
   const newerDir = join(work, 'newer');
   mkdirSync(newerDir);
@@ -984,7 +991,7 @@ try {
   if (named.storage.profiles !== 'newer' || named.storage.profilesVersion !== 99 || named.line !== tr('ui.storage.profiles.newer', { version: 99 }) || !named.rows.includes('Aus neuerer Version ä'))
     problems.push(`storage: a stored tree of version 99 in the profile window: ${JSON.stringify(named)}`);
   if (keptNewer.storage.profiles !== 'newerKept' || keptNewer.line !== tr('ui.storage.profiles.newerKept') || !keptNewer.rows.includes('Nach dem Speichern') || !keptNewer.rows.includes('Aus neuerer Version ä')
-    || !result.storage.newer.keptSame || written?.version !== 2) problems.push(`storage: after a save over a tree of version 99: ${JSON.stringify(result.storage.newer)}`);
+    || !result.storage.newer.keptSame || written?.version !== 4) problems.push(`storage: after a save over a tree of version 99: ${JSON.stringify(result.storage.newer)}`);
 
   // ---------- the one-time take-over (importLegacy): the old page's three entries in the WebView's storage before the page loads, on new folders.
   // The texts are what the web keeps under them: those the session stored on the replay above (byte for byte the web's). The mark is set only

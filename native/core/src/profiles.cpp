@@ -5,9 +5,13 @@
 
 #include "form_internal.h"
 #include "generator_internal.h"
+#include "harmony.h"
+#include "sound_data.h"
 #include "sound_model.h"
+#include "synth_values.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -126,6 +130,20 @@ double convertTempo(double bpm, const std::string& fromKey, const std::string& t
 }
 
 namespace {
+
+// a harmony part's `lengths` (the bars of each progression, design 2026-12-08-mehrere-folgen section 7) as track.progressions: { start, length } one after the other;
+// null where it is no list of numbers (isValidProgressions then refuses it)
+Json spansOfLengths(const Json& lengths) {
+    if (!lengths.is_array()) return Json();
+    Json out = Json::array();
+    double at = 0;
+    for (const Json& n : lengths) {
+        if (!n.is_number()) return Json();
+        out.push_back(Json::object({ { "start", num(at) }, { "length", num(n.get<double>()) } }));
+        at += n.get<double>();
+    }
+    return out;
+}
 
 const std::vector<std::string>& leslieModes() { static const std::vector<std::string> ids = music().at("organ").at("leslieModes").get<std::vector<std::string>>(); return ids; }
 const std::vector<std::string>& templateIds() { static const std::vector<std::string> ids = music().at("form").at("templateIds").get<std::vector<std::string>>(); return ids; }
@@ -260,6 +278,15 @@ private:
             const Json* b2 = member(b, "beats");
             if (b2 == nullptr || !b2->is_number() || b2->get<double>() != beats) return std::nullopt;
             bar["beats"] = *b2;
+            if (const Json* change = member(b, "change"); change != nullptr && !change->is_null()) { // a half-bar chord: checked with the track below (badChange)
+                if (!change->is_object() || member(*change, "chord") == nullptr || !member(*change, "chord")->is_object()) return std::nullopt;
+                Json second = Json::object();
+                const Json& c2 = *member(*change, "chord");
+                if (const Json* root = member(c2, "root")) second["root"] = *root;
+                if (const Json* quality = member(c2, "quality")) second["quality"] = *quality;
+                const Json* at = member(*change, "at");
+                bar["change"] = Json::object({ { "at", at != nullptr ? *at : Json() }, { "chord", std::move(second) } });
+            }
             cleanBars.push_back(std::move(bar));
         }
         Json track = Json::object({ { "key", cleanKey }, { "bars", cleanBars }, { "meter", cleanMeter }, { "bpm", 100 } });
@@ -282,14 +309,64 @@ private:
 
     void harmony(const Json& f, Json& out) {
         const std::optional<Json> core = cleanHarmonyCore(f);
-        if (!core) return bad();
+        // the bars of each progression (design 2026-12-08-mehrere-folgen, section 7): without `lengths` one over all bars, so of at most 32; lengths that make no valid
+        // list of the bars (one to three progressions of 1 to 32 bars, together all of them) spoil the part, as the bars would
+        const Json* lengths = member(f, "lengths");
+        const Json spans = lengths != nullptr ? spansOfLengths(*lengths) : Json();
+        if (!core || (lengths != nullptr ? !isValidProgressions(spans, core->at("bars").size()) : core->at("bars").size() > MAX_PROGRESSION_BARS)) return bad();
         for (auto it = core->begin(); it != core->end(); ++it) out[it.key()] = it.value();
+        if (lengths != nullptr) {
+            out["lengths"] = Json::array();
+            for (const Json& span : spans) out["lengths"].push_back(span.at("length"));
+        }
+        const size_t progressionCount = lengths != nullptr ? spans.size() : 1;
         const auto optional = [&](const char* name, const std::function<bool(const Json&)>& ok) {
             if (const Json* v = member(f, name)) { if (ok(*v)) out[name] = *v; else bad(); }
         };
         optional("scale", [](const Json& v) { return oneOf(v, scaleNames()); });
         optional("chordColor", [](const Json& v) { return oneOf(v, chordColors()); });
         optional("chordColorFromStyle", [](const Json& v) { return v.is_boolean(); });
+        // the progressions' codes (the design's "Speicher."): one entry { code, roll, held } per progression, its code one of the part's key or null; kept in the full
+        // form. `held` five booleans; an entry of version 3 has `chosen` instead: true holds the four places, and bars that are not those of its code hold the chords
+        // (design 2026-12-08-mehrere-folgen, section 2). One entry that is not right, or not one per progression, and the field goes
+        if (const Json* v = member(f, "progressions")) {
+            static const char* const holds[5] = { "pattern", "layout", "ending", "spice", "chords" };
+            const Json all = Json(Json::value_t::discarded);
+            const Json& bars = out.at("bars");
+            Json list = v->is_array() && v->size() == progressionCount ? Json::array() : all;
+            for (size_t k = 0; !list.is_discarded() && k < progressionCount; ++k) {
+                const Json* e = &(*v)[k];
+                const Json* code = member(*e, "code");
+                const Json* roll = member(*e, "roll");
+                const Json* held = member(*e, "held");
+                const Json* chosen = held == nullptr ? member(*e, "chosen") : nullptr;
+                const bool heldOk = held != nullptr && held->is_object() && std::all_of(std::begin(holds), std::end(holds), [&](const char* key) { const Json* b = member(*held, key); return b != nullptr && b->is_boolean(); });
+                const Json full = code != nullptr && !code->is_null() ? normalizeCode(*code, out.at("key")) : Json();
+                if (!(code != nullptr && (code->is_null() || !full.is_null()) && isInteger(roll) && roll->get<double>() >= 0 && roll->get<double>() <= MAX_SEED && (heldOk || (chosen != nullptr && chosen->is_boolean())))) {
+                    list = all;
+                    break;
+                }
+                Json h = Json::object();
+                // an entry without a code can hold only its chords: a place held there is read as free
+                for (size_t i = 0; i < 5; ++i) h[holds[i]] = i < 4 && full.is_null() ? Json(false) : heldOk ? *member(*held, holds[i]) : Json(i < 4 && *chosen == true);
+                if (!heldOk) { // the chords: bars of its span that no colour of its code builds (the part's colour where it has one)
+                    const Json beats = meterGrid().at(meterKey(out.at("meter"))).at("beats");
+                    const auto from = bars.begin() + (lengths != nullptr ? spans.at(k).at("start").get<std::ptrdiff_t>() : 0);
+                    const Json own(from, lengths != nullptr ? from + spans.at(k).at("length").get<std::ptrdiff_t>() : bars.end());
+                    const auto builds = [&](const Json& color) { return barsFor(full, out.at("key"), beats, color) == own; };
+                    const Json* color = member(out, "chordColor");
+                    const std::vector<std::string> colors = color != nullptr ? std::vector<std::string> { color->get<std::string>() } : chordColors();
+                    h["chords"] = full.is_null() || std::none_of(colors.begin(), colors.end(), [&](const std::string& c) { return builds(Json(c)); });
+                }
+                list.push_back(Json::object({ { "code", full }, { "roll", *roll }, { "held", std::move(h) } }));
+            }
+            if (!list.is_discarded()) out["progressions"] = std::move(list); else bad();
+        }
+        // what is held beside the progressions: the count (design 2026-12-08-mehrere-folgen, section 7)
+        if (const Json* v = member(f, "held")) {
+            const Json* count = v->is_object() ? member(*v, "count") : nullptr;
+            if (count != nullptr && count->is_boolean()) out["held"] = Json::object({ { "count", *count } }); else bad();
+        }
     }
     void tempo(const Json& f, Json& out) {
         if (const Json* bpm = member(f, "bpm")) { if (bpm->is_number() && trackOk("bpm", *bpm, "badBpm")) out["bpm"] = *bpm; else bad(); }
@@ -298,11 +375,14 @@ private:
             if (!isMeter(*meter)) bad();
             else if (out.contains("bpm")) out["meter"] = Json::array({ (*meter)[0], (*meter)[1] });
         }
+        if (const Json* v = member(f, "tempoFromStyle")) { if (!v->is_boolean()) bad(); else if (out.contains("bpm")) out["tempoFromStyle"] = *v; }
     }
     void rhythm(const Json& f, Json& out) {
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
-        for (const char* name : { "complexity", "loose", "ornaments" })
+        for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6 || *v == 7) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
     void style(const Json& f, Json& out) {
@@ -311,6 +391,7 @@ private:
             // isPlain(f.tags) && no badTags: the value is { category: [tags] } with known names, so every entry is a list and [...list] is a copy
             if (v->is_object() && trackOk("tags", *v, "badTags")) out["tags"] = *v; else bad();
         }
+        if (const Json* v = member(f, "factory"); v != nullptr && out.contains("style")) { if (*v == true) out["factory"] = true; else bad(); }
     }
     void sound(const Json& f, Json& out) {
         if (const Json* organ = member(f, "organ")) {
@@ -323,6 +404,8 @@ private:
                 if (!o.empty()) out["organ"] = std::move(o);
             }
         }
+        if (const Json* amps = member(f, "amps")) { if (validAmps(*amps)) out["amps"] = *amps; else bad(); }
+        if (const Json* synths = member(f, "synths")) { if (const auto n = normalizedSynths(*synths)) out["synths"] = *n; else bad(); } // another front's values: filled in
         const Json* timbre = member(f, "timbre");
         if (timbre == nullptr) return;
         if (!timbre->is_object()) return bad();
@@ -614,11 +697,18 @@ Json captureParts(const Json& session, const Json& ids) {
         if (id == "harmony") {
             put(part, "key", member(t, "key")); put(part, "scale", member(session, "scale")); put(part, "bars", member(t, "bars"));
             put(part, "chordColor", member(session, "chordColor")); put(part, "chordColorFromStyle", member(session, "chordColorFromStyle")); put(part, "meter", member(t, "meter"));
+            put(part, "progressions", member(session, "progressions")); put(part, "held", member(session, "held"));
+            if (const Json* spans = member(t, "progressions"); spans != nullptr && spans->is_array()) { // the bars of each progression, where there is more than one
+                part["lengths"] = Json::array();
+                for (const Json& span : *spans) part["lengths"].push_back(orNull(member(span, "length")));
+            }
         } else if (id == "tempo") {
             put(part, "bpm", member(t, "bpm")); put(part, "meter", member(t, "meter")); // bpm counts the pulse of this meter (applyParts converts)
+            put(part, "tempoFromStyle", member(session, "tempoFromStyle"));
         } else if (id == "rhythm") {
             putOrNull(part, "groove", member(t, "groove")); putOrNull(part, "complexity", member(t, "complexity")); putOrNull(part, "loose", member(t, "loose"));
-            putOrNull(part, "ornaments", member(t, "ornaments")); put(part, "length", member(t, "length"));
+            putOrNull(part, "ornaments", member(t, "ornaments")); putOrNull(part, "fullness", member(t, "fullness")); put(part, "length", member(t, "length"));
+            put(part, "band", member(t, "band")); put(part, "keys", member(t, "keys"));
         } else if (id == "style") {
             put(part, "style", member(session, "style")); put(part, "tags", member(t, "tags"));
         } else if (id == "sound") {
@@ -626,6 +716,8 @@ Json captureParts(const Json& session, const Json& ids) {
             part["timbre"] = timbre == nullptr || timbre->is_null() ? Json::object() : *timbre;
             const Json* organ = member(session, "organ");
             if (organ != nullptr && truthy(*organ)) part["organ"] = *organ; // organ is missing in sessions without those knobs
+            if (const Json* amps = member(session, "amps"); amps != nullptr && truthy(*amps)) part["amps"] = *amps;
+            if (const Json* synths = member(session, "synths"); synths != nullptr && truthy(*synths)) part["synths"] = *synths;
         } else if (id == "voices") {
             // complete (the defaults too): loading mixes per key, an empty object could never bring the default back
             part["voices"] = completeVoices(orNull(member(t, "voices"))); part["jobs"] = completeJobs(orNull(member(t, "jobs")));
@@ -655,6 +747,15 @@ Json sanitizeParts(const Json& raw) {
     } catch (const std::exception&) { return Json::object({ { "parts", Json::object() }, { "skipped", 1 } }); }
 }
 
+namespace {
+// an amp layer's start values: no amp, the knobs in the middle
+Json ampStart(const std::string& layer) {
+    Json a = Json::object({ { "preset", "off" }, { "gain", 0.5 }, { "tone", 0.5 } });
+    if (layer == "bass") a["mix"] = 0.5;
+    return a;
+}
+} // namespace
+
 Json applyParts(const Json& session, const Json& partsGiven) {
     if (!session.is_object() || !isObject(orNull(member(session, "track")))) throw std::invalid_argument("applyParts: no session");
     Json s = session;
@@ -679,6 +780,15 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     const Json* variant = part("variant");
     const Json* form = part("form");
 
+    // bpm counts the pulse of the meter `from` -> that of the track's meter now
+    const auto inMeter = [&](const Json& bpm, const std::string& from) -> Json {
+        const std::string to = meterKey(orNull(member(t, "meter")));
+        if (!meterGrid().contains(from) || !meterGrid().contains(to) || meterGrid().at(from).at("sub") == meterGrid().at(to).at("sub")) return bpm;
+        if (!bpm.is_number()) throw std::invalid_argument("applyParts: bpm is no number"); // shortcut: the web converts a text; a bpm is a number (sanitizeParts), upgrade: if a caller hands another kind
+        return num(convertTempo(bpm.get<double>(), from, to));
+    };
+    const std::string meterBefore = meterKey(orNull(member(t, "meter")));
+
     if (h != nullptr) {
         const Json* key = member(*h, "key");
         if (key != nullptr && truthy(*key)) {
@@ -696,26 +806,37 @@ Json applyParts(const Json& session, const Json& partsGiven) {
             }
         } else if (has(*h, "scale")) s["scale"] = *member(*h, "scale");
         for (const char* k : { "meter", "bars" }) if (has(*h, k)) t[k] = *member(*h, k);
+        if (has(*h, "bars")) { // the progressions of the bars: track.progressions with more than one, else none
+            const Json* lengths = member(*h, "lengths");
+            if (lengths != nullptr && lengths->is_array() && lengths->size() > 1) t["progressions"] = spansOfLengths(*lengths); else t.erase("progressions");
+        }
         for (const char* k : { "chordColor", "chordColorFromStyle" }) if (has(*h, k)) s[k] = *member(*h, k);
+        // the code goes with the bars: a part without one (from before the codes) leaves none, writeSession puts the entry without a code; so does the hold of the count
+        for (const char* k : { "progressions", "held" }) if (has(*h, k)) s[k] = *member(*h, k); else s.erase(k);
     }
     // bpm in the meter of the profile -> the meter after loading (harmony is applied already); without a meter (older profiles) as stored
     if (tempo != nullptr && has(*tempo, "bpm")) {
         const Json& bpm = *member(*tempo, "bpm");
-        if (has(*tempo, "meter")) {
-            const std::string from = meterKey(*member(*tempo, "meter")), to = meterKey(orNull(member(t, "meter")));
-            const bool same = !meterGrid().contains(from) || !meterGrid().contains(to) || meterGrid().at(from).at("sub") == meterGrid().at(to).at("sub");
-            if (!same && !bpm.is_number()) throw std::invalid_argument("applyParts: bpm is no number"); // shortcut: the web converts a text; a bpm is a number (sanitizeParts), upgrade: if a caller hands another kind
-            t["bpm"] = same ? bpm : num(convertTempo(bpm.get<double>(), from, to));
-        } else t["bpm"] = bpm;
-    }
+        t["bpm"] = has(*tempo, "meter") ? inMeter(bpm, meterKey(*member(*tempo, "meter"))) : bpm;
+        if (has(*tempo, "tempoFromStyle")) s["tempoFromStyle"] = *member(*tempo, "tempoFromStyle"); else s.erase("tempoFromStyle");
+    } else if (const Json* bpm = member(t, "bpm")) t["bpm"] = inMeter(Json(*bpm), meterBefore); // another meter without a tempo: the song's own goes on at its speed, as with setMeter
     if (r != nullptr) {
-        for (const char* k : { "groove", "complexity", "loose", "ornaments" })
+        for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
             if (has(*r, k)) { if (member(*r, k)->is_null()) t.erase(k); else t[k] = *member(*r, k); }
+        if (!has(*r, "fullness")) t.erase("fullness"); // saved before the knob: the guitar played its middle
+        for (const char* k : { "band", "keys" }) { // saved without the band's plan or the keys' own ways: sounds as it did
+            const Json* given = member(*r, k);
+            if (style == nullptr && has(t, k) && (given == nullptr || *given < *member(t, k))) continue; // the song keeps its style: another style's or older rules would take its plan
+            if (style == nullptr && given != nullptr && *given >= 6) continue; // the bands 6 and 7 are synthwave and the ballad themselves
+            if (given != nullptr) t[k] = *given; else t.erase(k);
+        }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
     }
     if (style != nullptr) {
         if (has(*style, "style")) s["style"] = *member(*style, "style");
         if (has(*style, "tags")) t["tags"] = *member(*style, "tags");
+        if (r == nullptr && has(t, "band")) // a song with the band's plan takes the rules of the style it gets
+            for (const Json& preset : music().at("styles")) if (preset.at("id") == s.at("style") && preset.contains("band")) t["band"] = preset.at("band");
     }
     if (sound != nullptr && has(*sound, "timbre")) t["timbre"] = *member(*sound, "timbre");
     // older profiles without organ leave the lever and the drive as they are
@@ -726,9 +847,49 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         target[key] = std::move(base);
     };
     if (sound != nullptr && has(*sound, "organ")) merged(s, "organ", *member(*sound, "organ"));
+    // older profiles without amps leave them as they are; a layer the profile names is as it was saved: over its start values (a field left out was not set then),
+    // never over the ones it has now (a NAM profile there would play on instead of the saved preset)
+    if (sound != nullptr && has(*sound, "amps")) {
+        const Json over = spreadValue(*member(*sound, "amps"));
+        for (auto it = over.begin(); it != over.end(); ++it) { s["amps"][it.key()] = ampStart(it.key()); merged(s["amps"], it.key().c_str(), it.value()); }
+    }
+    // the Model D synth: a layer the profile names takes its values (a copy: the preset need not exist any more)
+    if (sound != nullptr && has(*sound, "synths")) {
+        const Json over = spreadValue(*member(*sound, "synths"));
+        for (auto it = over.begin(); it != over.end(); ++it) {
+            Json l = it.value();
+            if (l.is_object() && l.contains("values")) l["values"] = normalizeSynthValues(l.at("values")); // the front's keys, in its order
+            // what the profile's song knew about a voice or a job that does not come along says nothing here: this song's own holds, and its synth where the profile has none
+            const Json* all = member(s, "synths");
+            const Json* now = all != nullptr ? member(*all, it.key()) : nullptr;
+            const auto keep = [&](std::initializer_list<const char*> fields) {
+                for (const char* f : fields) { l.erase(f); if (const Json* v = now != nullptr ? member(*now, f) : nullptr) l[f] = *v; }
+            };
+            if (l.is_object() && (voices == nullptr || !has(*voices, "voices"))) { keep({ "auto", "before", "hand" }); if (!l.contains("values")) keep({ "values", "preset" }); }
+            if (l.is_object() && (voices == nullptr || !has(*voices, "jobs"))) keep({ "jobBefore", "jobHand" });
+            s["synths"][it.key()] = std::move(l);
+        }
+    }
     if (voices != nullptr) {
-        if (has(*voices, "voices")) merged(t, "voices", *member(*voices, "voices"));
-        if (has(*voices, "jobs")) merged(t, "jobs", *member(*voices, "jobs"));
+        if (has(*voices, "voices")) {
+            const Json over = spreadValue(*member(*voices, "voices")), before = completeVoices(orNull(member(t, "voices"))).at("chords");
+            merged(t, "voices", over);
+            if (r == nullptr && has(t, "band") && completeVoices(orNull(member(t, "voices"))).at("chords") != before) t["keys"] = 1; // as choosing the voice (setVoice)
+            // the synth the open song's style had rolled, or a choice by hand there, says nothing about a voice that comes from here (else the next variant gives back the
+            // voice of that song); where the part "sound" names the layer's synth, its own flags hold
+            const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr;
+            for (auto it = over.begin(); it != over.end(); ++it)
+                if (s.contains("synths") && s.at("synths").contains(it.key()) && (synths == nullptr || member(*synths, it.key()) == nullptr))
+                    for (const char* flag : { "auto", "before", "hand" }) s["synths"][it.key()].erase(flag);
+        }
+        if (has(*voices, "jobs")) {
+            // a profile from before the bass' sequences, the chords' shapes or the pad's drones had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
+            Json jobs = spreadValue(*member(*voices, "jobs"));
+            if (jobs.is_object()) for (const auto& [layer, first] : { std::pair("bass", "line"), std::pair("chords", "barre"), std::pair("pad", "pad") }) if (!jobs.contains(layer)) jobs[layer] = first;
+            merged(t, "jobs", jobs);
+            const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr; // as for the voices above
+            for (const char* layer : { "bass", "pad" }) if (s.contains("synths") && s.at("synths").contains(layer) && (synths == nullptr || member(*synths, layer) == nullptr)) for (const char* flag : { "jobBefore", "jobHand" }) s["synths"][layer].erase(flag);
+        }
     }
     if (layers != nullptr && has(*layers, "layers")) merged(t, "layers", *member(*layers, "layers"));
     if (mixer != nullptr && has(*mixer, "mix")) merged(s, "mix", *member(*mixer, "mix"));
@@ -835,19 +996,180 @@ Json factoryProfiles() {
     return out;
 }
 
+const std::vector<std::string>& ampLayers() { static const std::vector<std::string> ids { "chords", "lead", "bass" }; return ids; }
+
+std::vector<std::string> ampChoices(const std::string& layer) {
+    std::vector<std::string> out { "off" };
+    const std::string kind = layer == "bass" ? "bass" : "guitar";
+    for (const AmpEntry& e : soundData().amps) if (e.kind == kind) out.push_back(e.id);
+    return out;
+}
+
+Json styleAmps(const std::string& styleId, const Json& voices) {
+    Json out = Json::object();
+    const Json chords = completeVoices(voices).at("chords");
+    const bool piano = Track::Voice { chords.at("id").get<std::string>(), chords.at("variant").get<std::string>() }.electricPiano();
+    for (const Json& p : music().at("styles")) {
+        if (p.at("id") != styleId) continue;
+        const Json* amps = member(p, "amps");
+        for (const std::string& layer : ampLayers()) {
+            const Json* chosen = amps != nullptr ? member(*amps, layer) : nullptr;
+            const std::vector<std::string> choices = ampChoices(layer);
+            Json a = ampStart(layer);
+            if (piano && layer == "chords") a["preset"] = "off";
+            else if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
+            out[layer] = std::move(a);
+        }
+    }
+    return out;
+}
+
+bool validAmps(const Json& amps) {
+    if (!amps.is_object()) return false;
+    for (auto it = amps.begin(); it != amps.end(); ++it) {
+        if (!oneOf(Json(it.key()), ampLayers()) || !it.value().is_object()) return false;
+        for (auto f = it.value().begin(); f != it.value().end(); ++f) {
+            if (f.key() == "preset") { if (!oneOf(f.value(), ampChoices(it.key()))) return false; }
+            else if (f.key() == "nam") { // a NAM profile's id: a whole number in decimal (namModelId: 48 bits)
+                if (!f.value().is_string()) return false;
+                const std::string id = f.value().get<std::string>();
+                if (id.empty() || id.size() > 15 || !std::all_of(id.begin(), id.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+            } else if (f.key() == "namName") { if (!f.value().is_string() || f.value().get<std::string>().size() > NAM_NAME_LIMIT) return false; }
+            else if (f.key() == "full") { if (!f.value().is_boolean()) return false; }
+            else if (f.key() == "auto") { if (!f.value().is_boolean()) return false; } // chosen by the style (the automatic choice)
+            else if (f.key() == "start") { // where the profile's knobs started, if not in the middle (session.cpp putNam)
+                if (!f.value().is_object()) return false;
+                for (auto k = f.value().begin(); k != f.value().end(); ++k)
+                    if ((k.key() != "gain" && k.key() != "tone") || !k.value().is_number() || k.value().get<double>() < 0 || k.value().get<double>() > 1) return false;
+            }
+            else if (f.key() == "gain" || f.key() == "tone" || f.key() == "bass" || f.key() == "mid" || (f.key() == "mix" && it.key() == "bass")) { if (!f.value().is_number() || f.value().get<double>() < 0 || f.value().get<double>() > 1) return false; }
+            else return false;
+        }
+    }
+    return true;
+}
+
+bool namIdText(const Json& id) {
+    if (!id.is_string()) return false;
+    const std::string& t = id.get_ref<const std::string&>();
+    return !t.empty() && t.size() <= 15 && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+AmpKnobs namStartKnobs(const Json& library, const Json& nams, const std::string& layer, const Json& id) {
+    AmpKnobs k;
+    if (layer == "bass" || !id.is_string()) return k;
+    const Json* entry = playableNam(library, id.get<std::string>());
+    const Json* sound = entry != nullptr ? member(*entry, "sound") : nullptr;
+    const auto known = std::find_if(nams.begin(), nams.end(), [&](const Json& n) { return n.value("id", "") == id.get<std::string>(); });
+    if (sound == nullptr || known == nams.end()) return k;
+    const Json tags = known->value("tags", Json::array());
+    const auto has = [&](std::initializer_list<const char*> any) { return std::any_of(any.begin(), any.end(), [&](const char* t) { return std::find(tags.begin(), tags.end(), t) != tags.end(); }); };
+    const auto percent = [](double x) { return jsRound(std::clamp(x, 0.0, 1.0) * 100) / 100; };
+    const bool clean = has({ "clean" }), quiet = clean || has({ "warm", "chime", "crunch" });
+    if (!quiet && !has({ "drive", "highgain", "fuzz" })) return k;
+    if (clean) k.gain = percent(0.5 + sound->at(0).get<double>() / 48);
+    // The share of 4 to 7 kHz measured of the user's 31 profiles (2026-12-23): clean to crunchy ones lie around -17 dB, driven ones around -14; those two
+    // and more than 3.5 dB above (a Roland JC-120, a Big Muff) are the ones sharper in a song than any real guitar measured. The shelf from 2 kHz on moves
+    // that band by three quarters of its own dB.
+    const double over = sound->at(clean ? 1 : 2).get<double>() - (quiet ? -17.0 : -14.0);
+    if (over > 3.5) k.tone = percent(0.5 - over / 0.75 / 24);
+    return k;
+}
+
+const Json* playableNam(const Json& library, const std::string& id) {
+    if (!library.is_array()) return nullptr;
+    for (const Json& e : library)
+        if (e.value("id", "") == id && e.value("playable", false)) return &e;
+    return nullptr;
+}
+
+Json knownNamTags(const Json& tags) {
+    Json out = Json::array();
+    if (!tags.is_array()) return out;
+    for (const std::string& known : soundData().namTags)
+        if (std::any_of(tags.begin(), tags.end(), [&](const Json& t) { return t == known; })) out.push_back(known);
+    return out;
+}
+
+Json defaultNamSettings() { return Json::object({ { "quality", "lite" }, { "auto", true }, { "probe", "mix" } }); }
+
+Json namTagsFrom(const Json& names, const std::string& title) {
+    // the words, lower case, "-" and "_" (and anything else not a letter or digit) as spaces, framed by spaces: " edge of breakup " matches whole words
+    std::string text = " ";
+    const auto add = [&](const std::string& t) {
+        for (const char c : t) text += std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : ' ';
+        text += ' ';
+    };
+    if (names.is_array()) for (const Json& n : names) if (n.is_string()) add(n.get<std::string>());
+    add(title);
+    std::string squeezed;
+    for (const char c : text) if (!(c == ' ' && !squeezed.empty() && squeezed.back() == ' ')) squeezed += c;
+    const auto has = [&](const char* phrase) { return squeezed.find(std::string(" ") + phrase + " ") != std::string::npos; };
+    Json found = Json::array();
+    if (has("bass")) { // a bass's: only its own sounds
+        if (has("warm")) found.push_back("basswarm");
+        if (has("growl")) found.push_back("bassgrowl");
+        if (has("drive") || has("overdrive") || has("distortion")) found.push_back("bassdrive");
+        return knownNamTags(found);
+    }
+    if (has("clean") || has("edge of breakup")) found.push_back("clean");
+    if (has("warm")) found.push_back("warm");
+    if (has("chime")) found.push_back("chime");
+    if (has("crunch") || has("edge of breakup")) found.push_back("crunch");
+    if (has("drive") || has("overdrive") || has("distortion") || has("distorted")) found.push_back("drive");
+    if (has("high gain") || has("highgain") || has("metal")) found.push_back("highgain");
+    if (has("fuzz")) found.push_back("fuzz");
+    return knownNamTags(found);
+}
+
+bool playsAmp(const Json& voices, const std::string& layer) {
+    const Json v = completeVoices(voices).at(layer);
+    const auto on = soundData().ampVoices.find(layer);
+    return on != soundData().ampVoices.end() && on->second.count(layer + "/" + v.at("id").get<std::string>() + "/" + v.at("variant").get<std::string>()) > 0;
+}
+
+Json ampTuning(const Json& amps, bool fullByDefault) {
+    Json out = Json::object();
+    if (!amps.is_object()) return out;
+    const auto& all = soundData().amps;
+    for (const std::string& layer : ampLayers()) {
+        const Json* a = member(amps, layer);
+        if (a == nullptr || !a->is_object()) continue;
+        const Json& preset = orNull(member(*a, "preset"));
+        const auto at = std::find_if(all.begin(), all.end(), [&](const AmpEntry& e) { return preset.is_string() && e.id == preset.get<std::string>(); });
+        const Json& nam = orNull(member(*a, "nam"));
+        if (at == all.end() && !nam.is_string()) continue; // "off"
+        const auto knob = [&](const char* name) { const Json& v = orNull(member(*a, name)); return v.is_number() ? v.get<double>() : 0.5; };
+        out["amp/" + layer] = Json::object({ { "preset", num(at == all.end() ? -1.0 : static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
+                                             { "tone", num((knob("tone") - 0.5) * 24) }, { "mix", num(layer == "bass" ? knob("mix") : 1.0) } });
+        if (nam.is_string()) out["amp/" + layer]["nam"] = num(std::stod(nam.get<std::string>())); // the engine plays the model where it has it, else the preset
+        for (const char* band : { "bass", "mid" }) if (member(*a, band) != nullptr) out["amp/" + layer][band] = num((knob(band) - 0.5) * 24); // missing: flat, as before the knobs
+        const Json& full = orNull(member(*a, "full"));
+        if (full.is_boolean() ? full.get<bool>() : fullByDefault) out["amp/" + layer]["full"] = 1;
+    }
+    return out;
+}
+
 Json factoryParts(const std::string& styleId) {
     for (const Json& p : music().at("styles")) {
         if (p.at("id") != styleId) continue;
+        Json rhythm = Json::object({ { "fullness", p.value("fullness", Json(0.5)) } });
+        for (const char* k : { "band", "keys" }) if (p.contains(k)) rhythm[k] = p.at(k);
         return Json::object({ { "tempo", Json::object({ { "bpm", p.at("bpm") }, { "meter", Json::array({ 4, 4 }) } }) },
-                              { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") } }) },
-                              { "sound", Json::object({ { "timbre", Json::object() } }) },
-                              { "voices", Json::object({ { "voices", p.at("voices") } }) } });
+                              { "style", Json::object({ { "style", p.at("id") }, { "tags", p.at("tags") }, { "factory", true } }) }, // a copy loads as the factory profile does (loadProfile)
+                              { "sound", Json::object({ { "timbre", Json::object() }, { "amps", styleAmps(styleId, p.at("voices")) } }) },
+                              { "voices", Json::object({ { "voices", p.at("voices") } }) },
+                              { "layers", Json::object({ { "layers", p.at("layers") } }) },
+                              { "rhythm", rhythm } });
     }
     throw std::invalid_argument("factoryParts: no such style");
 }
 
 namespace {
-const std::vector<std::string>& sessionFields() { static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ" }; return f; }
+const std::vector<std::string>& sessionFields() {
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "tempoFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
+    return f;
+}
 } // namespace
 
 Json readSession(const Json& state) {
@@ -877,7 +1199,18 @@ void writeSession(Json& state, const Json& session) {
         if (length == nullptr || !length->is_number()) throw std::invalid_argument("writeSession: length is no number"); // shortcut: a length is a number (applyParts), upgrade: if a caller hands another kind
         state["formTarget"] = num(nearestSize(length->get<double>()));
     }
-    for (const std::string& k : sessionFields()) { if (const Json* v = member(session, k)) state[k] = *v; else state.erase(k); }
+    for (const std::string& k : sessionFields()) {
+        if (const Json* v = member(session, k)) state[k] = *v;
+        // bars from before the codes have none: the entry without a code, its roll the track's seed (the track came first); bars no code builds, so the chords held
+        else if (k == "progressions") { // one entry per progression of the track
+            state[k] = Json::array();
+            for (size_t i = 0; i < progressionSpans(state.at("track")).size(); ++i)
+                state[k].push_back(Json::object({ { "code", nullptr }, { "roll", orNull(member(state.at("track"), "seed")) },
+                                                  { "held", Json::object({ { "pattern", false }, { "layout", false }, { "ending", false }, { "spice", false }, { "chords", true } }) } }));
+        }
+        else if (k == "held") state[k] = Json::object({ { "count", false } });
+        else if (k != "amps") state.erase(k); // a session from before the amps keeps them
+    }
     // not here: saveMix(layoutStorage, state.mix, state.pan), the browser's memory of the mixer; the session writes it after this (session.cpp, mix.json)
     state["notice"] = nullptr;
     state["errors"] = Json::array();
@@ -885,6 +1218,7 @@ void writeSession(Json& state, const Json& session) {
 
 Json saveLast(Storage& storage, const Json& session, const Json& bar, const Json& at) {
     Json entry = Json::object({ { "parts", captureParts(session, Json()) }, { "bar", bar }, { "at", at } });
+    if (!entry.at("parts").contains("form")) entry["noForm"] = true; // a missing part alone leaves the form of the song that is open then
     storage.write(SESSION_NAME, stringify(entry)); // a failing write is ignored: without storage the entry holds until the page is loaded again
     return entry;
 }
@@ -901,7 +1235,9 @@ Json loadLast(Storage& storage) {
         if (scale == nullptr || !truthy(*scale) || styleId == nullptr || !truthy(*styleId)) return Json();
         const Json* bar = member(raw, "bar");
         const Json* at = member(raw, "at");
-        return Json::object({ { "parts", parts }, { "bar", isInteger(bar) && bar->get<double>() >= 0 ? *bar : Json(0) }, { "at", isFiniteNumber(at) ? *at : Json() } });
+        Json out = Json::object({ { "parts", parts }, { "bar", isInteger(bar) && bar->get<double>() >= 0 ? *bar : Json(0) }, { "at", isFiniteNumber(at) ? *at : Json() } });
+        if (const Json* none = member(raw, "noForm"); none != nullptr && *none == true && !parts.contains("form")) out["noForm"] = true;
+        return out;
     } catch (const std::exception&) { return Json(); }
 }
 

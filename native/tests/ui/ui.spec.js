@@ -7,9 +7,9 @@
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
 import { contexts, countContexts, failStarts } from './count-helpers.js';
 import { core } from './core.js';
+import { SYMBOLS, triadOf, barName, plainProgression, listRoots } from './chord-helpers.js';
 
 const RAW_KEY = /^(ui|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter)\.[A-Za-z.]+$/;
-const SYMBOLS = { maj: '', min: 'm', dim: 'dim' };
 // allowedChords({ root, mode }) der Web-App (src/core/music.js 101) als Namen
 const ALLOWED = {
   'A minor': ['Am', 'Bdim', 'C', 'Dm', 'Em', 'F', 'G', 'E'],
@@ -46,8 +46,9 @@ async function goAndBack(page) {
   await page.locator('#play-back').click();
   await expect(page.locator('#start')).toBeVisible();
 }
-// angezeigte Folge "Am – Am – Dm – E" als Liste, gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort)
-const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(' – ').map((s) => s.trim()); };
+// angezeigte Folge "Am – Am – Dm – E" als Liste, gelesen, wenn die Seite die Antworten auf ihre Aktionen zeigt (die Seite der Web-App zeichnet sofort);
+// bei mehreren Folgen steht die Zeile „A: Am – F · B: C – G“ da: die Buchstaben und „ · “ weg, die Akkorde aller Folgen hintereinander wie track.bars
+const shownChords = async (page) => { await answered(page); return (await page.locator('#chords').textContent()).split(/ – | · /).map((s) => s.trim().replace(/^[A-C]: /, '')); };
 const normalized = async (locator) => (await locator.textContent()).replace(/\s+/g, ' ').trim();
 
 async function rawKeysIn(page) {
@@ -82,7 +83,7 @@ test('Startsatz auf Deutsch, Spielseite versteckt, kein AudioContext beim Laden'
   expect(text).toBe('A-Moll-Pentatonik im Stil Funk-Rock bei 100 bpm');
   await expect(go(page)).toHaveText('Los');
   await expect(page.getByRole('spinbutton', { name: 'Variante', exact: true })).toHaveValue(/^\d{1,4}$/);
-  expect(await shownChords(page)).toHaveLength(4);
+  expect(await shownChords(page)).toHaveLength((await fromSession(page, 'state')).track.bars.length); // die Folge der Sitzung, welche die Variante auch würfelt
   await expect(page.locator('#play')).toBeAttached();
   await expect(page.locator('#play')).toBeHidden();
   expect(await contexts(page)).toBe(0);
@@ -95,7 +96,7 @@ test('Los startet mit aktuellem Akkord und Taktzeile, Stopp hält an; ein AudioC
   await expect(go(page)).toHaveText('Stopp');
   const now = page.locator('#now-chord');
   await expect(now).toHaveText(/\S/, { timeout: BAR_TIMEOUT });
-  expect(chords).toContain(await now.textContent());
+  expect(chords.flatMap((chip) => chip.split(' '))).toContain(await now.textContent()); // ein geteilter Takt nennt zwei Akkorde in einem Eintrag
   const position = page.locator('#position');
   await expect(position).toHaveText(/^Takt 1 von 96$/, { timeout: BAR_TIMEOUT });
   await expect(position).toHaveText(/^Takt 2 von 96$/, { timeout: BAR_TIMEOUT });
@@ -166,16 +167,17 @@ test('Popover: Escape schließt und fokussiert den Knopf, nur eines offen, Klick
 });
 
 test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wiedergabe', async ({ page }) => {
+  await plainProgression(page); // sonst kann die Folge einen Akkord außerhalb der Tonart bringen
   await page.locator('#key-btn').click();
   const pop = page.locator('#key-pop');
   await pop.getByRole('button', { name: 'D', exact: true }).click();
   await expect(sentence(page)).toContainText('D-Moll-Pentatonik');
   await expect(pop.getByRole('button', { name: 'D', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  for (const c of await shownChords(page)) expect(namesIn('D', 'minor')).toContain(c);
+  for (const c of (await shownChords(page)).flatMap((name) => name.split(' '))) expect(namesIn('D', 'minor')).toContain(triadOf(c)); // die Stile färben: der Dreiklang gehört zur Tonart; ein geteilter Takt nennt zwei
 
   await pop.getByRole('button', { name: 'Dur-Pentatonik' }).click();
   await expect(sentence(page)).toContainText('D-Dur-Pentatonik');
-  for (const c of await shownChords(page)) expect(namesIn('D', 'major')).toContain(c);
+  for (const c of await shownChords(page)) expect(namesIn('D', 'major')).toContain(triadOf(c));
 
   await page.keyboard.press('Escape');
   await goAndBack(page);
@@ -187,33 +189,35 @@ test('andere Tonart und Skala: Satz und Akkorde folgen, auch während der Wieder
   await settled(page); // die Hülle hat getan, was die Tonart auslöst (ein Neustart käme nach der Antwort): "Stopp" stünde auch vorher da
   await expect(go(page)).toHaveText('Stopp');
   const ebMinor = namesIn('Eb', 'minor');
-  await expect.poll(async () => ebMinor.includes(await page.locator('#now-chord').textContent()), { timeout: BAR_TIMEOUT }).toBe(true);
+  await expect.poll(async () => ebMinor.includes(triadOf(await page.locator('#now-chord').textContent())), { timeout: BAR_TIMEOUT }).toBe(true);
   await page.keyboard.press('Escape');
   await go(page).click();
   expect(await contexts(page)).toBe(1);
 });
 
 test('Dorisch: Satz, Akkorde der dorischen Tonart (mit Dur-IV), Feintuning und Englisch folgen', async ({ page }) => {
+  await plainProgression(page); // vier Takte, nur Akkorde der Tonart
   await page.locator('#key-btn').click();
   const pop = page.locator('#key-pop');
   await pop.getByRole('button', { name: 'Dorisch' }).click();
   await expect(sentence(page)).toContainText('A-Dorisch');
   const chords = await shownChords(page);
   expect(chords).toHaveLength(4);
-  for (const c of chords) expect(namesIn('A', 'dorian')).toContain(c);
-  expect(chords).toContain('D'); // jede dorische Vorlage hat die Dur-IV, die es in A-Moll nicht gibt
+  for (const c of chords) expect(namesIn('A', 'dorian')).toContain(triadOf(c));
+  expect(chords.map(triadOf)).toContain('D'); // jede dorische Vorlage hat die Dur-IV, die es in A-Moll nicht gibt
   await pop.getByRole('button', { name: 'G', exact: true }).click();
   await expect(sentence(page)).toContainText('G-Dorisch');
-  for (const c of await shownChords(page)) expect(namesIn('G', 'dorian')).toContain(c);
+  for (const c of await shownChords(page)) expect(namesIn('G', 'dorian')).toContain(triadOf(c));
   await page.keyboard.press('Escape');
   await page.locator('#tune-btn').click();
-  expect(await page.locator('#add-roots button').allTextContents()).toEqual(G_DORIAN_ROOTS);
+  expect(await listRoots(page)).toEqual([...G_DORIAN_ROOTS].sort()); // die Liste zum Anfügen bietet die Grundtöne der Tonart
   await chooseLanguage(page, 'en');
   await expect(sentence(page)).toContainText('G dorian');
   expect(await rawKeysIn(page)).toEqual([]);
 });
 
 test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async ({ page }) => {
+  await plainProgression(page); // der Reichtum bleibt für die neuen Varianten: vier Takte, nur Akkorde der Tonart
   const variant = page.locator('#variant');
   const before = await variant.inputValue();
   let after = before;
@@ -228,12 +232,12 @@ test('andere Variante ändert die Nummer und zeigt vier gültige Akkorde', async
   expect(n).toBeLessThanOrEqual(9999);
   const chords = await shownChords(page);
   expect(chords).toHaveLength(4);
-  for (const c of chords) expect(namesIn('A', 'minor')).toContain(c);
+  for (const c of chords.flatMap((name) => name.split(' '))) expect(namesIn('A', 'minor')).toContain(triadOf(c)); // ein geteilter Takt: "Dm G"
 });
 
 // die Folge, die die Variante in der Tonart erzeugt: eine frische Sitzung auf der Variante in der Tonart (progressionFor der Web-App)
 const expectedChords = (key, seed) => core([{ action: 'start', variant: seed }, ...(key.root === 'A' ? [] : [{ action: 'setRoot', root: key.root, from: 'start' }])])
-  .at(-1).track.bars.map(({ chord }) => chord.root + SYMBOLS[chord.quality]);
+  .at(-1).track.bars.map((b) => barName(b, (chord) => chord.root + SYMBOLS[chord.quality]));
 
 test('Variantennummer eingeben: gleiche Nummer, gleiche Folge; Feld mit Name, Grenzen und Fokusrahmen', async ({ page }) => {
   const field = page.getByRole('spinbutton', { name: 'Variante', exact: true });
@@ -450,11 +454,12 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
   await page.locator('#style-btn').click();
   const cards = page.locator('#style-cards .card');
   await expect(cards).toHaveCount(STYLE_PRESETS.length);
-  for (const { id, bpm } of STYLE_PRESETS) {
+  expect(STYLE_PRESETS.find((p) => p.id === 'synthwave')).toMatchObject({ bpm: 104, fastest: 132 }); // seine raue Spielart ist schneller
+  for (const { id, bpm, fastest } of STYLE_PRESETS) {
     const card = page.locator(`#style-cards [data-style="${id}"]`);
     await expect(card.locator('.card-name'), id).toHaveText(/\S/);
     await expect(card.locator('.card-hint'), id).toHaveText(/\S/);
-    await expect(card.locator('.card-bpm'), id).toContainText(String(bpm));
+    await expect(card.locator('.card-bpm'), id).toHaveText(`${fastest ? `${bpm}–${fastest}` : bpm} bpm`);
     await expect(card.locator('.rhythm i'), id).toHaveCount(16);
     for (const part of ['.card-name', '.card-hint']) expect(RAW_KEY.test((await card.locator(part).textContent()).trim()), `${id} ${part}`).toBe(false);
   }
@@ -463,12 +468,12 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
 test('jeder neue Stil: Auswahl setzt Tempo und Namen, Los startet ohne Fehler', async ({ page }) => {
   test.setTimeout(60_000);
   const { STYLE_PRESETS } = await fromSession(page, 'tables');
-  for (const { id, bpm } of STYLE_PRESETS.filter((p) => !['funk', 'psych', 'dreamy'].includes(p.id))) {
+  for (const { id, bpm, fastest = bpm } of STYLE_PRESETS.filter((p) => !['funk', 'psych', 'dreamy'].includes(p.id))) {
     await page.locator('#style-btn').click();
     await page.locator(`#style-cards [data-style="${id}"]`).click();
     await answered(page);
     await expect(page.locator(`#style-cards [data-style="${id}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#tempo-btn'), id).toContainText(String(bpm));
+    await expect(page.locator('#tempo-btn'), id).toContainText(new RegExp(`${bpm}|${fastest}`)); // je nach Spielart der Variante
   }
   await go(page).click();
   await expect(page.locator('#play')).toBeVisible();

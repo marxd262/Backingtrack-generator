@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -44,6 +45,8 @@ struct Song {
     std::vector<int> barBeats; // beats of every bar, in order
 };
 Song buildSong(const std::string& trackJson);
+// The same, and the last two are kept: the engine, the lanes and the waveform ask for a song one after the other. Any thread; throws like buildSong.
+std::shared_ptr<const Song> songOf(const std::string& trackJson);
 
 // The events as the web app's buildEvents gives them (each with the fields of its type, the fields that are set), as JSON text: what the page draws
 // its lanes and LEDs from (native/PROTOKOLL.md section 7). Never throws but for an allocation that fails.
@@ -55,8 +58,9 @@ std::string eventsJson(const std::vector<Event>& events);
 double barStart(const std::string& trackJson, int bar);
 
 // laneKey of the web app (src/ui/lanes.js 10), byte for byte: JSON.stringify of the track fields that change its event stream (key, bars, tags, seed,
-// length, meter, groove, complexity, loose, ornaments, form, jobs, voices, variety; not the tempo, not the layers), a missing one as null. `trackJson`
-// is a track's text; text that is no object counts as an object without fields. Never throws but for an allocation that fails.
+// length, meter, groove, complexity, loose, ornaments, fullness, form, jobs, voices, variety; not the tempo, not the layers), a missing one as null; after them, only
+// where it is, `band`, and with band 2 what its plan reads besides (planKey in band.h). `trackJson` is a track's text; text that is no object counts as an object
+// without fields. Never throws but for an allocation that fails.
 std::string laneKey(const std::string& trackJson);
 
 } // namespace btg
