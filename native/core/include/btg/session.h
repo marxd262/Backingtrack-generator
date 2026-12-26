@@ -44,7 +44,7 @@ public:
     // The accessors never throw; each gives an empty text if something unexpected throws (none is known: an allocation that fails), and the caller keeps what it had.
     std::string track() const;                     // for Engine::setTrack: every layer on, as the web hands its player; the mutes are state().track.layers, for Engine::setMuted
     std::string sound() const;                     // for Engine::setSound
-    std::string tuning() const;                    // for Engine::setTuning: the organ's values with the audition's fine values over them (PROTOKOLL.md section 3)
+    std::string tuning() const;                    // for Engine::setTuning: the organ's, the amps' and the synths' values and the style's level, with the audition's fine values over them (PROTOKOLL.md section 3)
     std::string state() const;                     // everything the page shows but the profile window and what depends on the playback's position
     std::string profiles() const;                  // the profile window (PROTOKOLL.md section 4); built when an action changes it, not per call
     // what the building blocks show that follows from the state alone (the chord options, the wheel, the words' effects, the voices, the knobs, the strip ...: PROTOKOLL.md

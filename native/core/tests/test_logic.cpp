@@ -3012,6 +3012,8 @@ int main(int argc, char** argv) {
                 const auto here = probing.probe(Json({ { "id", "201" } }).dump()), there = busy.probe(Json({ { "id", "201" } }).dump());
                 check(here.track == there.track && here.sound == there.sound && !here.sound.empty(), "the sample's track or sound follows the session");
                 check(Json::parse(there.state).at("mix").value("bass", 0.0) > 0.5, "the sample plays at the session's levels (a bass at 0 is silent)");
+                check(Json::parse(busy.tuning()).contains("mix/style") && !Json::parse(there.tuning).contains("mix/style"), "the sample plays at the level of the session's style");
+                check(!Json::parse(busy.probe(R"({"synth":"bass"})").tuning).contains("mix/style"), "the synth's sample plays at the level of the session's style");
             }
             for (const char* id : { "mix", "finger", "pick" })
                 check(!btg::buildSong(probing.probe(Json({ { "id", "201" }, { "probe", id } }).dump()).track).events.empty(), std::string("the bass sample ") + id + " does not build");
@@ -7415,8 +7417,9 @@ int main(int argc, char** argv) {
         };
         const auto both = [&](const std::string& a) { s.apply(a); twin.apply(a); same(a); };
         const auto only = [&](const std::string& a) { const btg::Session::Change c = s.apply(a); same(a); return changeOf(c); };
-        // without the amps' values (amp/<layer>: the style's, checked on their own below)
-        const auto tuning = [&] { json t = json::parse(s.tuning()); for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) t.erase(k); return t; };
+        // without what the style brings: the amps' values (amp/<layer>, checked on their own below) and its level (mix/style, checked here)
+        const auto bare = [](const std::string& text) { json t = json::parse(text); for (const char* k : { "amp/chords", "amp/lead", "amp/bass", "mix/style" }) t.erase(k); return t; };
+        const auto tuning = [&] { return bare(s.tuning()); };
         const auto tables = [&] { return Json::parse(s.derived()).at("tunables"); };
         const auto entry = [&](const std::string& key) { for (const Json& e : tables()) if (e.at("key") == key) return e; return Json(); };
         const auto valueOf = [&](const std::string& key, const std::string& name) {
@@ -7429,6 +7432,15 @@ int main(int argc, char** argv) {
         both(START);
         both(R"({"action":"setVoice","layer":"bass","id":"sample","variant":"finger"})");
         check(tuning() == json::object(), "tuning() at the start is not empty: " + s.tuning());
+        for (const Json& style : musicTable().at("styles")) {
+            SequenceStorage own;
+            btg::Session session(own);
+            session.apply(START);
+            session.apply(actionText("setStyle", { { "style", style.at("id").get<std::string>() }, { "from", "start" } }));
+            const Json t = Json::parse(session.tuning());
+            check(style.contains("level") ? t.value("mix/style", Json()) == Json({ { "db", style.at("level") } }) : !t.contains("mix/style"), "the level of " + style.at("id").get<std::string>() + ": " + session.tuning());
+        }
+        check(changeOf(s.apply(set("mix/style", "db", 3))) == changeOf({}), "setTunable takes the style's level");
         // set and clamped
         check(only(set("bass/sample/finger", "level", 2)) == soundOnly && tuning() == json { { "bass/sample/finger", { { "level", 2 } } } }, "set: " + s.tuning());
         only(set("bass/sample/finger", "level", 100));
@@ -7489,8 +7501,7 @@ int main(int argc, char** argv) {
         both(R"({"action":"setVoice","layer":"chords","id":"organ","variant":"jazz"})");
         both(R"({"action":"setLeslie","mode":"fast"})");
         both(R"({"action":"setOrganDrive","value":70})");
-        json organ = json::parse(twin.tuning()); // the organ's alone (and the style's amps, which tuning() here leaves out)
-        for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) organ.erase(k);
+        const json organ = bare(twin.tuning()); // the organ's alone
         check(organ.contains("chords/organ/jazz") && organ.at("chords/organ/jazz").at("drive") == 0.7, "the organ's tuning: " + twin.tuning());
         json withBass = organ;
         withBass["bass/sample/finger"] = { { "level", 2 }, { "decay", sound.at("bass/sample/finger").at("decay").at("value").get<double>() } };
@@ -7512,9 +7523,7 @@ int main(int argc, char** argv) {
         both(R"({"action":"saveProfile","name":"P","folder":null,"parts":["tempo","voices","sound"],"id":"p"})");
         both(R"({"action":"setLevel","channel":"bass","value":40})");
         { SequenceStorage copy = st; btg::Session again(copy);
-          json left = json::parse(again.tuning()); // the start style's amps are no fine values
-          for (const char* k : { "amp/chords", "amp/lead", "amp/bass" }) left.erase(k);
-          check(left == json::object() && copy.files == twinSt.files, "a new session on the storage has a fine value: " + again.tuning()); }
+          check(bare(again.tuning()) == json::object() && copy.files == twinSt.files, "a new session on the storage has a fine value: " + again.tuning()); }
         // the export: the changed values in sound.json's order and form, laid over its entries a valid entry
         const auto laidOver = [&](const Json& file) {
             bool ok = file.is_object();

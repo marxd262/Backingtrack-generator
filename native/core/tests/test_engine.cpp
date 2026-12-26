@@ -913,6 +913,29 @@ int main(int argc, char** argv) {
         CHECK(bus("{}").left == old.left);
     }
 
+    // mix/style: the style's level in dB on the whole sum in front of the compressors: without them every sample by that factor, with them a louder song by less
+    {
+        const auto level = [&](const char* tuning, bool limiter) {
+            btg::Engine engine;
+            engine.setPackSource(source);
+            engine.setTuning(tuning);
+            engine.setTrack(track);
+            engine.setLimiter(limiter);
+            engine.prepare(rate);
+            btg::Transport t;
+            t.play(0.0, engine.bpm());
+            return render(engine, t, 5.0, 480);
+        };
+        const char* louder = R"({"mix/style":{"db":12}})";
+        const Result plain = level("{}", false), high = level(louder, false), pressed = level("{}", true), pressedHigh = level(louder, true);
+        const double factor = std::pow(10.0, 12.0 / 20);
+        double most = 0;
+        for (size_t i = 0; i < plain.left.size(); ++i) most = std::max(most, std::abs(plain.left[i] * factor - high.left[i]));
+        std::printf("the style's level: largest difference to the factor %.3e; behind the limiter rms %.4f to %.4f\n", most, pressed.rms, pressedHigh.rms);
+        CHECK(plain.rms > 0.001 && most < 1e-6);
+        CHECK(pressedHigh.rms > pressed.rms && pressedHigh.rms < pressed.rms * factor * 0.9); // behind the limiter it would be the whole factor
+    }
+
     // The distortion chain in the engine (phase-4-design.md 3): the bass alone (drums muted), dry, no limiter, from beat 64 where the
     // fixture's bass plays; f has bass.fuzz 1, c not. near(): within 1e-6 (the sum's shelf carries the rounding of a different past).
     {

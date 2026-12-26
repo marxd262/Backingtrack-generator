@@ -148,6 +148,8 @@ Das Ziehen der Länge am Griff ist ein `editPart` mit `field: "bars"`; die Web-A
 
 **`mix/timing` und `mix/art` sind keine Feinwerte der Hörprobe** (Entscheidung des Leiters, Task 35a-1). Sie formen in der Web-App den Ereignisstrom, nicht den Klang (die Hörprobe gibt sie `play` als `timing` und `ornaments`), und der Generator des Kerns nimmt sie nicht: er rechnet Mikrotiming und Verzierungen mit den Werten der Tabelle. Ein Wert, der nichts tut, wird nicht angeboten: `setTunable` lehnt die beiden Schlüssel ab wie einen unbekannten, und `derived().tunables` zeigt sie nicht. Von den Mix-Tabellen bleiben `mix/bus`, `mix/pan` und `mix/room`.
 
+**`mix/style`** (2026-12-26) ist auch kein Feinwert der Hörprobe: `{ db }`, der Pegel des Stils (`level` in `music.json` `styles`, in dB). Die Sitzung schreibt ihn in `tuning()`, die Engine stellt damit die ganze Summe samt Hall und Raum vor dem Limiter lauter oder leiser (−12 bis 12 dB; fehlt er: 0). `setTunable` lehnt den Schlüssel ab. Die Klangproben der Amps und Synths (`probe()`) tragen ihn nicht: Eine Probe klingt in jedem Stil gleich laut.
+
 ### Profile und die zuletzt gespielte Sitzung
 
 Das Profilfenster (`profiles.js`) wirkt auf die gewählte Zeile, `profiles().selection`; welche Art sie ist, sagt `selected()` (`profiles.js` 136–141): `session`, `factory` (der Ordner „Werksprofile“), `factory:<Stil>` (ein Werksprofil), `mine` („Meine Profile“) oder die Id eines eigenen Profils oder Ordners. Eine Id, die es im Baum nicht mehr gibt, gilt als `session` und wird nach jeder Aktion zu `session` (`renderProfiles`, 393). Die Tasten des Fensters stehen nur bei der Art, die die Zeile nennt (`renderProfiles` 410–427); bei einer anderen ist die Aktion ungültig.
@@ -380,7 +382,7 @@ Die Texte `levelLabel` und `densityLabel` sind keine fertigen Texte (die Seite �
 
 `Session::exportFile(key, name)` gibt den Text eines Exports (Abschnitt 3); er gehört nicht in `state()`, weil er bei jedem Aufruf ein ganzer Baum sein kann.
 
-`track()` ist, was die Web-App ihrem Player gibt: `{ ...state.track, layers: ALL_LAYERS }`, jede Schicht an (`app.js` 128 und 191); die Stummschaltung geht als `setLayer` an den Player (`app.js` 139 und 200), damit Einschalten ohne Neustart klingt. Der Generator des Kerns lässt eine ausgeschaltete Schicht weg, darum braucht die Engine den Track mit allen Schichten und `Engine::setMuted` aus `state().track.layers`. `sound()` ist `resolveTrackTimbre(track)` (was `applyLive` an `setTimbre` gibt), `tuning()` ist `organTuning(organ)` (was `renderOrgan` an `setTuning` gibt).
+`track()` ist, was die Web-App ihrem Player gibt: `{ ...state.track, layers: ALL_LAYERS }`, jede Schicht an (`app.js` 128 und 191); die Stummschaltung geht als `setLayer` an den Player (`app.js` 139 und 200), damit Einschalten ohne Neustart klingt. Der Generator des Kerns lässt eine ausgeschaltete Schicht weg, darum braucht die Engine den Track mit allen Schichten und `Engine::setMuted` aus `state().track.layers`. `sound()` ist `resolveTrackTimbre(track)` (was `applyLive` an `setTimbre` gibt), `tuning()` ist `organTuning(organ)` (was `renderOrgan` an `setTuning` gibt), dazu die Werte der Amps und Synths und der Pegel des Stils (`mix/style`, Abschnitt 3).
 
 ### Die geführte Akkordauswahl: `chordGuide(request)`
 

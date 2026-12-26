@@ -3070,6 +3070,7 @@
   "styles": [
     {
       "id": "funk",
+      "level": 1.5,
       "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "chords": {"chance": 0.1, "presets": ["funk-stab", "pluck-chord", "brass-chord"]}, "pad": {"chance": 0.2, "presets": ["warm-pad", "dark-pad"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
       "tempo": [92, 120],
@@ -3131,6 +3132,7 @@
     },
     {
       "id": "psych",
+      "level": -2,
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "chords": {"chance": 0.15, "presets": ["square-organ", "pluck-chord", "soft-keys"]}, "pad": {"chance": 0.35, "presets": ["airy-pad", "dark-pad", "warm-pad"], "drone": {"chance": 0.4, "presets": ["deep-drone", "wandering-drone"]}}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
       "tempo": [96, 132],
@@ -3259,6 +3261,7 @@
     },
     {
       "id": "blues",
+      "level": 2.5,
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.1, "presets": ["classic-lead", "fuzz-lead"]}},
       "bpm": 88,
       "tempo": [70, 130],
@@ -3317,6 +3320,7 @@
     },
     {
       "id": "rock",
+      "level": 0.5,
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 124,
       "fullness": 0.15,
@@ -3381,6 +3385,7 @@
     },
     {
       "id": "hardrock",
+      "level": -1,
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["fuzz-lead", "strike-lead"]}},
       "bpm": 148,
       "tempo": [105, 160],
@@ -3445,6 +3450,7 @@
     },
     {
       "id": "reggae",
+      "level": 3.5,
       "synth":  {"bass": {"chance": 0.15, "presets": ["sub-bass", "soft-bass"]}, "lead": {"chance": 0, "presets": ["flute-lead"]}},
       "bpm": 76,
       "tempo": [72, 104],
@@ -3507,6 +3513,7 @@
     },
     {
       "id": "country",
+      "level": -0.5,
       "synth":  {"bass": {"chance": 0, "presets": ["push-bass"]}, "lead": {"chance": 0.05, "presets": ["classic-lead"]}},
       "bpm": 112,
       "fullness": 0.3,
@@ -3567,6 +3574,7 @@
     },
     {
       "id": "poppunk",
+      "level": -3.5,
       "synth":  {"bass": {"chance": 0, "presets": ["saw-bass"]}, "lead": {"chance": 0.05, "presets": ["square-lead", "strike-lead"]}},
       "bpm": 172,
       "tempo": [145, 195],
@@ -3630,6 +3638,7 @@
     },
     {
       "id": "synthwave",
+      "level": -2.5,
       "synth":  {"bass": {"chance": 1, "presets": ["runner-bass", "saw-bass"], "ways": {"cruising": {"job": "seq8"}, "galloping": {"job": "seq16"}, "machine": {"job": "seq16", "presets": ["dirt-bass"]}}},
                  "chords": {"chance": 0.85, "presets": ["pluck-chord", "soft-keys"], "ways": {"galloping": {"presets": ["brass-chord", "pluck-chord"]}, "machine": {"presets": ["funk-stab", "brass-chord"]}}},
                  "pad": {"chance": 0.7, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.3, "presets": ["deep-drone", "wandering-drone"]},
@@ -3700,6 +3709,7 @@
     },
     {
       "id": "ballad",
+      "level": 0.5,
       "synth":  {"bass": {"chance": 0, "presets": ["soft-bass"]},
                  "chords": {"chance": 0.1, "presets": ["soft-keys"]},
                  "pad": {"chance": 0.25, "presets": ["warm-pad", "airy-pad"]},

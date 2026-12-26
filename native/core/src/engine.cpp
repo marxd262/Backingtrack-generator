@@ -77,7 +77,7 @@ struct Setup {
         bool on() const { return preset >= 0 || nam[0] != nullptr; }
         bool operator==(const Amp&) const = default;
     } amp[Engine::layerCount];
-    double masterGain = 0.6, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
+    double masterGain = 0.6, styleGain = 1.0, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
     std::shared_ptr<detail::Convolver> reverb, room;
     double echoWet = 0.3, echoFeedback = 0.38, echoTone = 2400.0;
@@ -235,7 +235,7 @@ struct Engine::Impl {
     detail::FxChainParams fxApplied[layerCount] = {};
     double modApplied[layerCount][3] = {};
     bool fxAtOnce = true; // the next playing block with a setup is a start: every layer's chains are built anew (createInstruments, { immediate: true }; applyFx)
-    double masterGainNow = MASTER, shelfNow = 0.0, shelfSet = 0.0; // the sum's gain (synth.js `master`) and the shelf's gain now, and the one its coefficients are for
+    double masterGainNow = MASTER, styleGainNow = 1.0, shelfNow = 0.0, shelfSet = 0.0; // the sum's gain (synth.js `master`) and the shelf's gain now, and the one its coefficients are for
     detail::Biquad shelf[2];
     detail::Compressor glue, limiter; // Chromium's compressors (limiter: the name of the node in synth.js); each keeps its state across a restart
     double glueOutNow = 1.0, limiterOutNow = 1.0; // the gains behind them
@@ -334,7 +334,12 @@ struct Engine::Impl {
         }
         const detail::Timbre& t = withTimbre;
         const detail::MasterParams mix = detail::masterParams(t.master);
+        // the style's level (music.json styles[].level, in dB, sent by the session as the fine value mix/style): on the whole sum with its rooms, in front of
+        // the compressors, so that a loud style is squeezed less and a quiet one keeps its peaks under the limiter
+        const auto style = withTuning.find("mix/style");
+        const double styleDb = style != withTuning.end() && style->second.count("db") ? std::clamp(style->second.at("db"), -12.0, 12.0) : 0.0;
         made->masterGain = MASTER * mix.level;
+        made->styleGain = std::pow(10.0, styleDb / 20);
         made->shelfDb = mix.shelfDb;
         made->shelfHz = mix.shelfFreq;
         made->width = mix.width;
@@ -410,6 +415,7 @@ struct Engine::Impl {
     // Audio thread: the sum's gain, shelf and sends at the values the setup says, at once, with the filters' state empty.
     void settleSum() {
         masterGainNow = setup ? setup->masterGain : MASTER;
+        styleGainNow = setup ? setup->styleGain : 1.0;
         shelfNow = shelfSet = setup ? setup->shelfDb : 0.0;
         for (detail::Biquad& f : shelf) f = detail::highshelf(setup ? setup->shelfHz : 800.0, shelfNow, tones.sr);
         if (setup) {
@@ -1186,7 +1192,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         const float masterTarget = m.master * m.master;
         const bool limit = m.limiterOn;
         const Setup* s = m.setup.get();
-        const double masterGainTarget = s ? s->masterGain : MASTER, shelfTarget = s ? s->shelfDb : 0.0, shelfHz = s ? s->shelfHz : 800.0;
+        const double masterGainTarget = s ? s->masterGain : MASTER, styleGainTarget = s ? s->styleGain : 1.0, shelfTarget = s ? s->shelfDb : 0.0, shelfHz = s ? s->shelfHz : 800.0;
         const double reverbWetTarget = s ? s->reverbWet : 0.0, roomWetTarget = s ? s->roomWet : 0.0, roomSendTarget = s ? s->roomSend : 0.0;
         const double echoWetTarget = s ? s->echoWet : 0.0, echoFeedbackTarget = s ? s->echoFeedback : 0.0;
         const double glueOutTarget = s ? s->bus.glueOut : 1.0, limiterOutTarget = s ? s->bus.limiterOut : 1.0;
@@ -1241,11 +1247,12 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         for (int i = 0; i < count; ++i) {
             m.reverbWetNow += smoothLevel * (reverbWetTarget - m.reverbWetNow);
             m.roomWetNow += smoothLevel * (roomWetTarget - m.roomWetNow);
+            m.styleGainNow += smoothLevel * (styleGainTarget - m.styleGainNow);
             const double wet = m.wetAt[i];
             double bus[2];
             for (int c = 0; c < 2; ++c) {
                 const double room = m.roomLp[c].process(m.roomHp[c].process(m.roomOut[c][i])) * m.roomWetNow;
-                bus[c] = m.mixed[c][i] + wet * (m.reverbWetNow * m.reverbOut[c][i] + room);
+                bus[c] = m.styleGainNow * (m.mixed[c][i] + wet * (m.reverbWetNow * m.reverbOut[c][i] + room));
             }
             m.shelfNow += smoothLevel * (shelfTarget - m.shelfNow);
             if (std::fabs(m.shelfNow - m.shelfSet) > 1e-4) { // new coefficients, the filters' state stays

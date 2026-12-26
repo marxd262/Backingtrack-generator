@@ -182,6 +182,7 @@ Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
         const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
+    if (const Json* level = detail::member(preset(s.at("style").get<std::string>()), "level")) out["mix/style"] = Json::object({ { "db", *level } });
     const Json synth = synthTuning(s);
     for (auto it = synth.begin(); it != synth.end(); ++it) out[it.key()] = it.value();
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
@@ -3715,6 +3716,8 @@ Session::Probe Session::probe(const std::string& requestJson) const {
         const Memory& m = *memory_;
         // the synth's sample (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 8): the layer alone on the Model D with the session's values (or the
         // first preset of its kind), its tuning and its sound, so that a knob turned while it plays changes nothing but that value
+        Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
+        tuning.erase("mix/style"); // a sample sounds the same in every style
         if (const Json& synth = field(r, "synth"); !synth.is_null()) {
             if (!oneOf(synth, synthLayers())) return {};
             const std::string layer = synth.get<std::string>();
@@ -3722,7 +3725,6 @@ Session::Probe Session::probe(const std::string& requestJson) const {
             t["layers"][layer] = true;
             t["voices"][layer] = modelDVoice(layer);
             t["jobs"]["lead"] = "melody";
-            Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
             const Json* synths = detail::member(m.state, "synths");
             const Json* own = synths != nullptr ? detail::member(*synths, layer) : nullptr;
             const Json* values = own != nullptr ? detail::member(*own, "values") : nullptr;
@@ -3747,7 +3749,6 @@ Session::Probe Session::probe(const std::string& requestJson) const {
         const Json& tpl = namProbes().at(which).at(kind);
         const Json fresh = startState(1); // the sample's levels: none of the session's (its band's levels)
         Json t = probeTrack(tpl);
-        Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
         const bool full = m.namSettings.value("quality", "") == "full";
         for (const Json& layer : tpl.at("layers")) {
             const std::string l = layer.get<std::string>();

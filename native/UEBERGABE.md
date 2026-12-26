@@ -1193,3 +1193,36 @@ Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus 
 **Tests:** `test_count_in.cpp` (ctest `count_in`: Zahl, Stelle auf den Frame genau bei drei Blockgrößen, eigene Songs), `count-in.spec.js`. Gehört hat die Klicks noch niemand: Die Tests der App laufen stumm.
 
 **Geprüft** am Stand `5f76e53`: ctest 16 von 16, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 645 im vollen Lauf. Einer der fünf war ein echter Fehler: Der Erklärtext des Schalters klappte über „Los“ auf und fing den Klick ab. Er steht jetzt darunter (`data-hint-below` in `hints.js`), danach `count-in`, `pages` und `hints` 25 von 25. Die anderen vier liefen unter Last und sind allein grün. Die Klicks hat noch niemand gehört, die Tests laufen stumm.
+
+## Alle Stile etwa gleich laut (2026-12-26, Branch `feat/even-loudness`, von `develop`)
+
+**Auftrag:** Punkt 11 der Nachtliste, Fund `engine-5` der Durchsicht. Kein Plan, die Änderung ist klein.
+
+**Gemessen** mit seinen NAM-Profilen, je Stil 21 Songs, 24 s ab Sekunde 40: im Mittel von −17,7 LUFS (Reggae) bis −12,3 (Pop-Punk).
+
+**Gebaut:** `level` je Stil in `music.json` (dB). Die Sitzung gibt ihn als `mix/style` in `tuning()`, die Engine stellt damit die ganze Summe vor dem Limiter (`styleGain` in `engine.cpp`). Ziel sind −15 LUFS, das ist der Durchschnitt von vorher.
+
+| Funk | Psychedelic | Dreamy | Blues | Rock | Hard Rock | Reggae | Country | Pop-Punk | Synthwave | Ballade |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| +1,5 | −2 | 0 | +2,5 | +0,5 | −1 | +3,5 | −0,5 | −3,5 | −2,5 | +0,5 |
+
+**Gegenprobe** an acht Songs je Stil, die beim Einstellen nicht dabei waren: Die Mittel der Stile lagen 4,5 dB auseinander, jetzt 1,3 dB. Danach ging Reggae noch von +4 auf +3,5. Die erste Einstellung an nur sieben Songs war bei Blues und Reggae 1 dB zu hoch.
+
+**Setzungen:**
+
+- Ein fester Wert je Stil, keine Automatik je Song: Songs eines Stils liegen weiter 2 bis 5 dB auseinander, denn ein ruhiger Song darf leiser sein.
+- Vor dem Limiter, nicht dahinter: So behalten leise Stile ihre Spitzen unter der Grenze, und laute werden weniger zusammengedrückt.
+- Die Orgel bleibt, wie sie ist. Gegen die Klaviere liegt sie im Mittel gleich, bei gehaltenen Akkorden bis 9 dB darüber, bei kurzen Einwürfen bis 8 dB darunter. Ein fester Wert hilft da nicht.
+
+**Synthwave und Ballade** kamen beim Zusammenführen dazu, gemessen an je 28 Songs. Synthwave lag mit −1,5 dB noch bei −13,9 LUFS, mit −2,5 bei −14,4. Am gemeinsamen Stand liegen alle elf Stile im Mittel zwischen −14 und −15,6 LUFS. Ein neuer Stil ohne `level` spielt mit 0 dB.
+
+**Prüfungen:** `test_engine.cpp` (der Pegel wirkt auf jedes Sample gleich, auch auf Hall und Raum), eingefrorene Werte der Sitzung.
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, zwei wichtige Funde, beide behoben:
+
+- Die Klangproben der Amps und Synths hätten den Pegel des Stils mitgenommen: Dasselbe Profil wäre mit Reggae 7 dB lauter gewesen als mit Pop-Punk.
+- Der Test bewies nicht, dass der Pegel vor dem Limiter sitzt. Jetzt nimmt er +12 dB.
+
+Offen: Wechselt der Stil beim Spielen, gilt der neue Pegel schon, während der alte Song noch bis zu einer Sekunde ausklingt. Die Amps machen es ebenso.
+
+**Geprüft** (2026-12-26): voller Lauf am Stand `b6ef9b0` mit ctest 3/3 und 12/12, npm 55/55, Klang 227/227, Oberfläche 642/643 (nur die Zeitgrenze von `nam-recommended.spec.js:99`). Am Stand `97b3ad4`: Logik- und Engine-Tests grün, dazu die Seitentests für NAM, Amps und Synth 43 von 44; der eine (`synth-panel.spec.js:41`, ein Tastendruck unter Last) ist allein grün. Hörurteil des Nutzers: „level passen“, die fünf Paare sind abgenommen.
