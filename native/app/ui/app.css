@@ -538,6 +538,7 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .variant-switch .chip { font-size: 22px; line-height: 1; }
 .variant-switch .play-variant { min-width: 13ch; text-align: center; font-variant-numeric: tabular-nums; }
 .play-head .play-position { min-width: 14ch; min-height: 1.6em; }
+#play-export { min-width: 76px; } /* „Export…“: kein anderer Stand des Exports verschiebt die Leiste */
 .play-head .go { min-width: 6rem; min-height: var(--target); font-size: 16px; }
 .play-head .message { flex-basis: 100%; margin: 0; }
 /* leer: aus dem Flex-Fluss (keine Zeile, kein Abstand), bleibt aber gerendert, damit die Live-Region angesagt wird */

@@ -122,6 +122,91 @@ test('Abbrechen hält einen laufenden Export an: „Abgebrochen.“, keine Datei
   await expect(page.locator('#export-go')).toBeEnabled();
 });
 
+test('ein Export läuft neben der Arbeit her: Esc schließt nur den Dialog, die Taste zeigt den Stand, auch nach einem Seitenwechsel; am Ende steht das Ergebnis darin', async ({ page, app }) => {
+  const button = page.locator('#play-export'), dialog = page.locator('#export-dialog');
+  const head = async () => [(await page.locator('.play-head').boundingBox()).height, (await button.boundingBox()).width];
+  const height = await head();
+  await button.click();
+  await page.locator('#export-height').selectOption('720');
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-phase')).toHaveText(/^Video wird erstellt …/, { timeout: 60_000 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(button).toHaveText(/^\d+ %$/);
+  expect(await head(), 'die Kopfleiste bleibt, wie sie ist').toEqual(height);
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setTempo', bpm: 90, from: 'play' })); // der Song des Exports ist eine Kopie
+  await answered(page);
+  await page.goto(new URL('/app/track.html', page.url()).href);
+  await page.goto(new URL('/app/index.html', page.url()).href);
+  await expect(page.locator('#go')).toHaveText(/\S/);
+  await page.locator('#tune-btn').click();
+  await expect(button).toHaveText(/^\d+ %$/);
+  await button.click(); // zurück zum Stand
+  await expect(page.locator('#export-phase')).toHaveText(/^Video wird erstellt …/);
+  await expect(page.locator('#export-go')).toBeHidden();
+  await page.locator('#export-hide').click();
+  await expect(dialog).toBeHidden();
+  await expect(button).toHaveText('Fertig', { timeout: 170_000 });
+  await expect(button).toHaveAccessibleName('Export: Fertig');
+  await expect(page.locator('#export-said')).toHaveText('Export: Fertig');
+  expect(await head()).toEqual(height);
+  expect(files(app).filter((f) => f.endsWith('.mp4'))).toHaveLength(1);
+  await button.click();
+  await expect(page.locator('#export-phase')).toHaveText('Gespeichert.');
+  await page.keyboard.press('Escape');
+  await expect(button).toHaveText('Export…');
+  await button.click(); // und wieder die Einstellungen
+  await expect(page.locator('#export-progress')).toBeHidden();
+  await expect(page.locator('#export-go')).toBeEnabled();
+});
+
+test('endet der Export auf einer anderen Seite, steht das Ergebnis nach der Rückkehr da, bis man es angesehen hat', async ({ page, app }) => {
+  const button = page.locator('#play-export');
+  const away = async () => {
+    await page.goto(new URL('/app/track.html', page.url()).href);
+    if (!files(app).some((f) => f.endsWith('.mp3'))) await expect.poll(() => files(app).filter((f) => f.endsWith('.mp3')).length, { timeout: 120_000 }).toBe(1);
+    await page.waitForTimeout(500);
+    await page.goto(new URL('/app/index.html', page.url()).href);
+    await expect(page.locator('#go')).toHaveText(/\S/);
+    await page.locator('#tune-btn').click();
+  };
+  await button.click();
+  await page.locator('[data-format="mp3"]').click();
+  await page.locator('#export-go').click();
+  await expect(page.locator('#export-hide')).toBeFocused();
+  await expect(page.locator('#export-phase')).not.toHaveText('Speicherort wählen …');
+  await away();
+  await expect(button).toHaveText('Fertig');
+  await away(); // noch nicht angesehen
+  await expect(button).toHaveText('Fertig');
+  await button.click();
+  await expect(page.locator('#export-phase')).toHaveText('Gespeichert.');
+  await page.locator('#export-cancel').click();
+  await expect(button).toHaveText('Export…'); // das Schließen kommt erst nach dem Klick an
+  await away();
+  await expect(button).toHaveText('Export…');
+});
+
+test('Schließen der App fragt, solange ein Export läuft: weiter exportieren lässt ihn laufen, beenden bricht ihn ab', async ({ page, app }) => {
+  const dialog = page.locator('#export-dialog'), phase = page.locator('#export-phase');
+  await page.locator('#play-export').click();
+  await page.locator('#export-height').selectOption('2160');
+  await page.locator('#export-go').click();
+  await expect(phase).toHaveText(/^Video wird erstellt …/, { timeout: 60_000 });
+  app.askToClose(1); // Weiter exportieren
+  await expect(phase).toHaveText(/^Video wird erstellt …/);
+  await page.locator('#export-cancel').click();
+  await expect(phase).toHaveText('Abgebrochen.', { timeout: 30_000 });
+  await expect(page.locator('#export-cancel')).toBeFocused();
+  await page.locator('#export-cancel').click();
+  await expect(dialog).toBeHidden();
+  await page.locator('#play-export').click();
+  await page.locator('#export-go').click();
+  await expect(phase).toHaveText(/^Video wird erstellt …/, { timeout: 60_000 });
+  await app.close(0); // Beenden
+  expect(files(app)).toEqual([]);
+});
+
 test('Abbrechen, bevor der Export läuft, gilt auch: kein Export, keine Datei; bis der Speicherort feststeht, sagt der Dialog das', async ({ page, app }) => {
   await page.locator('#play-export').click();
   const said = await page.evaluate(() => { // beides, bevor die Hülle antwortet

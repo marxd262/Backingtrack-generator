@@ -103,7 +103,7 @@
       <!-- Schlag-LED: blitzt bei laufender Wiedergabe auf jedem Schlag (app.js), nur Anzeige -->
       <span class="led" id="beat-led" aria-hidden="true"></span>
       <!-- der Song als MP3 oder MP4: öffnet den Dialog unten (export-dialog.js) -->
-      <button type="button" class="chip" id="play-export" aria-haspopup="dialog" data-i18n="ui.export"></button>
+      <button type="button" class="chip" id="play-export" aria-haspopup="dialog"></button><span class="visually-hidden" role="status" id="export-said"></span>
       <p class="lcd play-position" id="play-position"></p>
       <p class="play-field"><span class="play-label" id="play-part-label" data-i18n="ui.part"></span><span class="lcd" id="play-part"></span></p>
       <div class="variant-switch" role="group" data-i18n-label="ui.variantSwitch">
@@ -517,6 +517,7 @@
     </div>
     <div class="export-actions">
       <button type="button" class="chip" id="export-cancel"></button>
+      <button type="button" class="chip" id="export-hide" data-i18n="export.hide" hidden></button>
       <button type="button" class="chip export-go" id="export-go" data-i18n="export.start"></button>
     </div>
   </dialog>

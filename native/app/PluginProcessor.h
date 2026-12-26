@@ -108,6 +108,7 @@ public:
     // any thread: a copy of the session as it stands, on the storage `on`, and the texts the engine gets from it (the export, AvExport.h)
     std::unique_ptr<btg::Session> copySession (btg::Storage& on, WaveRenderer::Song& texts) const;
     std::atomic<bool> sessionPlays { false }; // the transport's last start was the session's song
+    bool exportRuns = false, english = false; // message thread, from the editor: what the window needs to ask before it closes (StandaloneApp.cpp)
     // The generator page's cursor (PROTOKOLL.md section 7, message `cursor`), in beats of the song: the play key starts there, standing the displays
     // show its place; playing, a new cursor jumps there. 0 until the page sets one.
     std::atomic<double> cursor { 0.0 };

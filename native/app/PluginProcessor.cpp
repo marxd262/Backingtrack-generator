@@ -35,12 +35,6 @@ BackingtrackProcessor::BackingtrackProcessor()
     loader.addJob ([this, start] { const auto library = namStart(); act (start, [] (const Answer&) {}); act (library, [] (const Answer&) {}); }); // the page is not there yet: it asks with `sync`
 }
 
-BackingtrackProcessor::~BackingtrackProcessor() {
-    loader.removeAllJobs (true, 10000);
-    stopThread (10000);
-    stopTransport(); // the app closes: the web's pagehide remembers the session that plays
-}
-
 // ---------- the session (PROTOKOLL.md section 7) ----------
 
 namespace {
@@ -51,11 +45,20 @@ constexpr int NEXT_BARS = 4; // "Weiterwürfeln": so many bars before its end th
 constexpr double leadSeconds = 0.15; // the lead of every start of the generator (playFrom's shortcut), of a preview too
 
 // what stop() remembers in the web (app.js 154): the session at the bar that plays, at the time of the app's clock
-std::string remembered (int bar) {
-    return "{\"action\":\"rememberSession\",\"bar\":" + std::to_string (bar) + ",\"at\":" + std::to_string (juce::Time::currentTimeMillis()) + "}";
+std::string remembered (int bar, const char* action = "rememberSession") { // rememberChanges: only a song the user changed
+    return "{\"action\":\"" + std::string (action) + "\",\"bar\":" + std::to_string (bar) + ",\"at\":" + std::to_string (juce::Time::currentTimeMillis()) + "}";
 }
 
 } // namespace
+
+BackingtrackProcessor::~BackingtrackProcessor() {
+    for (int waited = 0; loader.getNumJobs() > 0 && waited < 2000; waited += 10) juce::Thread::sleep (10); // the user's last changes, still in the queue
+    loader.removeAllJobs (true, 10000);
+    stopThread (10000);
+    if (stopTransport()) return; // the app closes: the web's pagehide remembers the session that plays
+    const juce::ScopedLock lock (sessionLock);
+    try { session.apply (remembered (static_cast<int> (parsed (session.position (cursor))["bar"]), "rememberChanges")); } catch (const std::exception&) {}
+}
 
 // The session's texts the engine gets, read under the lock and used outside it.
 struct BackingtrackProcessor::Texts { std::string track, sound, tuning, state; std::vector<std::pair<uint64_t, std::string>> nams = {}; };

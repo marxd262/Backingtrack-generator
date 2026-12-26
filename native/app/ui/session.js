@@ -18,9 +18,10 @@ export const session = {
   // the waveform of the session's song as far as the shell has rendered it ({ number, seconds, rate, peaks: Uint8Array, done }; 255: not yet),
   // and the one before it (a new song: shown faintly where the new one is not rendered yet)
   wave: null, waveBefore: null,
+  exporting: null, // { phase, progress, error } of the export that runs or ended last (exportAv); null: none, or its end was seen
 };
 
-/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'wave', 'voices', 'playing' (the transport started or
+/** fn(what) after the shell sent something new: 'tables', 'state', 'profiles', 'position', 'lanes', 'wave', 'voices', 'exporting', 'playing' (the transport started or
  *  stopped, its lead ended, or a preview of the chord choice began or ended: engine.preview), 'language' (with the language the app's strip chose). */
 export const listen = (fn) => listeners.add(fn);
 const tell = (what, value) => { for (const fn of listeners) fn(what, value); };
@@ -121,20 +122,14 @@ on('saveFile', (m) => {
   saves.get(m.seq)?.(m);
   saves.delete(m.seq);
 });
-const exporting = new Map(); // number -> fn of exportAv()
 /** The session's song as MP3 or MP4 (section 7, exportAv), as it stands after the actions sent before: `fields` the format, the settings and the
- *  page's texts for the pictures; fn({ phase, progress, error }) hears each report, until the phase is 'saved', 'cancelled' or 'failed'.
- *  Numbered as the actions are. */
-export function exportAv(fields, fn) {
-  const n = ++sent;
-  exporting.set(n, fn);
-  post('exportAv', { ...fields, seq: n });
+ *  page's texts for the pictures. What the shell reports of it is session.exporting, until the phase is 'saved', 'cancelled' or 'failed'; the
+ *  shell reports an export begun on the page loaded before too. */
+export function exportAv(fields) {
+  session.exporting = { phase: 'place', progress: 0 }; // until the shell answers: its dialog asks for the file
+  post('exportAv', { ...fields, seq: ++sent });
 }
-on('exportAv', (m) => {
-  const fn = exporting.get(m.seq);
-  if (['saved', 'cancelled', 'failed'].includes(m.phase)) exporting.delete(m.seq);
-  fn?.(m);
-});
+on('exportAv', (m) => { session.exporting = m; tell('exporting'); });
 on('corrections', (m) => { // before the own songs' page draws it: a control it answers shows the core again
   if (typeof m.seq !== 'number' || m.seq <= first) return;
   release(m.seq);

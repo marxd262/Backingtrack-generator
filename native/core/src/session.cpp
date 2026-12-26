@@ -854,6 +854,10 @@ struct Pending : Storage {
     bool write(const std::string& name, const std::string& text) override { texts.emplace_back(name, text); return true; }
 };
 
+Json songParts(const Json& s) { return detail::captureParts(detail::readSession(s), Json()); } // what session.json holds of a song
+Json withoutMix(Json parts) { parts.erase("mixer"); return parts; } // the mixer is the user's for every song (mix.json): a level alone makes no other song
+bool sameParts(const Json& a, const Json& b) { return nlohmann::json(a) == nlohmann::json(b); } // without the order of the keys: a song read from session.json has another
+
 struct Step {
     Json& s;
     const Json& a;
@@ -874,6 +878,7 @@ struct Step {
     int& synthNext;                 // Memory::synthNext, taken with it
     Json& before;                   // Memory::before
     Json& byHandOn;                 // Memory::byHandOn
+    const Json& fresh;              // Memory::fresh
     void writeNams() { if (problems.value("nam", Json()) != "unreadable") pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }; one that could not be read stays as it is, the change holds for the session
     void writeSynths() { pending.write("synth.json", detail::stringify(Json::object({ { "presets", synthUser }, { "next", synthNext } }))); } // synth.json: { presets, next }
     Pending pending {};
@@ -2089,6 +2094,13 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                             x.restartIfPlaying(false);
                             return true; } } },
         // app.js 153-157, 160: what stop() and pagehide remember while playing; the shell sends it then (PROTOKOLL.md section 3)
+        // the app closes while nothing plays: the song as it stands, unless it is the one the app started with. The one remembered already keeps its bar
+        { "rememberChanges", { [](const Step& x) { return isInt(field(x.a, "bar"), 0, MAX_INT) && isInt(field(x.a, "at"), 0, MAX_INT); }, [](Step& x) {
+            const Json now = songParts(x.s), song = withoutMix(now);
+            if (!x.last.is_null() && sameParts(song, withoutMix(x.last.at("parts")))) {
+                if (!sameParts(now, x.last.at("parts"))) remember(x, Json::object({ { "bar", x.last.at("bar") }, { "at", x.a.at("at") } }));
+            } else if (!x.fresh.is_null() && !sameParts(song, x.fresh)) remember(x, x.a); // null: closed before `start` ran
+            return true; } } },
         { "rememberSession", { [](const Step& x) { return isInt(field(x.a, "bar"), 0, MAX_INT) && isInt(field(x.a, "at"), 0, MAX_INT); }, [](Step& x) { remember(x, x.a); return true; } } },
         // app.js 226-236 ("Weitermachen", shown with lastPlayed: 449): the entry as it is before stop() remembers the session that plays; the start of the playback is the shell's
         { "resume", { [](const Step& x) { return !x.last.is_null() && (isNullField(x.a, "playing") || isPlaying(field(x.a, "playing"))); },
@@ -2267,6 +2279,7 @@ struct Session::Memory {
     Json last;            // the last session: null or { parts, bar, at }
     Json before;          // the state before the last rollOn, for rollBack: null without one; never stored
     Json byHandOn = Json::object(); // the layers switched by hand to what the style does not set, { layer: on }: the songs rollOn brings keep them; never stored
+    Json fresh;           // the parts (withoutMix) of a song the user has not changed: the one `start` gave, or a roll of it (rememberChanges)
     Json tuned = Json::object(); // the audition's fine values { key: { name: value } } (PROTOKOLL.md section 3): beside the state, so nothing that is stored reads them
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
@@ -2475,12 +2488,15 @@ Session::Change Session::apply(const std::string& actionJson) {
             if (!handler->second.valid(s, a)) return {};
             if (handler->second.same && handler->second.same(s, a)) return {}; // the value the control shows: the web sends no event
         }
+        // the dice are no work of the user, nor is what the page (the stored richness) and the first collection (the amps) choose by themselves at the start
+        const bool untouched = a.at("action") == "start" || (oneOf(a.at("action"), std::vector<std::string> { "surprise", "newVariant", "stepVariant", "rollOn", "setRichness", "setNamLibrary" })
+                                                             && sameParts(withoutMix(songParts(s)), m.fresh));
         Json last = m.last, before = m.before, byHandOn = m.byHandOn, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings, synthUser = m.synthUser;
         int synthNext = m.synthNext;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
         std::string pushed = pushedKey(s, m.namSettings);
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext, before, byHandOn };
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext, before, byHandOn, m.fresh };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -2542,6 +2558,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         if (step.newTree) s["profiles"]["drag"] = nullptr; // a change of the tree ends a drag
         const bool window = step.newTree.has_value() || s.at("profiles") != m.state.at("profiles"); // what profiles() shows (undo changes only with the tree)
         m.state = std::move(s);
+        if (untouched) m.fresh = withoutMix(songParts(m.state));
         m.last = std::move(last);
         m.before = std::move(before);
         m.byHandOn = std::move(byHandOn);

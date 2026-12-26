@@ -1133,3 +1133,25 @@ Funde `pages-2`, `pages-4` und `shell-3` der Durchsicht vom 2026-12-22, dazu die
 **Durchsicht** (frischer Prüfer): nichts Kritisches, drei wichtige Funde an der Leertaste, alle behoben und getestet: Esc oder Alt nach einem Mausklick, angeklickte Umschalter, ein Klick auf den Rand eines Dialogs. Er hat auch nach der Tastatur beim Start gefragt. Bleibt so: Ein Fenster, das maximiert, dann minimiert und aus der Taskleiste geschlossen wird, kommt nicht maximiert wieder. Unter 450 px Breite passt „maj7“ nicht in ein halbes Feld.
 
 **Geprüft** (2026-12-26, `2254c14`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 651 von 652. Der eine Ausfall war das Laden eines Profils von TONE3000 (`amps.spec.js`): Es brauchte unter Last länger als 20 s. Danach viermal nacheinander grün.
+
+## Nichts geht verloren (2026-12-26, Branch `feat/nothing-lost`, von `develop`)
+
+**Auftrag:** Punkt 8 der Nachtliste, Funde `session-3` und `shell-1` der Durchsicht. Plan `docs/superpowers/plans/2026-12-26-nichts-verloren.md`.
+
+1. **Weitermachen:** Wer nach dem Stopp weiter am Song arbeitet und die App schließt, findet ihn unter „Weitermachen“ wieder. Ein nur gewürfelter Song ersetzt den letzten nicht, auch nicht nach „Überrasch mich“ oder den Pfeilen der Variante. Eine Lautstärke allein zählt nicht als Änderung, denn der Mixer gilt für jeden Song. (`rememberChanges` in `session.cpp`, geschickt im Destruktor des Processors)
+2. **Export im Hintergrund:** Der Dialog hat „Im Hintergrund weiter“, Esc tut dasselbe. Nur „Abbrechen“ bricht ab. Die Taste „Export…“ zeigt den Stand der laufenden Phase („42 %“) und am Ende „Fertig“ oder „Fehler“; ein Klick öffnet das Ergebnis. Der Stand übersteht einen Seitenwechsel, das Ergebnis bleibt stehen, bis man es angesehen hat.
+3. **Schließen bei laufendem Export:** Das Fenster fragt vorher (`Window` in `StandaloneApp.cpp`).
+
+**Grenzen:** Gemerkt wird beim Schließen, nicht nach einem Absturz. Ein Export zur Zeit.
+
+**Prüfungen:** „rememberChanges“ in `test_logic.cpp`, `export.spec.js` (im Hintergrund, Seitenwechsel, Schließen), `start.spec.js` („was im Stand geändert wurde …“).
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, drei wichtige Funde, alle behoben und getestet:
+
+- Wer den Würfel auf 0 oder 100 % stehen hat, verlor beim bloßen Öffnen und Schließen den letzten Song: Die Seite stellt den Würfel beim Laden, und das würfelt neu.
+- „Überrasch mich“ ohne Spielen ersetzte ihn ebenso.
+- Ein Ergebnis des Exports, das niemand angesehen hatte, war nach einem Seitenwechsel weg.
+
+Dazu kleinere: Beim schnellen Schließen gingen Änderungen verloren, die noch in der Schlange standen (die App wartet jetzt bis zu 2 s). Enter in der Rückfrage lässt den Export laufen. Der Fokus geht im Dialog nicht mehr verloren.
+
+**Geprüft** (2026-12-26, `081e006`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 645 von 647. Die zwei Ausfälle waren das Laden eines Profils von TONE3000 (`amps.spec.js`) und das Verschieben einer Profildatei (`nam-manager.spec.js`), beide unter Last. Danach alle TONE3000-Tests beider Dateien dreimal wiederholt: 15 von 15 grün.

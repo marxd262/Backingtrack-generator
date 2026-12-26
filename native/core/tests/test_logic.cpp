@@ -6399,6 +6399,64 @@ int main(int argc, char** argv) {
             now = stateOf(s);
             check(now.at("storage").at("mix").is_null() && now.at("storage").at("session").is_null(), "a write of mix.json or session.json that holds does not end the problem");
         }
+        // rememberChanges (the app closes while nothing plays): the song is remembered when the user changed it since the start, and only then
+        {
+            const char* LIBRARY = R"({"action":"setNamLibrary","entries":[{"path":"a.nam","id":"7","name":"A","group":"","arch":"WaveNet","playable":true}]})";
+            SequenceStorage st;
+            const auto closed = [&](btg::Session& s, int bar) {
+                s.apply("{\"action\":\"rememberChanges\",\"bar\":" + std::to_string(bar) + ",\"at\":9}");
+                return st.files.count("session.json") == 0 ? json() : json::parse(st.files["session.json"]);
+            };
+            {
+                btg::Session early(st);
+                check(closed(early, 0).is_null(), "a song is remembered before the app has started one");
+            }
+            st.files["nam.json"] = R"({"profiles":[{"id":"7","tags":["clean","warm","crunch","chime","drive"]}],"settings":{"auto":true}})";
+            {
+                btg::Session s(st);
+                s.apply(R"({"action":"start","variant":5})");
+                s.apply(LIBRARY);
+                check(stateOf(s).at("amps").at("chords").contains("nam"), "the collection chose no amp by itself: the check below proves nothing");
+                s.apply(R"({"action":"setLevel","channel":"drums","value":30})"); // the mixer is stored by itself
+                check(closed(s, 2).is_null() && st.files.count("session.json") == 0, "a song nobody changed is remembered");
+                // the dice, and what the page and the collection choose by themselves, are no work of the user either
+                for (const char* roll : { R"({"action":"setRichness","value":100})", R"({"action":"newVariant","variant":77})", R"({"action":"stepVariant","dir":1})",
+                                          R"({"action":"surprise","variant":78,"style":0.3,"tempo":0.4,"scale":0.5,"root":0.6})",
+                                          R"({"action":"rollOn","variant":79,"style":0.3,"tempo":0.4,"scale":0.5,"root":0.6})" }) {
+                    const std::string before = s.state();
+                    s.apply(roll);
+                    check(s.state() != before, std::string("nothing rolled, the check below proves nothing: ") + roll);
+                    check(closed(s, 2).is_null(), std::string("a rolled song nobody changed is remembered: ") + roll);
+                }
+                s.apply(R"({"action":"setTempo","bpm":77,"from":"play"})");
+                const json last = closed(s, 200);
+                check(!last.is_null() && last.at("parts").at("tempo").at("bpm") == 77 && last.at("bar") == 200 % stateOf(s).at("loopBars").get<int>() && st.files.count("session.json") == 1, "a changed song is not remembered: " + last.dump().substr(0, 200));
+                st.files.erase("session.json");
+                closed(s, 3);
+                check(st.files.count("session.json") == 0, "the same song is remembered again, and its bar lost");
+                s.apply(R"({"action":"setLevel","channel":"drums","value":31})");
+                const json louder = closed(s, 3);
+                check(!louder.is_null() && louder.at("bar") == last.at("bar") && louder.at("parts").at("mixer").at("mix") != last.at("parts").at("mixer").at("mix"), "the remembered song does not take its new mix, or loses its bar");
+                st.files.erase("session.json");
+                s.apply(R"({"action":"setTempo","bpm":78,"from":"play"})");
+                closed(s, 3);
+                check(st.files.count("session.json") == 1, "a change after a remembered song is not remembered");
+            }
+            const std::string kept = st.files.at("session.json");
+            btg::Session next(st);
+            next.apply(R"({"action":"start","variant":6})");
+            closed(next, 0);
+            check(st.files.at("session.json") == kept, "a new start's song takes the place of the last one");
+            next.apply(R"({"action":"resume","playing":null})");
+            closed(next, 0);
+            check(st.files.at("session.json") == kept, "a resumed song nobody changed is remembered at another bar");
+            next.apply(R"({"action":"toggleMute","layer":"pad"})");
+            closed(next, 0);
+            check(st.files.at("session.json") != kept, "a change to a resumed song is not remembered");
+            const std::string before = next.state();
+            next.apply(R"({"action":"rememberChanges","bar":-1,"at":0})");
+            check(next.state() == before, "rememberChanges without a bar is taken");
+        }
     } catch (const std::exception& error) { std::printf("FAIL: the checks of Review Focus 3 threw: %s\n", error.what()); ++storageWrong; }
     std::printf("storage: %d of %d checks wrong (a damaged file or a write that fails leaves the tree and the stored texts as they were and is named; a damaged storage gives a session;"
                 " an unreadable, damaged or not stored text is named, an unreadable profiles.json is never written over, a damaged one is kept once)\n",

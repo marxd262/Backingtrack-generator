@@ -3,7 +3,7 @@
 // Bilder des Videos selbst; die Seite gibt ihr die Texte dazu in ihrer Sprache (Titel, Tonleiter, Teile, „Takt“).
 import { t } from './i18n/index.js';
 import { session, exportAv, post } from './session.js';
-import { $, setText, pressed } from './dom.js';
+import { $, setText, setAttr, pressed } from './dom.js';
 
 // die Bitrate des Videos je Auflösung in Mbit/s, anderthalbfach bei 60 Bildern; der Ton als AAC 192 kbit/s. Feste Datenrate: wie AvExport.cpp sie
 // setzt; nach Qualität: was der Encoder bei den Bildern des Exports im Mittel braucht (gemessen am Standardsong, 3:52)
@@ -17,13 +17,18 @@ const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 export function initExportDialog() {
   const dialog = $('export-dialog');
   let format = 'mp4';
-  let report = null; // { phase, progress, error } des laufenden oder letzten Exports dieses Öffnens; null: noch keiner
 
   const seconds = () => {
     const lanes = session.lanes;
     return lanes && lanes.bpm > 0 ? (lanes.beats * 60) / lanes.bpm + TAIL_S : 0;
   };
-  const running = () => report !== null && !OVER.includes(report.phase);
+  // session.exporting: { phase, progress, error } des laufenden Exports, oder des letzten, bis man das Ergebnis gesehen hat; null: keiner
+  const running = () => session.exporting !== null && !OVER.includes(session.exporting.phase);
+  const forget = () => {
+    if (!session.exporting || running()) return;
+    session.exporting = null;
+    post('exportAvSeen');
+  };
 
   // die Texte, die die Bilder des Videos zeigen, und der Name der Datei: aus dem Zustand, wie die Kopfleiste und der Streifen sie nennen
   function texts() {
@@ -46,6 +51,16 @@ export function initExportDialog() {
   }
 
   function render() {
+    if (session.exporting?.phase === 'cancelled' && !dialog.open) forget();
+    const report = session.exporting, held = document.activeElement;
+    // die Taste in der Kopfleiste zeigt den Stand, so knapp, dass die Leiste nicht umbricht; ihr Name sagt „Export“ dazu
+    const ended = report && !running() && !dialog.open ? t(report.phase === 'saved' ? 'export.done' : 'export.broke') : '';
+    const stands = ended || (running() && report.phase !== 'place' ? `${Math.round(report.progress * 100)} %` : '');
+    const button = $('play-export');
+    setText(button, stands || t('ui.export'));
+    if (stands) setAttr(button, 'aria-label', t('export.state', { state: stands }));
+    else button.removeAttribute('aria-label');
+    setText($('export-said'), ended && t('export.state', { state: ended }));
     for (const b of dialog.querySelectorAll('[data-format]')) {
       pressed(b, b.dataset.format === format);
       b.disabled = running();
@@ -66,15 +81,17 @@ export function initExportDialog() {
         + (running() && report.phase !== 'place' ? ` ${Math.round(report.progress * 100)} %` : ''));
       $('export-bar').value = report.phase === 'saved' ? 1 : report.progress;
     }
-    $('export-go').disabled = running();
+    $('export-go').disabled = $('export-go').hidden = running();
+    $('export-hide').hidden = !running();
     setText($('export-cancel'), t(report && !running() ? 'export.close' : 'export.cancel'));
+    if (held.hidden && dialog.contains(held)) $(running() ? 'export-hide' : 'export-cancel').focus(); // die Taste mit dem Fokus ist gerade verschwunden
   }
 
   $('play-export').addEventListener('click', () => {
-    report = null;
-    render();
     dialog.showModal();
+    render();
   });
+  dialog.addEventListener('close', () => { forget(); render(); }); // ein Ergebnis ist gesehen; ein laufender Export läuft weiter
   for (const b of dialog.querySelectorAll('[data-format]')) {
     b.addEventListener('click', () => {
       format = b.dataset.format;
@@ -84,26 +101,18 @@ export function initExportDialog() {
   for (const s of dialog.querySelectorAll('select')) s.addEventListener('change', render);
   $('export-go').addEventListener('click', () => {
     const { file, ...words } = texts();
-    report = { phase: 'place', progress: 0 }; // bis die Hülle antwortet: ihr Dialog fragt nach der Datei
-    render();
     exportAv({
       format, file: `${file}.${format}`, ...words,
       kbps: Number($('export-kbps').value), height: Number($('export-height').value), fps: Number($('export-fps').value),
       compression: $('export-compression').value, labels: $('export-labels').value, frets: Number($('export-frets').value),
-    }, (m) => {
-      report = m;
-      render();
     });
+    render();
   });
-  // Abbrechen: ein laufender Export hört auf (der Dialog bleibt offen, bis die Hülle es bestätigt); sonst geht der Dialog zu, auch mit Esc
-  const cancel = () => {
+  // Abbrechen: ein laufender Export hört auf (der Dialog bleibt offen, bis die Hülle es bestätigt). Esc und „Im Hintergrund weiter“ schließen nur den Dialog
+  $('export-cancel').addEventListener('click', () => {
     if (running()) post('exportAvCancel');
     else dialog.close();
-  };
-  $('export-cancel').addEventListener('click', cancel);
-  dialog.addEventListener('cancel', (e) => {
-    e.preventDefault();
-    cancel();
   });
+  $('export-hide').addEventListener('click', () => dialog.close());
   return render;
 }

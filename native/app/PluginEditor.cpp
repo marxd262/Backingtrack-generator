@@ -357,6 +357,8 @@ private:
         else if (type == "exportAvCancel") {
             if (exporter != nullptr) exporter->cancel();
             else exportCancelled = true; // while its file is chosen or its session copied: it does not start (runExport)
+        } else if (type == "exportAvSeen") {
+            if (! exportRuns()) exportSaid = juce::var();
         } else if (type == "trackErrorSeen") processor.forgetTrackError();
         else if (type == "hello") {
             sentTrack = -1; // a page that just opened gets the analysis of the loaded track again
@@ -446,6 +448,8 @@ private:
             sentPosition.clear();
             sentWave = -1; // the waveform as it stands, at the next tick
             if (! r.text.empty()) emitCorrections (r.text, r.version, {}); // the own songs' page: its view as it stands
+            // the generator's page loaded anew: the export that runs, or an end the user has not seen
+            if (shown == Page::generator && ! exportSaid.isVoid()) emit ("exportAv", exportSaid);
             return;
         }
         if (type == "fix") {
@@ -544,7 +548,8 @@ private:
     // The session is copied first, on the loader thread after the actions sent before: what the page showed when the user exported, also when the song changes
     // while the dialog is open.
     void exportAv (const juce::var& message) {
-        if (exporter != nullptr || exportStarting) {
+        const juce::String extension = message["format"].toString() == "mp4" ? ".mp4" : ".mp3";
+        if (exportRuns() || exportDialog != nullptr) {
             exportAnswer (message["seq"], "failed", 0.0f, "busy");
             return;
         }
@@ -618,7 +623,8 @@ private:
         answer->setProperty ("phase", phase);
         answer->setProperty ("progress", progress);
         if (reason.isNotEmpty()) answer->setProperty ("error", reason);
-        emit ("exportAv", juce::var (answer));
+        exportSaid = juce::var (answer);
+        emit ("exportAv", exportSaid);
     }
 
     // "Weiterwürfeln" (PROTOKOLL.md section 7), at every tick: near the song's end the draws of the next one are made and the page hears what they bring (`next`), at
@@ -666,6 +672,7 @@ private:
         });
     }
     void sayNext (const std::string& text) { emitText ("next", text.empty() ? "null" : text); }
+    bool exportRuns() const { return exporter != nullptr || exportStarting; }
 
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
     void timerCallback() override {
@@ -724,6 +731,8 @@ private:
         file->setProperty ("error", track.error);
         state->setProperty ("file", juce::var (file));
         browser.emitEventIfBrowserIsVisible ("engine", juce::var (state));
+        processor.exportRuns = exportRuns();
+        processor.english = english;
         if (exporter != nullptr) {
             if (const auto s = exporter->status(); s.version != sentExport) {
                 sentExport = s.version;
@@ -828,6 +837,7 @@ private:
     std::unique_ptr<AvExport> exporter;
     juce::var exportSeq;
     int sentExport = -1;
+    juce::var exportSaid; // the last `exportAv` answer, until the user has seen the export's end (`exportAvSeen`)
     juce::TextButton leads[2];
     juce::ComboBox language;
     juce::Label status;

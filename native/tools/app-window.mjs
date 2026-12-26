@@ -103,15 +103,15 @@ public delegate bool Visit(System.IntPtr h, System.IntPtr p);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint id);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
-public static System.IntPtr Find(uint id) {
+public static System.IntPtr Find(uint id, string kind) {
   System.IntPtr found = System.IntPtr.Zero;
   EnumWindows((h, p) => { uint owner; GetWindowThreadProcessId(h, out owner); var s = new System.Text.StringBuilder(256); GetClassName(h, s, 256);
-    if (owner == id && IsWindowVisible(h) && s.ToString().StartsWith("JUCE_")) { found = h; return false; } return true; }, System.IntPtr.Zero);
+    if (owner == id && IsWindowVisible(h) && s.ToString().StartsWith(kind)) { found = h; return false; } return true; }, System.IntPtr.Zero);
   return found;
 }
 "@
 $id = ${id}
-if ($id) { $window = [Btg.User32]::Find([uint32]$id) }
+if ($id) { $window = [Btg.User32]::Find([uint32]$id, 'JUCE_') }
 if (-not $window -or $window -eq [System.IntPtr]::Zero) { exit 2 }
 `;
   const args = ['-NoProfile', '-NonInteractive', '-Command', find + script];
@@ -158,6 +158,18 @@ Write-Output "focus: $name"
 if ("$name" -notlike 'Chrome*') { exit 4 }`);
   if (ran.status !== 0 && ran.status !== 4) throw new Error(`the keyboard focus could not be read: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
   return ran.status === 0;
+}
+
+/** Presses the button `index` (from 0, as the app names them) of the message box the app shows, Windows' own; waits up to 5 s for the box. */
+export function answerBox(app, index) {
+  const FIRST_ID = 0x100; // JUCE's id of a box's first button (juce_NativeMessageBox_windows.cpp, buttonIdOffset); 1126: TDM_CLICK_BUTTON
+  const ran = onAppDesktop(app, `for ($i = 0; $i -lt 50; $i++) {
+  Start-Sleep -Milliseconds 100
+  $box = [Btg.User32]::Find([uint32]$id, '#32770')
+  if ($box -ne [System.IntPtr]::Zero) { [Btg.User32]::PostMessage($box, 1126, [System.IntPtr]${FIRST_ID + index}, [System.IntPtr]::Zero) | Out-Null; exit 0 }
+}
+exit 5`);
+  if (ran.status !== 0) throw new Error(`the app's message box could not be answered: ${{ ...FAILED, 5: 'it shows none' }[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
 }
 
 let reads = 0;
