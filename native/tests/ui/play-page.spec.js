@@ -228,7 +228,7 @@ test('Reihenfolge: Kopfleiste, Visualisierung, Rack; Tab vom Seitentitel erreich
   await page.locator('#play-title').focus();
   await page.keyboard.press('Tab');
   await expect(playGo(page)).toBeFocused();
-  // nach der Kopfleiste die Visualisierung (Namen/Stufen am Griffbrett), dann erst das Rack
+  // nach der Kopfleiste die Visualisierung (Weiterwürfeln in der Tonart), dann erst das Rack
   let region = null;
   for (let i = 0; i < 20 && !region; i++) {
     await page.keyboard.press('Tab');
@@ -238,7 +238,7 @@ test('Reihenfolge: Kopfleiste, Visualisierung, Rack; Tab vom Seitentitel erreich
       return r ? { id: r, first: el.id } : null;
     });
   }
-  expect(region).toEqual({ id: 'viz', first: 'labels-names' });
+  expect(region).toEqual({ id: 'viz', first: 'roll-btn' });
 });
 
 test('Spielseite auf Englisch: Kopfzeile und Überschriften übersetzt', async ({ page }) => {

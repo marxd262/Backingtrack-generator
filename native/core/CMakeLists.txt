@@ -288,5 +288,10 @@ add_executable(btg_band_tests tests/test_band.cpp)
 target_link_libraries(btg_band_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
 add_test(NAME band COMMAND btg_band_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
 
+# "Weiterwürfeln": what the next song takes over and what it rolls, the way back
+add_executable(btg_roll_on_tests tests/test_roll_on.cpp)
+target_link_libraries(btg_roll_on_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME roll_on COMMAND btg_roll_on_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/music.json)
+
 # Not for the tests of this folder: the app's ui_imports needs it.
 find_program(NODE node)

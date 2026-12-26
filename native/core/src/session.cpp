@@ -539,6 +539,13 @@ void restyleProgressions(Json& s) {
     if (s.at("chordColorFromStyle") == true) setChordColorOf(s, styleColor(s), untouchedAll(s));
     rollAll(s, std::nullopt);
 }
+Json styleLayers(const std::string& style) { // the layers as the style sets them: music.json's defaults and the style's own
+    Json layers = Json::object();
+    for (auto it = music().at("layers").begin(); it != music().at("layers").end(); ++it) layers[it.key()] = it.value().at("defaultOn");
+    const Json& p = preset(style);
+    if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) layers[it.key()] = it.value();
+    return layers;
+}
 // A newly rolled variant plays by the band's plan and with the keys' own ways where the style has them. Stepping to a number and typing one do not call it: they have to sound as that number did.
 void bringBand(Json& s) {
     const Json& style = preset(s.at("style").get<std::string>());
@@ -738,9 +745,7 @@ void saveMix(Storage& storage, const Json& s) {
 // the variant
 Json startState(double variant) {
     const Json& funk = preset("funk");
-    Json layers = Json::object();
-    for (auto it = music().at("layers").begin(); it != music().at("layers").end(); ++it) layers[it.key()] = it.value().at("defaultOn"); // layerDefaults()
-    if (funk.contains("layers")) for (auto it = funk.at("layers").begin(); it != funk.at("layers").end(); ++it) layers[it.key()] = it.value(); // funk's band
+    const Json layers = styleLayers("funk");
     Json track = Json::object({ { "key", Json::object({ { "root", "A" }, { "mode", "minor" } }) }, { "bpm", funk.at("bpm") }, { "bars", Json::array() }, { "tags", funk.at("tags") },
                                 { "voices", detail::completeVoices(funk.at("voices")) }, { "timbre", Json::object() }, { "layers", layers }, { "jobs", detail::completeJobs(Json()) },
                                 { "seed", num(variant) }, { "variety", true }, { "length", 96 }, { "meter", Json::array({ 4, 4 }) } });
@@ -813,6 +818,33 @@ LoadedTree loadProfiles(const Stored& stored) {
 constexpr const char* DAMAGED_NAME = "profiles.damaged.json";
 constexpr const char* NEWER_NAME = "profiles.newer.json";
 
+// the tempo a dice gives the state's style, or the way of playing its variant has: in the style's own span where it has one (the tempi its songs play eighths at), else ten percent around its tempo
+Json rolledTempo(const Json& s, double draw) {
+    const Json way = ofWay(preset(s.at("style")), s.at("track").at("seed"));
+    const Json& style = way.is_object() ? way : preset(s.at("style"));
+    const std::string meter = meterKey(s.at("track").at("meter"));
+    double rolled = convertTempo(numberOf(style.at("bpm")), "4/4", meter) * (0.9 + draw * 0.2);
+    if (style.contains("tempo")) {
+        const double low = numberOf(style.at("tempo").at(0)), high = numberOf(style.at("tempo").at(1));
+        rolled = convertTempo(low + draw * (high - low), "4/4", meter);
+    }
+    return num(std::min(200.0, std::max(40.0, detail::jsRound(rolled))));
+}
+
+// ---------- "Weiterwürfeln" (docs/superpowers/plans/2026-12-26-weiterwuerfeln.md): when a song ends, a newly rolled one begins ----------
+
+// state().rollOn = { on, keep, without }: `keep`, what the next song takes over from this one; `without`, the styles that do not come. Missing until someone sets it:
+// off, nothing listed. The lists name what is out, so that a part or a style a later version adds takes part. They are stored (rollon.json), `on` is not.
+constexpr const char* ROLL_ON_NAME = "rollon.json";
+const std::vector<std::string> ROLL_PARTS { "style", "progression", "key", "tempo", "instruments" };
+Json rollOnOf(const Json& s) { return s.contains("rollOn") ? s.at("rollOn") : Json::object({ { "on", false }, { "keep", Json::array() }, { "without", Json::array() } }); }
+Json knownOf(const Json& list, const std::vector<std::string>& names) { // the names of the list that exist, each once, in the order of `names`
+    Json out = Json::array();
+    if (list.is_array()) for (const std::string& name : names) if (oneOf(Json(name), list)) out.push_back(name);
+    return out;
+}
+bool isListOf(const Json& list, const std::vector<std::string>& names) { return list.is_array() && knownOf(list, names).size() == list.size(); }
+
 // ---------- the handlers (app.js and the panels; session-reference.mjs at the tag web-final names their lines) ----------
 
 // What a step writes, held until the whole action is done (Session::apply writes it then, in order): the functions of profiles.h write through a Storage
@@ -840,6 +872,8 @@ struct Step {
     Json& namSettings;              // the NAM settings (Memory::namSettings), taken when the action's writes hold
     Json& synthUser;                // the user's synth presets (Memory::synthUser), taken when the action's writes hold
     int& synthNext;                 // Memory::synthNext, taken with it
+    Json& before;                   // Memory::before
+    Json& byHandOn;                 // Memory::byHandOn
     void writeNams() { if (problems.value("nam", Json()) != "unreadable") pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }; one that could not be read stays as it is, the change holds for the session
     void writeSynths() { pending.write("synth.json", detail::stringify(Json::object({ { "presets", synthUser }, { "next", synthNext } }))); } // synth.json: { presets, next }
     Pending pending {};
@@ -932,6 +966,54 @@ struct Step {
             job = l->at("jobBefore");
             l->erase("jobBefore");
         }
+    }
+    void setRollOn(const Json& settings, bool lists) { // lists: they are stored
+        s["rollOn"] = settings;
+        if (lists && problems.value("rollOn", Json()) != "unreadable") pending.write(ROLL_ON_NAME, detail::stringify(Json::object({ { "keep", settings.at("keep") }, { "without", settings.at("without") } })));
+    }
+    // The next song of "Weiterwürfeln": what the settings keep stays, the rest is rolled as "Überrasch mich" rolls it; the variant is always a new one. Unlike there the
+    // holds stay: held chords keep the mode too, as another one would lose them.
+    void rollOn() {
+        const Json was = s, settings = rollOnOf(s);
+        const auto anew = [&](const char* part) { return !oneOf(Json(part), settings.at("keep")); };
+        const auto draw = [&](const char* name) { return numberOf(a.at(name)); };
+        Json pot = Json::array();
+        for (const std::string& id : styleIds()) if (Json(id) != was.at("style") && !oneOf(Json(id), settings.at("without"))) pot.push_back(id);
+        if (anew("style") && !pot.empty()) {
+            const Json& old = was.at("track");
+            applyStyle(s, pick(pot, draw("style")), false);
+            for (auto it = byHandOn.begin(); it != byHandOn.end(); ++it) // a layer switched by hand stays so; one a style or a profile has set since is no longer the hand's
+                if (old.at("layers").at(it.key()) == it.value()) t()["layers"][it.key()] = it.value();
+            if (!anew("instruments")) {
+                for (const char* field : { "voices", "timbre", "layers" }) t()[field] = old.at(field);
+                for (const char* field : { "amps", "synths" }) if (was.contains(field)) s[field] = was.at(field); else s.erase(field);
+                if (old.at("jobs").contains("pad")) t()["jobs"]["pad"] = old.at("jobs").at("pad"); // a drone's sound goes on as a drone
+                // the style's words set the knobs too: where the new ones say otherwise, the song keeps the old value as its own
+                const Json had = detail::resolveTimbre(old.at("tags")), has = detail::resolveTimbre(t().at("tags"));
+                for (const auto& [group, fields] : had.items())
+                    for (const auto& [field, value] : fields.items())
+                        if (value != has.at(group).at(field) && !(old.at("timbre").contains(group) && old.at("timbre").at(group).contains(field))) t()["timbre"][group][field] = value;
+            }
+        }
+        t()["seed"] = num(draw("variant"));
+        t()["bpm"] = anew("tempo") ? rolledTempo(s, draw("tempo")) : was.at("track").at("bpm");
+        s.erase("tempoFromStyle"); // rolled, or kept by the user's choice
+        bringBand(s);
+        const Json& entries = s.at("progressions");
+        const bool harmony = anew("progression");
+        const bool free = harmony && std::none_of(entries.begin(), entries.end(), [](const Json& e) { return e.at("held").at("pattern") == true || e.at("held").at("chords") == true; });
+        if (anew("key")) {
+            const Json from = t().at("key");
+            Json scales = Json::array(), roots = Json::array();
+            for (const std::string& scale : scaleNames()) if (free || modeOf(Json(scale)) == from.at("mode")) scales.push_back(scale);
+            for (const Json& root : music().at("roots")) if (root != from.at("root")) roots.push_back(root);
+            s["scale"] = pick(scales, draw("scale"));
+            chooseRoot(s, pick(roots, draw("root")), modeOf(s.at("scale")) == from.at("mode")); // in another mode the progressions are rolled below
+        }
+        rollNewForm(s, false);
+        if (harmony) rollAll(s, draw("variant"));
+        if (anew("instruments")) { pickSynths(); pickAmps(); }
+        restartIfPlaying(false);
     }
     void byHand(const std::string& synthLayer) { // the layer's voice is a choice by hand: the style's roll leaves it until the next style
         Json& l = s["synths"][synthLayer];
@@ -1051,11 +1133,12 @@ const std::map<std::string, Handler>& handlers() {
         // the last session stay too (PROTOKOLL.md section 2)
         { "start", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")); },
                      [](Step& x) {
-                         const Json mix = x.s.at("mix"), pan = x.s.at("pan"), window = x.s.at("profiles");
+                         const Json mix = x.s.at("mix"), pan = x.s.at("pan"), window = x.s.at("profiles"), rolls = x.s.value("rollOn", Json());
                          x.s = startState(numberOf(x.a.at("variant")));
                          x.s["mix"] = mix;
                          x.s["pan"] = pan;
                          x.s["profiles"] = window;
+                         if (rolls.is_object()) { x.s["rollOn"] = rolls; x.s["rollOn"]["on"] = false; } // what it rolls is a preference, that it rolls is not
                          x.pickSynths(); x.pickAmps();
                          x.c.events = x.c.sound = x.c.voices = x.c.tempo = x.c.mix = true;
                      } } },
@@ -1096,19 +1179,9 @@ const std::map<std::string, Handler>& handlers() {
                     x.s["chordColorFromStyle"] = true;
                 }
                 if (!style) applyStyle(x.s, pick(music().at("styles"), numberOf(x.a.at("style"))).at("id"), false);
-                // a style's own span where it has one (the tempi its songs play eighths at), else ten percent around its tempo
-                const Json way = ofWay(preset(x.s.at("style")), variant ? x.t().at("seed") : x.a.at("variant"));
-                const Json& chosen = way.is_object() ? way : preset(x.s.at("style"));
-                const std::string meter = meterKey(x.t().at("meter"));
-                const double draw = numberOf(x.a.at("tempo"));
-                double rolled = convertTempo(numberOf(chosen.at("bpm")), "4/4", meter) * (0.9 + draw * 0.2);
-                if (chosen.contains("tempo")) {
-                    const double low = numberOf(chosen.at("tempo").at(0)), high = numberOf(chosen.at("tempo").at(1));
-                    rolled = convertTempo(low + draw * (high - low), "4/4", meter);
-                }
-                x.t()["bpm"] = tempo ? bpm : num(std::min(200.0, std::max(40.0, detail::jsRound(rolled))));
-                x.s.erase("tempoFromStyle");
                 if (!variant) { x.t()["seed"] = num(numberOf(x.a.at("variant"))); bringBand(x.s); }
+                x.t()["bpm"] = tempo ? bpm : rolledTempo(x.s, numberOf(x.a.at("tempo"))); // after the variant: its way of playing may have its own
+                x.s.erase("tempoFromStyle");
                 if (!key) {
                     x.s["scale"] = scale;
                     chooseRoot(x.s, pick(music().at("roots"), numberOf(x.a.at("root"))), !reroll);
@@ -1119,6 +1192,30 @@ const std::map<std::string, Handler>& handlers() {
                 x.pickSynths(); x.pickAmps(); // a new song (and maybe a new style): the automatic layers roll
                 x.restartIfPlaying(true);
             } } },
+        { "setRollOn", { [](const Json&, const Json& a) {
+                const auto fits = [&](const char* name, const std::vector<std::string>& names) { return !a.contains(name) || isListOf(a.at(name), names); };
+                return (a.contains("on") || a.contains("keep") || a.contains("without")) && (!a.contains("on") || a.at("on").is_boolean())
+                       && fits("keep", ROLL_PARTS) && fits("without", styleIds());
+            },
+            [](Step& x) {
+                Json r = rollOnOf(x.s);
+                if (x.a.contains("on")) r["on"] = x.a.at("on");
+                if (x.a.contains("keep")) r["keep"] = knownOf(x.a.at("keep"), ROLL_PARTS);
+                if (x.a.contains("without")) r["without"] = knownOf(x.a.at("without"), styleIds());
+                x.setRollOn(r, x.a.contains("keep") || x.a.contains("without"));
+            } } },
+        { "toggleRollOn", { [](const Json&, const Json& a) { return a.contains("part") != a.contains("style") && (a.contains("part") ? oneOf(a.at("part"), ROLL_PARTS) : oneOf(a.at("style"), styleIds())); },
+                            [](Step& x) {
+                                const bool part = x.a.contains("part");
+                                const Json& id = x.a.at(part ? "part" : "style");
+                                Json r = rollOnOf(x.s), & list = r[part ? "keep" : "without"], other = Json::array();
+                                for (const Json& e : list) if (e != id) other.push_back(e);
+                                if (other.size() == list.size()) other.push_back(id);
+                                list = knownOf(other, part ? ROLL_PARTS : styleIds());
+                                x.setRollOn(r, true);
+                            } } },
+        { "rollOn", { [](const Json&, const Json& a) { return isVariant(field(a, "variant")) && isDraw(field(a, "style")) && isDraw(field(a, "tempo")) && isDraw(field(a, "scale")) && isDraw(field(a, "root")); },
+                      [](Step& x) { x.before = x.s; x.rollOn(); } } },
         { "toggleTag", { [](const Json&, const Json& a) {
                 const Json& category = field(a, "category");
                 if (!category.is_string()) return false;
@@ -1351,7 +1448,13 @@ const std::map<std::string, Handler>& handlers() {
                       [](Step& x) { x.s["pan"][x.a.at("layer").get<std::string>()] = num(numberOf(x.a.at("value")) / 100); saveMix(x.pending, x.s); x.c.mix = true; }, // mixer.js 21, 57
                       [](const Json& s, const Json& a) { return showsPercent(s.at("pan").at(a.at("layer").get<std::string>()), a.at("value")); } } }, // mixer.js 111-112
         { "toggleMute", { [](const Json&, const Json& a) { return oneOf(field(a, "layer"), layerIds()); },
-                          [](Step& x) { Json& on = x.t()["layers"][x.a.at("layer").get<std::string>()]; on = !truthy(on); x.c.mix = true; } } },
+                          [](Step& x) {
+                              const std::string layer = x.a.at("layer");
+                              Json& on = x.t()["layers"][layer];
+                              on = !truthy(on);
+                              if (truthy(styleLayers(x.s.at("style")).at(layer)) != truthy(on)) x.byHandOn[layer] = on; else x.byHandOn.erase(layer);
+                              x.c.mix = true;
+                          } } },
         { "toggleAllVoices", { [](const Json&, const Json&) { return true; },
                                [](Step& x) {
                                    const Json before = x.t().at("voices");
@@ -1976,6 +2079,15 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                                 }
                                 x.s["legacy"] = std::move(said);
                                 return true; } } },
+        // the song before the last rollOn, whole; what is the app's and not the song's stays. It swaps the two, so a second one goes forward again
+        { "rollBack", { [](const Step& x) { return !x.before.is_null(); },
+                        [](Step& x) {
+                            Json now = x.s, s = x.before;
+                            for (const char* field : { "mix", "pan", "profiles", "rollOn", "touched", "refusals" }) if (now.contains(field)) s[field] = now.at(field); else s.erase(field);
+                            x.s = std::move(s);
+                            x.before = std::move(now);
+                            x.restartIfPlaying(false);
+                            return true; } } },
         // app.js 153-157, 160: what stop() and pagehide remember while playing; the shell sends it then (PROTOKOLL.md section 3)
         { "rememberSession", { [](const Step& x) { return isInt(field(x.a, "bar"), 0, MAX_INT) && isInt(field(x.a, "at"), 0, MAX_INT); }, [](Step& x) { remember(x, x.a); return true; } } },
         // app.js 226-236 ("Weitermachen", shown with lastPlayed: 449): the entry as it is before stop() remembers the session that plays; the start of the playback is the shell's
@@ -2153,6 +2265,8 @@ struct Session::Memory {
     Json tree;            // the profiles { items }
     Json undo;            // what "Rückgängig" keeps: null or { tree, selection, message }
     Json last;            // the last session: null or { parts, bar, at }
+    Json before;          // the state before the last rollOn, for rollBack: null without one; never stored
+    Json byHandOn = Json::object(); // the layers switched by hand to what the style does not set, { layer: on }: the songs rollOn brings keep them; never stored
     Json tuned = Json::object(); // the audition's fine values { key: { name: value } } (PROTOKOLL.md section 3): beside the state, so nothing that is stored reads them
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
@@ -2250,6 +2364,14 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
                     if (!kept) m.synthKeep = *text;
                 }
             }
+        } catch (...) {}
+        try { // what "Weiterwürfeln" leaves out; a text that is not that counts as nothing chosen
+            const Stored stored = readStored(storage_, ROLL_ON_NAME);
+            if (stored.unreadable) m.storage["rollOn"] = "unreadable";
+            const Json r = stored.text ? detail::parsedText(*stored.text) : Json();
+            if (r.is_object())
+                m.state["rollOn"] = Json::object({ { "on", false }, { "keep", knownOf(detail::orNull(detail::member(r, "keep")), ROLL_PARTS) },
+                                                   { "without", knownOf(detail::orNull(detail::member(r, "without")), styleIds()) } });
         } catch (...) {}
         try { // app.js 153
             const Stored last = readStored(storage_, detail::SESSION_NAME);
@@ -2353,12 +2475,12 @@ Session::Change Session::apply(const std::string& actionJson) {
             if (!handler->second.valid(s, a)) return {};
             if (handler->second.same && handler->second.same(s, a)) return {}; // the value the control shows: the web sends no event
         }
-        Json last = m.last, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings, synthUser = m.synthUser;
+        Json last = m.last, before = m.before, byHandOn = m.byHandOn, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings, synthUser = m.synthUser;
         int synthNext = m.synthNext;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
         std::string pushed = pushedKey(s, m.namSettings);
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext };
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext, before, byHandOn };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -2407,6 +2529,7 @@ Session::Change Session::apply(const std::string& actionJson) {
                 m.synthKeep.clear();
             }
             const bool held = written(storage_, name, text);
+            if (name == ROLL_ON_NAME) continue; // not stored: the choice holds until the app ends
             if (name.rfind("nam", 0) == 0) { if (!held) return {}; continue; } // a NAM profile or nam.json: all or nothing (the profile's text first, then the list)
             if (name == "synth.json") { if (!held) return {}; continue; }    // the user's synth presets: all or nothing
             if (name == detail::PROFILES_NAME) { if (!held) return notStored(); }
@@ -2420,6 +2543,8 @@ Session::Change Session::apply(const std::string& actionJson) {
         const bool window = step.newTree.has_value() || s.at("profiles") != m.state.at("profiles"); // what profiles() shows (undo changes only with the tree)
         m.state = std::move(s);
         m.last = std::move(last);
+        m.before = std::move(before);
+        m.byHandOn = std::move(byHandOn);
         m.tuned = std::move(tuned);
         m.nams = std::move(nams);
         m.library = std::move(library);
@@ -2464,6 +2589,7 @@ std::string Session::state() const {
         s.erase("profiles"); // profiles()
         s["last"] = m.last.is_null() ? Json() : lastView(m.last);
         s["loopBars"] = num(loopBars(m.state)); // position.js 12
+        if (!m.before.is_null()) s["canRollBack"] = true;
         s["storage"] = m.storage;
         return dump(s);
     } catch (...) { return ""; }

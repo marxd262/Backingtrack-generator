@@ -86,6 +86,16 @@ public:
     struct Answer { std::string state, profiles; std::optional<btg::Session::Change> change; int events = 0; std::string derived, tables; };
     struct Lanes { std::string json; double bpm = 0.0; int number = 0; double beats = 0.0; }; // the events of the lanes, built at the tempo bpm; beats: the loop's length
     struct Followed { juce::String failed, status; std::optional<Lanes> lanes; }; // after the engine followed: a failed call, voiceStatus (empty: no track or voices set), new lanes
+    // "Weiterwürfeln" (PROTOKOLL.md section 7): while it is on, the song that plays ends with its run (songEnd, in the transport's beats) instead of repeating, and the
+    // editor lets the next one follow. The song still counts as playing between the two.
+    std::atomic<bool> rollsOn { false }, mayRoll { true }; // mayRoll: the generator's page shows; in the audition the song repeats, its sound is being set there
+    bool rolls() const { return rollsOn && mayRoll; }
+    std::atomic<double> songEnd { 0.0 }, nextFrom { 0.0 }; // nextFrom: where the page says what comes, NEXT_BARS bars before the end
+    bool songPlays() const { return sessionPlays && (transport.playing() || rolls()); }
+    bool songEnded() const { return sessionPlays && rolls() && ! transport.playing(); }
+    Followed rollNext (const std::string& actionJson, const std::function<void (const Answer&)>& answered); // loader thread: the action rollOn, and its song plays; nothing unless songEnded
+    // Loader thread: what `actionJson` (rollOn) would bring now, for the page: { style, root, scale, bpm }; its sounds are read in advance, so that it starts at once
+    std::string nextSong (const std::string& actionJson);
     // Loader thread. An action (its JSON text) and what follows it; `answered` gets the session's answer at once, before the lanes and the engine.
     Followed act (std::string actionJson, const std::function<void (const Answer&)>& answered);
     Followed playSession();                // loader thread: the play key, the session's song from bar 1 with everything
@@ -151,6 +161,8 @@ private:
     void startPreview (const Texts& t, int seq); // loader thread: plays t as a preview (its layers, once, from its start)
     void mix (const juce::var& state);
     void playFrom (double beats, double bpm, bool inPlace); // from `beats` of the session's song
+    void armEnd (double beats);            // loader thread: songEnd and the transport's end by rollsOn, the place and the song's length; nothing while no song plays
+    int loopBars = 1;                      // loader thread: the bars of the song the engine has
     int lanesNumber = 0;                   // under sessionLock: the number of the newest lanes, as the state's answer carries it
     std::string lanesKey;                  // loader thread: laneKey of the track the newest lanes are built from
     std::optional<Lanes> lastLanes;        // under sessionLock

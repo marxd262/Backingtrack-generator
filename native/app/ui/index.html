@@ -147,6 +147,20 @@
             <dt data-i18n="ui.tempo"></dt><dd><span class="lcd" id="play-tempo"></span></dd>
             <dt data-i18n="ui.style"></dt><dd><span class="lcd" id="play-style"></span></dd>
           </dl>
+          <!-- Weiterwürfeln (roll-on.js): nach jedem Durchlauf ein neuer Song; die Zeile darunter sagt in den letzten Takten, was kommt -->
+          <div class="roll-row">
+            <button type="button" class="chip" id="roll-btn" popovertarget="roll-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="roll-pop" data-i18n-hint="hint.rollOn"><span class="led" id="roll-led" aria-hidden="true"></span><span data-i18n="ui.rollOn"></span></button>
+            <button type="button" class="chip" id="roll-back" data-i18n-label="ui.rollBack" data-i18n-hint="ui.rollBack">&#x21B6;</button>
+          </div>
+          <p class="roll-next" id="roll-next" aria-live="polite"></p>
+          <div class="pop" id="roll-pop" popover role="dialog" aria-labelledby="roll-switch">
+            <button type="button" class="chip" id="roll-switch" autofocus data-i18n="ui.rollOnEach"></button>
+            <p class="pop-label" id="roll-parts-label" data-i18n="ui.rollOnParts" data-i18n-hint="hint.rollOnParts"></p>
+            <div class="chips" role="group" aria-labelledby="roll-parts-label" id="roll-parts"></div>
+            <p class="pop-label" id="roll-styles-label" data-i18n="ui.rollOnStyles" data-i18n-hint="hint.rollOnStyles"></p>
+            <div class="chips" role="group" aria-labelledby="roll-styles-label" id="roll-styles"></div>
+            <div class="chips roll-all"><button type="button" class="chip" id="roll-all" data-i18n="ui.rollOnAll"></button><button type="button" class="chip" id="roll-none" data-i18n="ui.rollOnNone"></button></div>
+          </div>
         </section>
         <section class="module" id="mod-fretboard" aria-labelledby="mod-fretboard-title">
           <!-- Inhalt (Umschalter, Brett, Legende) baut fretboard.js: derselbe Baustein wie auf der Seite für eigene Tracks der App -->

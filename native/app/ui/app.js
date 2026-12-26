@@ -22,6 +22,7 @@ import { initNamManager } from './nam-manager.js';
 import { initOrgan } from './organ-panel.js';
 import { initSynths } from './synth-panel.js';
 import { initRhythm } from './rhythm.js';
+import { initRollOn } from './roll-on.js';
 import { initProgressionCode, letterOf } from './progression-code.js';
 import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
@@ -275,7 +276,7 @@ for (const button of document.querySelectorAll('[popovertarget]')) {
   pop.addEventListener('toggle', (e) => {
     const open = e.newState === 'open';
     button.setAttribute('aria-expanded', String(open));
-    if (open) (pop.querySelector('[aria-pressed="true"], input') ?? pop.querySelector('button'))?.focus();
+    if (open) (pop.querySelector('[autofocus]') ?? pop.querySelector('[aria-pressed="true"], input') ?? pop.querySelector('button'))?.focus();
     // Fokus, der woanders hin gewandert ist (anderer Knopf geklickt), bleibt dort
     else if (document.activeElement === document.body || pop.contains(document.activeElement)) button.focus();
   });
@@ -326,6 +327,7 @@ function build() {
   const renderProfiles = initProfiles();
   const renderExport = initExportDialog();
   const renderRhythm = initRhythm();
+  const renderRollOn = initRollOn();
   const renderProgressionCode = initProgressionCode({ roll: rollVariant });
   const renderForm = initFormPanel({ page: () => page });
   const renderStrip = initFormStrip({ page: () => page, current });
@@ -338,7 +340,7 @@ function build() {
   const renderSynths = initSynths(); // ebenso: der Synth nach Model D auf Bass, Akkorden, Pad und Lead (Anzeige, Schnellregler, Fenster)
   const renderGuide = initChordGuide(); // die Liste zum Anfügen eines Akkords (hinter "+" der Folge)
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
+  return { keyScales, styleSelect, loading, panels: [renderTuning, renderRollOn, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
 }
 
 // --- Darstellung ---

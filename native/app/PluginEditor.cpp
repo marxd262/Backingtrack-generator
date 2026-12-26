@@ -257,6 +257,7 @@ private:
     // Which page shows: the two buttons lead to the two others, in the order generator, own track, audition.
     void shows (Page page) {
         shown = page;
+        processor.mayRoll = page == Page::generator;
         int n = 0;
         for (const auto to : allPages) {
             if (to == page) continue;
@@ -415,6 +416,7 @@ private:
         if (! seq.isVoid()) state->setProperty ("seq", seq);
         emit ("state", juce::var (state));
         if (! a.profiles.empty()) emitText ("profiles", a.profiles);
+        if (nextRoll.isNotEmpty() && ! following) askNext(); // the song or the mode's settings may be others now
     }
     // the corrections' view of the track `version` (PROTOKOLL.md section 7); `seq`: of the input it answers, `json` empty when that changed nothing
     void emitCorrections (const std::string& view, int version, const juce::var& seq) {
@@ -537,43 +539,44 @@ private:
 
     // `exportAv` (PROTOKOLL.md section 7): the song as MP3 or MP4 into the file the user picks in the save dialog (BTG_SAVE_DIR: into that folder
     // under the page's name, without a dialog). One at a time: another while one runs or its dialog is open is answered `failed` with `busy`.
+    // The session is copied first, on the loader thread after the actions sent before: what the page showed when the user exported, also when the song changes
+    // while the dialog is open.
     void exportAv (const juce::var& message) {
-        const juce::String extension = message["format"].toString() == "mp4" ? ".mp4" : ".mp3";
-        if (exporter != nullptr || exportStarting || exportDialog != nullptr) {
+        if (exporter != nullptr || exportStarting) {
             exportAnswer (message["seq"], "failed", 0.0f, "busy");
             return;
         }
         exportCancelled = false;
+        exportStarting = true;
+        lastKey.clear(); // a job between two steps of one knob: neither is dropped
+        processor.loader.addJob ([&p = processor, message, editor = juce::Component::SafePointer<Editor> (this)] {
+            auto job = std::make_shared<AvExport::Job>();
+            job->session = p.copySession (AvExport::noStorage(), job->song);
+            juce::MessageManager::callAsync ([editor, job, message] { if (editor != nullptr) editor->chooseExport (job, message); });
+        });
+    }
+
+    void chooseExport (const std::shared_ptr<AvExport::Job>& job, const juce::var& message) {
+        const juce::String extension = message["format"].toString() == "mp4" ? ".mp4" : ".mp3";
         auto name = legalFileName (message["file"].toString());
         if (! name.endsWithIgnoreCase (extension)) name += extension;
         if (saveDir.isNotEmpty()) {
-            startExport (message, juce::File (saveDir).getChildFile (name));
+            runExport (std::move (*job), message, juce::File (saveDir).getChildFile (name));
             return;
         }
         exportDialog = std::make_unique<juce::FileChooser> (text ("Song exportieren", "Export song"), saveFolder.getChildFile (name), "*" + extension);
         exportDialog->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-                                   [this, message, extension] (const juce::FileChooser& c) {
+                                   [this, job, message, extension] (const juce::FileChooser& c) {
             auto file = c.getResult();
             exportDialog.reset(); // FileChooser::finished touches nothing of the chooser after this callback
             if (file == juce::File()) {
+                exportStarting = false;
                 exportAnswer (message["seq"], "cancelled");
                 return;
             }
             saveFolder = file.getParentDirectory();
             if (! file.hasFileExtension (extension)) file = file.withFileExtension (extension);
-            startExport (message, file);
-        });
-    }
-
-    // The session is copied on the loader thread, after the actions sent before (what the page showed when the user exported), then exported.
-    void startExport (const juce::var& message, const juce::File& file) {
-        exportStarting = true;
-        exportAnswer (message["seq"], "audio");
-        lastKey.clear(); // a job between two steps of one knob: neither is dropped
-        processor.loader.addJob ([&p = processor, message, file, editor = juce::Component::SafePointer<Editor> (this)] {
-            auto job = std::make_shared<AvExport::Job>();
-            job->session = p.copySession (AvExport::noStorage(), job->song);
-            juce::MessageManager::callAsync ([editor, job, message, file] { if (editor != nullptr) editor->runExport (std::move (*job), message, file); });
+            runExport (std::move (*job), message, file);
         });
     }
 
@@ -583,6 +586,7 @@ private:
             exportAnswer (message["seq"], "cancelled");
             return;
         }
+        exportAnswer (message["seq"], "audio");
         auto& s = job.settings;
         s.video = message["format"].toString() == "mp4";
         s.audioKbps = juce::jlimit (128, 320, static_cast<int> (message["kbps"]));
@@ -615,6 +619,52 @@ private:
         emit ("exportAv", juce::var (answer));
     }
 
+    // "Weiterwürfeln" (PROTOKOLL.md section 7), at every tick: near the song's end the draws of the next one are made and the page hears what they bring (`next`), at
+    // the end the song follows with these draws. What changes the song in between (answer) asks again with the same draws.
+    void followSong (bool ended) {
+        auto& p = processor;
+        const bool near = ended || (p.sessionPlays && p.rolls() && p.transport.playing() && p.transport.beats() >= p.nextFrom);
+        if (! near) {
+            if (nextRoll.isNotEmpty()) sayNext ({});
+            nextRoll.clear();
+            return;
+        }
+        if (following) return;
+        if (nextRoll.isEmpty()) {
+            auto& r = juce::Random::getSystemRandom();
+            auto* roll = new juce::DynamicObject();
+            roll->setProperty ("action", "rollOn");
+            roll->setProperty ("variant", 1 + r.nextInt (9999));
+            for (const char* draw : { "style", "tempo", "scale", "root" }) roll->setProperty (draw, r.nextDouble());
+            nextRoll = juce::JSON::toString (juce::var (roll), true);
+            if (! ended) askNext();
+        }
+        if (! ended) return;
+        following = true;
+        p.loader.addJob ([&p, roll = nextRoll.toStdString(), editor = juce::Component::SafePointer<Editor> (this)] {
+            Done done;
+            try {
+                const auto f = p.rollNext (roll, [editor] (const BackingtrackProcessor::Answer& a) {
+                    juce::MessageManager::callAsync ([editor, a] { if (editor != nullptr) editor->answer (a, {}); });
+                });
+                done = { f.failed, f.status, f.lanes, {}, 0 };
+            } catch (const std::exception& e) { done.failed = e.what(); }
+            juce::MessageManager::callAsync ([editor, done] {
+                if (editor == nullptr) return;
+                editor->done (juce::var(), done);
+                editor->following = false;
+            });
+        });
+    }
+    void askNext() {
+        processor.loader.addJob ([&p = processor, roll = nextRoll, editor = juce::Component::SafePointer<Editor> (this)] {
+            std::string text;
+            try { text = p.nextSong (roll.toStdString()); } catch (const std::exception&) { return; } // the page says nothing then; the start says what fails
+            juce::MessageManager::callAsync ([editor, roll, text] { if (editor != nullptr && editor->nextRoll == roll) editor->sayNext (text); });
+        });
+    }
+    void sayNext (const std::string& text) { emitText ("next", text.empty() ? "null" : text); }
+
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
     void timerCallback() override {
         // The window of JUCE's standalone shell comes without a maximise button; ask for all three. Only once the
@@ -628,9 +678,11 @@ private:
         }
         auto* state = new juce::DynamicObject();
         state->setProperty ("run", run);
-        const bool playing = processor.transport.playing(); // read once: a preview ending between two reads would give `playing` without `preview`
+        const bool ended = processor.songEnded(); // between two songs of "Weiterwürfeln": still playing for the page, the clock stands
+        const bool playing = processor.transport.playing() || ended; // read once: a preview ending between two reads would give `playing` without `preview`
+        followSong (ended);
         state->setProperty ("playing", playing);
-        state->setProperty ("standing", processor.transport.standing()); // the lead: playing, but the clock stands (the page must not run on)
+        state->setProperty ("standing", processor.transport.standing() || ended); // the lead: playing, but the clock stands (the page must not run on)
         state->setProperty ("beats", processor.transport.beats());
         state->setProperty ("cursor", processor.cursor.load());
         // while a preview plays: its seq (beats are then the place in the preview); the transport stops at its end by itself
@@ -692,7 +744,7 @@ private:
             wave->setProperty ("done", w.done);
             emit ("wave", juce::var (wave));
         }
-        if (const auto place = processor.positionNow (at); place && ! place->empty() && *place != sentPosition) {
+        if (const auto place = ended ? std::nullopt : processor.positionNow (at); place && ! place->empty() && *place != sentPosition) {
             sentPosition = *place;
             auto* position = new juce::DynamicObject();
             position->setProperty ("json", utf8 (sentPosition));
@@ -742,6 +794,8 @@ private:
     }
 
     BackingtrackProcessor& processor;
+    juce::String nextRoll;  // the action of the song that comes, from its last bars on; empty: not made yet
+    bool following = false; // the next song is on its way
     int run = 0; // the seq of the page's last playSession: which start the engine's reports belong to
     int ticks = 0;
     juce::String error;
@@ -764,7 +818,7 @@ private:
     const juce::String saveDir = juce::SystemStats::getEnvironmentVariable ("BTG_SAVE_DIR", {});
     std::unique_ptr<juce::FileChooser> saveDialog;
     juce::File saveFolder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    // exportAv: its save dialog while it is open; between the dialog and the copy of the session; the export that runs, the seq it answers, its
+    // exportAv: its save dialog while it is open; from the message until the export runs, the dialog included; the export that runs, the seq it answers, its
     // status the page has
     std::unique_ptr<juce::FileChooser> exportDialog;
     bool exportStarting = false;

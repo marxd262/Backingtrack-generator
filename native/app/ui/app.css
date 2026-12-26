@@ -502,9 +502,14 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .facts dt { font-size: 12px; color: var(--title); }
 .facts dd { margin: 0; min-width: 0; }
 .facts .lcd { display: block; padding: 2px 6px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; } /* ein langer Stilname bricht um, statt das Panel zu sprengen */
+.roll-row { display: flex; gap: 8px; margin-top: 10px; }
+#roll-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; anchor-name: --roll; }
+#roll-pop { position-anchor: --roll; }
+.roll-all { margin-top: 12px; }
+.roll-next { min-height: 2.6em; margin: 6px 0 0; font-size: 12px; line-height: 1.3; text-align: center; color: var(--ink); } /* der Platz steht bereit: die Ansage verschiebt nichts */
 #play[data-mode="focus"] #mod-key .play-key { font-size: 58px; }
 #play[data-mode="focus"] .key-scale { font-size: 16px; }
-#play[data-mode="focus"] .facts dt { font-size: 14px; }
+#play[data-mode="focus"] :is(.facts dt, .roll-next) { font-size: 14px; }
 #play[data-mode="focus"] .facts .lcd { font-size: 14px; }
 /* Das Display des Panels "Folge": der klingende Akkord auf der Drittellinie, der nächste auf der Zweidrittellinie, beide auf einer Grundlinie, darunter ein Balken,
    der von links nach rechts füllt, bis der nächste Akkord einsetzt (now-display.js). Die Schrift hat Stufen nach der Länge des längeren Namens (--chars) und

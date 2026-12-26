@@ -47,6 +47,7 @@ namespace {
 
 juce::var parsed (const std::string& text) { return juce::JSON::parse (juce::String::fromUTF8 (text.data(), static_cast<int> (text.size()))); }
 const char* const layerIds[] = { "drums", "bass", "chords", "pad", "lead", "percussion" }; // order of btg::Engine::Layer
+constexpr int NEXT_BARS = 4; // "Weiterwürfeln": so many bars before its end the song that comes is announced
 constexpr double leadSeconds = 0.15; // the lead of every start of the generator (playFrom's shortcut), of a preview too
 
 // what stop() remembers in the web (app.js 154): the session at the bar that plays, at the time of the app's clock
@@ -267,16 +268,18 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         lastLanes = std::move (lanes);
     }
     try {
-        const bool playing = sessionPlays && transport.playing();
+        const bool playing = songPlays();
+        rollsOn = static_cast<bool> (state["rollOn"]["on"]);
+        if (! songPlays()) sessionPlays = false; // switched off between two songs: that was the last one, switching on again does not go on with it
+        loopBars = juce::jmax (1, static_cast<int> (state["loopBars"]));
         if (c.events || c.restart) endPreview(); // an action that asks for new events or a restart ends a preview (another one plays on, with its mutes)
         if (c.restart) {
             everything (t);
             f.status = engine.voiceStatus();
             if (resume) playFrom (btg::barStart (t.track, static_cast<int> (state["resumed"]["bar"])), bpm, false); // in any case, at the bar it restored
             else if (playing) {
-                const int loop = juce::jmax (1, static_cast<int> (state["loopBars"]));
                 const bool inPlace = c.inPlace && bar >= 0; // with no bar yet the web's state.current is null: from bar 1
-                playFrom (btg::barStart (t.track, inPlace ? bar % loop : 0), bpm, inPlace);
+                playFrom (btg::barStart (t.track, inPlace ? bar % loopBars : 0), bpm, inPlace);
             }
             return f;
         }
@@ -294,6 +297,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         if (c.events || c.voices) f.status = engine.voiceStatus();
         if (c.tempo) transport.setTempo (bpm);
         if (c.mix) mix (state);
+        armEnd (transport.beats()); // the mode may have been switched
     } catch (const std::exception& e) {
         f.failed = e.what();
         f.status = engine.voiceStatus();
@@ -335,6 +339,44 @@ void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace) {
     }
     sessionPlays = true;
     transport.play (beats, bpm, leadSeconds);
+    armEnd (beats);
+}
+
+void BackingtrackProcessor::armEnd (double beats) {
+    if (! sessionPlays || ! transport.playing()) return;
+    const double length = engine.lengthBeats();
+    const double end = (std::floor (beats / length) + 1.0) * length; // the clock runs on through the repeats
+    songEnd = end;
+    nextFrom = end - NEXT_BARS * length / loopBars;
+    transport.setEnd (rolls() ? end : 0.0);
+}
+
+BackingtrackProcessor::Followed BackingtrackProcessor::rollNext (const std::string& action, const std::function<void (const Answer&)>& answered) {
+    if (! songEnded()) return {}; // stopped, switched off or started anew since the clock stood
+    cursor = 0.0; // the place chosen in the song before is none of the next one's
+    Followed f = act (action, answered);
+    if (! transport.playing()) sessionPlays = false; // it could not be built: stopped, with the failure in the strip
+    return f;
+}
+
+std::string BackingtrackProcessor::nextSong (const std::string& action) {
+    struct Nowhere : btg::Storage {
+        std::optional<std::string> read (const std::string&) override { return std::nullopt; }
+        bool write (const std::string&, const std::string&) override { return true; }
+    } nowhere;
+    WaveRenderer::Song texts;
+    const auto copy = copySession (nowhere, texts);
+    copy->apply (action);
+    const juce::var state = parsed (copy->state());
+    btg::Engine reader; // pack() keeps what it reads
+    reader.setPackSource ([this] (const std::string& id) { return pack (id); });
+    reader.setVoices (juce::JSON::toString (state["track"]["voices"], true).toStdString());
+    auto* next = new juce::DynamicObject();
+    next->setProperty ("style", state["style"]);
+    next->setProperty ("root", state["track"]["key"]["root"]);
+    next->setProperty ("scale", state["scale"]);
+    next->setProperty ("bpm", state["track"]["bpm"]);
+    return juce::JSON::toString (juce::var (next), true).toStdString();
 }
 
 BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
@@ -427,7 +469,11 @@ std::string BackingtrackProcessor::guideNow (const std::string& request) const {
 
 void BackingtrackProcessor::setCursor (double beats) {
     cursor = std::max (0.0, beats);
-    if (sessionPlays && transport.playing()) transport.seek (cursor);
+    if (! sessionPlays || ! transport.playing()) return;
+    const bool back = cursor < transport.beats(); // between the two calls the clock must not stand behind its end
+    if (! back) armEnd (cursor);
+    transport.seek (cursor);
+    if (back) armEnd (cursor);
 }
 
 BackingtrackProcessor::Answer BackingtrackProcessor::answerNow() const {

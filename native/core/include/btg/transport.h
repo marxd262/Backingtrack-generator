@@ -18,6 +18,7 @@ public:
     // Threads: the fields of a play are written first, then `starts_` is counted up, then `playing_` is set (stopped: the audio thread
     // sees the new start before it sees the clock run). The audio thread detects a play by `starts_` changing and only then reads
     // `startBeats_`, `lead_` and `endBeats_`; a seek is a separate field, cleared by play(), so a plain seek never carries a play's place.
+    // setEnd gives the play that runs another end, or none with 0 ("Weiterwürfeln": the song that plays ends with its run); a later play starts without it.
     // endBeats > startBeats: the clock stops when it reaches endBeats (a preview plays once): the block is cut there, the clock stands there and playing() is false
     // after it. A loop wins over an end; a play without one has none. The audio thread marks the play it ended (`ended_`), so a later play runs.
     void play(double startBeats, double bpm, double leadSeconds = 0.0, double endBeats = 0.0) {
@@ -26,6 +27,7 @@ public:
         lead_ = leadSeconds;
         endBeats_ = endBeats;
         seek_ = none;
+        newEnd_ = none;
         beats_ = startBeats; // what beats() and standing() say until the audio thread has taken the play (the shell reports them)
         standing_ = leadSeconds > 0.0;
         ++starts_;
@@ -34,6 +36,7 @@ public:
     void stop() { playing_ = false; }
     void setTempo(double bpm) { bpm_ = bpm; }
     void seek(double beats) { seek_ = beats; }
+    void setEnd(double beats) { newEnd_ = beats; }
     // Repeats [start, end). end <= start switches the loop off.
     void setLoop(double startBeats, double endBeats) {
         loopStart_ = startBeats;
@@ -68,6 +71,8 @@ public:
             const double end = endBeats_;
             endAt_ = end > beats_ ? end : std::numeric_limits<double>::infinity();
         }
+        const double newEnd = newEnd_.exchange(none);
+        if (newEnd == newEnd) endAt_ = newEnd > 0 ? newEnd : std::numeric_limits<double>::infinity();
         const double seek = seek_.exchange(none);
         double beats = seek == seek ? seek : beats_.load(); // NaN != NaN: no jump pending
         if (!playing_ || ended_ == starts) { // (a lead that is still left stays: the play that follows replaces it, and this one may only be early to run)
@@ -112,7 +117,7 @@ private:
     std::atomic<unsigned> starts_ { 0 };
     std::atomic<double> bpm_ { 120.0 };
     std::atomic<double> beats_ { 0.0 };
-    std::atomic<double> seek_ { none };
+    std::atomic<double> seek_ { none }, newEnd_ { none };
     std::atomic<double> loopStart_ { 0.0 }, loopEnd_ { 0.0 };
     std::atomic<double> lead_ { 0.0 }, startBeats_ { 0.0 }, endBeats_ { 0.0 }; // of the last play(): lead in s, start place and end in beats
     std::atomic<unsigned> ended_ { 0 };  // the count of the play whose clock reached its end (written by the audio thread)

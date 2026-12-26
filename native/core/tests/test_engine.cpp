@@ -405,6 +405,34 @@ int main(int argc, char** argv) {
     transport.seek(32.0);
     CHECK(std::fabs(transport.advance(480, rate).beats - 32.0) < 1e-12);
 
+    // setEnd ("Weiterwürfeln"): the play that runs ends there, to the frame, after a jump too; taken back it runs on; a later play starts without it; an end that lies
+    // behind the place ends it at once.
+    {
+        btg::Transport t;
+        const auto run = [&](int most) { // frames until the clock stands, at most about `most`
+            int total = 0;
+            for (auto b = t.advance(480, rate); b.playing; b = t.advance(480, rate)) if ((total += b.frames) >= most) break;
+            return total;
+        };
+        t.play(0.0, 120.0);
+        CHECK(run(4800) == 4800);
+        t.setEnd(4.0); // 2 s
+        CHECK(run(1000000) == 96000 - 4800 && !t.playing() && t.beats() == 4.0);
+        t.play(0.0, 120.0);
+        CHECK(run(120000) == 120000 && t.playing()); // none left from the play before
+        t.setEnd(20.0);
+        t.setEnd(0.0);
+        CHECK(run(960000) == 960000 && t.playing());
+        t.play(0.0, 120.0, 0.15);
+        t.setEnd(4.0); // before the audio thread has taken the play
+        t.seek(3.0);
+        CHECK(run(1000000) == 7200 + 24000 && !t.playing());
+        t.play(6.0, 120.0);
+        CHECK(run(480) == 480);
+        t.setEnd(4.0);
+        CHECK(run(480) == 0 && !t.playing());
+    }
+
     // The lead (the web app starts its song 0.15 s after play()): 7200 standing frames at 48 kHz (playing blocks at the start place,
     // beatsPerFrame 0), the block that holds the end cut there, then the clock moves from the start place; one start in all. A seek during
     // the lead moves the place it stands on and the lead goes on; a stop stops it; a second play starts a new lead; lead 0 moves at once.

@@ -1089,3 +1089,29 @@ Hörurteil des Nutzers zu den Punkten 1 bis 5 der Nachtliste: Model D mehrstimmi
 **Gemessen** (vier Paare, gleich laut): zwischen 300 Hz und 2 kHz im Mittel gut 2 dB voller (Variante 6 nicht), zwischen 2 und 7 kHz im Mittel nicht heller.
 
 **Eingefrorene Werte:** `session` (16 von 293 Fällen: das Glide der beiden Drohnen, Tempo und Pad des rauen Wegs) und `tables` neu angenommen.
+
+## Weiterwürfeln (2026-12-26, Branch `feat/keep-rolling`, von `develop`)
+
+**Auftrag:** „den übungsmodus mit neu würfeln nach jedem Durchlauf kann ich mir schon eher vorstellen weil der hilft den Stil schnell zu wechseln. Hier muss es aber möglichkeiten zu geben was mit rein kommt.“ Plan `docs/superpowers/plans/2026-12-26-weiterwuerfeln.md`. **Nicht in `develop`.**
+
+1. **Für den Nutzer:** Taste „Weiterwürfeln“ auf der Spielseite im Modul „Tonart“. Ihr Fenster schaltet es an, wählt, was neu wird (Stil, Akkordfolge, Tonart, Tempo, Instrumente), und welche Stile vorkommen. In den letzten vier Takten steht „Gleich: …“. Die Taste daneben tauscht mit dem vorigen Song.
+2. **Regeln** (`Step::rollOn` in `session.cpp`): Die Variante ist immer neu, der Stil nie derselbe, der Grundton auch nicht. Gehaltene Akkorde bleiben und halten Dur oder Moll. Lautstärken, Profile und eine von Hand geschaltete Schicht bleiben. Ohne „Instrumente“ bleiben Stimmen, Klang, Schichten, Amps und Synths; die Fülle kommt mit dem Stil, sie gehört zur Spielweise.
+3. **Ablauf:** Die Sitzung sagt, was gewürfelt wird, die Hülle, wann (`armEnd`, `rollNext`, `nextSong` in `PluginProcessor.cpp`, `followSong` in `PluginEditor.cpp`). `Transport::setEnd` lässt das laufende Spiel am Ende des Durchlaufs stehen; der nächste Song folgt nach etwa 0,3 s.
+4. **Gespeichert** wird die Auswahl (`rollon.json`), nicht das „An“ und nicht der vorige Song.
+
+**Prüfungen:** `btg_roll_on_tests` (Sitzung), „setEnd“ in `test_engine.cpp`, `native/tests/ui/roll-on.spec.js` (der Übergang läuft dort wirklich).
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, vier wichtige Funde, alle behoben und getestet:
+
+- Die Auswahl ging beim Start der App verloren (`start` nahm sie mit).
+- Ein von Hand ausgeschaltetes Pad kam nach dem übernächsten Song wieder.
+- Ohne „Instrumente“ änderte sich trotzdem der Klang, weil die Schlagworte des neuen Stils die Klangknöpfe stellten.
+- Der Export nahm den nächsten Song, wenn beim Aussuchen des Speicherorts weitergewürfelt wurde. Jetzt kopiert er den Song vor dem Dialog. Das ist nur gelesen, denn die Tests öffnen den Dialog von Windows nicht.
+
+Dazu kleinere: In der Hörprobe wiederholt sich der Song. Der Cursor steht beim neuen Song wieder vorn. Schnelle Klicks auf mehrere Stile gehen nicht verloren. Das Fenster öffnet mit dem Fokus auf dem Hauptschalter.
+
+**Geprüft** (2026-12-26, `c8f7c43`): ctest 16 von 16, `npm test` 55, Klangvergleich 227 von 227, Oberfläche 650 von 651. Der eine Ausfall erwartete die alte Tab-Reihenfolge ohne die neue Taste („Reihenfolge“ in `play-page.spec.js`); angepasst und grün.
+
+**Eingefrorene Werte:** `session` neu angenommen. In 63 Fällen mit unlesbarem Speicher steht zusätzlich `storage.rollOn: "unreadable"`, sonst ändert sich nichts.
+
+**Zwei Läufe der Oberflächen-Tests zugleich** stören sich: Beide nehmen denselben Debug-Port je Worker, und ein Test steuert dann die App des anderen Laufs.
