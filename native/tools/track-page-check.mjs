@@ -289,7 +289,7 @@ try {
   result.quick.play = await page.evaluate(() => {
     const from = window.sent.length;
     document.getElementById('play').click();
-    dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ' }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
     return window.sent.slice(from).map((s) => s.type);
   });
   await sleep(1100); // the page's last wish (the stop) gives way after a second: the seek below, through the bridge, is none of the page's

@@ -12,6 +12,7 @@ import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js'; // the language and the layout's storage, shared with the generator's page
 import { t, setLanguage } from './i18n/index.js';
 import { session, listen, post, on, correct, holds } from './session.js';
+import { initSpaceKey } from './space-key.js';
 import TEXT from './track-text.js';
 
 const send = post; // a message to the shell (native/PROTOKOLL.md section 7)
@@ -341,14 +342,9 @@ $('zoom-out').addEventListener('click', () => setZoom(pxPerSec / 1.5));
 $('zoom-all').addEventListener('click', () => setZoom(0));
 $('loop-off').addEventListener('click', () => setLoop(null));
 $('rate').addEventListener('input', () => { rate = Number($('rate').value) / 100; $('rate-out').textContent = `${$('rate').value} %`; send('fileRate', { rate }); });
-// the space key starts and stops, also after a click on a button or the speed; a button or a select reached with Tab keeps it
-let byTab = false; // not :focus-visible: the space key itself makes a clicked button match it
-addEventListener('pointerdown', () => { byTab = false; }, true);
-addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') byTab = true;
-  if (e.code !== 'Space' || !track || (byTab && e.target.matches('button, select'))) return;
+initSpaceKey(() => {
+  if (!track) return false;
   editAt = null; // the chord select, still focused after a choice, took the key for the start of another one
-  e.preventDefault();
   $('play').click();
 });
 

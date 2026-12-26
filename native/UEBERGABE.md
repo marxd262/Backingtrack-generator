@@ -1115,3 +1115,21 @@ Dazu kleinere: In der Hörprobe wiederholt sich der Song. Der Cursor steht beim 
 **Eingefrorene Werte:** `session` neu angenommen. In 63 Fällen mit unlesbarem Speicher steht zusätzlich `storage.rollOn: "unreadable"`, sonst ändert sich nichts.
 
 **Zwei Läufe der Oberflächen-Tests zugleich** stören sich: Beide nehmen denselben Debug-Port je Worker, und ein Test steuert dann die App des anderen Laufs.
+
+## Vier Kleinigkeiten beim Bedienen (2026-12-26, Branch `feat/small-comforts`, von `develop`)
+
+Funde `pages-2`, `pages-4` und `shell-3` der Durchsicht vom 2026-12-22, dazu die umbrechenden Akkordnamen.
+
+- **Leertaste:** Sie startet und stoppt jetzt auch den Song des Generators, auf der Start- und auf der Spielseite (`space-key.js`, von beiden Seiten benutzt). Nach einem Mausklick startet und stoppt sie immer, bis man Tab drückt (oder mit den Pfeilen durch Tasten geht). Wer mit Tab auf einer Taste steht, löst diese aus. Textfelder, aufgeklappte Listen und offene Dialoge behalten sie. Der Hinweis an „Los“ und „Stopp“ nennt sie.
+- **Mausrad:** Ein Drehknopf dreht sich erst mit dem Rad, wenn er angeklickt ist; sonst scrollt das Rack. Dabei fiel auf, dass ein angeklickter Knopf den Fokus gleich wieder verlor, die Pfeiltasten taten nach einem Klick also nichts. Das ist behoben (`knob.js`).
+- **Akkordnamen** brechen nur noch vor ihrer Erweiterung um („Am“ | „7b5“, `setChord` in `dom.js`). Die Schrift in geteilten Takten folgt der Breite des Panels (9 bis 13 px).
+- **Fenster:** Größe, Platz und „maximiert“ bleiben über einen Neustart (`windowState` in der Einstellungsdatei, `StandaloneApp.cpp`). Es passt immer auf den Bildschirm; eines, das über zwei Bildschirme ging, kommt auf einem wieder.
+- **Tastatur nach dem Start:** Die Seite bekam sie bisher erst nach einem Klick hinein, die Leertaste tat nach dem Start also nichts. Jetzt nimmt sie sie, wenn eine Seite geladen ist (`grabKeyboardFocus` in `PluginEditor.cpp`).
+
+**Entscheidungen, die er nicht kennt:** Wer Knöpfe bisher durch bloßes Daraufzeigen mit dem Rad gedreht hat, muss sie jetzt erst anklicken. Und die Leertaste drückt nach einem Mausklick nicht mehr die zuletzt geklickte Taste.
+
+**Tests:** `space-key.spec.js`, „Das Fenster“ in `settings.spec.js` (schließt die App wie der Nutzer, `app.close()` in `fixture.js`), `knob.spec.js`, „lange Akkordnamen …“ in `progression-edit.spec.js` (sieben Fensterbreiten).
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, drei wichtige Funde an der Leertaste, alle behoben und getestet: Esc oder Alt nach einem Mausklick, angeklickte Umschalter, ein Klick auf den Rand eines Dialogs. Er hat auch nach der Tastatur beim Start gefragt. Bleibt so: Ein Fenster, das maximiert, dann minimiert und aus der Taskleiste geschlossen wird, kommt nicht maximiert wieder. Unter 450 px Breite passt „maj7“ nicht in ein halbes Feld.
+
+**Geprüft** (2026-12-26, `2254c14`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 651 von 652. Der eine Ausfall war das Laden eines Profils von TONE3000 (`amps.spec.js`): Es brauchte unter Last länger als 20 s. Danach viermal nacheinander grün.

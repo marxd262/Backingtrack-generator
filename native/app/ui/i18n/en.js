@@ -522,6 +522,7 @@ export default {
   'hint.chords': 'The chords of the progression, one box per bar. Click: listen, double click: change, + adds one. Under the name stands the degree in the key.',
   'hint.chord': 'Click: listen. Double click: change. Delete key: remove.',
   'hint.playProgression': 'Plays this progression through once.',
+  'hint.go': 'Starts and stops. The space key does it too.',
   'hint.chordColor': 'How full the chords sound. Triads are the simplest form, sevenths and extended chords add notes, power chords leave out the third. Blues and Groove are mixes for those styles.',
   'hint.pattern': 'The basic pattern of the progression as degrees of the key: i is the root chord. Small numerals are minor chords, capitals major ones; a b in front means a semitone lower. Two degrees without a dash between them share a bar.',
   'hint.roll': 'Rolls the free fields of all progressions and the count anew. Held fields, variant and song form stay.',

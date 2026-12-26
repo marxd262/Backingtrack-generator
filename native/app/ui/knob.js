@@ -76,6 +76,7 @@ export function createKnob(input, { origin = 'start', size = 'm', kind = 'black'
     start = { y: e.clientY, value: Number(input.value), changed: false };
     dragging = true;
   });
+  wrap.addEventListener('mousedown', (e) => e.preventDefault()); // sonst nimmt der Browser dem Regler den Fokus gleich wieder: Pfeiltasten und Mausrad gelten nach einem Klick
   wrap.addEventListener('pointermove', (e) => {
     if (!start) return;
     const { min, max } = range();
@@ -93,7 +94,7 @@ export function createKnob(input, { origin = 'start', size = 'm', kind = 'black'
   wrap.addEventListener('lostpointercapture', release);
 
   wrap.addEventListener('wheel', (e) => {
-    if (input.disabled || !e.deltaY || e.shiftKey) return; // Umschalt+Rad scrollt das Rack
+    if (input.disabled || !e.deltaY || e.shiftKey || document.activeElement !== input) return; // erst angeklickt: wer das Rack scrollt, verstellt nichts im Vorbeifahren
     e.preventDefault();
     const { min, max } = range();
     const step = Number(input.step) > 0 ? Number(input.step) : (max - min) / 100; // step="any": 1 % der Spanne

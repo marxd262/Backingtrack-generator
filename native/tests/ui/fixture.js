@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test as base, expect, chromium } from '@playwright/test';
-import { shown, startApp, stripButton, stripText } from '../../tools/app-window.mjs';
+import { closeWindow, hasKeyboard, shown, startApp, stripButton, stripText } from '../../tools/app-window.mjs';
 
 const exe = join(import.meta.dirname, '../../build/app/BackingtrackApp_artefacts/Release/Standalone/Backingtrack Generator.exe');
 // The app runs on a Windows desktop of its own (startApp; BTG_SHOW=1 starts the app itself, to watch a test).
@@ -273,6 +273,13 @@ export const test = base.extend({
           seed = await seedOf(run.page);
           return run.page;
         },
+        async close() { // as the user closes it, with its settings written; restart starts it again
+          run.closing = true;
+          const gone = new Promise((r) => { run.app.once('exit', r); });
+          closeWindow(run.app);
+          await gone;
+        },
+        hasKeyboard: () => hasKeyboard(run.app),
         strip: (press = null) => stripButton(run.app, press),
         stripText: () => stripText(run.app),
       });

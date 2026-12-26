@@ -58,9 +58,22 @@ test('Ziehen: 100 px nach oben sind 50 Punkte, Doppelklick setzt auf 50 zurück'
   await expect(complexity(page)).toHaveValue('50');
 });
 
-test('Mausrad: je Raste ein Schritt', async ({ page }) => {
+test('Mausrad über einem Knopf, der nicht angeklickt ist: das Rack scrollt, der Wert bleibt', async ({ page }) => {
   const { x, y } = await center(knob(page));
   await page.mouse.move(x, y);
+  const scrolled = () => page.locator('#rack').evaluate((el) => el.scrollTop);
+  const before = await scrolled();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(scrolled).toBeGreaterThan(before);
+  await answered(page);
+  await expect(complexity(page)).toHaveValue('50');
+});
+
+test('Mausrad, der Knopf angeklickt: je Raste ein Schritt', async ({ page }) => {
+  const { x, y } = await center(knob(page));
+  await page.mouse.move(x, y);
+  await page.mouse.click(x, y);
+  await expect(complexity(page)).toBeFocused();
   await page.mouse.wheel(0, -100);
   await answered(page); // der Knopf zeigt die Hand bis zur Antwort
   await expect(complexity(page)).toHaveValue('51');

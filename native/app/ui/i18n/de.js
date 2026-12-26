@@ -523,6 +523,7 @@ export default {
   'hint.chords': 'Die Akkorde der Folge, ein Feld je Takt. Klick: anhören, Doppelklick: ändern, + fügt einen an. Unter dem Namen steht die Stufe in der Tonart.',
   'hint.chord': 'Klick: anhören. Doppelklick: ändern. Taste Entf: entfernen.',
   'hint.playProgression': 'Spielt diese Folge einmal durch.',
+  'hint.go': 'Startet und stoppt. Das geht auch mit der Leertaste.',
   'hint.chordColor': 'Wie voll die Akkorde klingen. Dreiklänge sind die einfachste Form, Septakkorde und Erweiterungen fügen Töne hinzu, Powerchords lassen die Terz weg. Blues und Groove sind Mischungen für diese Stile.',
   'hint.pattern': 'Das Grundmuster der Folge als Stufen der Tonart: i ist der Grundakkord. Kleine Ziffern sind Moll-Akkorde, große Dur-Akkorde; ein b davor heißt einen Halbton tiefer. Zwei Stufen ohne Strich dazwischen teilen sich einen Takt.',
   'hint.roll': 'Würfelt die freien Felder aller Folgen und die Anzahl neu. Gehaltenes, Variante und Liedform bleiben.',

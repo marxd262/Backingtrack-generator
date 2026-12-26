@@ -788,3 +788,42 @@ test('360 px: nichts scrollt waagerecht, die Fußzeile bricht um, ohne etwas zu 
   expect(remove.height).toBeGreaterThanOrEqual(43.5);
   expect(titleBox.x + titleBox.width <= remove.x + 0.5 || remove.x + remove.width <= titleBox.x + 0.5 || titleBox.y + titleBox.height <= remove.y + 0.5, 'Titel und „Entfernen“ überdecken sich nicht').toBe(true);
 });
+
+test('lange Akkordnamen brechen nur vor ihrer Erweiterung um und ragen nirgends aus ihrem Feld, auch in halben Takten', async ({ page }) => {
+  await send(page, { action: 'setProgressionCount', count: 1 });
+  await begin(page);
+  await send(page, { action: 'setRoot', root: 'Eb', from: 'play' }); // zwei Zeichen je Grundton
+  await answered(page);
+  await send(page, { action: 'replaceChord', progression: 0, index: 0, root: 'Eb', quality: 'min9' });
+  for (const [r, q, half] of [['Ab', 'min7', true], ['Gb', 'maj7'], ['Db', 'add9', true], ['F', 'm7b5'], ['Bb', 'min7', true], ['Gb', 'add9'], ['F', 'm7b5']]) {
+    await send(page, { action: 'addChord', progression: 0, root: r, quality: q, ...(half ? { half: true } : {}) });
+  }
+  await answered(page);
+  const faults = () => page.evaluate(() => {
+    const out = [];
+    for (const field of document.querySelectorAll('#progression .chip:not(.chip-split), #progression .chip-half, #now-bars .chip')) {
+      if (!field.checkVisibility()) continue;
+      const box = field.getBoundingClientRect();
+      const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        const range = document.createRange();
+        for (const word of node.data.matchAll(/\S+/g)) { // "add9 Dbm7" in der Anzeige: je Akkord
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          const lines = [...range.getClientRects()];
+          if (lines.length > 1 && !field.closest('#now-bars')) out.push(`${field.textContent}: ${word[0]} in ${lines.length} Zeilen`);
+          if (lines.some((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5)) out.push(`${field.textContent}: ${word[0]} ragt heraus (${box.width.toFixed(1)} px)`);
+        }
+      }
+    }
+    return out;
+  });
+  const names = await page.locator('#progression .chip-half').allTextContents();
+  expect(names).toContain('Fm7b5');
+  expect(names).toContain('Dbadd9');
+  for (const width of [780, 960, 1100, 1280, 1281, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await nextFrame(page);
+    expect.soft(await faults(), `${width} px`).toEqual([]);
+  }
+});

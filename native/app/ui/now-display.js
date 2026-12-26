@@ -5,7 +5,7 @@
 // Abspielstelle. Im Stand steht gedämpft der Akkord am Cursor da (die Shell gibt dann position(cursor)), der Balken ist leer.
 import { t } from './i18n/index.js';
 import { session, beatsNow } from './session.js';
-import { $, setText, setAttr } from './dom.js';
+import { $, setText, setAttr, setChord } from './dom.js';
 import { letterOf } from './progression-code.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)'); // bei jedem Bild gelesen: eine geänderte Einstellung gilt sofort
@@ -50,7 +50,7 @@ export function initNowDisplay({ current }) {
     while (row.children.length < progression.length) row.append(Object.assign(document.createElement('span'), { className: 'chip' }));
     while (row.children.length > progression.length) row.lastChild.remove();
     progression.forEach((entry, i) => {
-      setText(row.children[i], entry.name);
+      setChord(row.children[i], entry.name);
       setAttr(row.children[i], 'class', `chip role-${entry.role}`);
       setAttr(row.children[i], 'data-degree', entry.degree ?? '');
     });

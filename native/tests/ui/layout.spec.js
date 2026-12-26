@@ -96,9 +96,12 @@ test('Schalter Fokus/Einstellen: Rack und Formfelder nur im Zustand Einstellen, 
   await page.reload();
   await expect(page.locator('#play')).toHaveAttribute('data-mode', 'setup');
 
-  // Tastatur: Leertaste schaltet
+  // Tastatur: Leertaste schaltet, wenn man mit Tab dort ist (nach einem Mausklick startet sie den Song, space-key.spec.js)
   await page.locator('#tune-btn').click();
   await sw.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(sw).toBeFocused();
   await page.keyboard.press(' ');
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await expect(rack(page)).toBeHidden();

@@ -138,6 +138,9 @@ test('Tastatur: Enter, Leertaste, F4 und Alt+Pfeil öffnen; Pfeile, Pos1 und End
   const active = async () => (await list(page, 'layout').getAttribute('aria-activedescendant'));
   const activeName = async () => page.locator(`#${await active()} .lcd-list-name`).textContent();
   await sel.focus();
+  await page.keyboard.press('Shift+Tab'); // mit der Tastatur dorthin: nach einem Mausklick startet die Leertaste den Song (space-key.js)
+  await page.keyboard.press('Tab');
+  await expect(sel).toBeFocused();
   for (const keys of ['Enter', 'Space', 'Alt+ArrowDown', 'Alt+ArrowUp', 'F4']) { // F4 und Alt+Pfeil öffnen unter Windows sonst das Fenster des Systems
     await page.keyboard.press(keys);
     await expect(list(page, 'layout'), keys).toBeVisible();

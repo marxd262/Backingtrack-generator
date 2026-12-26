@@ -97,6 +97,7 @@ function onAppDesktop(app, script) {
   const find = `Add-Type -Namespace Btg -Name User32 -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool ShowWindowAsync(System.IntPtr window, int how);
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
 public delegate bool Visit(System.IntPtr h, System.IntPtr p);
 [DllImport("user32.dll")] public static extern bool EnumWindows(Visit visit, System.IntPtr p);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint id);
@@ -134,6 +135,29 @@ const FAILED = { 2: 'the app has no window of its own (a visible top-level JUCE 
 export function showWindow(app, how) {
   const ran = onAppDesktop(app, `[Btg.User32]::ShowWindowAsync($window, ${SW[how]}) | Out-Null${CONFIRM[how]}`);
   if (ran.status !== 0) throw new Error(`the app's window could not be ${how}d: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+}
+
+/** Asks the app to end as its close button does (WM_CLOSE): it writes its settings, which kill() leaves out. */
+export function closeWindow(app) {
+  const ran = onAppDesktop(app, '[Btg.User32]::PostMessage($window, 16, [System.IntPtr]::Zero, [System.IntPtr]::Zero) | Out-Null');
+  if (ran.status !== 0) throw new Error(`the app's window could not be closed: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+}
+
+/** Whether a key the user presses in the app's window reaches the page: the keyboard focus of the window's thread is in the browser, not in JUCE's own window. */
+export function hasKeyboard(app) {
+  const ran = onAppDesktop(app, `Add-Type -Namespace Btg -Name Focus -MemberDefinition @"
+[StructLayout(LayoutKind.Sequential)] public struct Info { public int size, flags; public System.IntPtr active, focus, capture, menu, move, caret; public int l, t, r, b; }
+[DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref Info info);
+public static System.IntPtr Of(uint thread) { var i = new Info(); i.size = Marshal.SizeOf(i); GetGUIThreadInfo(thread, ref i); return i.focus; }
+"@
+$owner = [uint32]0
+$focus = [Btg.Focus]::Of([Btg.User32]::GetWindowThreadProcessId($window, [ref]$owner))
+$name = New-Object System.Text.StringBuilder 256
+[Btg.User32]::GetClassName($focus, $name, 256) | Out-Null
+Write-Output "focus: $name"
+if ("$name" -notlike 'Chrome*') { exit 4 }`);
+  if (ran.status !== 0 && ran.status !== 4) throw new Error(`the keyboard focus could not be read: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+  return ran.status === 0;
 }
 
 let reads = 0;

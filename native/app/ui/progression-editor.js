@@ -6,7 +6,7 @@
 // Welche Folge gewählt ist, steht in progression-code.js.
 import { t } from './i18n/index.js';
 import { session, send } from './session.js';
-import { $, setText, setAttr } from './dom.js';
+import { $, setText, setAttr, setChord } from './dom.js';
 import { syncHold } from './hold.js';
 import { selectedProgression, chooseProgression, onChoose, letterOf } from './progression-code.js';
 import { openGuide } from './chord-guide.js';
@@ -237,7 +237,7 @@ export function initProgressionEditor({ current }) {
   // ein Akkord (ein ganzes Feld oder eine Hälfte): sein Name als Text, die Stufe darunter (CSS ::after, nicht im Text), zugänglicher Name und Hinweis. `silent`: der Schlüssel des
   // Hinweises einer Folge, die kein Liedteil spielt; der Akkord trägt ihn dann als zweiten Absatz hinter seinem eigenen (er verdeckt sonst den der Zeile)
   function nameField(el, chord, degree, silent) {
-    setText(el, chord);
+    setChord(el, chord);
     setAttr(el, 'data-degree', degree);
     setAttr(el, 'aria-label', t('ui.hearChord', { chord, degree }));
     if (silent) {

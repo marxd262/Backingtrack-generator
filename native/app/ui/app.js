@@ -28,6 +28,7 @@ import { initFormPanel } from './form-panel.js';
 import { initFormStrip } from './form-strip.js';
 import { initChordGuide } from './chord-guide.js';
 import { syncKnobs } from './knob.js';
+import { initSpaceKey } from './space-key.js';
 
 // Dekoratives 16tel-Bild je Stil, 1 = Schlag
 const RHYTHMS = {
@@ -247,6 +248,7 @@ $('play-go').addEventListener('click', () => {
   if (playing() && !stopped) stop();
   else playSession();
 });
+initSpaceKey(() => $(page === 'play' ? 'play-go' : 'go').click());
 $('tune-btn').addEventListener('click', () => openFrom('tune-btn', { mode: 'setup' }));
 $('to-play').addEventListener('click', () => openFrom('to-play'));
 $('play-back').addEventListener('click', () => showPage('start'));

@@ -226,6 +226,7 @@ public:
             if (tell) browser.emitEventIfBrowserIsVisible ("external", juce::var (url));
             else juce::URL (url).launchInDefaultBrowser();
         };
+        browser.setWantsKeyboardFocus (true); // JUCE's own does not take it: the keys would stay in the window until a click into the page
         addAndMakeVisible (browser);
         setResizable (true, true);
         setSize (1440, 930);
@@ -274,6 +275,7 @@ private:
                 leave (loaded);
                 shows (loaded);
             }
+            browser.grabKeyboardFocus(); // after a start and after a click on the strip: the space key plays without a click into the page first
         }
         if (queued.contains (type)) {
             auto& p = processor;
