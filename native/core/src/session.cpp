@@ -858,6 +858,7 @@ struct Pending : Storage {
 Json songParts(const Json& s) { return detail::captureParts(detail::readSession(s), Json()); } // what session.json holds of a song
 Json withoutMix(Json parts) { parts.erase("mixer"); return parts; } // the mixer is the user's for every song (mix.json): a level alone makes no other song
 bool sameParts(const Json& a, const Json& b) { return nlohmann::json(a) == nlohmann::json(b); } // without the order of the keys: a song read from session.json has another
+bool among(const std::vector<nlohmann::json>& songs, const Json& parts) { return std::find(songs.begin(), songs.end(), nlohmann::json(parts)) != songs.end(); }
 
 struct Step {
     Json& s;
@@ -879,7 +880,9 @@ struct Step {
     int& synthNext;                 // Memory::synthNext, taken with it
     Json& before;                   // Memory::before
     Json& byHandOn;                 // Memory::byHandOn
-    const Json& fresh;              // Memory::fresh
+    const std::vector<nlohmann::json>& fresh; // Memory::fresh
+    const std::vector<Json>& back;  // the song's states before its last changes (Memory::back)
+    const std::vector<Json>& forth; // ... and those undo took back (Memory::forth)
     void writeNams() { if (problems.value("nam", Json()) != "unreadable") pending.write("nam.json", detail::stringify(Json::object({ { "profiles", nams }, { "settings", namSettings } }))); } // nam.json: { profiles, settings }; one that could not be read stays as it is, the change holds for the session
     void writeSynths() { pending.write("synth.json", detail::stringify(Json::object({ { "presets", synthUser }, { "next", synthNext } }))); } // synth.json: { presets, next }
     Pending pending {};
@@ -1873,6 +1876,54 @@ struct ProfileHandler {
 };
 bool kindIs(const Step& x, std::initializer_list<const char*> kinds) { const std::string kind = chosen(x.s, x.tree).kind; return std::any_of(kinds.begin(), kinds.end(), [&](const char* k) { return kind == k; }); }
 
+// What of the state is no part of the song's steps: the profile window, what "Weiterwürfeln" leaves out and the notices of the moment. Undo leaves the first two and
+// clears the notices.
+Json songOf(Json s) {
+    s.erase("profiles");
+    s.erase("rollOn");
+    s["errors"] = Json::array();
+    for (const char* moment : { "resumed", "legacy", "notice" }) s[moment] = nullptr;
+    s["rollNote"] = false;
+    return s;
+}
+// Whether two states are the same song and mixer: which part is selected and what the start page has touched is no change to take back
+bool sameSong(const Json& a, const Json& b) {
+    for (const auto& [name, value] : a.items())
+        if (name != "selectedPart" && name != "touched" && name != "refusals" && detail::orNull(detail::member(b, name)) != value) return false;
+    return a.size() == b.size();
+}
+// undo and redo: a kept song in place of the one that is, the way a loaded profile comes (applyLive); the mixer is stored as setLevel stores it
+void giveBack(Step& x, const Json& song) {
+    const Json now = x.s;
+    x.s = song;
+    for (const char* field : { "profiles", "refusals", "rollOn" }) if (now.contains(field)) x.s[field] = now.at(field);
+    // what "Weiterwürfeln" keeps beside the state: a switch taken back is no longer the hand's, one brought again is; and its arrow swaps with the song that was here
+    for (const std::string& layer : layerIds()) {
+        const bool on = truthy(x.t().at("layers").at(layer));
+        if (on == truthy(now.at("track").at("layers").at(layer))) continue;
+        if (on != truthy(styleLayers(x.s.at("style")).at(layer))) x.byHandOn[layer] = on; else x.byHandOn.erase(layer);
+    }
+    if (!x.before.is_null() && sameSong(songOf(x.before), song)) x.before = now;
+    if (x.s.contains("synths")) // a preset of the user's under the name the list gives it now
+        for (Json& l : x.s["synths"])
+            for (const Json& p : x.synthUser)
+                if (l.contains("preset") && l["preset"].is_object() && l["preset"].value("source", "") == "user" && l["preset"].value("id", "") == p.value("id", "")) l["preset"]["name"] = p.at("name");
+    if (x.s.at("mix") != now.at("mix") || x.s.at("pan") != now.at("pan")) saveMix(x.pending, x.s);
+    x.c.mix = true;
+    x.applyLive(true, true);
+}
+// The control an action moves, for the drags that are one step: empty for every other action. Letting go of the structure's knob belongs to its drag.
+std::string controlOf(const Json& a) {
+    const std::string name = a.at("action").get<std::string>();
+    if (name == "releaseStructure") return "setFormFeel/structure";
+    static const std::set<std::string> moved { "setTempo", "setLevel", "setPan", "setTimbre", "setAmpKnob", "setRhythmKnob", "setFormFeel", "setOrganDrive", "setLeslie", "setSynthValue", "editPart" };
+    if (!moved.count(name)) return "";
+    if (name == "setSynthValue" && (a.at("key") == "kbd1" || a.at("key") == "kbd2")) return "setSynthValue/kbd"; // one choice of the synth window, two switches of the synth
+    std::string control = name;
+    for (const char* f : { "channel", "layer", "group", "field", "knob", "key" }) if (a.contains(f) && a.at(f).is_string()) control += "/" + a.at(f).get<std::string>();
+    return name == "editPart" && control != "editPart/level" && control != "editPart/density" ? "" : control;
+}
+
 const std::map<std::string, ProfileHandler>& profileHandlers() {
     static const std::map<std::string, ProfileHandler> table {
         // profiles.js 52 (onSelect) and 371-386: a click, Enter or Space on a visible row
@@ -2025,6 +2076,8 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
         // 169-172: the button stands while there is something to undo (427)
         { "undoProfile", { [](const Step& x) { return !x.undo.is_null(); },
                            [](Step& x) { const Json u = x.undo; commit(x, u.at("tree"), u.at("selection"), Json::array({ msg("ui.profileUndone") }), false); return true; } } },
+        { "undo", { [](const Step& x) { return !x.back.empty(); }, [](Step& x) { giveBack(x, x.back.back()); return true; } } },
+        { "redo", { [](const Step& x) { return !x.forth.empty(); }, [](Step& x) { giveBack(x, x.forth.back()); return true; } } },
         // PROTOKOLL.md section 3a: "Erneut lesen" stands while profiles.json is unreadable (the web has no such button: its storage never fails to read); a read that fails
         // again changes nothing
         { "reloadProfiles", { [](const Step& x) { return x.problems.at("profiles") == "unreadable"; },
@@ -2100,7 +2153,7 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
             const Json now = songParts(x.s), song = withoutMix(now);
             if (!x.last.is_null() && sameParts(song, withoutMix(x.last.at("parts")))) {
                 if (!sameParts(now, x.last.at("parts"))) remember(x, Json::object({ { "bar", x.last.at("bar") }, { "at", x.a.at("at") } }));
-            } else if (!x.fresh.is_null() && !sameParts(song, x.fresh)) remember(x, x.a); // null: closed before `start` ran
+            } else if (!x.fresh.empty() && !among(x.fresh, song)) remember(x, x.a); // empty: closed before `start` ran
             return true; } } },
         { "rememberSession", { [](const Step& x) { return isInt(field(x.a, "bar"), 0, MAX_INT) && isInt(field(x.a, "at"), 0, MAX_INT); }, [](Step& x) { remember(x, x.a); return true; } } },
         // app.js 226-236 ("Weitermachen", shown with lastPlayed: 449): the entry as it is before stop() remembers the session that plays; the start of the playback is the shell's
@@ -2280,7 +2333,7 @@ struct Session::Memory {
     Json last;            // the last session: null or { parts, bar, at }
     Json before;          // the state before the last rollOn, for rollBack: null without one; never stored
     Json byHandOn = Json::object(); // the layers switched by hand to what the style does not set, { layer: on }: the songs rollOn brings keep them; never stored
-    Json fresh;           // the parts (withoutMix) of a song the user has not changed: the one `start` gave, or a roll of it (rememberChanges)
+    std::vector<nlohmann::json> fresh; // the parts (withoutMix) of the songs the user has not changed: the one `start` gave and the rolls of it, as undo leads back to them (rememberChanges)
     Json tuned = Json::object(); // the audition's fine values { key: { name: value } } (PROTOKOLL.md section 3): beside the state, so nothing that is stored reads them
     Json storage;         // state().storage: { profiles, profilesVersion, session, mix }
     std::string keep;     // the text of a damaged or newer profiles.json, while it is not kept yet
@@ -2291,6 +2344,9 @@ struct Session::Memory {
     Json library = Json::array(); // the shell's collection: setNamLibrary's entries { path, id, name, group, arch, playable } (PROTOKOLL.md section 3)
     Json namSettings = detail::defaultNamSettings(); // the app-wide NAM settings (nam.json settings)
     Json synthUser = Json::array();  // the user's synth presets (synth.json presets): { id, kind, name, values }
+    std::vector<Json> back, forth;   // the song's steps (songOf): the states before its last changes, oldest first, and those undo took back
+    std::string moved;               // the control whose move was the last step (controlOf): its next one joins that step
+    bool rested = false;             // ... unless the hand rested since (endStep)
     int synthNext = 1;               // the next own preset's number (synth.json next): ids are never given again, so a song pointing at a deleted one stays "deleted"
 };
 
@@ -2430,6 +2486,36 @@ Session::Session(const Session& other, Storage& storage) : storage_(storage), me
 
 Session::~Session() = default;
 
+constexpr size_t KEPT = 50; // steps back
+
+// The song's steps after an action that turned m.state into `next`: a changed song puts the one before on the way back and ends the way forth
+template <class Memory> void keepStep(Memory& m, const Json& next, const Json& a) {
+    // the shell's own actions are nothing the user takes back; a synth preset of the user's is a change of the list, which has no steps
+    static const std::set<std::string> none { "importLegacy", "rememberSession", "rememberChanges", "saveSynthPreset", "renameSynthPreset", "deleteSynthPreset" };
+    const std::string name = a.at("action").get<std::string>();
+    if (none.count(name) || (name == "setRichness" && field(a, "remembered") == true)) return; // remembered: the page's own, after it loaded
+    const Json before = songOf(m.state), after = songOf(next);
+    const bool same = sameSong(before, after) || field(next, "notice") == "ui.rollUnchanged"; // a roll that found nothing else changed only its own number
+    // the library: amps that come with the first one stay, whatever was before; the steps before know none
+    if (name == "start" || (name == "setNamLibrary" && !same)) { m.back.clear(); m.forth.clear(); m.moved.clear(); return; }
+    if (name == "undo" || name == "redo") {
+        auto &from = name == "undo" ? m.back : m.forth, &to = name == "undo" ? m.forth : m.back;
+        from.pop_back();
+        to.push_back(before);
+        m.moved.clear();
+        return;
+    }
+    const std::string control = controlOf(a);
+    const bool joins = !control.empty() && control == m.moved && !m.back.empty() && (!m.rested || name == "releaseStructure"); // letting go belongs to the drag, however long the hand held still
+    if (same) { if (control != m.moved) m.moved.clear(); return; } // another part selected: its level is another control
+    m.rested = false;
+    m.forth.clear();
+    m.moved = control;
+    if (!joins) m.back.push_back(before);
+    else if (sameSong(m.back.back(), after)) { m.back.pop_back(); m.moved.clear(); } // the hand went back to where it began: no step
+    if (m.back.size() > KEPT) m.back.erase(m.back.begin());
+}
+
 // The actions a newer one with the same key replaces whole (session.h). Each sets one value and reads nothing of the one before; the value is checked
 // here as its handler checks it, and the rest of its validity is the state's (the voices for setTimbre, a valid form for editPart), which no action of
 // a key changes: two actions of one key are valid alike. Not here, with the reason the logic test's replace check finds: setLevel, setPan, setTempo,
@@ -2474,6 +2560,10 @@ std::string Session::replaceKey(const std::string& actionJson) {
     } catch (...) { return ""; } // no input is known that reaches it
 }
 
+bool Session::canUndo() const { return !memory_->back.empty(); }
+bool Session::canRedo() const { return !memory_->forth.empty(); }
+void Session::endStep() { memory_->rested = true; }
+
 Session::Change Session::apply(const std::string& actionJson) {
     try {
         // JSON.parse; text that is no JSON is null. shortcut: text nested deeper than 64 levels counts as no JSON (track.cpp's reader), where JSON.parse
@@ -2491,13 +2581,13 @@ Session::Change Session::apply(const std::string& actionJson) {
         }
         // the dice are no work of the user, nor is what the page (the stored richness) and the first collection (the amps) choose by themselves at the start
         const bool untouched = a.at("action") == "start" || (oneOf(a.at("action"), std::vector<std::string> { "surprise", "newVariant", "stepVariant", "rollOn", "setRichness", "setNamLibrary" })
-                                                             && sameParts(withoutMix(songParts(s)), m.fresh));
+                                                             && among(m.fresh, withoutMix(songParts(s))));
         Json last = m.last, before = m.before, byHandOn = m.byHandOn, tuned = m.tuned, nams = m.nams, library = m.library, namSettings = m.namSettings, synthUser = m.synthUser;
         int synthNext = m.synthNext;
         Change c;
         const std::string watched = voiceKeys(s.at("track").at("voices"));
         std::string pushed = pushedKey(s, m.namSettings);
-        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext, before, byHandOn, m.fresh };
+        Step step { s, a, c, pushed, s.at("track").at("length"), meterKey(s.at("track").at("meter")), m.tree, m.undo, last, tuned, storage_, m.storage, nams, library, namSettings, synthUser, synthNext, before, byHandOn, m.fresh, m.back, m.forth };
         s["resumed"] = nullptr; // the bar of a resume holds for the action that set it only, and what importLegacy did too
         s["legacy"] = nullptr;
         if (handler != handlers().end()) handler->second.run(step);
@@ -2558,8 +2648,13 @@ Session::Change Session::apply(const std::string& actionJson) {
         }
         if (step.newTree) s["profiles"]["drag"] = nullptr; // a change of the tree ends a drag
         const bool window = step.newTree.has_value() || s.at("profiles") != m.state.at("profiles"); // what profiles() shows (undo changes only with the tree)
+        keepStep(m, s, a);
         m.state = std::move(s);
-        if (untouched) m.fresh = withoutMix(songParts(m.state));
+        if (untouched) {
+            if (a.at("action") == "start") m.fresh.clear();
+            m.fresh.push_back(withoutMix(songParts(m.state)));
+            if (m.fresh.size() > KEPT + 1) m.fresh.erase(m.fresh.begin());
+        }
         m.last = std::move(last);
         m.before = std::move(before);
         m.byHandOn = std::move(byHandOn);

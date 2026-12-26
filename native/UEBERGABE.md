@@ -974,7 +974,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 ## Mehrstimmiger Model D für Akkorde und Pad (2026-12-26, Branch `feat/poly-synth-drone`)
 
-Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Nicht in `develop`, abgenommen am 2026-12-26.
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Abgenommen am 2026-12-26.
 
 - **Klang:** `modeld.*` spielt mit `setPoly` bis zu acht Töne (vier klingende, vier ausklingende) durch ein Filter; je Ton drei Oszillatoren, Tonhöhe mit Glide, Anschlag und Lautstärke-Kontur, gemeinsam sind Rauschen, Drive, Filter, Filter-Kontur und Modulation. Einstimmig (Bass, Lead) ist er Sample für Sample wie vorher.
 - **Stimmen:** `chords/modeld/poly`, `pad/modeld/poly`. Höchstens vier Töne je Anschlag: Oktaven fallen zuerst weg, dann die Quinte (`atMostFour` in `generator.cpp`, auf den fertigen Ereignissen). Unter dem Pad bleiben gemeinsame Töne liegen, unter den Akkorden schlägt jeder neu an.
@@ -1000,7 +1000,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 
 ## Drohne im Pad (2026-12-26, Branch `feat/pad-drone`, baut auf `feat/poly-synth-drone` auf)
 
-Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Nicht in `develop`, abgenommen am 2026-12-26.
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Abgenommen am 2026-12-26.
 
 - **Spielweisen** (`track.jobs.pad`): `pad` Fläche wie bisher, `follow` Grundton jedes Akkords (auch halbtaktig), `stay` Grundton und leise die Quinte der Tonart. Ohne die Angabe spielt die Fläche, Note für Note wie vorher.
 - **Töne** (`drone.cpp`, läuft ganz am Ende von `buildSong`): Sie ersetzt nur die Töne des Pads, alle anderen Spuren bleiben gleich. Tiefster Ton mit Bass A2 bis G♯3 (unter 120 Hz leiser), ohne Bass E1 bis D♯2. Sie spielt durch, auch in der Strophe (3 dB leiser), und schweigt nur bei einem Stopp der ganzen Band. Reibt die Quinte mit einem Akkord, setzt sie aus; reibt der Grundton, wird er 6 dB leiser. Ein weites Pad bekommt bei `follow` leise die Oktave dazu (Dreamy immer).
@@ -1015,7 +1015,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2
 
 ## Arpeggio und Sequenz für Lead und Bass (2026-12-26, Branch `feat/sequence`, baut auf `feat/pad-drone` auf)
 
-Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, abgenommen am 2026-12-26.
+Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Abgenommen am 2026-12-26.
 
 - **Aufgaben:** Der Bass hat jetzt auch welche: `line` (wie bisher, Standard), `seq8`, `seq16`. Der Lead hat `seq8` und `seq16` zusätzlich. Kein Stil würfelt sie von selbst.
 - **Muster** (`sequence.cpp`): ein Takt, in jedem Takt des Songs gleich, folgt den Akkorden. Welches, würfelt die Variante. Lead: auf, ab, beides oder drei gegen vier über die Akkordtöne ab E4. Bass: Grundton und Oktave im Wechsel, durchgehender Grundton, Galopp oder ein Sequencer mit Pausen. Die Muster und ihre Gewichte sind an 140 Synth-Pop-Songs ausgezählt (`C:\dev\song-study`, `seq-bass.txt`, `seq-arp.txt`), die Sequencer-Muster sind gesetzt.
@@ -1031,7 +1031,7 @@ Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, abgeno
 
 ## Stil „Synthwave“ (2026-12-26, Branch `feat/synthwave`, baut auf `feat/sequence` auf)
 
-Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `develop`, abgenommen am 2026-12-26.
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Abgenommen am 2026-12-26.
 
 - **Zehnter Stil mit drei Spielarten** (`BandWay`, `planSynth` in `band_synth.cpp`, gewählt von der Nummer der Variante): `cruising` (ruhige Fahrt, 40 %), `galloping` (Galopp, 35 %), `machine` (rau und treibend, 25 %). Die Regeln für Schlagzeug und Bass sind an 140 Synth-Pop-Songs von 19 Künstlern ausgezählt (`C:\dev\song-study`, `synth_band.py`); Synthwave selbst ist nicht dabei.
 - **`band: 6` ist der Plan dieses Stils**, erkannt an der Nummer und nicht an Schlagworten wie bei 1 bis 5. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
@@ -1052,7 +1052,7 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `dev
 
 ## Stil „Ballade“ (2026-12-26, Branch `feat/ballad`, baut auf `feat/synthwave` auf)
 
-Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Nicht in `develop`, abgenommen am 2026-12-26.
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Abgenommen am 2026-12-26.
 
 - **Elfter Stil mit drei Spielarten** (`planBallad` in `band_ballad.cpp`): `plucked` (gezupft, 40 %), `strummed` (geschlagen, 30 %), `grand` (ruhige Strophe, großer Refrain, 30 %). Die Regeln sind an 163 langsamen Songs von 68 Künstlern ausgezählt (`C:\dev\song-study`, `ballad_band.py`). Der Unterschied zu Dreamy: die Snare immer auf 2 und 4, nie halbes Tempo.
 - **`band: 7` ist der Plan dieses Stils**, erkannt an der Nummer wie 6 bei Synthwave. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
@@ -1079,8 +1079,6 @@ Hörurteil des Nutzers zu den Punkten 1 bis 5 der Nachtliste: Model D mehrstimmi
 - **Der raue Weg von Synthwave war zu ruhig** („um mit LMNC verglichen zu werden“): Er lief mit 104 BPM und ein bis zwei Akkordschlägen je Takt. Jetzt 132 BPM (gewürfelt 124 bis 144), Kick meist und im Refrain immer auf allen Vierteln, Hi-Hat in Achteln oder offen auf den Off-Beats, drei bis fünf kurze Akkordschläge je Takt oder ein Riff auf fast jedem Achtel, im Pad eine Drohne oder „Dunkle Fläche“ statt der Streicher.
 
 **Eigenes Tempo je Spielart:** `styles[].ways.<Spielart>` in `music.json` (`bpm`, `tempo`), gelesen von `styleTempo` in `session.cpp`. Eine neue Variante nimmt das Tempo ihrer Spielart mit, solange das Tempo vom Stil kommt. Von Hand gesetzt oder von „Überrasch mich“ gewürfelt, bleibt es, bis wieder ein Stil gewählt wird. Das merkt sich `state().tempoFromStyle` (nur bei Stilen mit `ways`; auch in Profilen und der letzten Sitzung). Die Stilkarte zeigt „104–132 bpm“ (`STYLE_PRESETS[].fastest`). `styles[].synth.<Schicht>.ways` kennt jetzt auch `chance` und, beim Pad, `drone`.
-
-**Beim Zusammenführen mit `feat/keep-rolling`:** Auch „Weiterwürfeln“ muss das Tempo über die Spielart der neuen Variante nehmen (wie `surprise`) und `tempoFromStyle` wegnehmen, wenn es würfelt; behält es das Tempo, bleibt der Merker, wie er war.
 
 **Hörurteil** (2026-12-26, sieben Paare): „Im neuen AB ist alles um einiges besser. Das passt jetzt“.
 
@@ -1160,7 +1158,7 @@ Dazu kleinere: Beim schnellen Schließen gingen Änderungen verloren, die noch i
 
 **Auftrag:** Punkt 9 der Nachtliste, Fund `shell-8` der Durchsicht. Plan `docs/superpowers/plans/2026-12-26-eigene-songs.md`.
 
-1. **Zuletzt geöffnet:** Taste neben „Datei laden …“ auf „Eigener Track“, mit den letzten zehn Songs (Name und Ordner). Dateien, die gerade fehlen, stehen nicht darin und kommen wieder, wenn sie da sind. (`recentTracks` in `PluginProcessor.cpp`, `recent.json`)
+1. **Zuletzt geöffnet:** Taste neben „Datei laden …“ auf „Eigener Track“, mit den letzten zehn Songs (Name und Ordner). Dateien, die gerade fehlen, stehen nicht darin und kommen wieder, wenn sie da sind. (`recentPaths` in `PluginProcessor.cpp`, `recent.json`)
 2. **Ins Fenster ziehen:** Ton- und Videodateien, auf jeder Seite der App. Das WebView meldet den Pfad als `file:`-Adresse, die es öffnen will (`Browser::dropped` in `PluginEditor.cpp`).
 3. Der Dateidialog zeigt auch `.avi` und `.wmv`.
 
@@ -1181,7 +1179,7 @@ Dazu kleinere: Eine offene Liste ändert sich nicht unter der Hand. Fehlende Dat
 
 Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus ist verworfen). Ein Schalter „Einzähler“ unter „Los“, auf der Spielseite unter Tempo und Stil und bei eigenen Songs neben der Schleife, eine Wahl für alle. An: Vor jedem Start klickt es einen Takt, im Tempo und in der Taktart des Songs.
 
-- **Wo:** `btg/count_in.h` (wie viele Klicks, wann, ihr Klang), `Transport::Block::leadLeft`, `playFrom`, `playFile` und `playFromCursor` in `PluginProcessor.cpp`, `count-in.js`. PROTOKOLL Abschnitt 7, „Der Einzähler“.
+- **Wo:** `btg/count_in.h` (wie viele Klicks, wann, ihr Klang), `Transport::Block::leadLeft`, `playFrom`, `playFile` und `countOf` in `PluginProcessor.cpp`, `count-in.js`. PROTOKOLL Abschnitt 7, „Der Einzähler“.
 - **Wie:** Die Klicks füllen den Vorlauf, den der Transport schon hatte, und sind vom Beginn des Songs zurückgerechnet. Der Song kommt also genau einen Schlag nach dem letzten Klick.
 - **Eigene Songs:** gezählt wird im Tempo an der Abspielstelle, mit seinen Korrekturen (halb oder doppelt gezählt) und seiner Geschwindigkeit. Beginnt er zwischen zwei Schlägen, liegen die Klicks trotzdem auf den Schlägen davor.
 - **Nebenbei:** `seconds()` und das Video der Seite für eigene Songs laufen jetzt nicht mehr los, solange die Uhr steht.
@@ -1226,3 +1224,56 @@ Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus 
 Offen: Wechselt der Stil beim Spielen, gilt der neue Pegel schon, während der alte Song noch bis zu einer Sekunde ausklingt. Die Amps machen es ebenso.
 
 **Geprüft** (2026-12-26): voller Lauf am Stand `b6ef9b0` mit ctest 3/3 und 12/12, npm 55/55, Klang 227/227, Oberfläche 642/643 (nur die Zeitgrenze von `nam-recommended.spec.js:99`). Am Stand `97b3ad4`: Logik- und Engine-Tests grün, dazu die Seitentests für NAM, Amps und Synth 43 von 44; der eine (`synth-panel.spec.js:41`, ein Tastendruck unter Last) ist allein grün. Hörurteil des Nutzers: „level passen“, die fünf Paare sind abgenommen.
+
+## Rückgängig für den ganzen Song (2026-12-26, Branch `feat/undo`, von `develop`)
+
+Punkt 12 der Nachtliste (Befund session-5): Ein Klick auf Variante, Würfel, Vorlage oder Taktart warf Akkorde und Form weg, die von Hand gebaut waren. Zurück kam nur, wer vorher ein Profil gespeichert hatte.
+
+- **Bedienung:** zwei runde Tasten in der freien Ecke über den Spurnamen (in beiden Zuständen der Spielseite), auf der Startseite eine Taste, solange es etwas zurückzunehmen gibt, dazu Strg+Z und Strg+Y (oder Strg+Umschalt+Z). In Textfeldern und offenen Fenstern gehören die Tasten nicht dem Song.
+- **Kern:** Aktionen `undo` und `redo` (`native/PROTOKOLL.md` Abschnitt 3, „Schritte zurück und vor“), `Session::Memory::back` und `forth`, `keepStep` in `session.cpp`. Ein Schritt ist der ganze Zustand davor, nicht die Umkehrung der Aktion: So kommt auch zurück, was eine Aktion nebenbei geändert hat.
+- **Tests:** `test_undo.cpp` (ctest `undo`), `undo.spec.js`.
+
+**Meine Setzungen:**
+
+- 50 Schritte, nur solange die App läuft. `start` (jeder Start der App) leert sie.
+- Das Mischpult gehört dazu, obwohl es nicht je Song gespeichert ist: Wer einen Regler verschiebt und Strg+Z drückt, meint den Regler.
+- Ein gezogener Regler ist ein Schritt. Nach einer Sekunde Pause beginnt der nächste.
+- Welcher Teil gewählt ist und welche Folge klingt, ist kein Schritt.
+- Die Profile behalten ihr eigenes „Rückgängig“.
+- Wer einen Ordner für Amps zum ersten Mal wählt und dabei Amps bekommt, verliert die Schritte davor: Sie kennen keine Amps.
+
+**Durchsicht** (frischer Prüfer, 2026-12-26): nichts Kritisches, fünf wichtige und sechs kleine Funde, alle behoben. Die wichtigen:
+
+- Der gemerkte Würfel zählte bei jedem Start als Schritt, und „Rückgängig“ stand da, obwohl niemand etwas geändert hatte.
+- Die Pegel zweier Teile, schnell nacheinander gezogen, wurden ein Schritt.
+- Wer den Regler Struktur zog, stillhielt und losließ, bekam zwei Schritte.
+- Die Tastaturverfolgung des Synths schickt zwei Aktionen je Klick und brauchte zweimal „Rückgängig“.
+- Nach einem Klick auf eine leere Stelle im Profilfenster traf Strg+Z den Song dahinter.
+
+Offen: Wer einen Regler länger als eine Sekunde festhält und dann weiterzieht, bekommt zwei Schritte.
+
+## Die zwölf Punkte der Nachtliste zusammengeführt (2026-12-26, Branch `night/all-2026-12-26`, von `develop`)
+
+Ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die Nachbesserung nach dem Hören. Die einzelnen Zweige sind darin aufgegangen.
+
+**Was dabei zusammenpassen musste:**
+
+- **Weiterwürfeln und das Tempo je Spielart:** Ein gewürfelter Synthwave-Song nimmt sein Tempo aus der Spannweite seiner Spielart. Bleiben die Instrumente, bleibt eine Drohne im Pad eine Drohne.
+- **Weiterwürfeln und „Nichts geht verloren“:** Ein Song, der von selbst gefolgt ist, zählt beim Schließen nicht als Arbeit des Nutzers.
+- **Weiterwürfeln und Einzähler:** Nur der erste Song wird vorgezählt.
+- **Weiterwürfeln und „Rückgängig“:** Ein gefolgter Song ist ein Schritt, die Einstellungen des Weiterwürfelns sind keiner. „Voriger Song“ trägt jetzt «, denn ↶ ist „Rückgängig“.
+- **Der Einzähler** steht auf der Spielseite unter Tempo und Stil, das Weiterwürfeln darunter.
+- **Pegel** für Synthwave und Ballade (oben, „Alle Stile etwa gleich laut“).
+
+**Durchsicht der Nahtstellen** (frischer Prüfer, 2026-12-26): nichts Kritisches, nichts beim Zusammenführen verloren, zwei wichtige Funde, beide behoben:
+
+- Würfeln und „Rückgängig“ ließ den Song wie geändert aussehen, und beim Schließen ersetzte er den zuletzt gespielten. Die Sitzung merkt sich jetzt alle ungeänderten Songs, zu denen `undo`, `redo` und `rollBack` führen können (`Memory::fresh`).
+- „Voriger Song“ holte die Stellung des Würfels nicht zurück, und nach einem Seitenwechsel würfelte die Seite die Akkorde des zurückgeholten Songs neu (`step` in `undo.js`).
+
+**Offen, klein:**
+
+- Weiterwürfeln ohne „Instrumente“: Eine Sequenz, die der Bass von Hand bekam, endet mit dem nächsten Stil. Bleiben Stil und Instrumente, folgen bei Synthwave Schlagzeug und Tempo der neuen Spielart, Bass und Klänge bleiben bei der alten.
+- Der Export nimmt den Song, der beim Klick auf „Exportieren“ gilt. Folgt bei offenem Fenster ein neuer Song, wird der exportiert.
+- Nach mehreren „Rückgängig“ über gewürfelte Songs führt « nicht immer zu dem Song, den man erwartet.
+- Jedes „Rückgängig“ während des Einzählers beginnt das Zählen neu.
+- Wird ein eigener Song genau in der kurzen Lücke zwischen zwei gewürfelten fertig geladen, endet das Weiterwürfeln.

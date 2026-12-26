@@ -15,6 +15,7 @@ export const session = {
   // shortcut: holds while the engine keeps every pack it read, upgrade: when the engine drops packs, the shell says which are loaded
   loaded: new Set(),
   engine: { playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, at: 0 },
+  undo: false, redo: false, // the song has a step back, one forth (undo.js)
   // the waveform of the session's song as far as the shell has rendered it ({ number, seconds, rate, peaks: Uint8Array, done }; 255: not yet),
   // and the one before it (a new song: shown faintly where the new one is not rendered yet)
   wave: null, waveBefore: null,
@@ -78,6 +79,8 @@ on('derived', (m) => { session.derived = JSON.parse(m.json); }); // comes before
 on('state', (m) => {
   session.state = JSON.parse(m.json);
   session.change = m.change ?? null;
+  session.undo = m.undo;
+  session.redo = m.redo;
   const c = session.change;
   if (c && (c.events || c.voices || c.restart)) session.voicesDue = true;
   const due = [];

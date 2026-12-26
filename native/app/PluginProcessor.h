@@ -87,7 +87,7 @@ public:
 
     // The core's session on the user's storage (private below), built once; what the shell does with it is native/PROTOKOLL.md, section 7.
     // for the page; profiles empty: unchanged; derived: the session's text (the editor sends it when it changed); tables: only for `sync`
-    struct Answer { std::string state, profiles; std::optional<btg::Session::Change> change; int events = 0; std::string derived, tables; };
+    struct Answer { std::string state, profiles; std::optional<btg::Session::Change> change; int events = 0; std::string derived, tables; bool undo = false, redo = false; }; // undo, redo: the song has such a step
     struct Lanes { std::string json; double bpm = 0.0; int number = 0; double beats = 0.0; }; // the events of the lanes, built at the tempo bpm; beats: the loop's length
     struct Followed { juce::String failed, status; std::optional<Lanes> lanes; }; // after the engine followed: a failed call, voiceStatus (empty: no track or voices set), new lanes
     // "Weiterwürfeln" (PROTOKOLL.md section 7): while it is on, the song that plays ends with its run (songEnd, in the transport's beats) instead of repeating, and the
@@ -178,6 +178,7 @@ private:
     int lanesNumber = 0;                   // under sessionLock: the number of the newest lanes, as the state's answer carries it
     std::string lanesKey;                  // loader thread: laneKey of the track the newest lanes are built from
     std::optional<Lanes> lastLanes;        // under sessionLock
+    juce::uint32 lastAction = 0;           // under sessionLock: when the last action came (Session::endStep)
     bool barInLead = false;                // under sessionLock: the lead of a restart in place, where the web knows the bar at once (app.js 180)
     juce::var previewLayers;               // loader thread: the layers of the preview started last, until endPreview (mix mutes by them); void: none
 

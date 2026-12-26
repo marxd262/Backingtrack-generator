@@ -30,6 +30,7 @@ import { initFormStrip } from './form-strip.js';
 import { initChordGuide } from './chord-guide.js';
 import { syncKnobs } from './knob.js';
 import { initSpaceKey } from './space-key.js';
+import { initUndo } from './undo.js';
 
 // Dekoratives 16tel-Bild je Stil, 1 = Schlag
 const RHYTHMS = {
@@ -343,8 +344,9 @@ function build() {
   const renderOrgan = initOrgan(); // ebenso: Leslie und Zerre der Orgel im Akkord-Modul
   const renderSynths = initSynths(); // ebenso: der Synth nach Model D auf Bass, Akkorden, Pad und Lead (Anzeige, Schnellregler, Fenster)
   const renderGuide = initChordGuide(); // die Liste zum Anfügen eines Akkords (hinter "+" der Folge)
+  const renderUndo = initUndo();
   const loading = () => VOICE_LAYERS.some((layer) => voiceLoad(layer) === 'loading');
-  return { keyScales, styleSelect, loading, panels: [renderTuning, renderRollOn, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
+  return { keyScales, styleSelect, loading, panels: [renderUndo, renderTuning, renderRollOn, renderMixer, renderProfiles, renderExport, renderVoices, renderJobs, renderAmps, renderNamManager, renderOrgan, renderSynths, renderTimbre, renderRhythm, renderProgressionCode, renderForm, renderStrip, renderGuide] };
 }
 
 // --- Darstellung ---

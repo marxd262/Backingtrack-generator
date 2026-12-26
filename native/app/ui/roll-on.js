@@ -3,6 +3,7 @@
 import { t } from './i18n/index.js';
 import { session, send, on } from './session.js';
 import { $, setText, setAttr, pressed } from './dom.js';
+import { step } from './undo.js';
 
 const PARTS = ['style', 'progression', 'key', 'tempo', 'instruments'];
 const UNSET = { on: false, keep: [], without: [] }; // state().rollOn fehlt, bis jemand etwas einstellt; die Listen nennen, was draußen bleibt
@@ -20,7 +21,7 @@ export function initRollOn() {
   $('roll-switch').addEventListener('click', () => send({ action: 'setRollOn', on: !settings().on }));
   $('roll-all').addEventListener('click', () => send({ action: 'setRollOn', without: [] }));
   $('roll-none').addEventListener('click', () => send({ action: 'setRollOn', without: styles }));
-  $('roll-back').addEventListener('click', () => send({ action: 'rollBack' }));
+  $('roll-back').addEventListener('click', () => step('rollBack'));
 
   let next = null; // was die Hülle für den nächsten Song ansagt: { style, root, scale, bpm }, sonst null
   const renderNext = () => setText($('roll-next'), next ? t('ui.rollNext', { style: t(`style.${next.style}`), key: t('ui.keyScale', { root: next.root, scale: t(`scale.${next.scale}`) }), bpm: next.bpm }) : '');

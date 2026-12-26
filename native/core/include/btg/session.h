@@ -41,6 +41,11 @@ public:
     // another action between (leaving out the first would change the order of the timbre's fields). The shell drops a queued action whose next one has
     // its key. Never throws.
     static std::string replaceKey(const std::string& actionJson);
+    // the song's steps (the actions undo and redo, PROTOKOLL.md section 3): whether there is one back and one forth, and the hand's rest: the next move of a
+    // control is a step of its own, also when the control is the one moved last (the core has no clock, the shell has)
+    bool canUndo() const;
+    bool canRedo() const;
+    void endStep();
     // The accessors never throw; each gives an empty text if something unexpected throws (none is known: an allocation that fails), and the caller keeps what it had.
     std::string track() const;                     // for Engine::setTrack: every layer on, as the web hands its player; the mutes are state().track.layers, for Engine::setMuted
     std::string sound() const;                     // for Engine::setSound

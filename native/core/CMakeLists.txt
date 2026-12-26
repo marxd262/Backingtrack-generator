@@ -291,6 +291,9 @@ add_test(NAME logic COMMAND btg_logic_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/go
 add_executable(btg_band_tests tests/test_band.cpp)
 target_link_libraries(btg_band_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
 add_test(NAME band COMMAND btg_band_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/track-funk.json)
+add_executable(btg_undo_tests tests/test_undo.cpp)
+target_link_libraries(btg_undo_tests PRIVATE btg_core nlohmann_json::nlohmann_json)
+add_test(NAME undo COMMAND btg_undo_tests)
 
 # "Weiterwürfeln": what the next song takes over and what it rolls, the way back
 add_executable(btg_roll_on_tests tests/test_roll_on.cpp)

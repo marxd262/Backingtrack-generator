@@ -241,6 +241,10 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
             given.getDynamicObject()->setProperty ("playing", playing);
             action = juce::JSON::toString (given, true).toStdString();
         }
+        // a control that rested for a second: its next move is a step of its own for "Rückgängig"
+        const auto now = juce::Time::getMillisecondCounter();
+        if (now - lastAction > 1000) session.endStep();
+        lastAction = now;
         c = session.apply (action);
         if (c.restart && ! resume && bar >= 0) session.apply (remembered (bar)); // restartIfPlaying stops first, and stop() remembers
         t = { session.track(), session.sound(), session.tuning(), session.state() };
@@ -251,7 +255,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
             ++lanesNumber;
         }
         number = lanesNumber;
-        answer = { t.state, c.profiles ? session.profiles() : std::string(), c, number, session.derived(), {} };
+        answer = { t.state, c.profiles ? session.profiles() : std::string(), c, number, session.derived(), {}, session.canUndo(), session.canRedo() };
     }
     answered (answer);
     if (c.events || c.sound || c.voices || c.tempo || c.mix || c.restart) wave.render ({ t.track, t.sound, t.tuning, t.state, t.nams }); // what sounds changed: the waveform anew
@@ -450,7 +454,7 @@ std::optional<BackingtrackProcessor::Answer> BackingtrackProcessor::stopTranspor
         const juce::ScopedLock lock (sessionLock);
         if (const int bar = barPlaying(); bar >= 0) {
             session.apply (remembered (bar));
-            answer = Answer { session.state(), {}, std::nullopt, lanesNumber, session.derived(), {} };
+            answer = Answer { session.state(), {}, std::nullopt, lanesNumber, session.derived(), {}, session.canUndo(), session.canRedo() };
         }
     }
     transport.stop();
@@ -524,7 +528,7 @@ void BackingtrackProcessor::setCursor (double beats) {
 
 BackingtrackProcessor::Answer BackingtrackProcessor::answerNow() const {
     const juce::ScopedLock lock (sessionLock);
-    return { session.state(), session.profiles(), std::nullopt, lanesNumber, session.derived(), btg::Session::tables() };
+    return { session.state(), session.profiles(), std::nullopt, lanesNumber, session.derived(), btg::Session::tables(), session.canUndo(), session.canRedo() };
 }
 
 std::optional<BackingtrackProcessor::Lanes> BackingtrackProcessor::lanesNow() const {

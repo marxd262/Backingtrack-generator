@@ -113,7 +113,7 @@ export function initProgressionCode({ roll }) {
   const saved = readRichness();
   const first = nearest(saved ?? session.state.richness * 100);
   first.checked = true; // schon vor der ersten Antwort ist eine Stellung gewählt
-  if (saved !== null && Number(first.value) !== Math.round(session.state.richness * 100)) send({ action: 'setRichness', value: Number(first.value) }, dice);
+  if (saved !== null && Number(first.value) !== Math.round(session.state.richness * 100)) send({ action: 'setRichness', value: Number(first.value), remembered: true }, dice);
 
   // Textfeld: zeigt die ganze Zahl der Sitzung (die Gruppen der Folgen mit "-", eine von Hand geänderte als "*"); ist der Song eine einzige, von Hand geänderte Folge,
   // steht "bearbeitet" als Platzhalter; auch nach einer abgelehnten Eingabe wieder die Zahl

@@ -82,6 +82,7 @@
       <!-- würfelt nur die Akkordfolge neu; Variante und Liedform bleiben -->
       <button type="button" class="chip" id="new-progression" data-i18n="ui.newProgression"></button>
       <button type="button" class="chip" id="tune-btn" data-i18n="ui.fineTune"></button>
+      <button type="button" class="chip" id="start-undo" data-i18n="ui.undo" data-i18n-hint="hint.undo" hidden></button>
     </p>
     <!-- Zuletzt gespielt (nur mit gemerkter Sitzung): Zusammenfassung und Weitermachen am gemerkten Takt -->
     <div class="last" id="last" hidden>
@@ -230,6 +231,11 @@
                  Streifen und Teil-Einstellungen baut form-strip.js (nur mit gültiger Form sichtbar). -->
             <div class="lanes">
               <p class="sub-label form-hint" id="form-hint" hidden></p>
+              <!-- Rückgängig und Wiederholen für den ganzen Song (undo.js) -->
+              <div class="undo-pair">
+                <button type="button" class="push" id="undo" data-i18n-label="ui.undo" data-i18n-hint="hint.undo">&#x21B6;</button>
+                <button type="button" class="push" id="redo" data-i18n-label="ui.redo" data-i18n-hint="hint.redo">&#x21B7;</button>
+              </div>
               <div class="form-strip" id="form-strip" role="listbox" aria-orientation="horizontal" data-i18n-label="form.strip" hidden></div>
               <!-- Wellenform des Songs (wave.js; die Hülle rendert sie im Hintergrund ab dem Cursor); Klick, Ziehen, Pfeiltasten setzen den Cursor -->
               <span class="lbl wave-label" id="wave-label" data-i18n="ui.wave" data-i18n-hint="hint.wave"></span>

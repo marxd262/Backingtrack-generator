@@ -178,3 +178,20 @@ test('in der Hörprobe wiederholt sich der Song', async ({ page }) => { // dort 
   await expect.poll(async () => (await engine(page)).beats).toBeGreaterThan(BEATS + 2);
   expect((await state(page)).track.seed).toBe(seed);
 });
+
+test('„Voriger Song“ bringt auch den Würfel zurück: nach dem Neuladen der Seite sind die Akkorde noch dieselben', async ({ page }) => {
+  await send(page, { action: 'rollOn', variant: 42, style: 0.2, tempo: 0.3, scale: 0.7, root: 0.5 });
+  await page.locator('#mode-switch').click(); // das Rack, der Song läuft
+  await page.locator('#richness input[value="100"]').check({ force: true });
+  await answered(page);
+  expect((await state(page)).richness).toBe(1);
+  await page.locator('#roll-back').click();
+  await answered(page);
+  const { richness, track } = await state(page);
+  expect(richness).toBe(0.5);
+  await page.reload();
+  await expect(page.locator('#go')).toHaveText(/\S/);
+  await answered(page);
+  const now = await state(page);
+  expect([now.richness, now.track.progression]).toEqual([0.5, track.progression]);
+});

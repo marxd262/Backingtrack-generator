@@ -97,6 +97,7 @@ test('Abbruch: die Karte holt wieder, keine Meldung; ein Ton ohne Modell: Meldun
 // Partnerschaftsseite geben die Karte frei; die Suche aus dem Amp-Fenster, während das Fenster des Managers offen ist, meldet sich zurück;
 // „Bei TONE3000 suchen“, während ein Ton unterwegs ist, bricht ihn nicht ab
 test('Nach einem Holen legt die Auswahl wieder in ihre Gruppe (ohne Gruppe), nicht in die des geholten Tones', async ({ app }) => {
+  test.setTimeout(90_000); // drei Fenster nacheinander, unter der Last des ganzen Laufs über 20 s
   const { startMock } = await import('../../tools/t3k-mock.mjs');
   const mock = await startMock(ex('A2.nam'), 'ok', { 69174: ex('wavenet.nam') }, 1);
   try {
@@ -105,7 +106,7 @@ test('Nach einem Holen legt die Auswahl wieder in ihre Gruppe (ohne Gruppe), nic
     await card(page, '69174').locator('.nam-rec-get').click();
     await page.locator('#t3k-splash .t3k-go').click();
     // nach dem Ton kommt die Auswahl; der Server wählt dort einmal (Ton 42)
-    await expect.poll(() => existsSync(join(app.folder, 'nam', 'Testamp Crunch.nam')) || existsSync(join(app.folder, 'nam', 'Clean', 'Testamp Crunch.nam')), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => existsSync(join(app.folder, 'nam', 'Testamp Crunch.nam')) || existsSync(join(app.folder, 'nam', 'Clean', 'Testamp Crunch.nam')), { timeout: 60_000 }).toBe(true);
     expect(existsSync(join(app.folder, 'nam', 'Testamp Crunch.nam'))).toBe(true);
   } finally {
     await mock.close();

@@ -433,6 +433,8 @@ private:
             state->setProperty ("change", juce::var (change));
         }
         state->setProperty ("events", a.events);
+        state->setProperty ("undo", a.undo);
+        state->setProperty ("redo", a.redo);
         if (! seq.isVoid()) state->setProperty ("seq", seq);
         emit ("state", juce::var (state));
         if (! a.profiles.empty()) emitText ("profiles", a.profiles);
@@ -564,7 +566,6 @@ private:
     // The session is copied first, on the loader thread after the actions sent before: what the page showed when the user exported, also when the song changes
     // while the dialog is open.
     void exportAv (const juce::var& message) {
-        const juce::String extension = message["format"].toString() == "mp4" ? ".mp4" : ".mp3";
         if (exportRuns() || exportDialog != nullptr) {
             exportAnswer (message["seq"], "failed", 0.0f, "busy");
             return;
