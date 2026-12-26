@@ -44,8 +44,9 @@ jobs:
       - name: Configure
         run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release || (cmake -E sleep 30 && cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release)
 
+      # 4, the machines' cores: without a number make starts every compiler at once, and Linux was lost twice in this step
       - name: Build
-        run: cmake --build native/build --config Release --parallel
+        run: cmake --build native/build --config Release --parallel 4
 
       - name: Test
         run: ctest --test-dir native/build -C Release -V
