@@ -23,10 +23,12 @@
 
 | | cruising (ruhige Fahrt) | galloping (Galopp) | machine (rau) |
 |---|---|---|---|
-| Kick, je Song | 1 3 (4), {0,6,8} (2,5), {0,8,10} (2), Viertel (3) | Viertel | Viertel (3), {0,6,10} (2), {0,3,8,10} (1) |
-| Hi-Hat, je Song | Achtel .6, Sechzehntel .25, Viertel .15 | Achtel .4, Sechzehntel .3, offene Off-Beats .3 | Achtel .5, Viertel .3, Off-Beats .2 |
+| Kick, je Song | 1 3 (4), {0,6,8} (2,5), {0,8,10} (2), Viertel (3) | Viertel | Viertel (4), {0,6,10} (1), {0,3,8,10} (1), im Refrain immer Viertel |
+| Hi-Hat, je Song | Achtel .6, Sechzehntel .25, Viertel .15 | Achtel .4, Sechzehntel .3, offene Off-Beats .3 | Achtel .5, offene Off-Beats .5 |
 | Bass (`jobs.bass`) | `seq8` | `seq16`, Galopp | `seq16`, die Muster mit Pausen und ohne |
-| Akkorde | Arpeggio in Sechzehnteln in der Strophe (60 %) oder überall, sonst liegende Akkorde | Akkordfigur aus 3 bis 5 Schlägen; in der Hälfte der Songs in der Strophe Arpeggio in Achteln | Synth-Riff aus wenigen Tönen oder einzelne kurze Schläge |
+| Akkorde | Arpeggio in Sechzehnteln in der Strophe (60 %) oder überall, sonst liegende Akkorde | Akkordfigur aus 3 bis 5 Schlägen; in der Hälfte der Songs in der Strophe Arpeggio in Achteln | 3 bis 5 kurze Schläge (Synth 60 %) oder ein Synth-Riff auf fast jedem Achtel (40 %) |
+| Tempo | 104 (88 bis 124) | 104 (88 bis 124) | 132 (124 bis 144) |
+| Pad | wie der Stil | wie der Stil | immer Synth: Drohne 70 %, sonst dunkle Fläche |
 
   Nur einer läuft in Sechzehnteln, Bass oder Akkorde: zwei zugleich sind Matsch.
 - Snare immer 2 und 4. Sechzehntel der Hi-Hat nur bis 120 BPM (höchstens acht Schläge je Sekunde, wie gezählt). Offene Hi-Hat auf Schritt 14 des zweiten Taktes in der Hälfte der Songs. Mit 25 % geht eine andere Kick im Refrain auf Viertel.
@@ -37,6 +39,8 @@
 - Akkordfolgen: Gewichte für die Moll-Folgen über VI und VII (eigene Wahl, die Akkorde der Songs sind nicht gezählt).
 
 **Nicht dabei:** Gated Reverb der Snare, ein eigenes Sampling eines Drumcomputers, ein Teil nur mit Bass ohne Kick (23 % der Songs).
+
+**Nachgebessert nach dem Hören** (2026-12-26): Der raue Weg war dem Nutzer „etwas sehr ruhig, um mit LMNC verglichen zu werden“. Er lief mit 104 BPM und ein bis zwei Akkordschlägen je Takt, Hard Rock daneben mit 148. Songs von Look Mum No Computer liegen nach Schätzungen aus dem Netz bei 86, 111, 133 und 140 BPM. Die Tabelle oben zeigt den neuen Stand.
 
 ## Aufgaben
 

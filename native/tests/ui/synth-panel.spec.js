@@ -84,9 +84,11 @@ test('Presets, drehen, geändert, Hüllkurven-Zeichnung, zurücksetzen', async (
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden(); // das Schließen gibt den Fokus an die Anzeige zurück: erst danach den Regler nehmen
   await expect(page.locator('#synth-chip-bass')).toBeFocused();
-  await page.locator('#synth-quick-bass-cutoff').focus();
-  await page.keyboard.press('ArrowDown'); // der Sub-Bass steht ganz offen (+5)
-  await expect.poll(async () => (await fromSession(page, 'state')).synths.bass.values.cutoff).toBeLessThan(5);
+  await expect(async () => { // unter Last kommt das „close“ des Fensters erst jetzt und holt den Fokus noch einmal an die Anzeige
+    await page.locator('#synth-quick-bass-cutoff').focus();
+    await page.keyboard.press('ArrowDown'); // der Sub-Bass steht ganz offen (+5)
+    await expect.poll(async () => (await fromSession(page, 'state')).synths.bass.values.cutoff, { timeout: 1000 }).toBeLessThan(5);
+  }).toPass();
   await page.locator('#synth-chip-bass').click();
   await expect(panel(page).locator('.synth-changed')).toHaveText('geändert');
   await expect(panel(page).locator('output[for="synth-cutoff"]')).toHaveText(/^[+-]?\d/);

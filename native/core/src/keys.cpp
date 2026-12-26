@@ -69,7 +69,7 @@ std::vector<std::pair<KeyWay, double>> waysOf(const std::string& instrument, Sty
     if (style == Style::ballad) return { { W::broken, 0.4 }, { W::lie, 0.6 } };
     if (style == Style::cruising) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
     if (style == Style::galloping) return { { W::figure, 1 } };
-    if (style == Style::machine) return { { W::riff, 0.65 }, { W::figure, 0.35 } };
+    if (style == Style::machine) return { { W::riff, 0.4 }, { W::figure, 0.6 } };
     return { { W::riff, 0.45 }, { W::broken, 0.55 } };
 }
 
@@ -100,7 +100,7 @@ std::array<Hand, 2> figureOf(KeyWay way, Style style, int id, const std::array<c
     std::array<int, 4> order {};
     Steps gaps;
     if (way == KeyWay::riff) {
-        total = more(6 + 2 * chorus, 8 + 2 * chorus, complexity, rng);
+        total = style == Style::machine ? more(11, 14, complexity, rng) : more(6 + 2 * chorus, 8 + 2 * chorus, complexity, rng); // the rough synthwave runs on nearly every eighth
         again = rng.next() < 0.5;
         rung = weighted(rng, FIRST_RUNG);
     }

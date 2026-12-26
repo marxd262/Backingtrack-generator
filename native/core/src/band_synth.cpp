@@ -16,9 +16,9 @@ struct Way {
 };
 const Way CRUISING { { { { 0, 8 }, 4 }, { { 0, 6, 8 }, 2.5 }, { { 0, 8, 10 }, 2 }, { QUARTERS, 3 } }, { { { EIGHTHS }, 0.6 }, { { SIXTEENTHS }, 0.25 }, { { QUARTERS }, 0.15 } } };
 const Way GALLOPING { { { QUARTERS, 1 } }, { { { EIGHTHS }, 0.4 }, { { SIXTEENTHS }, 0.3 }, { { OFFBEATS, true }, 0.3 } } };
-const Way MACHINE { { { QUARTERS, 3 }, { { 0, 6, 10 }, 2 }, { { 0, 3, 8, 10 }, 1 } }, { { { EIGHTHS }, 0.5 }, { { QUARTERS }, 0.3 }, { { OFFBEATS }, 0.2 } } };
+const Way MACHINE { { { QUARTERS, 4 }, { { 0, 6, 10 }, 1 }, { { 0, 3, 8, 10 }, 1 } }, { { { EIGHTHS }, 0.5 }, { { OFFBEATS, true }, 0.5 } } };
 // where the chords strike beside the one: on the eighths, the sixteenths are the bass's
-const Weights FIGURE { { 4, 0.4 }, { 6, 1 }, { 8, 0.5 }, { 10, 0.9 }, { 12, 0.6 }, { 14, 0.7 } }, STABS { { 6, 1 }, { 10, 1 }, { 12, 0.4 }, { 14, 0.5 } };
+const Weights FIGURE { { 4, 0.4 }, { 6, 1 }, { 8, 0.5 }, { 10, 0.9 }, { 12, 0.6 }, { 14, 0.7 } }, STABS { { 2, 0.4 }, { 4, 0.6 }, { 6, 1 }, { 8, 0.5 }, { 10, 1 }, { 12, 0.6 }, { 14, 0.7 } };
 
 } // namespace
 
@@ -34,7 +34,7 @@ void planSynth(BandPlan& plan, const Track& track, const std::vector<Bar>& bars,
     const Way& rules = cruising ? CRUISING : galloping ? GALLOPING : MACHINE;
     Rng kickDraw = rng.fork("kick"), timeDraw = rng.fork("cymbal"), pickDraw = rng.fork("order");
     const Steps& kick = weighted(kickDraw, rules.kicks);
-    const Steps& chorusKick = kickDraw.next() < 0.25 ? QUARTERS : kick;
+    const Steps& chorusKick = kickDraw.next() < 0.25 || way == BandWay::machine ? QUARTERS : kick;
     Time time = weighted(timeDraw, rules.times);
     if (time.steps == SIXTEENTHS && track.bpm > 120) time.steps = EIGHTHS; // at most eight strikes a second
     const bool opens = timeDraw.next() < 0.5 && !time.open && has(time.steps, 14);
@@ -47,7 +47,7 @@ void planSynth(BandPlan& plan, const Track& track, const std::vector<Bar>& bars,
         if (h && draw.next() < 0.5) draw = draw.fork("answer"); // else both bars are the same
         else if (!h) draw.next();
         figures[id].ranks[h] = ranked(galloping ? FIGURE : STABS, {}, draw);
-        figures[id].own[h] = cruising ? 0 : galloping ? more(2, 4, complexity, draw) : more(0, 1, complexity, draw);
+        figures[id].own[h] = cruising ? 0 : more(2, 4, complexity, draw);
     }
 
     std::map<std::string, int> seen;

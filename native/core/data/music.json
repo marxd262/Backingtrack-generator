@@ -3632,10 +3632,12 @@
       "id": "synthwave",
       "synth":  {"bass": {"chance": 1, "presets": ["runner-bass", "saw-bass"], "ways": {"cruising": {"job": "seq8"}, "galloping": {"job": "seq16"}, "machine": {"job": "seq16", "presets": ["dirt-bass"]}}},
                  "chords": {"chance": 0.85, "presets": ["pluck-chord", "soft-keys"], "ways": {"galloping": {"presets": ["brass-chord", "pluck-chord"]}, "machine": {"presets": ["funk-stab", "brass-chord"]}}},
-                 "pad": {"chance": 0.7, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.3, "presets": ["deep-drone", "wandering-drone"]}},
+                 "pad": {"chance": 0.7, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.3, "presets": ["deep-drone", "wandering-drone"]},
+                         "ways": {"machine": {"chance": 1, "presets": ["dark-pad"], "drone": {"chance": 0.7, "presets": ["deep-drone", "wandering-drone"]}}}},
                  "lead": {"chance": 0.8, "presets": ["classic-lead", "square-lead", "flute-lead"], "ways": {"machine": {"presets": ["fuzz-lead", "strike-lead"]}}}},
       "bpm": 104,
       "tempo": [88, 124],
+      "ways": {"machine": {"bpm": 132, "tempo": [124, 144]}},
       "band": 6,
       "keys": 1,
       "tags": {

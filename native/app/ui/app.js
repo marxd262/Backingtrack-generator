@@ -378,9 +378,9 @@ function render() {
   for (const k of built.keyScales) k.render();
   if (!holds(built.styleSelect) && built.styleSelect.value !== style) built.styleSelect.value = style;
   for (const card of $('style-cards').children) {
-    const { id, bpm: styleBpm } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
+    const { id, bpm: styleBpm, fastest } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
     setText(card.querySelector('.card-name'), t(`style.${id}`));
-    setText(card.querySelector('.card-bpm'), `${styleBpm} ${t('ui.bpm')}`);
+    setText(card.querySelector('.card-bpm'), `${fastest ? `${styleBpm}–${fastest}` : styleBpm} ${t('ui.bpm')}`);
     setText(card.querySelector('.card-hint'), t(`style.${id}.hint`));
     pressed(card, id === style);
   }

@@ -454,11 +454,12 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
   await page.locator('#style-btn').click();
   const cards = page.locator('#style-cards .card');
   await expect(cards).toHaveCount(STYLE_PRESETS.length);
-  for (const { id, bpm } of STYLE_PRESETS) {
+  expect(STYLE_PRESETS.find((p) => p.id === 'synthwave')).toMatchObject({ bpm: 104, fastest: 132 }); // seine raue Spielart ist schneller
+  for (const { id, bpm, fastest } of STYLE_PRESETS) {
     const card = page.locator(`#style-cards [data-style="${id}"]`);
     await expect(card.locator('.card-name'), id).toHaveText(/\S/);
     await expect(card.locator('.card-hint'), id).toHaveText(/\S/);
-    await expect(card.locator('.card-bpm'), id).toContainText(String(bpm));
+    await expect(card.locator('.card-bpm'), id).toHaveText(`${fastest ? `${bpm}–${fastest}` : bpm} bpm`);
     await expect(card.locator('.rhythm i'), id).toHaveCount(16);
     for (const part of ['.card-name', '.card-hint']) expect(RAW_KEY.test((await card.locator(part).textContent()).trim()), `${id} ${part}`).toBe(false);
   }
@@ -467,12 +468,12 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
 test('jeder neue Stil: Auswahl setzt Tempo und Namen, Los startet ohne Fehler', async ({ page }) => {
   test.setTimeout(60_000);
   const { STYLE_PRESETS } = await fromSession(page, 'tables');
-  for (const { id, bpm } of STYLE_PRESETS.filter((p) => !['funk', 'psych', 'dreamy'].includes(p.id))) {
+  for (const { id, bpm, fastest = bpm } of STYLE_PRESETS.filter((p) => !['funk', 'psych', 'dreamy'].includes(p.id))) {
     await page.locator('#style-btn').click();
     await page.locator(`#style-cards [data-style="${id}"]`).click();
     await answered(page);
     await expect(page.locator(`#style-cards [data-style="${id}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#tempo-btn'), id).toContainText(String(bpm));
+    await expect(page.locator('#tempo-btn'), id).toContainText(new RegExp(`${bpm}|${fastest}`)); // je nach Spielart der Variante
   }
   await go(page).click();
   await expect(page.locator('#play')).toBeVisible();

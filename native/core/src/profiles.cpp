@@ -375,6 +375,7 @@ private:
             if (!isMeter(*meter)) bad();
             else if (out.contains("bpm")) out["meter"] = Json::array({ (*meter)[0], (*meter)[1] });
         }
+        if (const Json* v = member(f, "tempoFromStyle")) { if (!v->is_boolean()) bad(); else if (out.contains("bpm")) out["tempoFromStyle"] = *v; }
     }
     void rhythm(const Json& f, Json& out) {
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
@@ -703,6 +704,7 @@ Json captureParts(const Json& session, const Json& ids) {
             }
         } else if (id == "tempo") {
             put(part, "bpm", member(t, "bpm")); put(part, "meter", member(t, "meter")); // bpm counts the pulse of this meter (applyParts converts)
+            put(part, "tempoFromStyle", member(session, "tempoFromStyle"));
         } else if (id == "rhythm") {
             putOrNull(part, "groove", member(t, "groove")); putOrNull(part, "complexity", member(t, "complexity")); putOrNull(part, "loose", member(t, "loose"));
             putOrNull(part, "ornaments", member(t, "ornaments")); putOrNull(part, "fullness", member(t, "fullness")); put(part, "length", member(t, "length"));
@@ -816,6 +818,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
     if (tempo != nullptr && has(*tempo, "bpm")) {
         const Json& bpm = *member(*tempo, "bpm");
         t["bpm"] = has(*tempo, "meter") ? inMeter(bpm, meterKey(*member(*tempo, "meter"))) : bpm;
+        if (has(*tempo, "tempoFromStyle")) s["tempoFromStyle"] = *member(*tempo, "tempoFromStyle"); else s.erase("tempoFromStyle");
     } else if (const Json* bpm = member(t, "bpm")) t["bpm"] = inMeter(Json(*bpm), meterBefore); // another meter without a tempo: the song's own goes on at its speed, as with setMeter
     if (r != nullptr) {
         for (const char* k : { "groove", "complexity", "loose", "ornaments", "fullness" })
@@ -1164,7 +1167,7 @@ Json factoryParts(const std::string& styleId) {
 
 namespace {
 const std::vector<std::string>& sessionFields() {
-    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "tempoFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
     return f;
 }
 } // namespace

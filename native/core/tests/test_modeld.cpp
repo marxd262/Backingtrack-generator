@@ -582,6 +582,11 @@ int main() {
             std::printf("back after a jump: %.2f of what still rang\n", again);
             CHECK(again > 1.8);
         }
+        // a factory pad's tone stands with the chord that changes: a second's slide under it blurred the change
+        for (const Json& pr : synthData().at("presets")) if (pr.at("kind") == "pad") {
+            const ModelDParams d = modelDParams(parseTuning(Json::object({ { "synth/pad", synthTuningValues(pr.at("values")) } }).dump()).at("synth/pad"));
+            CHECK(!d.glideOn || d.glideSec <= 0.125);
+        }
         // with glide a pad's changed tone moves over; without, it is on its new pitch at once
         ModelDParams p = plain(ModelDWave::tri);
         p.glideOn = true; p.glideSec = 0.3;

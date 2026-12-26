@@ -3441,6 +3441,100 @@ int main(int argc, char** argv) {
             check(jobs, "the bass has not the job of its way");
             check(plays, "the song plays another way than the session thinks, or the bass is no synth");
             check(met[BandWay::cruising] == cruising && met[BandWay::galloping] == galloping && met[BandWay::machine] == machine, "the synths do not take the sounds of the way");
+            // the rough way has its own tempo and a drone or a dark pad under it; an untouched tempo goes with the variant, one set by hand or rolled stays
+            {
+                const auto bpm = [&] { return Json::parse(s.track()).at("bpm").get<int>(); };
+                const auto first = [&](BandWay way, int from = 1) { int v = from; while (wayOf(v) != way) ++v; return v; };
+                const int rough = first(BandWay::machine), calm = first(BandWay::cruising);
+                int synths = 0, drones = 0;
+                for (int v = 1; v <= 200; ++v) {
+                    if (wayOf(v) != BandWay::machine) continue;
+                    variant(s, v);
+                    const Json now = Json::parse(s.state());
+                    const Json pad = now.at("synths").value("pad", Json::object());
+                    ++synths;
+                    drones += now.at("track").at("jobs").value("pad", "pad") == "follow";
+                    check(bpm() == 132 && pad.value("auto", false) && (now.at("track").at("jobs").value("pad", "pad") == "follow" || pad.at("preset").at("id") == "dark-pad"), "the rough way " + std::to_string(v) + " has another tempo or pad");
+                }
+                check(drones > 0.4 * synths && drones < synths, "the rough way's drone comes " + std::to_string(drones) + " of " + std::to_string(synths) + " times");
+                variant(s, calm);
+                check(bpm() == 104, "the tempo of the rough way stays with a calm one");
+                go(s, { { "action", "setTempo" }, { "bpm", 110 }, { "from", "play" } });
+                variant(s, rough);
+                check(bpm() == 110, "a new variant takes the tempo set by hand");
+                style(s, "rock");
+                style(s, "synthwave");
+                check(bpm() == 132, "the style begins at another tempo than its way's");
+                go(s, { { "action", "setMeter" }, { "meter", "6/8" } });
+                const int turned = bpm();
+                variant(s, calm);
+                check(turned == 88 && bpm() == 69, "in 6/8 the tempo does not go with the way: " + std::to_string(turned) + ", " + std::to_string(bpm()));
+                go(s, { { "action", "setMeter" }, { "meter", "4/4" } });
+                variant(s, 1);
+                for (const auto& [v, low, high] : { std::tuple(rough, 124, 144), std::tuple(calm, 88, 124) }) for (const double draw : { 0.0, 0.9999 }) {
+                    SequenceStorage fresh;
+                    btg::Session dice(fresh);
+                    go(dice, { { "action", "start" }, { "variant", rough + calm - v } });
+                    go(dice, { { "action", "setStyle" }, { "style", "synthwave" }, { "from", "start" } });
+                    go(dice, { { "action", "surprise" }, { "variant", v }, { "style", 0.1 }, { "tempo", draw }, { "scale", 0.1 }, { "root", 0.1 } });
+                    check(Json::parse(dice.track()).at("bpm") == (draw < 0.5 ? low : high), "the surprise rolls another way's tempo: " + Json::parse(dice.track()).at("bpm").dump());
+                    go(dice, { { "action", "newVariant" }, { "variant", v == rough ? calm : rough } });
+                    check(Json::parse(dice.track()).at("bpm") == (draw < 0.5 ? low : high), "a new variant takes the rolled tempo");
+                    // chosen on the start page it stays, whatever the way
+                    go(dice, { { "action", "setTempo" }, { "bpm", 104 }, { "from", "start" } });
+                    go(dice, { { "action", "newVariant" }, { "variant", calm } });
+                    go(dice, { { "action", "newVariant" }, { "variant", rough } });
+                    check(Json::parse(dice.track()).at("bpm") == 104, "a new variant takes the start page's tempo");
+                    // with the style chosen after it, it is the style's again
+                    go(dice, { { "action", "setStyle" }, { "style", "synthwave" }, { "from", "start" } });
+                    go(dice, { { "action", "newVariant" }, { "variant", calm } });
+                    const Json slow = Json::parse(dice.track()).at("bpm");
+                    go(dice, { { "action", "newVariant" }, { "variant", rough } });
+                    check(slow == 104 && Json::parse(dice.track()).at("bpm") == 132, "the start page's tempo holds the way's for good");
+                }
+                // it is the style's by where it comes from, not by its number: set by hand or rolled, 104 stays; a profile and the last session know which it was
+                {
+                    SequenceStorage kept;
+                    btg::Session a(kept);
+                    const auto tempoOf = [](const btg::Session& x) { return Json::parse(x.track()).at("bpm").get<int>(); };
+                    const auto save = [&](const char* id, const Json& parts) { go(a, { { "action", "profileSelect" }, { "key", "session" } }); go(a, { { "action", "saveProfile" }, { "name", id }, { "folder", nullptr }, { "parts", parts }, { "id", id } }); };
+                    const auto load = [&](const char* id) { go(a, { { "action", "profileSelect" }, { "key", id } }); go(a, { { "action", "loadProfile" } }); };
+                    const Json all = Json::array({ "tempo", "rhythm", "style", "variant" });
+                    go(a, { { "action", "start" }, { "variant", calm } });
+                    style(a, "synthwave");
+                    save("styled", all);
+                    variant(a, rough);
+                    save("number", Json::array({ "variant" }));
+                    go(a, { { "action", "setTempo" }, { "bpm", 104 }, { "from", "play" } });
+                    variant(a, calm);
+                    save("hand", all);
+                    variant(a, rough);
+                    check(tempoOf(a) == 104, "104 set by hand passes for the style's tempo");
+                    go(a, { { "action", "rememberSession" }, { "bar", 0 }, { "at", 1 } });
+                    btg::Session b(kept);
+                    go(b, { { "action", "start" }, { "variant", 1 } });
+                    go(b, { { "action", "resume" }, { "playing", nullptr } });
+                    variant(b, calm);
+                    variant(b, rough);
+                    check(tempoOf(b) == 104, "the last session forgets that the tempo was set by hand");
+                    style(a, "rock");
+                    load("styled");
+                    const int before = tempoOf(a);
+                    load("number");
+                    check(before == 104 && tempoOf(a) == 132, "a profile's variant does not bring its way's tempo, or the profile forgets that the tempo is the style's");
+                    style(a, "rock");
+                    load("hand");
+                    variant(a, rough);
+                    check(tempoOf(a) == 104, "a profile forgets that the tempo was set by hand");
+                    // in a style without tempi of its ways it means nothing
+                    load("styled");
+                    save("plain", Json::array({ "tempo" }));
+                    style(a, "rock");
+                    load("plain");
+                    variant(a, rough);
+                    check(tempoOf(a) == 104, "rock takes the tempo of a profile away");
+                }
+            }
             go(s, { { "action", "setVoice" }, { "layer", "bass" }, { "id", "sample" }, { "variant", "finger" } });
             variant(s, variantOf(true));
             const std::string eighths = jobOf(s);

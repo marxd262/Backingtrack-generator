@@ -974,7 +974,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 ## Mehrstimmiger Model D für Akkorde und Pad (2026-12-26, Branch `feat/poly-synth-drone`)
 
-Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Nicht in `develop`, Hörurteil offen.
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Nicht in `develop`, abgenommen am 2026-12-26.
 
 - **Klang:** `modeld.*` spielt mit `setPoly` bis zu acht Töne (vier klingende, vier ausklingende) durch ein Filter; je Ton drei Oszillatoren, Tonhöhe mit Glide, Anschlag und Lautstärke-Kontur, gemeinsam sind Rauschen, Drive, Filter, Filter-Kontur und Modulation. Einstimmig (Bass, Lead) ist er Sample für Sample wie vorher.
 - **Stimmen:** `chords/modeld/poly`, `pad/modeld/poly`. Höchstens vier Töne je Anschlag: Oktaven fallen zuerst weg, dann die Quinte (`atMostFour` in `generator.cpp`, auf den fertigen Ereignissen). Unter dem Pad bleiben gemeinsame Töne liegen, unter den Akkorden schlägt jeder neu an.
@@ -1000,7 +1000,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 
 ## Drohne im Pad (2026-12-26, Branch `feat/pad-drone`, baut auf `feat/poly-synth-drone` auf)
 
-Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Nicht in `develop`, Hörurteil offen.
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Nicht in `develop`, abgenommen am 2026-12-26.
 
 - **Spielweisen** (`track.jobs.pad`): `pad` Fläche wie bisher, `follow` Grundton jedes Akkords (auch halbtaktig), `stay` Grundton und leise die Quinte der Tonart. Ohne die Angabe spielt die Fläche, Note für Note wie vorher.
 - **Töne** (`drone.cpp`, läuft ganz am Ende von `buildSong`): Sie ersetzt nur die Töne des Pads, alle anderen Spuren bleiben gleich. Tiefster Ton mit Bass A2 bis G♯3 (unter 120 Hz leiser), ohne Bass E1 bis D♯2. Sie spielt durch, auch in der Strophe (3 dB leiser), und schweigt nur bei einem Stopp der ganzen Band. Reibt die Quinte mit einem Akkord, setzt sie aus; reibt der Grundton, wird er 6 dB leiser. Ein weites Pad bekommt bei `follow` leise die Oktave dazu (Dreamy immer).
@@ -1015,7 +1015,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2
 
 ## Arpeggio und Sequenz für Lead und Bass (2026-12-26, Branch `feat/sequence`, baut auf `feat/pad-drone` auf)
 
-Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, Hörurteil offen.
+Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, abgenommen am 2026-12-26.
 
 - **Aufgaben:** Der Bass hat jetzt auch welche: `line` (wie bisher, Standard), `seq8`, `seq16`. Der Lead hat `seq8` und `seq16` zusätzlich. Kein Stil würfelt sie von selbst.
 - **Muster** (`sequence.cpp`): ein Takt, in jedem Takt des Songs gleich, folgt den Akkorden. Welches, würfelt die Variante. Lead: auf, ab, beides oder drei gegen vier über die Akkordtöne ab E4. Bass: Grundton und Oktave im Wechsel, durchgehender Grundton, Galopp oder ein Sequencer mit Pausen. Die Muster und ihre Gewichte sind an 140 Synth-Pop-Songs ausgezählt (`C:\dev\song-study`, `seq-bass.txt`, `seq-arp.txt`), die Sequencer-Muster sind gesetzt.
@@ -1031,7 +1031,7 @@ Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, Hörur
 
 ## Stil „Synthwave“ (2026-12-26, Branch `feat/synthwave`, baut auf `feat/sequence` auf)
 
-Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `develop`, Hörurteil offen (sechs Paare in `.superpowers/synthwave-2026-12-26/ab`).
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `develop`, abgenommen am 2026-12-26.
 
 - **Zehnter Stil mit drei Spielarten** (`BandWay`, `planSynth` in `band_synth.cpp`, gewählt von der Nummer der Variante): `cruising` (ruhige Fahrt, 40 %), `galloping` (Galopp, 35 %), `machine` (rau und treibend, 25 %). Die Regeln für Schlagzeug und Bass sind an 140 Synth-Pop-Songs von 19 Künstlern ausgezählt (`C:\dev\song-study`, `synth_band.py`); Synthwave selbst ist nicht dabei.
 - **`band: 6` ist der Plan dieses Stils**, erkannt an der Nummer und nicht an Schlagworten wie bei 1 bis 5. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
@@ -1052,7 +1052,7 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `dev
 
 ## Stil „Ballade“ (2026-12-26, Branch `feat/ballad`, baut auf `feat/synthwave` auf)
 
-Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Nicht in `develop`, Hörurteil offen (fünf Paare in `.superpowers/ballad-2026-12-26/ab`).
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Nicht in `develop`, abgenommen am 2026-12-26.
 
 - **Elfter Stil mit drei Spielarten** (`planBallad` in `band_ballad.cpp`): `plucked` (gezupft, 40 %), `strummed` (geschlagen, 30 %), `grand` (ruhige Strophe, großer Refrain, 30 %). Die Regeln sind an 163 langsamen Songs von 68 Künstlern ausgezählt (`C:\dev\song-study`, `ballad_band.py`). Der Unterschied zu Dreamy: die Snare immer auf 2 und 4, nie halbes Tempo.
 - **`band: 7` ist der Plan dieses Stils**, erkannt an der Nummer wie 6 bei Synthwave. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
@@ -1070,3 +1070,22 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Nicht in `develo
 **Eingefrorene Werte:** `session`, `factoryProfiles` und `tables` neu angenommen. Mit den alten Daten ergibt der neue Code in allen 293 Sitzungsfällen dieselben Werte; mit den neuen zieht „Überrasch mich“ aus elf Stilen.
 
 **Geprüft** (2026-12-26, `3cc9f73`): ctest 15 von 15, `npm test` 55, Klangvergleich 227 von 227, Oberfläche 641 von 647. Die übrigen sechs störte ein zweiter Testlauf mit denselben Ports; allein wiederholt sind sie je dreimal grün.
+
+## Nachbesserung nach dem Hören: Drohne und rauer Synthwave (2026-12-26, Branch `fix/drone-glide-rough-synthwave`, baut auf `feat/ballad` auf)
+
+Hörurteil des Nutzers zu den Punkten 1 bis 5 der Nachtliste: Model D mehrstimmig, Drohne, Arpeggio und Sequenz, Synthwave und Ballade abgenommen, auch die Mischung aus Synth und Gitarre. Zwei Einwände, beide hier behoben:
+
+- **Die Drohne kam zu spät am neuen Ton an** (Psychedelic, „folgt“): Das Glide begann mit dem Akkordwechsel und dauerte 0,75 s („Tiefe Drohne“) oder 0,48 s („Wandernde Drohne“). Jetzt 0,12 s in beiden (`sound.json`). In den Hörpaaren steht der Ton im Mittel 0,11 bis 0,17 s nach dem Wechsel statt 0,55 bis 0,8 s.
+- **Der raue Weg von Synthwave war zu ruhig** („um mit LMNC verglichen zu werden“): Er lief mit 104 BPM und ein bis zwei Akkordschlägen je Takt. Jetzt 132 BPM (gewürfelt 124 bis 144), Kick meist und im Refrain immer auf allen Vierteln, Hi-Hat in Achteln oder offen auf den Off-Beats, drei bis fünf kurze Akkordschläge je Takt oder ein Riff auf fast jedem Achtel, im Pad eine Drohne oder „Dunkle Fläche“ statt der Streicher.
+
+**Eigenes Tempo je Spielart:** `styles[].ways.<Spielart>` in `music.json` (`bpm`, `tempo`), gelesen von `styleTempo` in `session.cpp`. Eine neue Variante nimmt das Tempo ihrer Spielart mit, solange das Tempo vom Stil kommt. Von Hand gesetzt oder von „Überrasch mich“ gewürfelt, bleibt es, bis wieder ein Stil gewählt wird. Das merkt sich `state().tempoFromStyle` (nur bei Stilen mit `ways`; auch in Profilen und der letzten Sitzung). Die Stilkarte zeigt „104–132 bpm“ (`STYLE_PRESETS[].fastest`). `styles[].synth.<Schicht>.ways` kennt jetzt auch `chance` und, beim Pad, `drone`.
+
+**Beim Zusammenführen mit `feat/keep-rolling`:** Auch „Weiterwürfeln“ muss das Tempo über die Spielart der neuen Variante nehmen (wie `surprise`) und `tempoFromStyle` wegnehmen, wenn es würfelt; behält es das Tempo, bleibt der Merker, wie er war.
+
+**Hörurteil** (2026-12-26, sieben Paare): „Im neuen AB ist alles um einiges besser. Das passt jetzt“.
+
+**Durchsicht** (unabhängig): nichts Kritisches, zwei wichtige Funde mit einer Ursache. Die erste Fassung erkannte das Tempo des Stils an der Zahl: Von Hand gesetzte 104 sprangen später auf 132, und ein einmal auf der Startseite bewegtes Tempo hielt den rauen Weg für immer bei 104. Behoben mit `tempoFromStyle`, Tests dazu in `test_logic.cpp`.
+
+**Gemessen** (vier Paare, gleich laut): zwischen 300 Hz und 2 kHz im Mittel gut 2 dB voller (Variante 6 nicht), zwischen 2 und 7 kHz im Mittel nicht heller.
+
+**Eingefrorene Werte:** `session` (16 von 293 Fällen: das Glide der beiden Drohnen, Tempo und Pad des rauen Wegs) und `tables` neu angenommen.

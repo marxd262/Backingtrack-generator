@@ -3911,18 +3911,19 @@ void synthwavePlanChecks() {
             const bool chorus = i >= 6 && i < 12, first = i % 6 == 0 && i > 0;
             const std::vector<std::vector<int>> usual = way == cruising ? std::vector<std::vector<int>> { { 0, 8 }, { 0, 6, 8 }, { 0, 8, 10 }, QUARTERS } : way == galloping ? std::vector<std::vector<int>> { QUARTERS }
                                                                        : std::vector<std::vector<int>> { QUARTERS, { 0, 6, 10 }, { 0, 3, 8, 10 } };
-            kick = kick && std::find(usual.begin(), usual.end(), b.kick) != usual.end() && (b.kick == plan.bars[0].kick || (chorus && b.kick == QUARTERS));
+            kick = kick && std::find(usual.begin(), usual.end(), b.kick) != usual.end() && (b.kick == plan.bars[0].kick || (chorus && b.kick == QUARTERS)) && (way != machine || !chorus || b.kick == QUARTERS);
+            if (way == machine && i == 0) { seen["machine on the floor"] += b.kick == QUARTERS; ++seen["machine"]; }
             snare = snare && b.snare == std::vector<int> { 4, 12 } && b.ghosts.empty();
             const std::vector<int> time = plus(b.cymbals, first ? std::vector<int> { 0 } : std::vector<int> {}), offbeats = plus(OFFBEATS, first ? std::vector<int> { 0 } : std::vector<int> {});
-            cymbals = cymbals && b.cymbal == "hat" && (time == EIGHTHS || (time == QUARTERS && way != galloping) || (time == offbeats && way != cruising) || (time == everyStep() && bpm <= 120 && way != machine))
-                && (b.open.empty() || (b.open == OFFBEATS && way == galloping && time == offbeats) || (b.half && b.open == std::vector<int> { 14 })) && within(b.open, b.cymbals);
+            cymbals = cymbals && b.cymbal == "hat" && (time == EIGHTHS || (time == QUARTERS && way == cruising) || (time == offbeats && way != cruising) || (time == everyStep() && bpm <= 120 && way != machine))
+                && (b.open.empty() || (b.open == OFFBEATS && way != cruising && time == offbeats) || (b.half && b.open == std::vector<int> { 14 })) && within(b.open, b.cymbals);
             if (bpm < 120) ++seen[time == EIGHTHS ? "eighths" : time == QUARTERS ? "quarters" : time == everyStep() ? "sixteenths" : "offbeats"];
             const std::vector<int> struck = struckOf(b);
             chords = chords && has(struck, 0) && b.picks.empty() != b.chords.empty() && (arpeggio || b.picks.empty()) && has(b.strong, 0) && b.muted.empty() && b.low.empty() && b.stopped == (way == machine);
             if (!b.picks.empty()) {
                 chords = chords && way != machine && struck == (way == cruising ? everyStep() : EIGHTHS);
                 for (const auto& [step, tone] : b.picks) chords = chords && tone >= 0 && tone <= 3;
-            } else chords = chords && struck.size() <= (way == galloping ? 6u : 3u) && (way != galloping || struck.size() >= 3) && (way != cruising || struck.size() <= 2);
+            } else chords = chords && struck.size() <= (way == cruising ? 2u : 6u) && (way == cruising || struck.size() >= 3);
             if (arpeggio) {
                 const std::string where = std::to_string(static_cast<int>(way)) + (chorus ? " chorus" : " verse");
                 seen[where] += !b.picks.empty();
@@ -3941,6 +3942,7 @@ void synthwavePlanChecks() {
     for (const auto& [way, share] : SYNTH_WAYS) check(std::abs(count[way] / 400.0 - share) <= 0.07, "way " + std::to_string(static_cast<int>(way)) + " in " + std::to_string(count[way]) + " of 400 variants");
     for (const char* time : { "eighths", "quarters", "sixteenths", "offbeats" }) check(seen[time] > 200, std::string("hardly a song with ") + time);
     const auto picked = [&](BandWay way, const char* where) { const std::string key = std::to_string(static_cast<int>(way)) + " " + where; return static_cast<double>(seen[key]) / seen[key + " of"]; };
+    check(seen["machine on the floor"] > 0.5 * seen["machine"], "the rough way's kick is seldom on the floor");
     check(picked(cruising, "verse") == 1 && picked(cruising, "chorus") > 0.3 && picked(cruising, "chorus") < 0.5, "the cruising arpeggio lies elsewhere");
     check(picked(galloping, "verse") > 0.4 && picked(galloping, "verse") < 0.6 && picked(galloping, "chorus") == 0, "the galloping arpeggio lies elsewhere");
 }
@@ -3977,18 +3979,25 @@ void synthwavePlayChecks() {
             u["loose"] = 1.0;
             check(off(btg::buildEvents(btg::normalizeTrack(u.dump()))) > 0.004, name + "the looseness does nothing");
         }
-        if (const std::string beside = besideThePlan(all, plan, instrument == "guitar" || (instrument == "synth" && way == galloping)); !beside.empty()) check(false, name + beside);
+        const bool rough = way == machine && instrument == "synth", riff = rough && btg::keysOf(btg::normalizeTrack(t.dump())).way == KeyWay::riff; // a riff's single tones on every eighth are no broken chord
+        if (const std::string beside = besideThePlan(all, plan, instrument == "guitar" || (instrument == "synth" && way == galloping)); !riff && !beside.empty()) check(false, name + beside);
         std::map<int, std::set<std::string>> odd; // who plays between the eighths
         std::map<int, std::string> bars;
+        std::map<int, std::set<int>> strikes; // of the chords
         std::map<std::pair<int, int>, const btg::Event*> picks;
         for (const btg::Event& e : all) {
             if (e.type != btg::Event::Type::note || (e.layer != "bass" && e.layer != "chords")) continue;
             const int s = static_cast<int>(std::lround(*e.beat * 4));
             if (s % 2) odd[e.bar].insert(e.layer);
+            if (e.layer == "chords") strikes[e.bar].insert(s);
             if (e.layer == "bass") { std::string& bar = bars[e.bar]; bar.resize(16, '.'); bar[static_cast<size_t>(s)] = 'x'; }
             else if (instrument == "synth" && !plan.bars[static_cast<size_t>(e.bar)].picks.empty()) check(e.dur < (way == cruising ? 1.05 : 2.05) * step, name + "the arpeggio's tones run into each other");
         }
         for (const auto& [bar, who] : odd) both += who.size() > 1;
+        if (rough) { // it drives: a riff runs on nearly every eighth, a figure strikes three times at least
+            const size_t least = riff ? 5 : 3;
+            for (size_t i = 0; i < plan.bars.size(); ++i) if (plan.bars[i].end.empty()) check(strikes[static_cast<int>(i)].size() >= least, name + "only " + std::to_string(strikes[static_cast<int>(i)].size()) + " strikes in bar " + std::to_string(i));
+        }
         if (way != cruising) for (const auto& [bar, played] : bars) { check(PATTERNS.at(way).count(played) > 0, name + "another pattern than its way's: " + played); met[way].insert(played); }
         if (instrument == "synth") ways[way].insert(btg::keysOf(btg::normalizeTrack(t.dump())).way);
         for (const char* layer : { "chords", "bass", "drums" }) check(std::any_of(all.begin(), all.end(), [&](const btg::Event& e) { return e.layer == layer; }), name + layer + " is silent");
