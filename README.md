@@ -21,7 +21,7 @@ npm run test:app        # the page tests: each test starts the built app itself,
 npm test                # unit tests: tests/core (the pack tools) and native/tests/unit (modules of the pages)
 ```
 
-Linux and macOS are built and tested by the CI (`.github/workflows/native.yml`; macOS as an optional compile check), but have not been tried by hand.
+Linux and macOS are built and tested by the CI (`.github/workflows/native.yml`; macOS as an optional compile check), but have not been tried by hand. A run that GitHub let down (no free machine, a lost one, a failed download) starts again by itself, up to three times (`native-again.yml`, which GitHub reads from `main`).
 
 ## The interface
 

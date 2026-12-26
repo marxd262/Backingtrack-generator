@@ -40,8 +40,9 @@ jobs:
       - name: Models
         run: node native/tools/get-models.mjs
 
+      # downloads the libraries, and a server says no now and then: a second try after half a minute
       - name: Configure
-        run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release || (cmake -E sleep 30 && cmake -S native -B native/build -DCMAKE_BUILD_TYPE=Release)
 
       - name: Build
         run: cmake --build native/build --config Release --parallel
