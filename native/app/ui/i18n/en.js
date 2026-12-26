@@ -75,6 +75,8 @@ export default {
   'style.country.hint': 'Dry beat, straight or swung, bass alternating root and fifth, ringing bright chords. Towards Johnny Cash.',
   'style.poppunk': 'Pop-punk',
   'style.poppunk.hint': 'Very fast straight eighths, hammering bass, bright biting chords. Towards Green Day and Blink-182.',
+  'style.ballad': 'Ballad',
+  'style.ballad.hint': 'Slow with a steady beat on 2 and 4, broken or calmly strummed chords, a chorus that opens up. For long notes and melodies, towards Aerosmith, Guns N’ Roses and Gary Moore.',
   'style.synthwave': 'Synthwave',
   'style.synthwave.hint': 'Synth bass in steady eighths or at a gallop, broken chords and wide pads, sometimes calm, sometimes rough and driving. Towards Kavinsky, The Midnight and Perturbator.',
 
@@ -123,7 +125,7 @@ export default {
   'err.badComplexity': 'The complexity {complexity} is invalid. Allowed are numbers from 0 to 1.',
   'err.badOrnaments': 'The ornaments {ornaments} are invalid. Allowed are numbers from 0 to 1.',
   'err.badFullness': 'The fullness {fullness} is invalid. Allowed are numbers from 0 to 1.',
-  'err.badBand': 'The field band {band} is invalid. Allowed are 1, 2 and 3.',
+  'err.badBand': 'The field band {band} is invalid. Allowed are 1 to 7.',
   'err.badKeys': 'The field keys {keys} is invalid. Allowed is 1.',
   'err.badLoose': 'The looseness {loose} is invalid. Allowed are numbers from 0 to 1.',
   'groove.straight': 'Straight',

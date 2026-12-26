@@ -75,6 +75,8 @@ export default {
   'style.country.hint': 'Trockener Beat, gerade oder geswingt, Bass im Wechsel aus Grundton und Quinte, klingende helle Akkorde. In Richtung Johnny Cash.',
   'style.poppunk': 'Pop-Punk',
   'style.poppunk.hint': 'Sehr schnelle gerade Achtel, hämmernder Bass, helle bissige Akkorde. In Richtung Green Day und Blink-182.',
+  'style.ballad': 'Ballade',
+  'style.ballad.hint': 'Langsam mit festem Schlag auf 2 und 4, gebrochene oder ruhig geschlagene Akkorde, der Refrain macht auf. Für lange Töne und Melodien, in Richtung Aerosmith, Guns N’ Roses und Gary Moore.',
   'style.synthwave': 'Synthwave',
   'style.synthwave.hint': 'Synth-Bass in durchlaufenden Achteln oder im Galopp, gebrochene Akkorde und weite Flächen, mal ruhig, mal rau und treibend. In Richtung Kavinsky, The Midnight und Perturbator.',
 
@@ -123,7 +125,7 @@ export default {
   'err.badComplexity': 'Die Komplexität {complexity} ist ungültig. Erlaubt sind Zahlen von 0 bis 1.',
   'err.badOrnaments': 'Die Verzierungen {ornaments} sind ungültig. Erlaubt sind Zahlen von 0 bis 1.',
   'err.badFullness': 'Die Fülle {fullness} ist ungültig. Erlaubt sind Zahlen von 0 bis 1.',
-  'err.badBand': 'Das Feld band {band} ist ungültig. Erlaubt sind 1, 2 und 3.',
+  'err.badBand': 'Das Feld band {band} ist ungültig. Erlaubt sind 1 bis 7.',
   'err.badKeys': 'Das Feld keys {keys} ist ungültig. Erlaubt ist 1.',
   'err.badLoose': 'Die Lockerheit {loose} ist ungültig. Erlaubt sind Zahlen von 0 bis 1.',
   'groove.straight': 'Gerade',

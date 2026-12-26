@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -164,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 10 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 11 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');

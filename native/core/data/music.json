@@ -1264,7 +1264,8 @@
       "blues": "blues",
       "rock": "rock",
       "hardrock": "rock",
-      "synthwave": "pop"
+      "synthwave": "pop",
+      "ballad": "pop"
     },
     "targetSizes": [
       24,
@@ -1300,7 +1301,8 @@
           7
         ],
         "styles": {
-          "synthwave": 0.3
+          "synthwave": 0.3,
+          "ballad": 0.3
         }
       },
       {
@@ -1313,7 +1315,8 @@
         ],
         "styles": {
           "dreamy": 3,
-          "synthwave": 3
+          "synthwave": 3,
+          "ballad": 3
         }
       },
       {
@@ -1325,7 +1328,8 @@
           6
         ],
         "styles": {
-          "synthwave": 2.5
+          "synthwave": 2.5,
+          "ballad": 2
         }
       },
       {
@@ -1337,7 +1341,8 @@
           7
         ],
         "styles": {
-          "synthwave": 0.3
+          "synthwave": 0.3,
+          "ballad": 0.3
         }
       },
       {
@@ -1353,7 +1358,8 @@
           "funk": 3,
           "dreamy": 1,
           "rock": 1,
-          "psych": 1
+          "psych": 1,
+          "ballad": 1.5
         }
       },
       {
@@ -1385,7 +1391,8 @@
           "hardrock": 1,
           "psych": 1,
           "poppunk": 1,
-          "synthwave": 2
+          "synthwave": 2,
+          "ballad": 1.5
         }
       },
       {
@@ -1400,7 +1407,8 @@
           "*": 0,
           "hardrock": 2,
           "rock": 1,
-          "synthwave": 1
+          "synthwave": 1,
+          "ballad": 1.5
         }
       },
       {
@@ -1443,7 +1451,8 @@
           "*": 0,
           "dreamy": 1,
           "rock": 1,
-          "synthwave": 1.5
+          "synthwave": 1.5,
+          "ballad": 2
         }
       },
       {
@@ -1587,7 +1596,8 @@
           "reggae": 0.45,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 2
+          "synthwave": 2,
+          "ballad": 1
         }
       },
       {
@@ -1604,7 +1614,8 @@
           "poppunk": 0.7,
           "psych": 0.6,
           "reggae": 0.45,
-          "synthwave": 1
+          "synthwave": 1,
+          "ballad": 1.5
         }
       },
       {
@@ -1676,7 +1687,8 @@
           "dreamy": 1.05,
           "poppunk": 0.7,
           "rock": 2.45,
-          "synthwave": 1
+          "synthwave": 1,
+          "ballad": 1
         }
       }
     ],
@@ -1869,7 +1881,8 @@
           "reggae": 0.45,
           "country": 0.75,
           "poppunk": 0.8,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       },
       {
@@ -1886,7 +1899,8 @@
           "poppunk": 0.8,
           "reggae": 0.45,
           "psych": 0.6,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       },
       {
@@ -2032,7 +2046,8 @@
           "reggae": 0.45,
           "country": 0.45,
           "poppunk": 0.45,
-          "synthwave": 0.45
+          "synthwave": 0.45,
+          "ballad": 0.45
         }
       },
       {
@@ -2053,7 +2068,8 @@
           "reggae": 0.45,
           "country": 0.45,
           "poppunk": 0.45,
-          "synthwave": 0.45
+          "synthwave": 0.45,
+          "ballad": 0.45
         }
       },
       {
@@ -2074,7 +2090,8 @@
           "reggae": 0.45,
           "country": 0.45,
           "poppunk": 0.45,
-          "synthwave": 0.45
+          "synthwave": 0.45,
+          "ballad": 0.45
         }
       }
     ],
@@ -2133,7 +2150,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       },
       {
@@ -2154,7 +2172,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       }
     ],
@@ -2213,7 +2232,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       },
       {
@@ -2234,7 +2254,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       }
     ],
@@ -2293,7 +2314,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       },
       {
@@ -2314,7 +2336,8 @@
           "reggae": 0.7,
           "country": 0.65,
           "poppunk": 0.7,
-          "synthwave": 0.65
+          "synthwave": 0.65,
+          "ballad": 0.65
         }
       }
     ]
@@ -2398,7 +2421,8 @@
           "hardrock": 0.25,
           "poppunk": 0.5,
           "country": 0.5,
-          "synthwave": 0
+          "synthwave": 0,
+          "ballad": 0
         }
       },
       {
@@ -2424,7 +2448,8 @@
           "rock": 0.05,
           "hardrock": 0.3,
           "funk": 0.15,
-          "synthwave": 0.15
+          "synthwave": 0.15,
+          "ballad": 0.15
         }
       },
       {
@@ -2450,7 +2475,8 @@
           "rock": 0.05,
           "hardrock": 0.3,
           "funk": 0.15,
-          "synthwave": 0.15
+          "synthwave": 0.15,
+          "ballad": 0.15
         }
       },
       {
@@ -2545,7 +2571,8 @@
           "hardrock": 0.3,
           "poppunk": 0.5,
           "country": 0.5,
-          "synthwave": 0.15
+          "synthwave": 0.15,
+          "ballad": 0.15
         }
       },
       {
@@ -2573,7 +2600,8 @@
           "rock": 0.05,
           "hardrock": 0.3,
           "country": 0.5,
-          "synthwave": 0.15
+          "synthwave": 0.15,
+          "ballad": 0.15
         }
       }
     ],
@@ -2643,7 +2671,8 @@
           "hardrock": 0.5,
           "country": 0.5,
           "funk": 0.15,
-          "synthwave": 0
+          "synthwave": 0,
+          "ballad": 0
         }
       },
       {
@@ -2674,7 +2703,8 @@
           "funk": 0,
           "rock": 0.1,
           "hardrock": 0.25,
-          "synthwave": 0
+          "synthwave": 0,
+          "ballad": 0
         }
       },
       {
@@ -2742,7 +2772,8 @@
           "funk": 0.15,
           "rock": 0,
           "country": 0.5,
-          "synthwave": 0
+          "synthwave": 0,
+          "ballad": 0
         }
       },
       {
@@ -2769,7 +2800,8 @@
           "funk": 0.25,
           "rock": 0,
           "country": 0.25,
-          "synthwave": 0
+          "synthwave": 0,
+          "ballad": 0
         }
       }
     ]
@@ -2839,6 +2871,10 @@
       "chordColorAlt": "triads"
     },
     "synthwave": {
+      "chordColor": "triads",
+      "chordColorAlt": "extended"
+    },
+    "ballad": {
       "chordColor": "triads",
       "chordColorAlt": "extended"
     }
@@ -3654,6 +3690,66 @@
         "chords": "cleanjc",
         "lead": "drive",
         "bass": "off"
+      },
+      "layers": {
+        "pad": true,
+        "lead": false
+      }
+    },
+    {
+      "id": "ballad",
+      "synth":  {"bass": {"chance": 0, "presets": ["soft-bass"]},
+                 "chords": {"chance": 0.1, "presets": ["soft-keys"]},
+                 "pad": {"chance": 0.25, "presets": ["warm-pad", "airy-pad"]},
+                 "lead": {"chance": 0.15, "presets": ["flute-lead", "violin-lead"]}},
+      "bpm": 72,
+      "tempo": [62, 82],
+      "band": 7,
+      "keys": 1,
+      "tags": {
+        "drums": [],
+        "bass": [
+          "calm"
+        ],
+        "synths": [
+          "widePad"
+        ],
+        "rhythm": [],
+        "mood": [],
+        "development": [
+          "buildsSlowly"
+        ],
+        "drumSound": [
+          "roomy"
+        ],
+        "bassSound": [
+          "round"
+        ],
+        "chordSound": [
+          "chorused"
+        ],
+        "padSound": [
+          "swelling"
+        ]
+      },
+      "voices": {
+        "bass": {
+          "id": "sample",
+          "variant": "finger"
+        },
+        "chords": {
+          "id": "sample",
+          "variant": "guitar"
+        },
+        "drums": {
+          "id": "sample",
+          "variant": "standard"
+        }
+      },
+      "amps": {
+        "chords": "cleanjc",
+        "lead": "warm",
+        "bass": "basswarm"
       },
       "layers": {
         "pad": true,

@@ -1046,4 +1046,27 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `dev
 
 **Durchsicht:** ein schwerer Fehler. Mit dem Schlagwort `arpeggio`, das der Stil von Haus aus hat, spielten die Akkorde in Galopp, Maschine und Teilen der ruhigen Fahrt das alte Achtel-Arpeggio statt der geplanten Figuren. Die Tests hatten nur den Plan angesehen, jetzt vergleichen sie die gespielten Anschläge damit. Dazu blieb die Sequenz im Bass stehen, wenn ein Profil den Stil wechselte. Beides behoben, die Hörpaare danach neu gerendert. Zurückgestellt: Eine von Hand gewählte Aufgabe des Basses geht verloren, wenn ein Profil ohne den Teil Klang geladen wird (beim Pad genauso).
 
+**Geprüft** (`3a9e9ac`): Kerntests, Bandtests, Engine, `npm test` (55) und Klangvergleich (227) grün. Seitentests 646 von 647: „TONE3000: beim ersten Mal …“ in `amps.spec.js` braucht ohne Last 13 bis 18 Sekunden und lief neben anderen Läufen in seine Grenze von 20; dreimal wiederholt grün.
+
 **Eingefrorene Werte:** `session` und `factoryProfiles` neu angenommen. Mit den alten Daten ergibt der neue Code in allen 293 Sitzungsfällen dieselben Werte; mit den neuen wird die Liste der Stile länger, und „Überrasch mich“ zieht aus zehn statt neun (29 Fälle).
+
+## Stil „Ballade“ (2026-12-26, Branch `feat/ballad`, baut auf `feat/synthwave` auf)
+
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Nicht in `develop`, Hörurteil offen (fünf Paare in `.superpowers/ballad-2026-12-26/ab`).
+
+- **Elfter Stil mit drei Spielarten** (`planBallad` in `band_ballad.cpp`): `plucked` (gezupft, 40 %), `strummed` (geschlagen, 30 %), `grand` (ruhige Strophe, großer Refrain, 30 %). Die Regeln sind an 163 langsamen Songs von 68 Künstlern ausgezählt (`C:\dev\song-study`, `ballad_band.py`). Der Unterschied zu Dreamy: die Snare immer auf 2 und 4, nie halbes Tempo.
+- **`band: 7` ist der Plan dieses Stils**, erkannt an der Nummer wie 6 bei Synthwave. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
+- **Kein Rimshot-Stock:** Das Profil `ballad` (auch Dreamy, 6/8 und 3/4) spielt in der Strophe den Stock; in der Ballade nicht, gezählt hat ihn nur jeder zwanzigste Song.
+- **Nur 4/4 hat den Plan.** In 6/8 spielt das bisherige Muster `ballad68`.
+- **Die Tasten haben eigene Spielarten:** Klavier, Orgel und Synth spielen sie in jedem Teil. Wo gezupft wird, sagt die Spielart der Band nur der Gitarre.
+- **Schneller gespielt** fallen die Sechzehntel weg: über 80 BPM die der Hi-Hat, über 90 die der Gitarre. `planKey` kennt beide Grenzen; der Test „plans and tempo“ prüft das für alle Stile und jedes Tempo.
+
+**Gemessen** (neun Varianten, mit den NAM-Profilen des Nutzers): Mix im Mittel −15,7 LUFS, Bass, Akkorde und Schlagzeug zum Mix wie in den anderen Stilen, oberhalb von 2 kHz so dunkel wie Dreamy und Blues.
+
+**Durchsicht:** nichts Kritisches, zwei wichtige Funde, beide behoben. Klavier, Orgel und Synth zupften in Strophen einzelne Töne, wo sie liegen oder Akkorde spielen sollten. Und wer das Tempo über 80 oder 90 BPM zog, hörte die Sechzehntel weiter, bis eine andere Änderung den Song neu baute. Zurückgestellt: Von Hand auf 180 BPM gestellt schlägt die Gitarre in manchen Refrains drei Sechzehntel hintereinander.
+
+**Nebenbei gefunden:** Die Orgel ist in jedem Stil 6 bis 9 dB lauter als die Gitarre (Punkt 11 der Arbeitsliste).
+
+**Eingefrorene Werte:** `session`, `factoryProfiles` und `tables` neu angenommen. Mit den alten Daten ergibt der neue Code in allen 293 Sitzungsfällen dieselben Werte; mit den neuen zieht „Überrasch mich“ aus elf Stilen.
+
+**Geprüft** (2026-12-26, `3cc9f73`): ctest 15 von 15, `npm test` 55, Klangvergleich 227 von 227, Oberfläche 641 von 647. Die übrigen sechs störte ein zweiter Testlauf mit denselben Ports; allein wiederholt sind sie je dreimal grün.

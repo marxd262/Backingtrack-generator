@@ -137,6 +137,7 @@ std::string planKey(const Json& track) {
     if (*band >= 3 && tempo > 120) key += "fast"; // reggae's sixteenths
     if (*band >= 4) key += on("mood", "dreamy") ? "dreamy" : on("mood", "psychedelic") ? "psych" : ""; // softMood
     if (*band >= 5) key += (on("chordSound", "mellow") || on("bassSound", "round") ? "warm" : "") + std::to_string(sixteenthsAt(tempo)); // what makes it blues (profileOf); funk's hi-hat
+    if (*band == 7) key += tempo > 90 ? "eighths" : tempo > 80 ? "picked" : ""; // the ballad's sixteenths: of the hi-hat, of the guitar
     return key;
 }
 

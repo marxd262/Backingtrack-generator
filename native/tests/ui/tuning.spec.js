@@ -617,6 +617,7 @@ const presetPressed = {
   reggae: ['bass.calm', 'bass.deepFat', 'bassSound.round', 'bassSound.sub', 'chordSound.biting', 'development.fullFromStart', 'drumSound.roomy', 'drums.halftime', 'drums.loose', 'rhythm.syncopated', 'synths.warm'],
   country: ['bass.bouncy', 'bassSound.plucky', 'chordSound.ringing', 'development.fullFromStart', 'drumSound.crisp', 'drums.dry', 'mood.bright', 'padSound.airy'],
   poppunk: ['bass.bouncy', 'bassSound.plucky', 'chordSound.biting', 'development.fullFromStart', 'drumSound.crisp', 'drumSound.snappy', 'drums.driving', 'drums.heavy', 'mood.bright', 'padSound.thick', 'rhythm.straight'],
+  ballad: ['bass.calm', 'bassSound.round', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.roomy', 'padSound.swelling', 'synths.widePad'],
   synthwave: ['bass.deepFat', 'bassSound.resonant', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.punchy', 'drumSound.roomy', 'drumSound.snappy', 'drums.driving', 'padSound.swelling', 'padSound.thick', 'rhythm.straight', 'synths.arpeggio', 'synths.widePad'],
 };
 

@@ -44,7 +44,7 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
 }
 
 std::string softMood(const Track& track) {
-    if (track.band < 4 || track.band == 6 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
+    if (track.band < 4 || track.band >= 6 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
     return track.tag("mood", "dreamy") ? "dreamy" : track.tag("mood", "psychedelic") ? "psych" : "";
 }
 
@@ -60,7 +60,7 @@ std::string profileOf(const Track& track) {
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
-    if (track.band == 6) return "rock"; // synthwave, whatever its tags
+    if (track.band >= 6) return track.band == 6 ? "rock" : "ballad"; // synthwave and the ballad, whatever their tags
     if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
     if (isNewBlues(track)) return "shuffle";
     // by the rules 3 country swings too, and one of its two sounds is enough
@@ -154,13 +154,13 @@ void drumRules(Env& env) {
             if (e->name != "snare") continue;
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
             if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
-            const std::string stick = P.stick;
+            const std::string stick = plan && plan->ballad() ? "" : P.stick; // real ballads hardly have one
             if (train) continue; // the snare itself keeps the time
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
             else if (P.rimshot && !c.verse && !(plan && plan->synthwave())) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk()))) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad()))) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }

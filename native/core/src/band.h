@@ -10,9 +10,9 @@ namespace detail {
 
 // How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
 // psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md),
-// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md); none: funk or blues by the rules 1.
+// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md); none: funk or blues by the rules 1.
 enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating,
-                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine };
+                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -39,10 +39,11 @@ struct BandBar {
     bool hasWay() const { return way != BandWay::none; }
     bool reggae() const { return way >= BandWay::onTheOne && way <= BandWay::steppers; }
     bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
-    bool soft() const { return way >= BandWay::onward && way <= BandWay::floating; } // psychedelic and dreamy
+    bool ballad() const { return way >= BandWay::plucked; }
+    bool soft() const { return (way >= BandWay::onward && way <= BandWay::floating) || ballad(); } // psychedelic, dreamy and the ballad: their chords ring
     bool funk() const { return way >= BandWay::syncopated && way <= BandWay::sparse; }
     bool blues() const { return way >= BandWay::shuffle && way <= BandWay::boogie; }
-    bool synthwave() const { return way >= BandWay::cruising; }
+    bool synthwave() const { return way >= BandWay::cruising && way <= BandWay::machine; }
     bool picksItself() const { return soft() || synthwave(); } // the plan, not the tag arpeggio, says which bars are picked
     bool accent(int step) const { return std::find(shared.begin(), shared.end(), step) != shared.end() || (hasWay() && end == "chords" && step >= 12); }
     bool stressed(int step) const { return way >= BandWay::onTheOne ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords

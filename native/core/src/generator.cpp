@@ -532,7 +532,7 @@ struct ChordPattern { // one of the two is set
 struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
-    if (track.band == 6 || !softMood(track).empty()) return { 0.4, "high", false };
+    if (track.band >= 6 || !softMood(track).empty()) return { 0.4, "high", false };
     const std::string profile = profileOf(track);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
     if (profile == "funk") return { 0.15, "high", false };

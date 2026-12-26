@@ -74,6 +74,7 @@ add_library(btg_core STATIC
     src/band_reggae_country.cpp
     src/band_soft.cpp
     src/band_synth.cpp
+    src/band_ballad.cpp
     src/band_funk_blues.cpp
     src/keys.cpp
     src/drone.cpp

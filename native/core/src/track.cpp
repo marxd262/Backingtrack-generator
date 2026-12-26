@@ -403,7 +403,7 @@ Json validateTrackValue(const Json& track) {
     number01("loose", "badLoose");
     number01("ornaments", "badOrnaments");
     number01("fullness", "badFullness");
-    if (Val band = own(t, "band"); !isNullish(band) && !(band->is_number() && (*band == 1 || *band == 2 || *band == 3 || *band == 4 || *band == 5 || *band == 6))) add("badBand", Json::object({ { "band", show(band) } }));
+    if (Val band = own(t, "band"); !isNullish(band) && !(band->is_number() && (*band == 1 || *band == 2 || *band == 3 || *band == 4 || *band == 5 || *band == 6 || *band == 7))) add("badBand", Json::object({ { "band", show(band) } }));
     if (Val keys = own(t, "keys"); !isNullish(keys) && !(keys->is_number() && *keys == 1)) add("badKeys", Json::object({ { "keys", show(keys) } }));
     checkVoices(own(t, "voices"), add);
     checkJobs(own(t, "jobs"), add);
