@@ -557,7 +557,7 @@ void Engine::setTrack(const std::string& trackJson) {
     static const std::map<std::string, Art> ARTS {
         { "staccato", Art::staccato }, { "dead", Art::dead }, { "chuck", Art::chuck }, { "choke", Art::choke }, { "palmMute", Art::palmMute }, { "hammer", Art::hammer },
         { "pull", Art::hammer }, { "slideIn", Art::slideIn }, { "scoop", Art::scoop }, { "slideOff", Art::slideOff }, { "fall", Art::fall }, { "bend", Art::bend },
-        { "vibrato", Art::vibrato }, { "swell", Art::swell } };
+        { "vibrato", Art::vibrato }, { "swell", Art::swell }, { "step", Art::step } };
     const Song built = buildSong(trackJson);
     auto song = std::make_shared<PlaySong>();
     for (const int beats : built.barBeats) song->lengthBeats += beats;

@@ -8,6 +8,9 @@ namespace btg::detail {
 
 struct BandPlan; // band.h
 
+// Up to which step of the i-th bar of section n the band plays: the bar's end, or its stop, as postProcess has it (for parts put on the finished events).
+double playsUntil(const Track& track, const std::vector<Section>& sections, size_t n, int i, const Bar& b, const BandPlan& band);
+
 bool playsDrone(const Track& track);
 // What the drone reads of a track beside what every song's events come from: the bass switched off, in the state (layers) or by the session (bassOff). Empty without a drone.
 std::string droneKey(const Json& track);

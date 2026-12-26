@@ -215,6 +215,7 @@ void ModelD::hold(Tone& t, const ModelDNote& n, int64_t start, bool strike) {
     if (strike) t.aEnv.stage = 1;
     else if (t.aEnv.stage == 3) t.aEnv.stage = 2;
     t.target = n.midi;
+    t.quick = n.quick ? coef(n.durFrames / rate_ / 9.0, irate_) : 0.0; // a glide's time is three time constants
     t.velTarget = n.vel;
     t.vibSemi = n.vibSemi;
     t.vibHz = n.vibHz;
@@ -338,7 +339,7 @@ double ModelD::sample() {
         if (count_ > 1 && !tone.sounding()) continue;
         tone.vel += (tone.velTarget - tone.vel) * c;
         env(tone.aEnv, p.aA, p.aD, p.aS, tone.choked ? 0.001 : p.releaseIsDecay ? p.aD / std::log(10.0) : 0.004, irate_);
-        if (p.glideOn && p.glideSec > 0.0) tone.pitch += (tone.target - tone.pitch) * glide;
+        if (p.glideOn && p.glideSec > 0.0) tone.pitch += (tone.target - tone.pitch) * std::max(glide, tone.quick);
         else tone.pitch = tone.target;
         if (const double level = tone.aEnv.level * tone.vel; top == nullptr || level > topLevel) { top = &tone; topLevel = level; }
     }

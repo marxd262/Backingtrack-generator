@@ -1982,6 +1982,46 @@ int main(int argc, char** argv) {
             std::printf("modeld lead: rms left %.4f, right %.4f\n", r.rms, r.rmsRight);
             CHECK(r.rms > 0.001 && std::fabs(r.rmsRight / r.rms - 1) < 0.05);
         }
+        { // a sequence on a synth with a long glide: every tone is on its pitch
+            Json song = Json::parse(withLead);
+            song["jobs"] = { { "lead", "seq16" } };
+            Json values = Json::object();
+            for (const Json& v : btg::detail::synthData().at("values")) values[v.at("key").get<std::string>()] = v.at("default");
+            values["osc1Wave"] = "tri";
+            values["glideOn"] = true;
+            values["glide"] = 6;
+            btg::Engine e;
+            e.setPackSource(source);
+            e.setSound(DRY);
+            e.setTrack(song.dump());
+            e.setVoices(R"({"lead":{"id":"modeld","variant":"mono"}})");
+            e.setTuning(Json::object({ { "synth/lead", btg::detail::synthTuningValues(values) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e.setMuted(static_cast<btg::Engine::Layer>(l), l != btg::Engine::lead);
+            e.setLimiter(false);
+            e.prepare(rate);
+            btg::Transport t;
+            t.play(64.0, e.bpm());
+            const Result r = render(e, t, 6.0, 512);
+            std::vector<double> off; // each tone's distance from its written pitch, in semitones
+            for (const btg::Event& n : btg::buildEvents(song.dump())) {
+                if (n.layer != "lead" || n.type != btg::Event::Type::note || n.t + n.dur > 5.9) continue;
+                double mean = 0, first = -1, last = -1;
+                int crossings = 0;
+                const size_t from = static_cast<size_t>((n.t + 0.4 * n.dur) * rate), to = static_cast<size_t>((n.t + 0.95 * n.dur) * rate);
+                for (size_t i = from; i < to; ++i) mean += r.left[i] / static_cast<double>(to - from);
+                for (size_t i = from + 1; i < to; ++i) if (r.left[i - 1] < mean && r.left[i] >= mean) {
+                    last = static_cast<double>(i) - (r.left[i] - mean) / (r.left[i] - r.left[i - 1]);
+                    if (crossings++ == 0) first = last;
+                }
+                if (crossings > 2) off.push_back(69 + 12 * std::log2(rate * (crossings - 1) / (last - first) / 440) - n.midi);
+            }
+            std::vector<double> sorted = off;
+            std::sort(sorted.begin(), sorted.end());
+            double worst = 0;
+            for (const double x : off) worst = std::max(worst, std::fabs(x - sorted[sorted.size() / 2]));
+            std::printf("modeld sequence: %zu tones, at most %.2f semitones off\n", off.size(), worst);
+            CHECK(off.size() > 20 && worst < 0.5);
+        }
         CHECK(allKeys && named && counts["bass"] >= 6 && counts["bass"] <= 8 && counts["lead"] >= 6 && counts["lead"] <= 8 && counts["chords"] == 5 && counts["pad"] == 5 && counts.size() == 4);
         CHECK(level && bounded);
     }

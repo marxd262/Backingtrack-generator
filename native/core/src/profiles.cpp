@@ -879,9 +879,9 @@ Json applyParts(const Json& session, const Json& partsGiven) {
                     for (const char* flag : { "auto", "before", "hand" }) s["synths"][it.key()].erase(flag);
         }
         if (has(*voices, "jobs")) {
-            // a profile from before the chords' shapes or the pad's drones had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
+            // a profile from before the bass' sequences, the chords' shapes or the pad's drones had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
             Json jobs = spreadValue(*member(*voices, "jobs"));
-            if (jobs.is_object()) for (const auto& [layer, first] : { std::pair("chords", "barre"), std::pair("pad", "pad") }) if (!jobs.contains(layer)) jobs[layer] = first;
+            if (jobs.is_object()) for (const auto& [layer, first] : { std::pair("bass", "line"), std::pair("chords", "barre"), std::pair("pad", "pad") }) if (!jobs.contains(layer)) jobs[layer] = first;
             merged(t, "jobs", jobs);
             const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr; // as for the voices above
             if (s.contains("synths") && s.at("synths").contains("pad") && (synths == nullptr || member(*synths, "pad") == nullptr)) for (const char* flag : { "jobBefore", "jobHand" }) s["synths"]["pad"].erase(flag);

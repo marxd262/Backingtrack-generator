@@ -25,15 +25,15 @@ const values = (page, layer) => job(page, layer).locator('option').evaluateAll((
 const chordVoice = async (page, value) => { await page.locator('#voice-chords').selectOption(value); await answered(page); };
 const chordsJob = async (page) => { await answered(page); return (await fromSession(page, 'state')).track.jobs.chords; };
 
-test('Lead-Modul: Auswahl Job mit Standard "off", alle sechs Aufgaben; Percussion-Modul: Part mit Standard "mixed", alle sieben', async ({ page }) => {
+test('Lead-Modul: Auswahl Job mit Standard "off", alle acht Aufgaben; Percussion-Modul: Part mit Standard "mixed", alle sieben', async ({ page }) => {
   await expect(job(page, 'lead')).toHaveValue('off');
   await expect(page.locator('label[for="job-lead"]')).toHaveText('Lead-Aufgabe');
-  expect(await values(page, 'lead')).toEqual(['off', 'fills', 'arpeggio', 'melody', 'callResponse', 'riff']);
+  expect(await values(page, 'lead')).toEqual(['off', 'fills', 'arpeggio', 'melody', 'callResponse', 'riff', 'seq8', 'seq16']);
   await expect(job(page, 'percussion')).toHaveValue('mixed');
   await expect(page.locator('label[for="job-percussion"]')).toHaveText('Percussion-Part');
   expect(await values(page, 'percussion')).toEqual(['mixed', 'shaker', 'tambourine', 'congas', 'bongos', 'claves', 'cowbell']);
   // Schichten ohne Aufgaben bekommen keine Auswahl; Lead hat die Verzerrer, Percussion keine Knöpfe, aber den Hinweis
-  await expect(page.locator('select[id^="job-"]')).toHaveCount(4); // dazu die Griffe der Akkorde und das Pad
+  await expect(page.locator('select[id^="job-"]')).toHaveCount(5); // dazu der Bass, die Griffe der Akkorde und das Pad
   await expect(module(page, 'lead').locator('.knob-cell:not(.synth-quick) input[type="range"]')).toHaveCount(5); // ohne die Schnellregler des Synths (nur mit ihm sichtbar)
   await expect(module(page, 'percussion').locator('input[type="range"]')).toHaveCount(0);
   await expect(module(page, 'percussion')).toContainText('Raum des Schlagzeugs');
@@ -66,32 +66,43 @@ test('die Griffe stehen in der Fußzeile der Folge direkt nach der Akkordfarbe, 
   expect(shapes.height).toBe(color.height);
 });
 
-// das Pad: Fläche oder Drohne, klein unter den Knöpfen (die Zeilen 1 und 2, wo Lead und Percussion ihre Aufgabe haben, sind hier voll)
-test('Pad-Modul: Spielweise mit Standard "pad", alle drei; ohne Scrollen ganz zu sehen und unter den Knöpfen, mit Sample und mit Synth', async ({ page }) => {
-  await expect(job(page, 'pad')).toHaveValue('pad');
-  expect(await values(page, 'pad')).toEqual(['pad', 'follow', 'stay']);
-  await expect(page.locator('label[for="job-pad"]')).toHaveText('Spielweise');
-  await expect(page.locator('label[for="job-pad"]')).toHaveAttribute('data-i18n-hint', 'hint.job.pad');
-  for (const voice of ['sample/strings', 'modeld/poly']) {
-    await page.locator('#voice-pad').selectOption(voice);
-    await answered(page);
-    for (const width of [1280, 1440, 1920]) {
-      await page.setViewportSize({ width, height: 900 });
-      const at = await module(page, 'pad').evaluate((m) => {
-        const box = (el) => el.getBoundingClientRect(), select = box(m.querySelector('#job-pad')), knobs = [...m.querySelectorAll('.knob-cell')].filter((c) => !c.hidden).map(box);
-        return { scrolls: m.scrollHeight > m.clientHeight, below: Math.min(...knobs.map((k) => select.top - k.bottom)), inside: box(m).bottom - select.bottom, height: select.height,
-          wide: m.querySelector('#job-pad').scrollWidth <= m.querySelector('#job-pad').clientWidth };
-      });
-      expect(at, `${voice} bei ${width}`).toMatchObject({ scrolls: false, wide: true });
-      expect(at.below).toBeGreaterThanOrEqual(0);
-      expect(at.inside).toBeGreaterThanOrEqual(3);
-      expect(at.height).toBeGreaterThanOrEqual(22);
+// Bass (Basslinie oder Sequenz) und Pad (Fläche oder Drohne): klein unter den Knöpfen (die Zeilen 1 und 2, wo Lead und Percussion ihre Aufgabe haben, sind hier voll)
+for (const { layer, jobs, voices } of [{ layer: 'bass', jobs: ['line', 'seq8', 'seq16'], voices: ['sample/finger', 'modeld/mono'] }, { layer: 'pad', jobs: ['pad', 'follow', 'stay'], voices: ['sample/strings', 'modeld/poly'] }]) {
+  test(`${layer}: Spielweise mit dem Standard zuerst; ohne Scrollen ganz zu sehen und unter den Knöpfen, mit Sample und mit Synth, deutsch und englisch`, async ({ page }) => {
+    await expect(job(page, layer)).toHaveValue(jobs[0]);
+    expect(await values(page, layer)).toEqual(jobs);
+    await expect(page.locator(`label[for="job-${layer}"]`)).toHaveText('Spielweise');
+    await expect(page.locator(`label[for="job-${layer}"]`)).toHaveAttribute('data-i18n-hint', `hint.job.${layer}`);
+    for (const language of ['de', 'en']) {
+      await chooseLanguage(page, language);
+      for (const voice of voices) {
+        await page.locator(`#voice-${layer}`).selectOption(voice);
+        await answered(page);
+        for (const width of [1280, 1360, 1440, 1920]) {
+          await page.setViewportSize({ width, height: 900 });
+          const at = await module(page, layer).evaluate((m, id) => {
+            const box = (el) => el.getBoundingClientRect(), el = m.querySelector(`#job-${id}`), select = box(el), knobs = [...m.querySelectorAll('.knob-cell')].filter((c) => !c.hidden).map(box);
+            const style = getComputedStyle(el), pen = document.createElement('canvas').getContext('2d');
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const text = Math.max(...[...el.options].map((o) => pen.measureText(o.text).width)), room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            return { scrolls: m.scrollHeight > m.clientHeight, below: Math.min(...knobs.map((k) => select.top - k.bottom)), inside: box(m).bottom - select.bottom, height: select.height, spare: room - text,
+              afterKnobs: [...m.querySelectorAll('.knob-cell input')].every((k) => k.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) };
+          }, layer);
+          expect(at, `${voice} bei ${width}, ${language}`).toMatchObject({ scrolls: false, afterKnobs: true });
+          expect(at.below).toBeGreaterThanOrEqual(0);
+          expect(at.inside).toBeGreaterThanOrEqual(3);
+          expect(at.height).toBeGreaterThanOrEqual(22);
+          expect(at.spare, `Platz für den Text, ${voice} bei ${width}, ${language}`).toBeGreaterThanOrEqual(0);
+        }
+      }
     }
-  }
-  await job(page, 'pad').selectOption('follow');
-  await answered(page);
-  expect((await fromSession(page, 'state')).track.jobs.pad).toBe('follow');
-});
+    await page.setViewportSize({ width: 700, height: 900 });
+    expect(await job(page, layer).evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    await job(page, layer).selectOption(jobs[1]);
+    await answered(page);
+    expect((await fromSession(page, 'state')).track.jobs[layer]).toBe(jobs[1]);
+  });
+}
 
 // Fülle (wie viele Töne ein Anschlag der Akkorde hat): ein Drehknopf direkt hinter den Griffen, mit jeder Stimme
 test('Folge: die Fülle steht direkt hinter den Griffen, ohne Gitarre hinter der Akkordfarbe; bei 360, 1280 und 1600 px ganz zu sehen und nicht höher als die Griffe', async ({ page }) => {
@@ -179,7 +190,7 @@ test('die Tasten ‹ › am Display schalten die Aufgabe weiter, am Ende ist die
   await answered(page); // die Auswahl zeigt die Hand bis zur Antwort
   await expect(job(page, 'lead')).toHaveValue('fills');
   await expect(prev).toBeEnabled();
-  await job(page, 'lead').selectOption('riff'); // die letzte Aufgabe
+  await job(page, 'lead').selectOption('seq16'); // die letzte Aufgabe
   await answered(page);
   await expect(next).toBeDisabled();
 });

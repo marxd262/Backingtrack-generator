@@ -63,6 +63,7 @@ struct ModelDNote {
     int durFrames = 0;
     double vibSemi = 0.0, vibHz = 0.0;
     int vibStartFrames = 0;
+    bool quick = false;            // a glide takes a third of the note at most (a sequence's tones: with the front's time they would never arrive)
 };
 
 class ModelD {
@@ -99,6 +100,7 @@ private:
         bool gate = false;
         int64_t gateEnd = 0;                  // in internal frames
         double pitch = 60.0, target = 60.0;   // written MIDI pitch, glided
+        double quick = 0.0;                   // the slowest its glide may be, as a coefficient (ModelDNote::quick)
         double vel = 1.0, velTarget = 1.0;
         double vibSemi = 0.0, vibHz = 0.0, vibPhase = 0.0;
         int64_t vibStart = 0;

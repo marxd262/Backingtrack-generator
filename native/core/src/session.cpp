@@ -568,6 +568,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
     Json voices = t.at("voices"); // { ...state.track.voices, ...p.voices }
     for (auto it = p.at("voices").begin(); it != p.at("voices").end(); ++it) voices[it.key()] = it.value();
     t["voices"] = detail::completeVoices(voices);
+    t["jobs"]["bass"] = "line";
     t["timbre"] = Json::object();
     if (p.contains("layers")) for (auto it = p.at("layers").begin(); it != p.at("layers").end(); ++it) t["layers"][it.key()] = it.value(); // the style's band
     s["amps"] = detail::styleAmps(id, t.at("voices")); // the style's amps, as it sets its voices

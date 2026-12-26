@@ -3567,6 +3567,120 @@ void wayGuitarChecks() {
 }
 
 // what a new song of the two styles gets from the session beside its plan
+// Arpeggio and sequence (docs/superpowers/plans/2026-12-26-sequence.md): lead and bass play one bar's fixed pattern over every chord, on the grid; every other layer plays what it plays without.
+void sequenceChecks() {
+    const std::set<std::string> LEAD { "01234321", "0123", "3210", "012" }, BASS8 { "rorororo", "rrrrrrrr", "rr5rorso" }, BASS16 { "r-oor-oor-oor-oo", "r-rrr-rrr-rrr-rr", "rrrrrrrrrrrrrrrr", "r.ror.srr.ro5.so" };
+    std::map<std::string, std::set<std::string>> met; // which patterns came, per layer and job
+    int songs = 0, bars = 0, halves = 0, stopped = 0, silent = 0;
+    const std::map<std::string, std::pair<int, int>> METER { { "4/4", { 4, 4 } }, { "3/4", { 3, 4 } }, { "5/4", { 5, 4 } }, { "6/8", { 2, 3 } }, { "12/8", { 4, 3 } } };
+    for (const std::string style : { "funk", "blues", "rock", "dreamy", "psych", "reggae" }) for (int seed = 1; seed <= 24; ++seed) {
+        Json t = keysSong(style, seed, "synth");
+        const std::string meter = style != "rock" || seed % 2 ? "4/4" : seed % 8 == 0 ? "3/4" : seed % 8 == 2 ? "5/4" : seed % 8 == 4 ? "6/8" : "12/8";
+        const auto [beats, sub] = METER.at(meter);
+        t["meter"] = { sub == 3 ? beats * 3 : beats, sub == 3 ? 8 : 4 };
+        for (Json& b : t["bars"]) b["beats"] = beats;
+        if (meter == "4/4") for (size_t i = 0; i < t["bars"].size(); i += 3) t["bars"][i]["change"] = { { "at", 2 }, { "chord", chord("F", i % 2 ? "maj7" : "min") } };
+        if (style == "rock" && seed % 3 == 0) for (Json& b : t["bars"]) { b["chord"]["quality"] = "power"; if (b.contains("change")) b["change"]["chord"]["quality"] = "power"; }
+        if (seed % 4 == 0) formOf(t, { part("intro", 4), part("verse", 8), part("break", 4), part("chorus", 8), part("outro", 4) }, 0.5, seed % 8 ? 0.4 : 0.8);
+        t["layers"]["lead"] = true;
+        t["jobs"] = { { "bass", "line" }, { "lead", "off" } };
+        const auto events = [](const Json& song) { return btg::buildEvents(btg::normalizeTrack(song.dump())); };
+        const auto plain = events(t);
+        const auto places = placesOf(t);
+        const BandPlan plan = planOf(t);
+        for (const std::string job : { "seq8", "seq16" }) {
+            ++songs;
+            Json d = t;
+            d["jobs"] = { { "bass", job }, { "lead", job } };
+            const auto seq = events(d);
+            const std::string name = style + " " + meter + " " + std::to_string(seed) + ", " + job + ": ";
+            const auto others = [](const Events& all) { Events out; for (const btg::Event& e : all) if (e.layer != "bass" && e.layer != "lead") out.push_back(e); return btg::eventsJson(out); };
+            check(others(plain) == others(seq), name + "another layer plays something else");
+            check(btg::eventsJson(seq) == btg::eventsJson(events(d)), name + "not the same twice");
+            std::map<int, std::vector<const btg::Event*>> chords;
+            for (const btg::Event& e : seq) if (e.type == btg::Event::Type::chord) chords[e.bar].push_back(&e);
+            const double stepSec = 60 / d.at("bpm").get<double>() / sub;
+            for (const std::string layer : { "bass", "lead" }) {
+                std::map<int, std::vector<const btg::Event*>> per;
+                for (const btg::Event& e : seq) if (e.layer == layer && e.type == btg::Event::Type::note) per[e.bar].push_back(&e);
+                std::set<int> before;
+                for (const btg::Event& e : plain) if (e.layer == layer) before.insert(e.bar);
+                const std::set<std::string>& shapes = layer == "lead" ? LEAD : job == "seq8" && sub == 4 ? BASS8 : BASS16;
+                std::set<std::string> fits = shapes; // the patterns every bar of the song agrees with
+                bool grid = true, tones = true, range = true, one = true, rest = true, rhythm = true, exact = true;
+                const btg::Event* last = nullptr;
+                for (size_t bar = 0; bar < places.size(); ++bar) {
+                    const auto& notes = per[static_cast<int>(bar)];
+                    if (layer == "bass" && !before.count(static_cast<int>(bar))) { silent += 1; rest = rest && notes.empty(); continue; }
+                    if (notes.empty()) { rhythm = rhythm && layer == "lead"; continue; } // a part without the lead
+                    ++bars;
+                    halves += chords[static_cast<int>(bar)].size() > 1;
+                    const bool stops = (plan && plan.bars[bar].end == "stop") || (places[bar].bar == places[bar].bars - 1 && bar + 1 < places.size() && places[bar + 1].kind == "break");
+                    std::map<int, const btg::Event*> at; // by step
+                    for (const btg::Event* e : notes) {
+                        const double step = e->beat.value_or(-1) * sub;
+                        at[static_cast<int>(std::lround(step))] = e;
+                        grid = grid && std::fabs(step - std::lround(step)) < 1e-6 && e->t >= chords[static_cast<int>(bar)][0]->t + step * stepSec - 1e-4
+                            && e->t <= chords[static_cast<int>(bar)][0]->t + step * stepSec + 0.67 * stepSec + 1e-4; // shuffle and swing at most
+                        range = range && (layer == "bass" ? e->midi >= 28 && e->midi <= 51 : e->midi >= 64 && e->midi <= 86); // the lead guitar's samples end there
+                        exact = exact && e->art == "step"; // the synth's glide keeps out of its way
+                        one = one && (last == nullptr || last->t + last->dur <= e->t + 1e-6) && e->dur > 0.02;
+                        last = e;
+                        if (stops) { ++stopped; rest = rest && e->t + e->dur <= chords[static_cast<int>(bar)][0]->t + (beats - 1) * sub * stepSec + 1e-3; }
+                    }
+                    for (auto it = fits.begin(); it != fits.end();) {
+                        bool ok = true;
+                        for (int s = 0; s < beats * sub && ok; ++s) {
+                            const btg::Event& c = *chords[static_cast<int>(bar)].back();
+                            const btg::Event& sounding = c.beat.value_or(0) * sub <= s ? c : *chords[static_cast<int>(bar)][0];
+                            std::vector<int> pcs; // of the chord, its root first
+                            for (const int m : chordTones(Chord { sounding.chordRoot, sounding.chordQuality }, 3)) pcs.push_back(m % 12);
+                            char want = '.';
+                            if (layer == "bass") want = sub == 3 ? (*it)[static_cast<size_t>(s / 3 % 4 * 4 + (s % 3 ? s % 3 + 1 : 0))] : job == "seq8" ? s % 2 ? '-' : (*it)[static_cast<size_t>(s / 2 % 8)] : (*it)[static_cast<size_t>(s % 16)];
+                            else if (sub == 3 || job == "seq16" || s % 2 == 0) want = (*it)[static_cast<size_t>((sub == 3 || job == "seq16" ? s : s / 2) % static_cast<int>(it->size()))];
+                            const auto e = at.find(s);
+                            const bool sounds = want != '.' && want != '-';
+                            if (e == at.end()) { ok = !sounds || stops; continue; }
+                            const int over = ((e->second->midi - pcs[0]) % 12 + 12) % 12;
+                            if (!sounds) ok = false;
+                            else if (layer == "bass") ok = want == 'r' ? over == 0 && e->second->midi < 40 : want == 'o' ? over == 0 && e->second->midi >= 40 : want == '5' ? over >= 6 && over <= 8 : over >= 9 || over == 0;
+                            else {
+                                std::vector<int> run; // the chord's tones from E4 up
+                                for (int m = 64; run.size() < 5; ++m) if (std::find(pcs.begin(), pcs.end(), m % 12) != pcs.end()) run.push_back(m);
+                                ok = e->second->midi == run[static_cast<size_t>(pcs.size() < 3 ? (want - '0') % 3 : want - '0')]; // over a power chord root, fifth and octave
+                            }
+                        }
+                        it = ok ? std::next(it) : fits.erase(it);
+                    }
+                    if (layer == "bass") tones = tones && at.count(0) && at[0]->midi % 12 == noteToPc(chords[static_cast<int>(bar)][0]->chordRoot);
+                }
+                if (sub == 3 && fits.count("rrrrrrrrrrrrrrrr")) fits.erase("r-rrr-rrr-rrr-rr"); // the same there
+                check(fits.size() == 1, name + layer + ": " + std::to_string(fits.size()) + " patterns fit every bar");
+                check(grid, name + layer + " leaves the grid");
+                check(tones, name + "the bass does not begin the bar on the root");
+                check(range, name + layer + " leaves its place");
+                check(one, name + layer + ": a tone sounds into the next");
+                check(exact, name + layer + ": a tone without its mark");
+                check(rest, name + layer + " plays where it rests or into the band's stop");
+                check(rhythm, name + "a bar without the bass' sequence");
+                if (fits.size() == 1) met[layer + (sub == 3 ? "" : " " + job)].insert(*fits.begin());
+            }
+        }
+    }
+    for (const auto& [key, want] : std::map<std::string, std::set<std::string>> { { "lead seq8", LEAD }, { "lead seq16", LEAD }, { "bass seq8", BASS8 }, { "bass seq16", BASS16 } })
+        check(met[key] == want, key + ": " + std::to_string(met[key].size()) + " patterns came");
+    // a part's level is the sequence's too
+    Json t = songOf("rock", 5);
+    t["layers"]["lead"] = true;
+    t["jobs"] = { { "bass", "seq8" }, { "lead", "seq8" } };
+    formOf(t, { part("verse", 4), part("chorus", 4) });
+    t["form"]["sections"][0]["level"] = -12;
+    std::map<std::string, std::pair<double, double>> loudest;
+    for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(t.dump()))) if (e.layer == "bass" || e.layer == "lead") { auto& [quiet, loud] = loudest[e.layer]; (e.bar < 4 ? quiet : loud) = std::max(e.bar < 4 ? quiet : loud, e.vel); }
+    for (const char* layer : { "bass", "lead" }) check(loudest[layer].first > 0 && loudest[layer].second > 1.5 * loudest[layer].first, std::string(layer) + ": the quiet part is as loud");
+    std::printf("sequence: %d songs, %d bars, %d with two chords, %d tones before a stop, %d bars at rest\n", songs, bars, halves, stopped, silent);
+}
+
 // The pad's drones (docs/superpowers/plans/2026-12-26-pad-drone.md, Task 1): the root of each chord, or the key's root and fifth; every other layer plays what it plays over the pad.
 void droneChecks() {
     static const char* const NAMES[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
@@ -3756,6 +3870,7 @@ int main(int argc, char** argv) {
     block("keys play", keysPlayChecks);
     block("modeld", modelDChecks);
     block("drone", droneChecks);
+    block("sequence", sequenceChecks);
     block("band rhythm", rhythmChecks);
     block("rock rhythm", rockRhythmChecks);
     block("reggae and country rhythm", newestRhythmChecks);

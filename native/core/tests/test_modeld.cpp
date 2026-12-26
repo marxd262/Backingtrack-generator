@@ -301,6 +301,24 @@ int main() {
         CHECK(std::fabs(cents(first, 110.0)) < 5);
         CHECK(std::fabs(cents(late, 220.0)) < 100 && std::fabs(cents(early, 220.0)) > 600);
     }
+    { // a sequence's tone reaches its pitch within a third of its length, however long the glide
+        ModelD m;
+        m.prepare(FS);
+        ModelDParams p = plain(ModelDWave::tri);
+        p.glideOn = true;
+        p.glideSec = 0.75; // the classic lead's
+        m.set(p);
+        const double step = 0.15;
+        for (int k = 0; k < 8; ++k) { ModelDNote n = noteAt(k % 2 ? 69 : 57, static_cast<int>(FS * step * k), static_cast<int>(FS * step * 0.8)); n.quick = true; m.note(n); }
+        const std::vector<float> x = run(m, static_cast<int>(FS * step * 8));
+        double off = 0;
+        for (int k = 1; k < 8; ++k) {
+            const std::vector<float> part(x.begin() + static_cast<long>((k + 0.3) * step * FS), x.begin() + static_cast<long>((k + 0.8) * step * FS));
+            off = std::max(off, std::fabs(cents(pitchOf(part, FS, 0), k % 2 ? 440.0 : 220.0)));
+        }
+        std::printf("quick glide: at most %.0f cents off after a third of the tone\n", off);
+        CHECK(off < 40);
+    }
     // ---------- legato and the older note's end; the same at block sizes 1, 64, 256 ----------
     {
         std::vector<float> ref;

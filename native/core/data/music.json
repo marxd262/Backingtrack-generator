@@ -127,7 +127,11 @@
     },
     "bass": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "line",
+        "seq8",
+        "seq16"
+      ]
     },
     "chords": {
       "defaultOn": true,
@@ -152,7 +156,9 @@
         "arpeggio",
         "melody",
         "callResponse",
-        "riff"
+        "riff",
+        "seq8",
+        "seq16"
       ]
     },
     "percussion": {

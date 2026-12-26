@@ -6,6 +6,7 @@
 #include "band.h"
 #include "drone.h"
 #include "keys.h"
+#include "sequence.h"
 #include "form_internal.h"
 #include "generator_internal.h"
 
@@ -130,7 +131,7 @@ Track parseTrack(const std::string& text) {
     t.seed = static_cast<uint32_t>(static_cast<int64_t>(j.at("seed").get<double>())); // seed >>> 0
     for (const auto& [layer, voice] : j.at("voices").items()) t.voices[layer] = { voice.value("id", ""), voice.value("variant", "") };
     // completeJobs: the job given, else the first one of the layer
-    t.jobs = { { "chords", "barre" }, { "pad", "pad" }, { "lead", "off" }, { "percussion", "mixed" } };
+    t.jobs = { { "bass", "line" }, { "chords", "barre" }, { "pad", "pad" }, { "lead", "off" }, { "percussion", "mixed" } };
     if (j.contains("jobs") && j["jobs"].is_object())
         for (auto& [layer, job] : t.jobs) if (j["jobs"].contains(layer) && j["jobs"][layer].is_string()) job = j["jobs"][layer].get<std::string>();
     t.strum = j.contains("strum") && j["strum"].is_boolean() && j["strum"].get<bool>();
@@ -1298,6 +1299,7 @@ Song buildSong(const std::string& trackJson) {
     song.events = applyMicrotiming(std::move(events), track, bars, master.fork("timing"), amount);
     for (const char* layer : { "chords", "pad" }) if (track.voice(layer).id == "modeld") atMostFour(song.events, layer, bars);
     playDrone(song.events, track, bars, sections, params, setup.band);
+    playSequences(song.events, track, bars, sections, params, setup.band);
     song.bpm = track.bpm;
     song.seed = track.seed;
     for (const Bar& b : bars) song.barBeats.push_back(b.beats);

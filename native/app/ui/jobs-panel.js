@@ -1,6 +1,6 @@
 // Aufgabe (Job) je Schicht: ein LCD-Select pro Schicht, die Aufgaben hat (tables().jobsFor), ohne Wissen über einzelne Schichten. Sie steht
 // im Platz #job-slot-<Schicht>, wenn die Seite einen hat (die Griffe der Akkordspur: im Modul „Folge“ neben der Akkordfarbe; die Beschriftung
-// in seine .lbl-row), sonst im Instrument-Modul (Rack; beim Pad klein unter den Knöpfen, app.css). Die Wahl ist die Aktion setJob; was die Auswahl zeigt, gibt derived().jobs, ob sie zu
+// in seine .lbl-row), sonst im Instrument-Modul (Rack; bei Bass und Pad klein unter den Knöpfen, app.css). Die Wahl ist die Aktion setJob; was die Auswahl zeigt, gibt derived().jobs, ob sie zu
 // sehen ist derived().usesJob (die Griffe nur mit einer Gitarre). Gibt es den Text hint.job.<Schicht>, erklärt er die Auswahl beim Überfahren.
 import { t } from './i18n/index.js';
 import { session, send, holds } from './session.js';

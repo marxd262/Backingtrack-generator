@@ -36,6 +36,13 @@ std::string jobOf(const Track& track) {
 
 } // namespace
 
+double playsUntil(const Track& track, const std::vector<Section>& sections, size_t n, int i, const Bar& b, const BandPlan& band) {
+    double until = b.steps;
+    if (track.hasForm && n + 1 < sections.size() && sections[n + 1].resolved.transition == "stop" && i == sections[n].bars - 1) until -= b.sub * std::min(track.pauses >= 0.6 ? 2 : 1, b.beats - 1);
+    const BandBar* plan = band.at(b.index);
+    return plan && plan->end == "stop" ? std::min(until, 12.0) : until;
+}
+
 bool playsDrone(const Track& track) { const std::string job = jobOf(track); return job == "follow" || job == "stay"; }
 
 std::string droneKey(const Json& track) {
@@ -63,13 +70,9 @@ void playDrone(std::vector<Event>& events, const Track& track, const std::vector
     for (size_t n = 0; n < sections.size(); ++n) {
         const Section& sec = sections[n];
         if (!track.hasForm && !sec.plays("pad")) continue; // a song without a form builds itself up layer by layer
-        const bool stopAfter = track.hasForm && n + 1 < sections.size() && sections[n + 1].resolved.transition == "stop";
         for (int i = 0; i < sec.bars; ++i) {
             const Bar& b = bars[static_cast<size_t>(sec.start + i)];
-            const BandBar* plan = band.at(b.index);
-            double until = b.steps; // where the band stops, as postProcess has it
-            if (stopAfter && i == sec.bars - 1) until -= b.sub * std::min(track.pauses >= 0.6 ? 2 : 1, b.beats - 1);
-            if (plan && plan->end == "stop") until = std::min(until, 12.0);
+            const double until = playsUntil(track, sections, n, i, b, band);
             const double gain = track.hasForm ? std::pow(10.0, std::min(0.0, levelAt(sec.resolved, i)) / 20) : 1;
             const auto hold = [&](Tones tones, double from, double to) {
                 // the synth slides to each tone from the nearest one that lies, in this order: over a rising root the upper tone goes first, else the root takes its place

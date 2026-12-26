@@ -33,7 +33,7 @@ extern const std::map<std::string, std::string> DRUM_FALLBACK;
 // `kit` (the timbre's width times mix/pan "kit"; a hit KIT_PAN does not name stays in the middle)
 std::pair<float, float> kitBalance(const std::string& name, double kit);
 
-enum class Art { none, staccato, dead, chuck, choke, palmMute, hammer, slideIn, scoop, slideOff, fall, bend, vibrato, swell };
+enum class Art { none, staccato, dead, chuck, choke, palmMute, hammer, slideIn, scoop, slideOff, fall, bend, vibrato, swell, step }; // step: a sequence's tone, only the Model D reads it
 // Every art text the generator writes (articulation.js, organ.js); PlayEvent::artName points into it (art zones compare it).
 extern const char* const ART_NAMES[22];
 

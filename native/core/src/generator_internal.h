@@ -92,7 +92,7 @@ struct Track {
         bool electricPiano() const { return id == "epiano" || (id == "sample" && (variant == "epiano" || variant == "wurli" || variant == "cp80")); } // of the chords
     };
     std::map<std::string, Voice> voices;      // voices.<layer>: the rules ask which voice plays
-    std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (chords, pad, lead, percussion)
+    std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (all but the drums)
     bool strum = false;                       // a preview's one strike: the chords strike the whole chord on the one of every bar and hold it, nothing else
     bool hasForm = false;
     std::vector<Part> parts;

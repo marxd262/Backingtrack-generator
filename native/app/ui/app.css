@@ -441,13 +441,14 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .inst-knobs { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(44px, auto)) 0 repeat(2, minmax(44px, auto)); }
 .inst-divider { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; border-top: 1.5px dotted var(--dots); }
 .inst-knobs > .inst-job { grid-area: 1 / 1 / 3 / -1; justify-self: stretch; }
-/* das Pad hat in den Zeilen 1 und 2 schon Knöpfe: seine Spielweise steht klein in einer Zeile darunter, so stehen die Knöpfe wie in den Modulen daneben */
-.instrument[data-layer="pad"] { padding-bottom: 6px; }
-.instrument[data-layer="pad"] .inst-knobs > .inst-job { grid-area: 6 / 1 / 7 / -1; flex-direction: row; align-items: center; gap: 8px; margin-top: -4px; padding-inline: 12px; }
-.instrument[data-layer="pad"] .inst-job .lcd-select { flex: 1; }
-.instrument[data-layer="pad"] .inst-job .lcd-select select { min-height: 22px; padding: 1px 6px; font-size: 12px; letter-spacing: 0; }
-.instrument[data-layer="pad"] .inst-job .lcd-btn { display: none; }
+/* Bass und Pad haben in den Zeilen 1 und 2 schon Knöpfe: ihre Spielweise steht klein in einer Zeile darunter, so stehen die Knöpfe wie in den Modulen daneben */
+.instrument:has(.inst-job.below) { padding-bottom: 6px; }
+.inst-knobs > .inst-job.below { grid-area: 6 / 1 / 7 / -1; flex-direction: row; align-items: center; gap: 8px; margin-top: -4px; padding-inline: 12px; }
+.inst-job.below .lcd-select { flex: 1; }
+.inst-job.below .lcd-select select { min-height: 22px; padding: 1px 6px; font-size: 12px; letter-spacing: 0; }
+.inst-job.below .lcd-btn { display: none; }
 .inst-knobs > .hint { grid-area: 4 / 1 / 6 / -1; justify-self: stretch; }
+.knob-cell:has(.timbre-reset) .lbl { white-space: nowrap; } /* bei 1360 px fehlen dem Wort zwei Pixel: umgebrochen wüchse die Reihe */
 .knob-cell:has(.timbre-reset:disabled) .lbl { color: var(--ink-soft); }
 .knob-cell > .timbre-reset { width: 20px; height: 20px; margin: 4px 0; font-size: 12px; } /* mit Ring so groß wie ein kleiner Knopf (28 px); die Trefferfläche bleibt größer (.push::before) */
 .knob-cell > .timbre-reset::before { inset: -12px; }
@@ -1066,6 +1067,7 @@ select {
   #play .insp-cols { grid-template-columns: minmax(0, 1fr); }
   #play .push { width: var(--target); height: var(--target); } /* Fingergröße statt Trefferfläche über den Rand */
   #play .code { min-height: var(--target); } /* die Zahl der Folge: im Rack der festen Bauhöhe 32 px (sonst scrollt das Modul), untereinander Fingergröße */
+  #play .inst-job.below select { min-height: var(--target); }
   #play .tri-switch { grid-template-columns: repeat(3, var(--target)); } /* der Schalter des Würfels: je Stellung Fingergröße (im Rack 42 × 34 px) */
   #play .tri-switch label { min-height: var(--target); }
   #play .tri-switch.tri-two { grid-template-columns: repeat(2, 3.6rem); }
@@ -1364,4 +1366,4 @@ select {
 .synth-chip { z-index: 1; }
 .amp-chip[hidden] { display: none; } /* die Amp-Anzeige beim Synth, die Synth-Anzeige ohne ihn (display: inline-flex nähme hidden sonst die Wirkung) */
 /* das Lead mit dem Synth: die Aufgabe in Zeile 1, die Schnellregler in Zeile 2 */
-.instrument.plays-synth:not([data-layer="pad"]) .inst-knobs > .inst-job { grid-area: 1 / 1 / 2 / -1; }
+.instrument.plays-synth .inst-knobs > .inst-job:not(.below) { grid-area: 1 / 1 / 2 / -1; }

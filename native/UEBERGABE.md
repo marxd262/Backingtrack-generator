@@ -1010,3 +1010,19 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2
 - **Nebenbei behoben:** Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, tauschte bei der nächsten Variante die Stimme des Songs.
 
 **Gemessen** (neun Songs in Psychedelic, Dreamy und Funk mit den NAM-Profilen des Nutzers, gegen das Pad „Warme Fläche“): Drohne im Mittel 1 dB leiser als die Fläche. Unter 120 Hz mit Bass +0,5 dB (`follow`, höchstens +1,1) und +1,3 dB (`stay`; in Dreamy 6 +3, weil der Bass dort leise ist), zwischen 300 Hz und 3 kHz etwas leiser als mit der Fläche.
+
+**Durchsicht** (unabhängig, 2026-12-26): Drei Fehler, behoben mit Test. Steigt der Grundton um sieben Halbtöne oder mehr, glitt die Oktave am Model D bis zu 23 Halbtöne weit; jetzt geben beide Töne nur so weit nach wie der Grundton. „Fläche“ auf einer gewürfelten Drohne behielt den Klang der Drohne. Ein Profil nur mit „Klang“ löschte die Merker des offenen Songs (oder dessen Synth). Bleibt so: Ein Regler, den man an einer gewürfelten Drohne dreht, hält Drohne und Synth auch über den nächsten Stil hinaus, wie jeder von Hand gedrehte Synth.
+
+## Arpeggio und Sequenz für Lead und Bass (2026-12-26, Branch `feat/sequence`, baut auf `feat/pad-drone` auf)
+
+Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, Hörurteil offen.
+
+- **Aufgaben:** Der Bass hat jetzt auch welche: `line` (wie bisher, Standard), `seq8`, `seq16`. Der Lead hat `seq8` und `seq16` zusätzlich. Kein Stil würfelt sie von selbst.
+- **Muster** (`sequence.cpp`): ein Takt, in jedem Takt des Songs gleich, folgt den Akkorden. Welches, würfelt die Variante. Lead: auf, ab, beides oder drei gegen vier über die Akkordtöne ab E4. Bass: Grundton und Oktave im Wechsel, durchgehender Grundton, Galopp oder ein Sequencer mit Pausen. Die Muster und ihre Gewichte sind an 140 Synth-Pop-Songs ausgezählt (`C:\dev\song-study`, `seq-bass.txt`, `seq-arp.txt`), die Sequencer-Muster sind gesetzt.
+- **Genau auf Zeit:** kein Streuen, kein Microtiming, feste Akzente; Swing und Shuffle gelten. Läuft am Ende von `buildSong`, alle anderen Spuren bleiben gleich. `playsUntil` (`drone.h`) sagt Drohne und Sequenz, wo die Band stoppt.
+- **Oberfläche:** Der Bass hat dieselbe kleine Zeile „Spielweise“ wie das Pad. Beide kommen in der Tab-Reihenfolge nach den Knöpfen und sind auf schmalen Fenstern fingerhoch.
+- **Nebenbei behoben:** Bei 1360 Pixel Breite brach „Zurücksetzen“ um, und das Pad-Modul lief über.
+
+**Gemessen** (fünf Songs, je mehrere Stimmen, mit den NAM-Profilen des Nutzers): Bass als Sequenz bei gleichem Anschlag 1 bis 3 dB lauter, weil er ohne Lücken spielt; sein Anschlag ist deshalb gesenkt. Lead gegen das alte Arpeggio +2 bis +3 dB mit „Klassik-Lead“, gleich laut mit „Drei-Rechteck-Lead“, 2 bis 3 dB leiser mit der Flöte.
+
+**Durchsicht** (unabhängig, 2026-12-26), behoben mit Test: Das Glide des Model D war länger als ein Schritt, die Sequenz kam bis zu 8 Halbtöne neben ihren Tönen an (`flute-lead`, `classic-lead`, `bounce-bass`). Ihre Töne tragen jetzt `art` `step`: Das Glide nimmt dort höchstens ein Drittel des Tons ein. Über Powerchords sprang der Lead zwei Oktaven; jetzt Grundton, Quinte, Oktave. Ein neuer Stil gibt dem Bass seine Linie zurück. **Offen für den Nutzer:** Die Richtung der Lead-Sequenz würfelt die Variante; wer „ab“ will, muss die ganze Variante neu würfeln.

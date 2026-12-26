@@ -3374,6 +3374,16 @@ int main(int argc, char** argv) {
             }
             std::printf("drone: %d of %d rolled synth pads\n", drones, synths);
             check(synths > 150 && std::fabs(static_cast<double>(drones) / synths - 0.4) <= 0.08, "the drone does not come at its chance");
+            { // the bass' sequence ends with its style, as its voice does
+                SequenceStorage st;
+                btg::Session s(st);
+                go(s, { { "action", "start" }, { "variant", 1 } });
+                go(s, { { "action", "setJob" }, { "layer", "bass" }, { "job", "seq16" } });
+                variant(s, 7);
+                check(Json::parse(s.track()).at("jobs").at("bass") == "seq16", "a new variant takes the bass' sequence");
+                go(s, { { "action", "setStyle" }, { "from", "play" }, { "style", "country" } });
+                check(Json::parse(s.track()).at("jobs").at("bass") == "line", "the bass' sequence goes on in the next style");
+            }
             // without the bass it takes its place, and the events are built anew; a pad that is none does not care
             SequenceStorage st;
             btg::Session s(st);

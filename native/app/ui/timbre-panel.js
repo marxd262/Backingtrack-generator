@@ -2,7 +2,7 @@
 // 0..100 %; die Gesamt-Felder (master) sind mittlere Knöpfe im Mixer (#mixer-master). Ein bewegter Knopf schickt setTimbre (er gewinnt in der
 // Sitzung gegen die Schlagworte), Zurücksetzen resetTimbre; was ein Knopf zeigt, gibt derived().timbre. Das Modul legt auch die Plätze
 // für Stimme (.inst-voice) und Aufgabe (.inst-job) an, die voices-panel.js und jobs-panel.js füllen: so bleibt die Tab-Reihenfolge
-// Stimme, Aufgabe, Knöpfe, Zurücksetzen.
+// Stimme, Aufgabe, Knöpfe, Zurücksetzen; bei Bass und Pad steht die Aufgabe unter den Knöpfen und kommt zuletzt.
 import { t } from './i18n/index.js';
 import { session, send, holds } from './session.js';
 import { $, setAttr } from './dom.js';
@@ -81,7 +81,8 @@ export function initTimbrePanel() {
     const knobs = el('div', { className: 'inst-knobs' });
     const divider = el('div', { className: 'inst-divider' });
     divider.setAttribute('aria-hidden', 'true');
-    knobs.append(el('div', { className: 'inst-job' }));
+    const job = el('div', { className: 'inst-job' }), below = layer === 'bass' || layer === 'pad'; // dort stehen in den Zeilen 1 und 2 Klangknöpfe (app.css)
+    if (!below) knobs.append(job);
     module.append(title, el('div', { className: 'inst-voice' }), knobs);
     $('rack-instruments').append(module);
     if (fields) buildKnobs(layer, knobs, 's', KNOB_SLOTS[layer]);
@@ -91,6 +92,7 @@ export function initTimbrePanel() {
       knobs.append(hint);
     }
     knobs.append(divider);
+    if (below) { job.classList.add('below'); knobs.append(job); }
   }
   // die übrigen Gruppen (Gesamt) gehören zum Mixer
   for (const group of Object.keys(DEFAULT_TIMBRE).filter((id) => !LAYER_IDS.includes(id))) buildKnobs(group, $('mixer-master'), 'm');

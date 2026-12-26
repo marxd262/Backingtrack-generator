@@ -45,6 +45,7 @@ public:
         // a note on a block's edge is this block's last frame or the next one's first, as the beats round: the same frame either way
         n.startFrame = delay + (tones.late > 1.0 - 1e-6 ? 1 : 0) + static_cast<int>(std::lround(lead * framesPerBeat));
         n.durFrames = std::max(0, static_cast<int>(std::lround((e.durBeats - lead) * framesPerBeat)));
+        n.quick = e.art == Art::step;
         if (e.art == Art::vibrato) { // as the sampler reads it (sampler.cpp, Art::vibrato): from 0.3 s on, after its start time
             const double span = (e.durBeats - lead) * secondsPerBeat;
             if (span >= 0.3) {
