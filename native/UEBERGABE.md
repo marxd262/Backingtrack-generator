@@ -972,7 +972,7 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 
 **Nachgezogen** (2026-12-25, per Squash in `develop`): Der Stil heißt „Blues“ statt „Blues-Shuffle“ (nur der angezeigte Name; Kopien in „Meine Profile“ behalten ihren). Ein Profil ohne den Teil Stil, aber mit Rhythmus nimmt keinem Song mehr den Plan: In `applyParts` bleiben `band` und `keys` des Songs, wenn sie höher sind oder dem Profil fehlen. Das gilt für alle Stile, denn auch ein neues Rhythmus-Profil aus Rock (`band` = `2`) nahm Blues (`5`) den Plan.
 
-## Mehrstimmiger Model D für Akkorde und Pad (2026-12-26, Branch `feat/poly-synth-drone`)
+## Mehrstimmiger Model D für Akkorde und Pad (2026-12-26, in `develop`)
 
 Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Abgenommen am 2026-12-26.
 
@@ -998,7 +998,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 - Kein eigener Test für Sprung und Schleifenende mit mehreren Tönen in der Engine, und keiner dafür, dass nach dem Rückwechsel der Amp wieder da ist.
 - Älter als dieser Zweig: Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, bringt die alte Stimme des Profils mit (`profiles.cpp`, `auto`/`before`). In Dreamy spielt eine von Hand gewählte Gitarre nach E-Piano und Synth bis zur nächsten Variante durch den eingebauten Amp statt durch das NAM-Profil (`session.cpp`, `bringKeys`).
 
-## Drohne im Pad (2026-12-26, Branch `feat/pad-drone`, baut auf `feat/poly-synth-drone` auf)
+## Drohne im Pad (2026-12-26, in `develop`)
 
 Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Abgenommen am 2026-12-26.
 
@@ -1013,7 +1013,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2
 
 **Durchsicht** (unabhängig, 2026-12-26): Drei Fehler, behoben mit Test. Steigt der Grundton um sieben Halbtöne oder mehr, glitt die Oktave am Model D bis zu 23 Halbtöne weit; jetzt geben beide Töne nur so weit nach wie der Grundton. „Fläche“ auf einer gewürfelten Drohne behielt den Klang der Drohne. Ein Profil nur mit „Klang“ löschte die Merker des offenen Songs (oder dessen Synth). Bleibt so: Ein Regler, den man an einer gewürfelten Drohne dreht, hält Drohne und Synth auch über den nächsten Stil hinaus, wie jeder von Hand gedrehte Synth.
 
-## Arpeggio und Sequenz für Lead und Bass (2026-12-26, Branch `feat/sequence`, baut auf `feat/pad-drone` auf)
+## Arpeggio und Sequenz für Lead und Bass (2026-12-26, in `develop`)
 
 Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Abgenommen am 2026-12-26.
 
@@ -1029,7 +1029,7 @@ Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Abgenommen am 2026-12-26.
 
 **Geprüft** auf `6fdb14e`: ctest 3 von 3 und 12 von 12, `npm test` 55 von 55, `sound-compare` 227 PASS, die ganze Oberflächen-Suite 647 von 647.
 
-## Stil „Synthwave“ (2026-12-26, Branch `feat/synthwave`, baut auf `feat/sequence` auf)
+## Stil „Synthwave“ (2026-12-26, in `develop`)
 
 Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Abgenommen am 2026-12-26.
 
@@ -1050,7 +1050,7 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Abgenommen am
 
 **Eingefrorene Werte:** `session` und `factoryProfiles` neu angenommen. Mit den alten Daten ergibt der neue Code in allen 293 Sitzungsfällen dieselben Werte; mit den neuen wird die Liste der Stile länger, und „Überrasch mich“ zieht aus zehn statt neun (29 Fälle).
 
-## Stil „Ballade“ (2026-12-26, Branch `feat/ballad`, baut auf `feat/synthwave` auf)
+## Stil „Ballade“ (2026-12-26, in `develop`)
 
 Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Abgenommen am 2026-12-26.
 
@@ -1071,7 +1071,7 @@ Entwurf und Plan `docs/superpowers/plans/2026-12-26-ballad.md`. Abgenommen am 20
 
 **Geprüft** (2026-12-26, `3cc9f73`): ctest 15 von 15, `npm test` 55, Klangvergleich 227 von 227, Oberfläche 641 von 647. Die übrigen sechs störte ein zweiter Testlauf mit denselben Ports; allein wiederholt sind sie je dreimal grün.
 
-## Nachbesserung nach dem Hören: Drohne und rauer Synthwave (2026-12-26, Branch `fix/drone-glide-rough-synthwave`, baut auf `feat/ballad` auf)
+## Nachbesserung nach dem Hören: Drohne und rauer Synthwave (2026-12-26, in `develop`)
 
 Hörurteil des Nutzers zu den Punkten 1 bis 5 der Nachtliste: Model D mehrstimmig, Drohne, Arpeggio und Sequenz, Synthwave und Ballade abgenommen, auch die Mischung aus Synth und Gitarre. Zwei Einwände, beide hier behoben:
 
@@ -1088,7 +1088,7 @@ Hörurteil des Nutzers zu den Punkten 1 bis 5 der Nachtliste: Model D mehrstimmi
 
 **Eingefrorene Werte:** `session` (16 von 293 Fällen: das Glide der beiden Drohnen, Tempo und Pad des rauen Wegs) und `tables` neu angenommen.
 
-## Weiterwürfeln (2026-12-26, Branch `feat/keep-rolling`, von `develop`)
+## Weiterwürfeln (2026-12-26, in `develop`)
 
 **Auftrag:** „den übungsmodus mit neu würfeln nach jedem Durchlauf kann ich mir schon eher vorstellen weil der hilft den Stil schnell zu wechseln. Hier muss es aber möglichkeiten zu geben was mit rein kommt.“ Plan `docs/superpowers/plans/2026-12-26-weiterwuerfeln.md`. **Nicht in `develop`.**
 
@@ -1114,7 +1114,7 @@ Dazu kleinere: In der Hörprobe wiederholt sich der Song. Der Cursor steht beim 
 
 **Zwei Läufe der Oberflächen-Tests zugleich** stören sich: Beide nehmen denselben Debug-Port je Worker, und ein Test steuert dann die App des anderen Laufs.
 
-## Vier Kleinigkeiten beim Bedienen (2026-12-26, Branch `feat/small-comforts`, von `develop`)
+## Vier Kleinigkeiten beim Bedienen (2026-12-26, in `develop`)
 
 Funde `pages-2`, `pages-4` und `shell-3` der Durchsicht vom 2026-12-22, dazu die umbrechenden Akkordnamen.
 
@@ -1132,7 +1132,7 @@ Funde `pages-2`, `pages-4` und `shell-3` der Durchsicht vom 2026-12-22, dazu die
 
 **Geprüft** (2026-12-26, `2254c14`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 651 von 652. Der eine Ausfall war das Laden eines Profils von TONE3000 (`amps.spec.js`): Es brauchte unter Last länger als 20 s. Danach viermal nacheinander grün.
 
-## Nichts geht verloren (2026-12-26, Branch `feat/nothing-lost`, von `develop`)
+## Nichts geht verloren (2026-12-26, in `develop`)
 
 **Auftrag:** Punkt 8 der Nachtliste, Funde `session-3` und `shell-1` der Durchsicht. Plan `docs/superpowers/plans/2026-12-26-nichts-verloren.md`.
 
@@ -1154,7 +1154,7 @@ Dazu kleinere: Beim schnellen Schließen gingen Änderungen verloren, die noch i
 
 **Geprüft** (2026-12-26, `081e006`): ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 645 von 647. Die zwei Ausfälle waren das Laden eines Profils von TONE3000 (`amps.spec.js`) und das Verschieben einer Profildatei (`nam-manager.spec.js`), beide unter Last. Danach alle TONE3000-Tests beider Dateien dreimal wiederholt: 15 von 15 grün.
 
-## Eigene Songs schneller öffnen (2026-12-26, Branch `feat/own-songs`, von `develop`)
+## Eigene Songs schneller öffnen (2026-12-26, in `develop`)
 
 **Auftrag:** Punkt 9 der Nachtliste, Fund `shell-8` der Durchsicht. Plan `docs/superpowers/plans/2026-12-26-eigene-songs.md`.
 
@@ -1175,7 +1175,7 @@ Dazu kleinere: Eine offene Liste ändert sich nicht unter der Hand. Fehlende Dat
 
 **Geprüft** am Stand `22e2c8e`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 646 im vollen Lauf. Die sechs übrigen liefen, während nebenher gebaut und gerendert wurde, und sind allein je dreimal grün (21 von 21).
 
-## Einzähler (2026-12-26, Branch `feat/count-in`, von `develop`)
+## Einzähler (2026-12-26, in `develop`)
 
 Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus ist verworfen). Ein Schalter „Einzähler“ unter „Los“, auf der Spielseite unter Tempo und Stil und bei eigenen Songs neben der Schleife, eine Wahl für alle. An: Vor jedem Start klickt es einen Takt, im Tempo und in der Taktart des Songs.
 
@@ -1192,7 +1192,7 @@ Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus 
 
 **Geprüft** am Stand `5f76e53`: ctest 16 von 16, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 645 im vollen Lauf. Einer der fünf war ein echter Fehler: Der Erklärtext des Schalters klappte über „Los“ auf und fing den Klick ab. Er steht jetzt darunter (`data-hint-below` in `hints.js`), danach `count-in`, `pages` und `hints` 25 von 25. Die anderen vier liefen unter Last und sind allein grün. Die Klicks hat noch niemand gehört, die Tests laufen stumm.
 
-## Alle Stile etwa gleich laut (2026-12-26, Branch `feat/even-loudness`, von `develop`)
+## Alle Stile etwa gleich laut (2026-12-26, in `develop`)
 
 **Auftrag:** Punkt 11 der Nachtliste, Fund `engine-5` der Durchsicht. Kein Plan, die Änderung ist klein.
 
@@ -1225,7 +1225,7 @@ Offen: Wechselt der Stil beim Spielen, gilt der neue Pegel schon, während der a
 
 **Geprüft** (2026-12-26): voller Lauf am Stand `b6ef9b0` mit ctest 3/3 und 12/12, npm 55/55, Klang 227/227, Oberfläche 642/643 (nur die Zeitgrenze von `nam-recommended.spec.js:99`). Am Stand `97b3ad4`: Logik- und Engine-Tests grün, dazu die Seitentests für NAM, Amps und Synth 43 von 44; der eine (`synth-panel.spec.js:41`, ein Tastendruck unter Last) ist allein grün. Hörurteil des Nutzers: „level passen“, die fünf Paare sind abgenommen.
 
-## Rückgängig für den ganzen Song (2026-12-26, Branch `feat/undo`, von `develop`)
+## Rückgängig für den ganzen Song (2026-12-26, in `develop`)
 
 Punkt 12 der Nachtliste (Befund session-5): Ein Klick auf Variante, Würfel, Vorlage oder Taktart warf Akkorde und Form weg, die von Hand gebaut waren. Zurück kam nur, wer vorher ein Profil gespeichert hatte.
 
@@ -1252,9 +1252,9 @@ Punkt 12 der Nachtliste (Befund session-5): Ein Klick auf Variante, Würfel, Vor
 
 Offen: Wer einen Regler länger als eine Sekunde festhält und dann weiterzieht, bekommt zwei Schritte.
 
-## Die zwölf Punkte der Nachtliste zusammengeführt (2026-12-26, Branch `night/all-2026-12-26`, von `develop`)
+## Die zwölf Punkte der Nachtliste zusammengeführt (2026-12-26, in `develop`)
 
-Ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die Nachbesserung nach dem Hören. Die einzelnen Zweige sind darin aufgegangen.
+Am 2026-12-26 auf sein Wort übernommen, ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die Nachbesserung nach dem Hören. Die Zweige, die Hörpaare und die Messdateien sind gelöscht. Die Bedienung (Weiterwürfeln, Einzähler, Rückgängig, eigene Songs, Export) hat er vorher ausprobiert und nichts beanstandet.
 
 **Was dabei zusammenpassen musste:**
 
