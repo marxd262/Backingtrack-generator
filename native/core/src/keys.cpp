@@ -9,7 +9,7 @@ namespace btg::detail {
 
 namespace {
 
-enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy }; // rock: hard rock too, its keys have the same ways
+enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy, cruising, galloping, machine }; // rock: hard rock too, its keys have the same ways
 
 struct Register { int low, high; }; // MIDI
 const Register EPIANO { 48, 69 }, ORGAN { 65, 79 }, FULL_ORGAN { 53, 67 }, SYNTH { 57, 69 }, SKANK_SYNTH { 62, 76 }, PAD { 60, 72 }, PAD_OVER_SYNTH { 64, 76 };
@@ -36,6 +36,7 @@ std::string instrumentOf(const Track& track) {
 Style styleOf(const Track& track, const BandBar& any) {
     if (!any.hasWay()) return profileOf(track) == "funk" ? Style::funk : Style::blues;
     if (any.funk() || any.blues()) return any.funk() ? Style::funk : Style::blues;
+    if (any.synthwave()) return any.way == BandWay::cruising ? Style::cruising : any.way == BandWay::galloping ? Style::galloping : Style::machine;
     if (any.soft()) return any.way < BandWay::halfTime ? Style::psych : Style::dreamy;
     return any.reggae() ? Style::reggae : any.country() ? Style::country : any.way > BandWay::hardDriving ? Style::popPunk : Style::rock;
 }
@@ -49,17 +50,23 @@ std::vector<std::pair<KeyWay, double>> waysOf(const std::string& instrument, Sty
         case Style::popPunk: return { { W::figure, 0.5 }, { W::through, 0.5 } };
         case Style::country: return { { W::figure, 0.65 }, { W::hold, 0.15 }, { W::through, 0.2 } };
         case Style::dreamy: return { { W::hold, 0.5 }, { W::broken, 0.3 }, { W::figure, 0.2 } };
+        case Style::cruising: return { { W::hold, 1 } };
+        case Style::galloping: case Style::machine: return { { W::figure, 1 } };
         default: return { { W::figure, 0.6 }, { W::hold, 0.15 }, { W::through, 0.25 } };
     }
     if (instrument == "organ") switch (style) {
         case Style::funk: case Style::psych: return { { W::lie, 0.4 }, { W::stabs, 0.6 } };
         case Style::popPunk: return { { W::lie, 0.8 }, { W::stabs, 0.2 } };
         case Style::country: case Style::dreamy: return { { W::lie, 0.7 }, { W::stabs, 0.3 } };
+        case Style::cruising: return { { W::lie, 1 } };
         default: return { { W::lie, 0.6 }, { W::stabs, 0.4 } };
     }
     if (style == Style::funk) return { { W::riff, 0.6 }, { W::chords, 0.4 } };
     if (style == Style::blues) return { { W::riff, 0.6 }, { W::lie, 0.4 } };
     if (style == Style::dreamy) return { { W::broken, 0.6 }, { W::lie, 0.4 } };
+    if (style == Style::cruising) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
+    if (style == Style::galloping) return { { W::figure, 1 } };
+    if (style == Style::machine) return { { W::riff, 0.65 }, { W::figure, 0.35 } };
     return { { W::riff, 0.45 }, { W::broken, 0.55 } };
 }
 
@@ -101,6 +108,7 @@ std::array<Hand, 2> figureOf(KeyWay way, Style style, int id, const std::array<c
         const auto rungsWithout = [&](int a, int b) { Steps out; for (int s = 0; s < 16; s += 2) if (s != a && s != b) insert(out, order[static_cast<size_t>(s / 2 % 4)]); return out.size(); };
         gaps = { ranks[0] };
         if (!chorus) gaps.push_back(rungsWithout(ranks[0], ranks[1]) < 3 ? ranks[2] : ranks[1]); // two gaps can take a rung away: two tones are no broken chord
+        if (style >= Style::cruising) gaps.clear(); // synthwave's arpeggio has none
     }
     for (size_t h = 0; h < 2; ++h) {
         const BandBar& b = *band[h];
@@ -155,7 +163,7 @@ std::array<Hand, 2> figureOf(KeyWay way, Style style, int id, const std::array<c
             break;
         }
         case KeyWay::broken:
-            for (int s = 0; s < 16; s += 2) if (!has(gaps, s)) hand.fixed.push_back({ s, s % 4 == 0, order[static_cast<size_t>(s / 2 % 4)] });
+            for (int s = 0, apart = style == Style::cruising ? 1 : 2; s < 16; s += apart) if (!has(gaps, s)) hand.fixed.push_back({ s, s % 4 == 0, order[static_cast<size_t>(s / apart % 4)] });
             break;
         default: break; // lying follows the chords, skank and bubble the band's guitar
         }
@@ -271,7 +279,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
     const Register& in = skankSynth ? SKANK_SYNTH : synth ? SYNTH : plan.instrument == "organ" ? (track.voice("chords").variant == "gospel" ? FULL_ORGAN : ORGAN) : EPIANO;
     plan.high = in.high;
     const Rng own = rng.fork(plan.instrument);
-    const bool soft = band.bars.front().soft();
+    const bool synthwave = band.bars.front().synthwave(), soft = band.bars.front().picksItself();
     std::array<Hand, 2> figures[3], broken[3], struck[3]; // broken: for the parts the band's plan picks; struck: for those set to strike in a way of single tones
     const KeyWay chordal = plan.instrument == "synth" ? KeyWay::lie : KeyWay::hold;
     if (plays) {
@@ -351,7 +359,9 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
 
             std::vector<Stroke> strokes = f[static_cast<size_t>(out.half)].played(densityOf(track, sec, bar));
             const auto rests = [&](int from) { std::erase_if(strokes, [&](const Stroke& s) { return s.step >= from; }); };
-            if (way == KeyWay::skank || way == KeyWay::bubble) for (const int s : out.chords) { if (way == KeyWay::skank || s % 4 == 2) strokes.push_back({ s, out.stressed(s) }); }
+            const bool bands = synthwave && synth && way == KeyWay::figure; // the band's own figure
+            if (bands) strokes.clear();
+            if (bands || way == KeyWay::skank || way == KeyWay::bubble) for (const int s : out.chords) { if (way != KeyWay::bubble || s % 4 == 2) strokes.push_back({ s, out.stressed(s) }); }
             else {
                 if (out.end == "chords" && way != KeyWay::hold && way != KeyWay::through && way != KeyWay::broken) { // the end of a phrase
                     rests(12);
@@ -374,7 +384,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
             }
             for (size_t k = 0; k < strokes.size(); ++k) {
                 const auto& [step, strong, rung] = strokes[k];
-                const double most = soft && way == KeyWay::broken ? 16 : longest(way, strong, funk); // there a tone rings until the next one
+                const double most = soft && way == KeyWay::broken ? 16 : bands && out.stopped ? 1.5 : longest(way, strong, funk); // there a tone rings until the next one
                 const double next = k + 1 < strokes.size() ? strokes[k + 1].step : out.end == "stop" ? 12 : 16;
                 Voicing chord = chords[change >= 0 && step >= change];
                 const bool whole = alone && way == KeyWay::riff && (step == 0 || step == change); // without the band the riff names each chord first

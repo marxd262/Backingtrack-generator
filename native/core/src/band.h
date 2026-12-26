@@ -9,10 +9,10 @@ namespace btg {
 namespace detail {
 
 // How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
-// psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md);
-// none: funk or blues by the rules 1.
+// psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md),
+// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md); none: funk or blues by the rules 1.
 enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating,
-                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie };
+                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -41,7 +41,9 @@ struct BandBar {
     bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
     bool soft() const { return way >= BandWay::onward && way <= BandWay::floating; } // psychedelic and dreamy
     bool funk() const { return way >= BandWay::syncopated && way <= BandWay::sparse; }
-    bool blues() const { return way >= BandWay::shuffle; }
+    bool blues() const { return way >= BandWay::shuffle && way <= BandWay::boogie; }
+    bool synthwave() const { return way >= BandWay::cruising; }
+    bool picksItself() const { return soft() || synthwave(); } // the plan, not the tag arpeggio, says which bars are picked
     bool accent(int step) const { return std::find(shared.begin(), shared.end(), step) != shared.end() || (hasWay() && end == "chords" && step >= 12); }
     bool stressed(int step) const { return way >= BandWay::onTheOne ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords
     // names a step of the figure for the draws that must be the same whenever the figure is played (Rng::fork)
@@ -64,6 +66,7 @@ bool playsBand(const Track& track, const std::vector<Bar>& bars);
 // What the plan of a way reads that no action takes for a change of the notes: hard rock by its mood, country by its sounds, the tempi the cymbals thin out at, hard rock
 // without its drums. Empty without these rules. The session asks for new events when it changes, laneKey for new lanes.
 std::string planKey(const Json& track);
+BandWay synthwaveWay(uint32_t seed); // of a song with the rules 6: the session gives its bass the job and its synths the sounds of the way
 int cymbalPace(double bpm); // 0 eighths, 1 quarters in some songs of hard rock, 2 quarters: at most six strikes a second
 int sixteenthsAt(double bpm); // how many sixteenths a bar of funk's hi-hat may add to its eighths, up to 6: at most six strikes a second too
 // `rng`: the plan's own stream. Its forks name the figure or the kind of part, never a bar's number: so a part keeps its figure when another one is edited.

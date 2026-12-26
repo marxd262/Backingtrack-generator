@@ -1026,3 +1026,24 @@ Plan `docs/superpowers/plans/2026-12-26-sequence.md`. Nicht in `develop`, Hörur
 **Gemessen** (fünf Songs, je mehrere Stimmen, mit den NAM-Profilen des Nutzers): Bass als Sequenz bei gleichem Anschlag 1 bis 3 dB lauter, weil er ohne Lücken spielt; sein Anschlag ist deshalb gesenkt. Lead gegen das alte Arpeggio +2 bis +3 dB mit „Klassik-Lead“, gleich laut mit „Drei-Rechteck-Lead“, 2 bis 3 dB leiser mit der Flöte.
 
 **Durchsicht** (unabhängig, 2026-12-26), behoben mit Test: Das Glide des Model D war länger als ein Schritt, die Sequenz kam bis zu 8 Halbtöne neben ihren Tönen an (`flute-lead`, `classic-lead`, `bounce-bass`). Ihre Töne tragen jetzt `art` `step`: Das Glide nimmt dort höchstens ein Drittel des Tons ein. Über Powerchords sprang der Lead zwei Oktaven; jetzt Grundton, Quinte, Oktave. Ein neuer Stil gibt dem Bass seine Linie zurück. **Offen für den Nutzer:** Die Richtung der Lead-Sequenz würfelt die Variante; wer „ab“ will, muss die ganze Variante neu würfeln.
+
+**Geprüft** auf `6fdb14e`: ctest 3 von 3 und 12 von 12, `npm test` 55 von 55, `sound-compare` 227 PASS, die ganze Oberflächen-Suite 647 von 647.
+
+## Stil „Synthwave“ (2026-12-26, Branch `feat/synthwave`, baut auf `feat/sequence` auf)
+
+Entwurf und Plan `docs/superpowers/plans/2026-12-26-synthwave.md`. Nicht in `develop`, Hörurteil offen (sechs Paare in `.superpowers/synthwave-2026-12-26/ab`).
+
+- **Zehnter Stil mit drei Spielarten** (`BandWay`, `planSynth` in `band_synth.cpp`, gewählt von der Nummer der Variante): `cruising` (ruhige Fahrt, 40 %), `galloping` (Galopp, 35 %), `machine` (rau und treibend, 25 %). Die Regeln für Schlagzeug und Bass sind an 140 Synth-Pop-Songs von 19 Künstlern ausgezählt (`C:\dev\song-study`, `synth_band.py`); Synthwave selbst ist nicht dabei.
+- **`band: 6` ist der Plan dieses Stils**, erkannt an der Nummer und nicht an Schlagworten wie bei 1 bis 5. Ein Rhythmus-Profil bringt ihn nur zusammen mit dem Stil.
+- **Der Stil setzt die Sequenz:** Mit jeder Variante bekommt der Bass die Aufgabe seiner Spielart (`seq8` oder `seq16`), bis eine von Hand gewählt wird (`synths.bass.jobHand`). Verlässt der Song den Stil, bringt die nächste Variante die Basslinie zurück (`synths.bass.jobBefore`). Klänge und Aufgaben je Spielart stehen in `styles[].synth.<Schicht>.ways`. Nur einer läuft in Sechzehnteln, Bass oder Akkorde.
+- **Auf dem Raster:** kein Streuen und kein Microtiming bis zur Mitte des Reglers „Locker“, keine Flams, keine Rimshots.
+- **Klang:** Der eingebaute Synth-Drumcomputer mit bissiger Snare. Zwei neue Bass-Presets: „Lauf-Bass“ und „Dreck-Bass“.
+- **Beim Einpegeln gefunden:** In der ersten Fassung der beiden Bässe löschten sich zwei tiefe Oszillatoren gegenseitig aus, der Pegel schwankte von Takt zu Takt um 8 dB. Seitdem prüft `btg_modeld_tests` jedes Bass-Preset über fünf Takte Achtel (höchstens 4 dB). Regel für neue Presets: im tiefsten Fußmaß nur einer, oder zwei gleiche Wellen ohne Verstimmung.
+
+- **Nur der Plan sagt, welche Takte gezupft werden** (`BandBar::picksItself()`, gilt auch für Psychedelic und Dreamy), nicht das Schlagwort `arpeggio`.
+
+**Gemessen** (zwölf Varianten, mit den NAM-Profilen des Nutzers): Mix im Mittel −13,3 LUFS, die anderen Stile −14,8. Die Akkorde stehen 8,5 LU unter dem Mix (andere Stile −5 bis −14), Bass und Schlagzeug wie dort; zwischen 2 und 7 kHz ist der Stil 3 bis 4 dB dunkler.
+
+**Durchsicht:** ein schwerer Fehler. Mit dem Schlagwort `arpeggio`, das der Stil von Haus aus hat, spielten die Akkorde in Galopp, Maschine und Teilen der ruhigen Fahrt das alte Achtel-Arpeggio statt der geplanten Figuren. Die Tests hatten nur den Plan angesehen, jetzt vergleichen sie die gespielten Anschläge damit. Dazu blieb die Sequenz im Bass stehen, wenn ein Profil den Stil wechselte. Beides behoben, die Hörpaare danach neu gerendert. Zurückgestellt: Eine von Hand gewählte Aufgabe des Basses geht verloren, wenn ein Profil ohne den Teil Klang geladen wird (beim Pad genauso).
+
+**Eingefrorene Werte:** `session` und `factoryProfiles` neu angenommen. Mit den alten Daten ergibt der neue Code in allen 293 Sitzungsfällen dieselben Werte; mit den neuen wird die Liste der Stile länger, und „Überrasch mich“ zieht aus zehn statt neun (29 Fälle).

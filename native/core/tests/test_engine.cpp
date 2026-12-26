@@ -746,7 +746,7 @@ int main(int argc, char** argv) {
         }
     }
     // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
-    // events of the chords in every bar, in each of the nine styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
+    // events of the chords in every bar, in each of the ten styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
     // part may pause a layer for a bar: the preview does neither)
     {
         struct Nothing : btg::Storage {
@@ -754,7 +754,7 @@ int main(int argc, char** argv) {
             bool write(const std::string&, const std::string&) override { return true; }
         };
         const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-        CHECK(styles.size() == 9);
+        CHECK(styles.size() == 10);
         for (const auto& style : styles)
             for (const bool form : { true, false }) {
                 Nothing storage;
@@ -2022,7 +2022,7 @@ int main(int argc, char** argv) {
             std::printf("modeld sequence: %zu tones, at most %.2f semitones off\n", off.size(), worst);
             CHECK(off.size() > 20 && worst < 0.5);
         }
-        CHECK(allKeys && named && counts["bass"] >= 6 && counts["bass"] <= 8 && counts["lead"] >= 6 && counts["lead"] <= 8 && counts["chords"] == 5 && counts["pad"] == 5 && counts.size() == 4);
+        CHECK(allKeys && named && counts["bass"] >= 6 && counts["bass"] <= 10 && counts["lead"] >= 6 && counts["lead"] <= 8 && counts["chords"] == 5 && counts["pad"] == 5 && counts.size() == 4);
         CHECK(level && bounded);
     }
     {

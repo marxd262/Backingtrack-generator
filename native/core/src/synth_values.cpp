@@ -176,7 +176,7 @@ bool validSynths(const Json& synths) {
             || !(preset->value("source", "") == "factory" || preset->value("source", "") == "user"))) return false;
         if (preset != nullptr && preset->contains("name") && !(preset->at("name").is_string() || preset->at("name").is_object())) return false;
         for (const char* flag : { "auto", "hand", "jobHand" }) if (l.contains(flag) && !l.at(flag).is_boolean()) return false;
-        if (l.contains("jobBefore") && l.at("jobBefore") != "pad" && l.at("jobBefore") != "follow" && l.at("jobBefore") != "stay") return false;
+        if (l.contains("jobBefore") && l.at("jobBefore") != "pad" && l.at("jobBefore") != "follow" && l.at("jobBefore") != "stay" && l.at("jobBefore") != "line") return false;
         if (l.contains("before")) {
             const Json& b = l.at("before");
             if (!b.is_object() || !b.contains("id") || !b.contains("variant") || !b.at("id").is_string() || !b.at("variant").is_string()) return false;

@@ -128,7 +128,7 @@ void handChoice(Json& l) {
     l["hand"] = true;
     l.erase("auto");
     l.erase("before");
-    if (l.erase("jobBefore") > 0) l["jobHand"] = true; // a rolled drone stays with its synth
+    if (l.contains("jobBefore") && l.at("jobBefore") != "line") { l.erase("jobBefore"); l["jobHand"] = true; } // a rolled drone stays with its synth; the bass' part is its way's, whatever its sound
 }
 // a preset a layer names: { id, source } in the factory's or the user's list (Memory::synthUser), nullptr if it is not there
 const Json* synthPresetOf(const Json& user, const Json& id, const Json& source) {
@@ -849,16 +849,31 @@ struct Step {
     // keeps the voice it replaced (`before`), a miss on a layer the style rolled gives that voice back. A hand choice (`hand`) holds until the next style;
     // the setting of the automatic choice (nam.json settings.auto) is the amps' and the synth's.
     void pickSynths(const std::string& only = "") { // `only`: that layer alone
-        if (!namSettings.value("auto", true)) return;
         const Json wish = detail::orNull(detail::member(preset(s.at("style").get<std::string>()), "synth"));
         const uint32_t seed = static_cast<uint32_t>(numberOf(t().at("seed")));
+        // a style may have its own sounds and the bass' job for each of its ways of playing (synthwave; docs/superpowers/plans/2026-12-26-synthwave.md)
+        const auto ofWay = [&, way = detail::synthwaveWay(seed)](const Json& w) {
+            const Json* ways = w.is_object() ? detail::member(w, "ways") : nullptr;
+            return ways == nullptr ? Json() : ways->value(way == detail::BandWay::cruising ? "cruising" : way == detail::BandWay::galloping ? "galloping" : "machine", Json());
+        };
+        if (only.empty()) { // the bass' job with every variant, until one is chosen by hand (setJob); the line is back once the song has another style
+            const Json bass = ofWay(wish.is_object() ? wish.value("bass", Json()) : Json()), known = s.value("synths", Json::object()).value("bass", Json::object());
+            if (!known.value("jobHand", false) && bass.is_object()) {
+                t()["jobs"]["bass"] = bass.at("job");
+                s["synths"]["bass"]["jobBefore"] = "line";
+            } else if (known.contains("jobBefore")) {
+                t()["jobs"]["bass"] = known.at("jobBefore");
+                s["synths"]["bass"].erase("jobBefore");
+            }
+        }
+        if (!namSettings.value("auto", true)) return;
         for (const std::string& layer : synthLayers()) {
             if (!only.empty() && layer != only) continue;
             Json* l = s.contains("synths") && s.at("synths").contains(layer) ? &s["synths"][layer] : nullptr;
             if (l != nullptr && l->value("hand", false)) continue;
             const Json w = wish.is_object() ? detail::orNull(detail::member(wish, layer)) : Json();
             const double chance = w.is_object() ? w.value("chance", 0.0) : 0.0;
-            const Json list = w.is_object() ? w.value("presets", Json::array()) : Json::array();
+            const Json way = ofWay(w), list = way.is_object() && way.contains("presets") ? way.at("presets") : w.is_object() ? w.value("presets", Json::array()) : Json::array();
             detail::Rng rng = detail::Rng(seed).fork("synth:" + layer);
             const double draw = rng.next(), which = rng.next();
             const Json* pick = chance > 0 && draw < chance && !list.empty()
@@ -1360,8 +1375,8 @@ const std::map<std::string, Handler>& handlers() {
         { "setJob", { [](const Json&, const Json& a) { const Json& layer = field(a, "layer"); return oneOf(layer, layerIds()) && !jobsFor(layer).empty() && oneOf(field(a, "job"), jobsFor(layer)); },
                       [](Step& x) {
                           x.t()["jobs"][x.a.at("layer").get<std::string>()] = x.a.at("job");
-                          if (x.a.at("layer") == "pad") { // the style's roll leaves it until the next style (pickDrone); a rolled drone's synth gets the pad's sound back
-                              Json& l = x.s["synths"]["pad"];
+                          if (x.a.at("layer") == "pad" || x.a.at("layer") == "bass") { // the style's roll leaves it until the next style (pickSynths, pickDrone); a rolled drone's synth gets the pad's sound back
+                              Json& l = x.s["synths"][x.a.at("layer").get<std::string>()];
                               l["jobHand"] = true;
                               if (l.erase("jobBefore") > 0 && x.a.at("job") == "pad" && l.value("auto", false)) x.pickSynths("pad");
                           }
@@ -2483,8 +2498,8 @@ std::string Session::derived() const {
             }
             form = Json::object({ { "blocks", std::move(blocks) }, { "parts", std::move(parts) } });
         }
-        // psychedelic and dreamy: the plan says which parts are struck
-        if (const detail::BandPlan plan = t.value("band", 0) >= 4 ? bandOf(track()) : detail::BandPlan {}; plan && plan.bars.front().soft())
+        // psychedelic, dreamy and synthwave: the plan says which parts are struck
+        if (const detail::BandPlan plan = t.value("band", 0) >= 4 ? bandOf(track()) : detail::BandPlan {}; plan && plan.bars.front().picksItself())
             usesFullness = std::any_of(plan.bars.begin(), plan.bars.end(), [](const detail::BandBar& b) { return !b.chords.empty(); });
         Json rhythm = Json::object(); // rhythm.js 66: a knob shows 50 % while its field is missing
         for (const char* knob : { "complexity", "loose", "ornaments", "fullness" }) { const Json* v = detail::member(t, knob); rhythm[knob] = v != nullptr && !v->is_null() ? *v : Json(0.5); }

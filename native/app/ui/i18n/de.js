@@ -75,6 +75,8 @@ export default {
   'style.country.hint': 'Trockener Beat, gerade oder geswingt, Bass im Wechsel aus Grundton und Quinte, klingende helle Akkorde. In Richtung Johnny Cash.',
   'style.poppunk': 'Pop-Punk',
   'style.poppunk.hint': 'Sehr schnelle gerade Achtel, hämmernder Bass, helle bissige Akkorde. In Richtung Green Day und Blink-182.',
+  'style.synthwave': 'Synthwave',
+  'style.synthwave.hint': 'Synth-Bass in durchlaufenden Achteln oder im Galopp, gebrochene Akkorde und weite Flächen, mal ruhig, mal rau und treibend. In Richtung Kavinsky, The Midnight und Perturbator.',
 
   'layer.drums': 'Schlagzeug',
   'layer.bass': 'Bass',

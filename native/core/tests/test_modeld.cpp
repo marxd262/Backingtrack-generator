@@ -714,11 +714,32 @@ int main() {
             std::printf("bass preset %-12s 150 ms %6.1f dB, 1 s %6.1f dB\n", pr.at("id").get<std::string>().c_str(), brief, held);
             CHECK(brief > held - 4);
             shorts.push_back(brief);
+            // two low oscillators a little apart, or one against the other, take the root away for a bar at a time: an even line stays even
+            double most = -200, least = 200;
+            {
+                ModelD m;
+                m.prepare(FS);
+                m.set(p);
+                const int step = static_cast<int>(FS / 4);
+                std::vector<float> x;
+                for (int k = 0; k < 40; ++k) {
+                    m.note(noteAt(33, 0, step));
+                    const std::vector<float> one = run(m, step);
+                    x.insert(x.end(), one.begin(), one.end());
+                }
+                for (size_t bar = 0; bar < 5; ++bar) {
+                    const double level = kLevelDb(x.data() + bar * 8 * static_cast<size_t>(step), 8 * static_cast<size_t>(step), FS);
+                    most = std::max(most, level);
+                    least = std::min(least, level);
+                }
+            }
+            std::printf("bass preset %-12s five bars of eighths within %.1f dB\n", pr.at("id").get<std::string>().c_str(), most - least);
+            CHECK(most - least < 4);
         }
         std::vector<double> sorted = shorts;
         std::sort(sorted.begin(), sorted.end());
         const double middle = sorted[sorted.size() / 2];
-        CHECK(shorts.size() == 8);
+        CHECK(shorts.size() == 10);
         for (const double x : shorts) CHECK(std::fabs(x - middle) < 8); // the sub bass, all below 100 Hz, stays the quietest (7.4); the lost ones lay 18 and 29 below the finger bass
     }
     std::printf("modeld: %d of %d checks wrong\n", failures, checks);

@@ -1,7 +1,7 @@
 #pragma once
 
 // What the band's plans share: band.cpp makes the one for funk and blues, band_rock.cpp the one for rock, hard rock and pop-punk, band_reggae_country.cpp and band_soft.cpp (psychedelic, dreamy) those two,
-// band_funk_blues.cpp the one for funk and blues by the rules 5.
+// band_funk_blues.cpp the one for funk and blues by the rules 5, band_synth.cpp the one for synthwave.
 #include "band.h"
 
 namespace btg::detail {
@@ -46,6 +46,7 @@ void planRock(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, 
 void planReggae(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 void planCountry(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 void planSoft(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
+void planSynth(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 void planFunkBlues(BandPlan& plan, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, const Params& params, const Rng& rng);
 
 } // namespace btg::detail

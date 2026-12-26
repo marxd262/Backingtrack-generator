@@ -44,13 +44,13 @@ std::vector<Context> barContexts(const std::vector<Bar>& bars, const std::vector
 }
 
 std::string softMood(const Track& track) {
-    if (track.band < 4 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
+    if (track.band < 4 || track.band == 6 || grooveIdFor(track) != "straight" || track.tag("rhythm", "funky") || track.tag("rhythm", "swing")) return "";
     return track.tag("mood", "dreamy") ? "dreamy" : track.tag("mood", "psychedelic") ? "psych" : "";
 }
 
 // by the rules 5 the tag swing or one of its two sounds makes the blues, which has straight songs too
 bool isNewBlues(const Track& track) {
-    return track.band >= 5 && (track.tag("rhythm", "swing") || ((track.tag("chordSound", "mellow") || track.tag("bassSound", "round")) && !track.tag("rhythm", "funky")
+    return track.band == 5 && (track.tag("rhythm", "swing") || ((track.tag("chordSound", "mellow") || track.tag("bassSound", "round")) && !track.tag("rhythm", "funky")
         && !track.tag("drums", "driving") && !track.tag("drums", "halftime")));
 }
 
@@ -60,6 +60,7 @@ std::string profileOf(const Track& track) {
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
+    if (track.band == 6) return "rock"; // synthwave, whatever its tags
     if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
     if (isNewBlues(track)) return "shuffle";
     // by the rules 3 country swings too, and one of its two sounds is enough
@@ -156,7 +157,7 @@ void drumRules(Env& env) {
             const std::string stick = P.stick;
             if (train) continue; // the snare itself keeps the time
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
-            else if (P.rimshot && !c.verse) e->name = "rimshot";
+            else if (P.rimshot && !c.verse && !(plan && plan->synthwave())) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
         if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk()))) {
@@ -307,6 +308,7 @@ void bassRules(Env& env) {
 
 // flam: a quiet grace hit of the same name 15 to 30 ms before, in the fill and rarely on the backbeat, never in the roll
 void drumRulesB(Env& env) {
+    if (env.band && env.band.bars.front().synthwave()) return; // a machine has no second stick
     std::vector<Event*> hits;
     for (Event* e : env.out) if (isHit(*e, "drums")) hits.push_back(e);
     for (Event* e : hits) {

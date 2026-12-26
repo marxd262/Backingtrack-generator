@@ -16,7 +16,7 @@ test('keine Schnellauswahl; das Modul Charakter hält die Schlagworte', async ({
   await expect(page.locator('#mod-character #tags')).toBeAttached();
 });
 
-test('chooseStyle(blues) setzt das Tempo des Stils, currentStyle meldet blues; alle neun Stile stehen als Werksprofile im Baum', async ({ page }) => {
+test('chooseStyle(blues) setzt das Tempo des Stils, currentStyle meldet blues; alle zehn Stile stehen als Werksprofile im Baum', async ({ page }) => {
   const { STYLE_PRESETS } = await fromSession(page, 'tables');
   expect(await currentStyle(page)).toBe('funk');
   await chooseStyle(page, 'blues');

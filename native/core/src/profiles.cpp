@@ -380,7 +380,7 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6) out["band"] = *v; else bad(); }
         if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
@@ -824,6 +824,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (const char* k : { "band", "keys" }) { // saved without the band's plan or the keys' own ways: sounds as it did
             const Json* given = member(*r, k);
             if (style == nullptr && has(t, k) && (given == nullptr || *given < *member(t, k))) continue; // the song keeps its style: another style's or older rules would take its plan
+            if (style == nullptr && given != nullptr && *given == 6) continue; // the band 6 is synthwave itself
             if (given != nullptr) t[k] = *given; else t.erase(k);
         }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
@@ -884,7 +885,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
             if (jobs.is_object()) for (const auto& [layer, first] : { std::pair("bass", "line"), std::pair("chords", "barre"), std::pair("pad", "pad") }) if (!jobs.contains(layer)) jobs[layer] = first;
             merged(t, "jobs", jobs);
             const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr; // as for the voices above
-            if (s.contains("synths") && s.at("synths").contains("pad") && (synths == nullptr || member(*synths, "pad") == nullptr)) for (const char* flag : { "jobBefore", "jobHand" }) s["synths"]["pad"].erase(flag);
+            for (const char* layer : { "bass", "pad" }) if (s.contains("synths") && s.at("synths").contains(layer) && (synths == nullptr || member(*synths, layer) == nullptr)) for (const char* flag : { "jobBefore", "jobHand" }) s["synths"][layer].erase(flag);
         }
     }
     if (layers != nullptr && has(*layers, "layers")) merged(t, "layers", *member(*layers, "layers"));

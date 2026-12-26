@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -164,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 9 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 10 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
@@ -322,16 +322,16 @@ test('Tastatur: ein Tabstopp, Pfeil ab/auf, Rechts/Links klappt Ordner und sprin
   await focused('Werksprofile');
   await acted(page, page.keyboard.press('ArrowRight'));
   await expect(item(page, 'Werksprofile')).toHaveAttribute('aria-expanded', 'true');
-  await expect(items(page)).toHaveCount(12);
+  await expect(items(page)).toHaveCount(STYLES.length + 3);
   await page.keyboard.press('End');
   await focused('Meine Profile');
   await page.keyboard.press('ArrowUp');
-  await focused('Pop-Punk');
+  await focused(STYLES.at(-1));
   await acted(page, page.keyboard.press('Enter'));
-  await expect(item(page, 'Pop-Punk')).toHaveAttribute('aria-selected', 'true');
+  await expect(item(page, STYLES.at(-1))).toHaveAttribute('aria-selected', 'true');
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#profile-load')).toBeVisible();
-  await focused('Pop-Punk');
+  await focused(STYLES.at(-1));
   await expect(page.locator('#profile-tree [tabindex="0"]')).toHaveCount(1);
   await page.keyboard.press('Home');
   await focused('Aktuelle Sitzung');
@@ -377,7 +377,7 @@ test('Import aus einer Datei; zu große Datei und kein JSON werden abgelehnt, oh
   // die Seite liest eine Datei über 5 000 000 Bytes nicht und schickt die Aktion gleich mit der Größe
   await acted(page, page.locator('#profile-import-file').setInputFiles({ name: 'gross.json', mimeType: 'application/json', buffer: Buffer.alloc(5_000_001, 32) }));
   await expect(message(page)).toContainText('kein gültiges Profil');
-  await expect(items(page)).toHaveCount(13);
+  await expect(items(page)).toHaveCount(STYLES.length + 4);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
   await expect(tempo(page)).toHaveText('100 bpm');
 });
@@ -526,7 +526,7 @@ test('defekter gespeicherter Baum: leerer Baum, keine Konsolenfehler', async ({ 
     page = await app.restart({ 'profiles.json': garbage });
     await page.locator('#tune-btn').click();
     await openWindow(page);
-    await expect(items(page), garbage).toHaveCount(12);
+    await expect(items(page), garbage).toHaveCount(STYLES.length + 3);
     await expect(items(page).last()).toHaveText('Meine Profile');
   }
 });

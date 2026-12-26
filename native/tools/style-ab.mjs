@@ -17,6 +17,7 @@ export const CASES = {
   funk: { root: 'E', scale: 'dorian' }, psych: { root: 'E', scale: 'minor' }, dreamy: { root: 'A', scale: 'minor' },
   blues: { root: 'A', scale: 'blues' }, rock: { root: 'E', scale: 'minor' }, hardrock: { root: 'E', scale: 'minor' },
   reggae: { root: 'A', scale: 'minor' }, country: { root: 'G', scale: 'major' }, poppunk: { root: 'D', scale: 'major' },
+  synthwave: { root: 'A', scale: 'minor' },
 };
 const A = (action, fields = {}) => JSON.stringify({ action, ...fields });
 

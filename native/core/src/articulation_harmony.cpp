@@ -95,7 +95,7 @@ void chordRules(Env& env) {
         // band rule 2 (only one fills): under the drum fill (the last two beats) the guitar is silent, the last stab before rings out; a
         // half-bar chord that starts there is struck once and rings out itself. With a plan the guitar holds the figure under the fill
         const BandBar* plan = env.band.at(index);
-        if (plan && plan->chords.empty() && plan->line.empty() && !plan->soft()) plan = nullptr; // a picked part (its one may be strummed) plays as without
+        if (plan && plan->chords.empty() && plan->line.empty() && !plan->picksItself()) plan = nullptr; // a picked part (its one may be strummed) plays as without
         const double fillFrom = c.fill && !plan ? b.steps - 2 * b.sub : infinity;
         const std::vector<int> before = bySteps.sorted();
         for (size_t k = 1; k < before.size(); ++k) {

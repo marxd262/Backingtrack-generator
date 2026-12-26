@@ -33,6 +33,7 @@ const RHYTHMS = {
   funk: '1001001010100110', psych: '1010101010101010', dreamy: '1000000010000000',
   blues: '1000100110001001', rock: '1000001010100000', hardrock: '1010001010100010',
   reggae: '0000100000001000', country: '1000001010000010', poppunk: '1011101110111011',
+  synthwave: '1010101010101111',
 };
 
 // --- was die Seite selbst hält: Sprache, Seite, Fokus/Einstellen (Sprache und Speicher des Layouts teilt sie mit der Seite für eigene Tracks) ---

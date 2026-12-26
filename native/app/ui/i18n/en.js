@@ -75,6 +75,8 @@ export default {
   'style.country.hint': 'Dry beat, straight or swung, bass alternating root and fifth, ringing bright chords. Towards Johnny Cash.',
   'style.poppunk': 'Pop-punk',
   'style.poppunk.hint': 'Very fast straight eighths, hammering bass, bright biting chords. Towards Green Day and Blink-182.',
+  'style.synthwave': 'Synthwave',
+  'style.synthwave.hint': 'Synth bass in steady eighths or at a gallop, broken chords and wide pads, sometimes calm, sometimes rough and driving. Towards Kavinsky, The Midnight and Perturbator.',
 
   'layer.drums': 'Drums',
   'layer.bass': 'Bass',

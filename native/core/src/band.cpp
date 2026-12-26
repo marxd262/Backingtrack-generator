@@ -134,7 +134,7 @@ void vary(Figure& f, bool funk, double share, Rng rng) {
 
 bool playsBand(const Track& track, const std::vector<Bar>& bars) {
     const std::string profile = profileOf(track);
-    return track.band && grooveIdFor(track) == "straight" && (profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2)
+    return track.band && grooveIdFor(track) == "straight" && (track.band == 6 || profile == "funk" || profile == "shuffle" || (profile == "rock" && track.band >= 2)
         || ((profile == "reggae" || profile == "country") && track.band >= 3) || !softMood(track).empty())
         && std::all_of(bars.begin(), bars.end(), [](const Bar& b) { return b.steps == 16 && b.sub == 4; });
 }
@@ -190,6 +190,7 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
     BandPlan plan;
     plan.bars.resize(bars.size());
     const std::string profile = profileOf(track);
+    if (track.band == 6) { planSynth(plan, track, bars, sections, params, rng); return plan; }
     if (!softMood(track).empty()) { planSoft(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "reggae") { planReggae(plan, track, bars, sections, params, rng); return plan; }

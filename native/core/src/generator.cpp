@@ -363,8 +363,8 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
     const bool way = plan && plan->hasWay();
     static const std::map<std::string, double> CYMBALS { { "hat", 0.6 }, { "hatHalf", 0.5 }, { "ride", 0.55 }, { "crash", 0.2 } }; // on the beat; between the beats 0.7 of it
-    const bool funk = plan && plan->funk();
-    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : CYMBALS.at(name) * (funk && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
+    const bool funk = plan && plan->funk(), even = plan && plan->synthwave();
+    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : CYMBALS.at(name) * ((funk || even) && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
         const double hat = way ? cymbal(s >= fillStart ? "hat" : plan->cymbal, s) : v.tier->hat[s % b.sub];
@@ -532,7 +532,7 @@ struct ChordPattern { // one of the two is set
 struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
-    if (!softMood(track).empty()) return { 0.4, "high", false };
+    if (track.band == 6 || !softMood(track).empty()) return { 0.4, "high", false };
     const std::string profile = profileOf(track);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
     if (profile == "funk") return { 0.15, "high", false };
@@ -574,8 +574,8 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         }
         return;
     }
-    const bool soft = plan && plan->soft(), broken = plan && !plan->picks.empty(); // the plan says what is picked, in the soft ways also who
-    if (broken || (!soft && v.arp)) {
+    const bool broken = plan && !plan->picks.empty();
+    if (broken || (v.arp && !(plan && plan->picksItself()))) {
         // arpPool: the chord tones in a cycle over the octaves, one octave up
         const auto notesOf = [&](const std::vector<int>& tones) {
             const int n = static_cast<int>(tones.size());
@@ -1178,7 +1178,8 @@ Song buildSong(const std::string& trackJson) {
     std::vector<Bar>& bars = setup.bars;
     const Rng master(track.seed);
     // microtiming.js, timingOf: strength and tightness from the looseness knob
-    const double loose = track.loose.value_or(0.5);
+    // a sequencer's style is on the grid until the knob is over its middle
+    const double knob = track.loose.value_or(0.5), loose = setup.band && setup.band.bars.front().synthwave() ? std::max(0.0, 2 * knob - 1) : knob;
     const double amount = loose < 0.5 ? 3 * loose : 1.5 + 7 * (loose - 0.5);
     const double tight = loose < 0.5 ? 0.6 * loose : 0.3 + 1.4 * (loose - 0.5);
     // without a plan (3/4, 5/4) a new blues shuffles as it did with the tag swing
@@ -1279,7 +1280,7 @@ Song buildSong(const std::string& trackJson) {
         [&](const Params& p, Rng& rng, const Section& sec) { return chordsSection(p, rng, g, sec.hasResolved ? sec.resolved.attack : std::string()); },
         [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) {
             const BandBar* plan = setup.band.at(b.index);
-            if (ownKeys && (plan->soft() ? !v.mix : !v.arp)) playKeys(events, bars, b.index, keys.chords[static_cast<size_t>(b.index)], keys.instrument == "organ", rng, p);
+            if (ownKeys && (plan->picksItself() ? !v.mix : !v.arp)) playKeys(events, bars, b.index, keys.chords[static_cast<size_t>(b.index)], keys.instrument == "organ", rng, p);
             else playChords(events, b, v, rng, p, g, track, plan, keys);
         });
     run("pad",

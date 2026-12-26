@@ -1263,7 +1263,8 @@
       "poppunk": "pop",
       "blues": "blues",
       "rock": "rock",
-      "hardrock": "rock"
+      "hardrock": "rock",
+      "synthwave": "pop"
     },
     "targetSizes": [
       24,
@@ -1297,7 +1298,10 @@
           0,
           3,
           7
-        ]
+        ],
+        "styles": {
+          "synthwave": 0.3
+        }
       },
       {
         "name": "i-VI-III-VII",
@@ -1308,7 +1312,8 @@
           6
         ],
         "styles": {
-          "dreamy": 3
+          "dreamy": 3,
+          "synthwave": 3
         }
       },
       {
@@ -1318,7 +1323,10 @@
           6,
           5,
           6
-        ]
+        ],
+        "styles": {
+          "synthwave": 2.5
+        }
       },
       {
         "name": "i-iv-i-V",
@@ -1327,7 +1335,10 @@
           3,
           0,
           7
-        ]
+        ],
+        "styles": {
+          "synthwave": 0.3
+        }
       },
       {
         "name": "i-bVII-bVI-V",
@@ -1373,7 +1384,8 @@
           "rock": 2,
           "hardrock": 1,
           "psych": 1,
-          "poppunk": 1
+          "poppunk": 1,
+          "synthwave": 2
         }
       },
       {
@@ -1387,7 +1399,8 @@
         "styles": {
           "*": 0,
           "hardrock": 2,
-          "rock": 1
+          "rock": 1,
+          "synthwave": 1
         }
       },
       {
@@ -1429,7 +1442,8 @@
         "styles": {
           "*": 0,
           "dreamy": 1,
-          "rock": 1
+          "rock": 1,
+          "synthwave": 1.5
         }
       },
       {
@@ -1572,7 +1586,8 @@
           "hardrock": 2.3,
           "reggae": 0.45,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 2
         }
       },
       {
@@ -1588,7 +1603,8 @@
           "dreamy": 1.05,
           "poppunk": 0.7,
           "psych": 0.6,
-          "reggae": 0.45
+          "reggae": 0.45,
+          "synthwave": 1
         }
       },
       {
@@ -1659,7 +1675,8 @@
           "*": 0,
           "dreamy": 1.05,
           "poppunk": 0.7,
-          "rock": 2.45
+          "rock": 2.45,
+          "synthwave": 1
         }
       }
     ],
@@ -1851,7 +1868,8 @@
           "hardrock": 0.55,
           "reggae": 0.45,
           "country": 0.75,
-          "poppunk": 0.8
+          "poppunk": 0.8,
+          "synthwave": 0.65
         }
       },
       {
@@ -1867,7 +1885,8 @@
           "dreamy": 0.65,
           "poppunk": 0.8,
           "reggae": 0.45,
-          "psych": 0.6
+          "psych": 0.6,
+          "synthwave": 0.65
         }
       },
       {
@@ -2012,7 +2031,8 @@
           "hardrock": 0.4,
           "reggae": 0.45,
           "country": 0.45,
-          "poppunk": 0.45
+          "poppunk": 0.45,
+          "synthwave": 0.45
         }
       },
       {
@@ -2032,7 +2052,8 @@
           "hardrock": 0.4,
           "reggae": 0.45,
           "country": 0.45,
-          "poppunk": 0.45
+          "poppunk": 0.45,
+          "synthwave": 0.45
         }
       },
       {
@@ -2052,7 +2073,8 @@
           "hardrock": 0.4,
           "reggae": 0.45,
           "country": 0.45,
-          "poppunk": 0.45
+          "poppunk": 0.45,
+          "synthwave": 0.45
         }
       }
     ],
@@ -2110,7 +2132,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       },
       {
@@ -2130,7 +2153,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       }
     ],
@@ -2188,7 +2212,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       },
       {
@@ -2208,7 +2233,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       }
     ],
@@ -2266,7 +2292,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       },
       {
@@ -2286,7 +2313,8 @@
           "hardrock": 0.55,
           "reggae": 0.7,
           "country": 0.65,
-          "poppunk": 0.7
+          "poppunk": 0.7,
+          "synthwave": 0.65
         }
       }
     ]
@@ -2369,7 +2397,8 @@
           "rock": 0.05,
           "hardrock": 0.25,
           "poppunk": 0.5,
-          "country": 0.5
+          "country": 0.5,
+          "synthwave": 0
         }
       },
       {
@@ -2394,7 +2423,8 @@
           "dreamy": 0.15,
           "rock": 0.05,
           "hardrock": 0.3,
-          "funk": 0.15
+          "funk": 0.15,
+          "synthwave": 0.15
         }
       },
       {
@@ -2419,7 +2449,8 @@
           "dreamy": 0.15,
           "rock": 0.05,
           "hardrock": 0.3,
-          "funk": 0.15
+          "funk": 0.15,
+          "synthwave": 0.15
         }
       },
       {
@@ -2513,7 +2544,8 @@
           "rock": 0.05,
           "hardrock": 0.3,
           "poppunk": 0.5,
-          "country": 0.5
+          "country": 0.5,
+          "synthwave": 0.15
         }
       },
       {
@@ -2540,7 +2572,8 @@
           "funk": 0.15,
           "rock": 0.05,
           "hardrock": 0.3,
-          "country": 0.5
+          "country": 0.5,
+          "synthwave": 0.15
         }
       }
     ],
@@ -2609,7 +2642,8 @@
           "rock": 0,
           "hardrock": 0.5,
           "country": 0.5,
-          "funk": 0.15
+          "funk": 0.15,
+          "synthwave": 0
         }
       },
       {
@@ -2639,7 +2673,8 @@
           "dreamy": 0,
           "funk": 0,
           "rock": 0.1,
-          "hardrock": 0.25
+          "hardrock": 0.25,
+          "synthwave": 0
         }
       },
       {
@@ -2706,7 +2741,8 @@
           "blues": 0,
           "funk": 0.15,
           "rock": 0,
-          "country": 0.5
+          "country": 0.5,
+          "synthwave": 0
         }
       },
       {
@@ -2732,7 +2768,8 @@
           "blues": 0,
           "funk": 0.25,
           "rock": 0,
-          "country": 0.25
+          "country": 0.25,
+          "synthwave": 0
         }
       }
     ]
@@ -2800,6 +2837,10 @@
     "poppunk": {
       "chordColor": "power",
       "chordColorAlt": "triads"
+    },
+    "synthwave": {
+      "chordColor": "triads",
+      "chordColorAlt": "extended"
     }
   },
   "scales": {
@@ -3548,6 +3589,74 @@
       },
       "layers": {
         "pad": false,
+        "lead": false
+      }
+    },
+    {
+      "id": "synthwave",
+      "synth":  {"bass": {"chance": 1, "presets": ["runner-bass", "saw-bass"], "ways": {"cruising": {"job": "seq8"}, "galloping": {"job": "seq16"}, "machine": {"job": "seq16", "presets": ["dirt-bass"]}}},
+                 "chords": {"chance": 0.85, "presets": ["pluck-chord", "soft-keys"], "ways": {"galloping": {"presets": ["brass-chord", "pluck-chord"]}, "machine": {"presets": ["funk-stab", "brass-chord"]}}},
+                 "pad": {"chance": 0.7, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.3, "presets": ["deep-drone", "wandering-drone"]}},
+                 "lead": {"chance": 0.8, "presets": ["classic-lead", "square-lead", "flute-lead"], "ways": {"machine": {"presets": ["fuzz-lead", "strike-lead"]}}}},
+      "bpm": 104,
+      "tempo": [88, 124],
+      "band": 6,
+      "keys": 1,
+      "tags": {
+        "drums": [
+          "driving"
+        ],
+        "bass": [
+          "deepFat"
+        ],
+        "synths": [
+          "arpeggio",
+          "widePad"
+        ],
+        "rhythm": [
+          "straight"
+        ],
+        "mood": [],
+        "development": [
+          "buildsSlowly"
+        ],
+        "drumSound": [
+          "punchy",
+          "snappy",
+          "roomy"
+        ],
+        "bassSound": [
+          "resonant"
+        ],
+        "chordSound": [
+          "chorused"
+        ],
+        "padSound": [
+          "swelling",
+          "thick"
+        ]
+      },
+      "voices": {
+        "bass": {
+          "id": "synth",
+          "variant": "classic"
+        },
+        "chords": {
+          "id": "synth",
+          "variant": "classic"
+        },
+        "drums": {
+          "id": "synth",
+          "variant": "classic"
+        }
+      },
+      "amps": {
+        "chords": "cleanjc",
+        "lead": "drive",
+        "bass": "off"
+      },
+      "layers": {
+        "pad": true,
         "lead": false
       }
     }

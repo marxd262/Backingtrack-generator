@@ -17,6 +17,7 @@ struct Pattern { std::string steps; int weight; };
 const std::vector<Pattern> LEAD { { "01234321", 6 }, { "0123", 4 }, { "3210", 4 }, { "012", 2 } };
 const std::vector<Pattern> BASS_8 { { "rorororo", 7 }, { "rrrrrrrr", 6 }, { "rr5rorso", 3 } };
 const std::vector<Pattern> BASS_16 { { "r-oor-oor-oor-oo", 5 }, { "r-rrr-rrr-rrr-rr", 3 }, { "rrrrrrrrrrrrrrrr", 4 }, { "r.ror.srr.ro5.so", 3 } };
+const std::vector<Pattern> GALLOPS { BASS_16[0], BASS_16[1] }, MACHINE { BASS_16[2], BASS_16[3] }; // of synthwave's ways
 constexpr int BASS_LOW = 28, LEAD_LOW = 64; // the bass' root lies in the octave from E1, so that its octave always fits; the lead's lowest tone from E4 (the counted ones: about MIDI 70 in the middle)
 
 const std::string& roll(const std::vector<Pattern>& list, Rng rng) {
@@ -62,7 +63,8 @@ void playSequences(std::vector<Event>& events, const Track& track, const std::ve
         for (const Event& e : events) if (e.layer == layer && e.type == Event::Type::note) plays[static_cast<size_t>(e.bar)] = true;
         std::erase_if(events, [&](const Event& e) { return e.layer == layer; });
         const Rng rng = Rng(track.seed).fork("sequence:" + layer);
-        const std::string& steps = roll(!bass ? LEAD : eighths && bars[0].sub == 4 ? BASS_8 : BASS_16, rng);
+        const BandWay way = band ? band.bars.front().way : BandWay::none;
+        const std::string& steps = roll(!bass ? LEAD : eighths && bars[0].sub == 4 ? BASS_8 : way == BandWay::galloping ? GALLOPS : way == BandWay::machine ? MACHINE : BASS_16, rng);
         const auto at = [&](const Bar& b, int s) { // what the pattern has at a step of the bar, begun anew with every bar
             const int unit = b.sub == 4 && eighths ? 2 : 1;
             if (s % unit) return '-';
