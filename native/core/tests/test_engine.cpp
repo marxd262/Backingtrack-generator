@@ -1923,7 +1923,7 @@ int main(int argc, char** argv) {
         std::string withLead = track;
         {
             Json t = Json::parse(track);
-            t["layers"]["lead"] = true;
+            t["layers"]["lead"] = t["layers"]["chords"] = t["layers"]["pad"] = true;
             t["jobs"]["lead"] = "melody";
             withLead = t.dump();
         }
@@ -1944,14 +1944,14 @@ int main(int argc, char** argv) {
         };
         bool allKeys = true, named = true, level = true, bounded = true;
         std::map<std::string, std::vector<std::pair<std::string, double>>> levels;
-        int bassCount = 0, leadCount = 0;
+        std::map<std::string, int> counts;
         for (const Json& p : btg::detail::synthData().at("presets")) {
             const std::string kind = p.at("kind").get<std::string>();
-            (kind == "bass" ? bassCount : leadCount) += 1;
+            ++counts[kind];
             if (!btg::detail::validSynthValues(p.at("values"))) allKeys = false;
             const std::string de = p.at("name").value("de", ""), en = p.at("name").value("en", "");
             if (de.empty() || en.empty() || de.find("Moog") != std::string::npos || en.find("Moog") != std::string::npos) named = false;
-            const std::string voices = Json::object({ { kind, Json::object({ { "id", "modeld" }, { "variant", "mono" } }) } }).dump();
+            const std::string voices = Json::object({ { kind, Json::object({ { "id", "modeld" }, { "variant", kind == "bass" || kind == "lead" ? "mono" : "poly" } }) } }).dump();
             const std::string tuning = Json::object({ { "synth/" + kind, btg::detail::synthTuningValues(p.at("values")) } }).dump();
             const auto [rms, top] = rmsOn(kind.c_str(), voices, tuning);
             levels[kind].emplace_back(p.at("id").get<std::string>(), 20 * std::log10(rms));
@@ -1982,7 +1982,7 @@ int main(int argc, char** argv) {
             std::printf("modeld lead: rms left %.4f, right %.4f\n", r.rms, r.rmsRight);
             CHECK(r.rms > 0.001 && std::fabs(r.rmsRight / r.rms - 1) < 0.05);
         }
-        CHECK(allKeys && named && bassCount >= 6 && bassCount <= 8 && leadCount >= 6 && leadCount <= 8);
+        CHECK(allKeys && named && counts["bass"] >= 6 && counts["bass"] <= 8 && counts["lead"] >= 6 && counts["lead"] <= 8 && counts["chords"] == 5 && counts["pad"] == 5 && counts.size() == 4);
         CHECK(level && bounded);
     }
     {
@@ -2023,6 +2023,72 @@ int main(int argc, char** argv) {
                 CHECK(early == 0.0 && late > 0.001);
             }
         }
+    }
+
+    // Chords and pad on the Model D (docs/superpowers/plans/2026-12-25-poly-synth.md, Task 2): several tones at once, the same at any block size, its chorus
+    // makes two channels of one, a stop and a jump leave nothing behind, and a switch of the voice lets it ring out.
+    for (const std::string layer : { "chords", "pad" }) {
+        using btg::detail::Json;
+        Json song = Json::parse(track);
+        for (const char* l : { "chords", "pad" }) song["layers"][l] = true;
+        const auto on = layer == "pad" ? btg::Engine::pad : btg::Engine::chords;
+        const auto engineOn = [&](const Json& values, const char* id = "modeld", const char* variant = "poly") {
+            auto e = std::make_unique<btg::Engine>();
+            e->setPackSource(source);
+            e->setSound(DRY);
+            e->setTrack(song.dump());
+            e->setVoices(Json::object({ { layer, Json::object({ { "id", id }, { "variant", variant } }) } }).dump());
+            e->setTuning(Json::object({ { "synth/" + layer, btg::detail::synthTuningValues(values) } }).dump());
+            for (int l = 0; l < btg::Engine::layerCount; ++l) e->setMuted(static_cast<btg::Engine::Layer>(l), l != on);
+            e->setLimiter(false);
+            e->prepare(rate);
+            return e;
+        };
+        Json dry = btg::detail::firstSynthPreset(layer).at("values"), wide = dry;
+        dry["chorus"] = 0;
+        wide["chorus"] = 6;
+        const auto played = [&](const Json& values, int block) {
+            auto e = engineOn(values);
+            btg::Transport t;
+            t.play(64.0, e->bpm());
+            return render(*e, t, 4.0, block);
+        };
+        const Result a = played(dry, 256), b = played(dry, 64), w = played(wide, 256);
+        const auto apart = [](const Result& r) { // what the right channel has that is not the left one, as a part of it (the layer's place in the mix scales it)
+            double ll = 0, lr = 0, rest = 0;
+            for (size_t i = 0; i < r.left.size(); ++i) { ll += static_cast<double>(r.left[i]) * r.left[i]; lr += static_cast<double>(r.left[i]) * r.right[i]; }
+            for (size_t i = 0; i < r.left.size(); ++i) rest += std::pow(r.right[i] - lr / ll * r.left[i], 2);
+            return std::sqrt(rest / static_cast<double>(r.left.size())) / r.rmsRight;
+        };
+        std::printf("modeld %s: rms %.4f, peak %.3f, same at 64 and 256 frames: %s, the channels apart by %.4f, with chorus %.2f\n", layer.c_str(), a.rms, a.peak, a.left == b.left ? "yes" : "no", apart(a), apart(w));
+        CHECK(a.finite && a.rms > 0.003 && a.peak <= 1.0 && a.left == b.left && apart(a) < 0.001);
+        CHECK(w.finite && apart(w) > 0.1 && std::fabs(20 * std::log10(w.rms / a.rms)) < 3.0);
+        auto s = engineOn(dry);
+        btg::Transport t;
+        t.play(64.0, s->bpm());
+        render(*s, t, 1.1, 256);
+        t.stop();
+        const Result stopped = render(*s, t, 0.4, 256);
+        double tail = 0;
+        for (size_t i = static_cast<size_t>(0.15 * rate); i < stopped.left.size(); ++i) tail = std::max(tail, static_cast<double>(std::fabs(stopped.left[i])));
+        CHECK(tail < 1e-4);
+        auto v = engineOn(dry);
+        btg::Transport tv;
+        tv.play(64.0, v->bpm());
+        render(*v, tv, 1.1, 256);
+        v->setVoices(Json::object({ { layer, Json::object({ { "id", "none" }, { "variant", "none" } }) } }).dump());
+        CHECK(render(*v, tv, 2.0, 256).finite);
+        // a knob turned while it stands plays a note every 0.3 s: each goes on in the last one's slot, and the chorus turned meanwhile is heard at once
+        auto turned = engineOn(dry);
+        btg::Transport still;
+        render(*turned, still, 0.1, 256);
+        turned->playNote(on);
+        const double before = apart(render(*turned, still, 0.3, 256));
+        turned->setTuning(Json::object({ { "synth/" + layer, btg::detail::synthTuningValues(wide) } }).dump());
+        turned->playNote(on);
+        const double after = apart(render(*turned, still, 0.3, 256));
+        std::printf("modeld %s, notes while it stands: the channels apart by %.4f, with the chorus turned up %.2f\n", layer.c_str(), before, after);
+        CHECK(before < 0.001 && after > 0.05);
     }
 
     // NAM models as a layer's amp (nam_amp.h; the tuning's amp/<layer> "nam": the model's id, Engine::setNamModel): with the model given, the bass

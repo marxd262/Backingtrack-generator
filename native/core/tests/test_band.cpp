@@ -92,6 +92,47 @@ Json keysSong(const std::string& style, int seed, const std::string& instrument,
     if (std::find(SOFT.begin(), SOFT.end(), style) != SOFT.end()) std::erase(t["tags"]["synths"].get_ref<Json::array_t&>(), Json("arpeggio")); // so that every part is struck; the picked ones: softPlayChecks
     return t;
 }
+// The Model D under the chords (docs/superpowers/plans/2026-12-25-poly-synth.md, Task 2) plays the synth's part, no strike of more than four tones; what it leaves out of one are octaves and the fifth.
+void modelDChecks() {
+    int strikes = 0, thinned = 0;
+    for (const std::string style : { "funk", "blues", "rock", "dreamy", "psych", "reggae" }) for (int seed = 1; seed <= 12; ++seed) {
+        Json t = keysSong(style, seed, "synth");
+        t["layers"]["pad"] = true;
+        t["tags"]["synths"] = { "widePad" };
+        t["fullness"] = 1;
+        if (seed % 2) for (const char* field : { "band", "keys" }) t.erase(field); // a song without the plan strikes the whole chord, a wide pad twice that
+        Json d = t;
+        t["voices"]["pad"] = { { "id", "synth" }, { "variant", "classic" } };
+        for (const char* layer : { "chords", "pad" }) d["voices"][layer] = { { "id", "modeld" }, { "variant", "poly" } };
+        const auto of = [](const Json& song) {
+            std::map<std::tuple<std::string, double>, std::set<int>> out;
+            for (const btg::Event& e : btg::buildEvents(btg::normalizeTrack(song.dump()))) if ((e.layer == "chords" || e.layer == "pad") && e.type == btg::Event::Type::note) out[{ e.layer, e.t }].insert(e.midi);
+            return out;
+        };
+        const auto classic = of(t), poly = of(d);
+        bool same = classic.size() == poly.size(), four = true, kept = true;
+        for (const auto& [at, tones] : poly) {
+            ++strikes;
+            const auto was = classic.find(at);
+            if (was == classic.end()) { same = false; continue; }
+            if (tones.size() > 4) four = false;
+            if (was->second.size() <= 4 ? tones != was->second : tones.size() != 4) same = false;
+            if (was->second.size() > 4) {
+                ++thinned;
+                std::set<int> before, after;
+                for (const int m : was->second) before.insert(m % 12);
+                for (const int m : tones) { after.insert(m % 12); if (!was->second.count(m)) same = false; }
+                if (*tones.begin() != *was->second.begin() || after.size() < std::min<size_t>(4, before.size())) kept = false;
+            }
+        }
+        const std::string what = style + " " + std::to_string(seed);
+        check(same, what + ": the Model D plays other strikes than the synth");
+        check(four, what + ": more than four tones at once");
+        check(kept, what + ": a tone is lost while an octave of another stays");
+    }
+    std::printf("modeld: %d strikes, %d of them thinned to four tones\n", strikes, thinned);
+    check(strikes > 1000 && thinned > 50, "hardly a strike to thin");
+}
 KeysPlan keysPlanOf(const Json& t) { return btg::keysOf(btg::normalizeTrack(t.dump())); }
 std::map<int, std::vector<KeyNote>> strokesOf(const std::vector<KeyNote>& bar) { std::map<int, std::vector<KeyNote>> out; for (const KeyNote& n : bar) out[n.step].push_back(n); return out; }
 
@@ -2281,6 +2322,10 @@ void keysPlanChecks() {
         const KeysPlan plan = keysPlanOf(t);
         if (plan.way == KeyWay::skank || plan.way == KeyWay::bubble || plan.way == KeyWay::lie) return;
         check(std::all_of(plan.chords.begin(), plan.chords.end(), [](const auto& bar) { return strokesOf(bar).count(0) > 0; }), name + WAY_NAMES.at(plan.way) + " alone does not start on the one");
+        if (plan.way != KeyWay::riff) return;
+        bool whole = true;
+        for (const auto& bar : plan.chords) whole = whole && std::count_if(bar.begin(), bar.end(), [](const KeyNote& n) { return n.step == 0; }) >= 2;
+        check(whole, name + "alone the riff lets no chord be heard");
     });
 
     // the gospel organ, with every drawbar pulled, plays the same an octave lower
@@ -3595,6 +3640,7 @@ int main(int argc, char** argv) {
     block("reggae and country plan", newestPlanChecks);
     block("keys plan", keysPlanChecks);
     block("keys play", keysPlayChecks);
+    block("modeld", modelDChecks);
     block("band rhythm", rhythmChecks);
     block("rock rhythm", rockRhythmChecks);
     block("reggae and country rhythm", newestRhythmChecks);

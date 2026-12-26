@@ -1,9 +1,10 @@
 // How loud each factory preset of the Model D synth plays against the sampled voice it would replace (docs/superpowers/plans/
-// 2026-12-20-synth-model-d.md, Task 7): bass against bass/sample/finger, lead against lead/sample/guitar. Per style a song (variant 17, 32 bars, as
+// 2026-12-20-synth-model-d.md, Task 7): bass against bass/sample/finger, lead against lead/sample/guitar, pad against pad/sample/strings; chords
+// against chords/synth/classic, which plays the same notes. Per style a song (variant 17, 32 bars, as
 // native/tools/style-ab.mjs makes it) with only that layer on (the lead with the job "melody"), rendered dry by btg_render with the real packs
 // (native/assets/samples); per style the loudness (K-weighted, ITU-R BS.1770: a bass whose energy lies below 30 Hz is quiet, whatever its RMS
 // says) in LU against the reference voice's, and the mean of the styles.
-//   node native/tools/synth-levels.mjs [--write] [--only bass|lead]
+//   node native/tools/synth-levels.mjs [--write] [--only bass|chords|pad|lead]
 // --write: sets each measured preset's `trim` (dB, not on the front) in native/core/data/sound.json so that its mean meets its reference; its
 // volume stays the user's. A trim cannot mend a preset whose styles lie far apart (its short notes are lost): that is its filter's to do.
 import { spawn } from 'node:child_process';
@@ -17,6 +18,9 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const BIN = join(repo, 'native/build/core/Release');
 const SOUND = join(repo, 'native/core/data/sound.json');
 const STYLES = ['funk', 'rock', 'dreamy', 'reggae', 'blues'];
+const REFERENCE = { bass: { id: 'sample', variant: 'finger' }, chords: { id: 'synth', variant: 'classic' }, pad: { id: 'sample', variant: 'strings' }, lead: { id: 'sample', variant: 'guitar' } };
+// LU below the reference: in a song the classic synth plays through the style's amp, which takes that much (2026-12-26, four songs); the Model D plays without
+const BELOW = { chords: 1.5 };
 const db = (x) => 20 * Math.log10(Math.max(x, 1e-12));
 
 // the synth's values as the player gets them (synth_values.cpp synthTuningValues): a choice as its index, a switch as 0/1
@@ -80,16 +84,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     });
   });
   const jobs = [];
-  for (const layer of ['bass', 'lead']) if (!only || layer === only)
-    for (const style of STYLES) jobs.push([layer, layer, { id: 'sample', variant: layer === 'bass' ? 'finger' : 'guitar' }, {}, style]);
-  for (const p of presets) for (const style of STYLES) jobs.push([p.id, p.kind, { id: 'modeld', variant: 'mono' }, { [`synth/${p.kind}`]: tuningValues(p.values, specs) }, style]);
+  for (const [layer, voice] of Object.entries(REFERENCE)) if (!only || layer === only)
+    for (const style of STYLES) jobs.push([layer, layer, voice, {}, style]);
+  for (const p of presets) for (const style of STYLES) jobs.push([p.id, p.kind, { id: 'modeld', variant: p.kind === 'bass' || p.kind === 'lead' ? 'mono' : 'poly' }, { [`synth/${p.kind}`]: tuningValues(p.values, specs) }, style]);
   const levels = {};
   await Promise.all(Array.from({ length: Math.max(2, availableParallelism() >> 1) }, async () => {
     for (let job; (job = jobs.shift());) (levels[job[0]] ??= {})[job[4]] = await one(...job);
   }));
-  console.log(`LU against bass/finger or lead/guitar: ${STYLES.join(', ')}`);
+  console.log(`LU against the reference voice: ${STYLES.join(', ')}`);
   for (const p of presets) {
-    const offs = STYLES.map((style) => levels[p.id][style] - levels[p.kind][style]), off = offs.reduce((a, b) => a + b) / offs.length;
+    const offs = STYLES.map((style) => levels[p.id][style] - levels[p.kind][style] + (BELOW[p.kind] ?? 0)), off = offs.reduce((a, b) => a + b) / offs.length;
     const say = (x) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`.padStart(6);
     console.log(`${p.id.padEnd(14)} ${p.kind.padEnd(5)} mean ${say(off)}  | ${offs.map(say).join(' ')} (trim ${p.values.trim} dB)`);
     if (write) p.values.trim = Math.round((p.values.trim - off) * 100) / 100;

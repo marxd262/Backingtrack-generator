@@ -30,7 +30,7 @@ const std::vector<std::pair<int, double>> FIRST_RUNG { { 0, 3 }, { 1, 3 }, { 2, 
 
 std::string instrumentOf(const Track& track) {
     const std::string& id = track.voice("chords").id;
-    return playsElectricPiano(track) ? "epiano" : id == "organ" || id == "synth" ? id : "";
+    return playsElectricPiano(track) ? "epiano" : id == "modeld" ? "synth" : id == "organ" || id == "synth" ? id : "";
 }
 
 Style styleOf(const Track& track, const BandBar& any) {
@@ -377,8 +377,9 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
                 const double most = soft && way == KeyWay::broken ? 16 : longest(way, strong, funk); // there a tone rings until the next one
                 const double next = k + 1 < strokes.size() ? strokes[k + 1].step : out.end == "stop" ? 12 : 16;
                 Voicing chord = chords[change >= 0 && step >= change];
-                if (single) { chord.tones = { rungOf(chordAt(b, step), rung, plan.instrument, in, funk && way == KeyWay::riff) }; chord.telling = { chord.tones[0] % 12 }; }
-                strike(notes, step, std::min(step + most, next - (way == KeyWay::through ? 0.4 : 0)), withFullness(chord, picked ? 0.5 : fullness, strong, own.fork("tones:" + out.key(step))), strong ? loud : loud * BAND_SOFT);
+                const bool whole = alone && way == KeyWay::riff && (step == 0 || step == change); // without the band the riff names each chord first
+                if (single && !whole) { chord.tones = { rungOf(chordAt(b, step), rung, plan.instrument, in, funk && way == KeyWay::riff) }; chord.telling = { chord.tones[0] % 12 }; }
+                strike(notes, step, std::min(step + most, next - (way == KeyWay::through ? 0.4 : 0)), withFullness(chord, picked ? 0.5 : fullness, strong, own.fork("tones:" + out.key(step))), whole ? 1 : strong ? loud : loud * BAND_SOFT);
             }
             if (way == KeyWay::broken && plan.instrument == "epiano") for (KeyNote& note : notes) { // the pedal: until the chord ends or the tone comes again
                 note.until = change > note.step ? change : 16;

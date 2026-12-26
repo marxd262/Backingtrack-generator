@@ -102,7 +102,8 @@ bool isTunableValue(const Json& spec, const Json& value) {
 bool fullByDefault(const Json& settings) { return settings.is_object() && settings.value("quality", "") == "full"; }
 // The Model D synth (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 4): what a layer that plays it gets, synth/<layer> as numbers
 // (synth_values.h); a layer with the voice but no values of its own (a profile that brought only the voices) plays the first preset of its kind.
-const std::vector<std::string>& synthLayers() { static const std::vector<std::string> l { "bass", "lead" }; return l; }
+const std::vector<std::string>& synthLayers() { static const std::vector<std::string> l { "bass", "chords", "pad", "lead" }; return l; }
+Json modelDVoice(const std::string& layer) { return Json::object({ { "id", "modeld" }, { "variant", music().at("voices").at(layer).at("modeld").at(0) } }); }
 bool playsModelD(const Json& s, const std::string& layer) { return detail::completeVoices(s.at("track").at("voices")).at(layer).at("id") == "modeld"; }
 Json synthTuning(const Json& s) {
     Json out = Json::object();
@@ -861,9 +862,10 @@ struct Step {
                 ? detail::factorySynthPreset(list.at(static_cast<size_t>(std::floor(which * static_cast<double>(list.size())))).get<std::string>()) : nullptr;
             const bool automatic = l != nullptr && l->value("auto", false);
             Json voices = t().at("voices");
+            const Json held = voices;
             if (pick != nullptr) {
                 const Json before = automatic && l->contains("before") ? l->at("before") : detail::completeVoices(voices).at(layer);
-                voices[layer] = Json::object({ { "id", "modeld" }, { "variant", "mono" } });
+                voices[layer] = modelDVoice(layer);
                 t()["voices"] = detail::completeVoices(voices);
                 s["synths"][layer] = Json::object({ { "values", pick->at("values") }, { "preset", Json::object({ { "id", pick->at("id") }, { "source", "factory" }, { "name", pick->at("name") } }) },
                                                     { "auto", true }, { "before", before } });
@@ -872,6 +874,7 @@ struct Step {
                 l->erase("auto");
                 l->erase("before");
             }
+            if (layer == "chords" && t().at("voices") != held) { bringKeys(s, held); ampFollowsVoice(held); } // as choosing the voice (setVoice)
         }
     }
     void byHand(const std::string& synthLayer) { // the layer's voice is a choice by hand: the style's roll leaves it until the next style
@@ -2170,7 +2173,7 @@ Session::Session(Storage& storage) : storage_(storage), memory_(std::make_unique
                         const std::optional<std::string> name = synthName(detail::orNull(detail::member(p, "name")));
                         const Json* values = detail::member(p, "values");
                         const Json normalized = values != nullptr ? detail::normalizeSynthValues(*values) : Json();
-                        if (!(id.is_string() && (kind == "bass" || kind == "lead") && name && normalized.is_object())) { kept = false; continue; }
+                        if (!(id.is_string() && oneOf(kind, synthLayers()) && name && normalized.is_object())) { kept = false; continue; }
                         if (normalized != *values) kept = false;
                         const std::string own = id.get<std::string>();
                         if (own.size() > 1 && own[0] == 'u') most = std::max(most, std::atoi(own.c_str() + 1));
@@ -3502,7 +3505,7 @@ Session::Probe Session::probe(const std::string& requestJson) const {
             const std::string layer = synth.get<std::string>();
             Json t = probeTrack(detail::synthData().at("probes").at(layer));
             t["layers"][layer] = true;
-            t["voices"][layer] = Json::object({ { "id", "modeld" }, { "variant", "mono" } });
+            t["voices"][layer] = modelDVoice(layer);
             t["jobs"]["lead"] = "melody";
             Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
             const Json* synths = detail::member(m.state, "synths");

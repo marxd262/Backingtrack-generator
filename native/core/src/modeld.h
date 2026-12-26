@@ -3,11 +3,13 @@
 // A monophonic synth after the Minimoog Model D (docs/superpowers/specs/2026-12-20-synth-model-d-design.md): three band-limited
 // oscillators, noise, a mixer with drive, a nonlinear four-pole ladder filter, two contours (attack, decay, sustain), glide, and modulation
 // from oscillator 3, the filter contour, noise or an LFO. Everything runs at four times the output rate and is decimated by a windowed-sinc lowpass.
-// One tone at a time, the newest note wins; an older note's end never releases a newer one. prepare() may allocate; everything else is for
-// the audio thread: no allocation, no lock, no throw.
+// One tone at a time, the newest note wins; an older note's end never releases a newer one. setPoly: several tones, each with its own
+// oscillators, pitch and loudness contour, through the one drive, filter and filter contour (docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md).
+// prepare() may allocate; everything else is for the audio thread: no allocation, no lock, no throw.
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace btg::detail {
@@ -67,8 +69,12 @@ class ModelD {
 public:
     static constexpr int OVERSAMPLE = 4;
     static constexpr int PENDING = 16;    // notes waiting to start; more are dropped (the oldest waiting stays)
+    static constexpr int TONES = 8;       // with setPoly: four that sound and the last chord's four that ring out
 
     void prepare(double sampleRate);      // control thread: sets the rate, builds the decimator, resets
+    // Several tones at once. tied (the pad): a tone the next chord keeps sounds on, and with glide the others move over to their nearest new
+    // tone; otherwise (chords) every strike starts its tones and the filter contour anew. Resets when it changes.
+    void setPoly(bool poly, bool tied);
     void set(const ModelDParams& p);      // continuous values glide over about 5 ms, switches, waves and ranges cross over a short duck
     void note(const ModelDNote& n);
     void choke();                         // down to silence within about 5 ms, the gate closed, nothing waiting
@@ -80,12 +86,35 @@ public:
     void reset();
 
 private:
-    struct Env { double level = 0.0; int stage = 0; }; // stage: 0 idle, 1 attack, 2 decay/sustain, 3 release
+    struct Memo { // the last result of a costly function: the pitch and the contours' times rarely move
+        double at = std::numeric_limits<double>::quiet_NaN(), value = 0.0;
+        template <class F> double operator()(double x, F f) { if (x != at) { value = f(x); at = x; } return value; }
+    };
+    struct Env { double level = 0.0; int stage = 0; Memo coef {}; }; // stage: 0 idle, 1 attack, 2 decay/sustain, 3 release
     struct Pending { int64_t start = 0; ModelDNote n; };
+    struct Tone {
+        std::array<double, 3> phase {};
+        std::array<Memo, 3> ratio {};
+        Env aEnv {};
+        bool gate = false;
+        int64_t gateEnd = 0;                  // in internal frames
+        double pitch = 60.0, target = 60.0;   // written MIDI pitch, glided
+        double vel = 1.0, velTarget = 1.0;
+        double vibSemi = 0.0, vibHz = 0.0, vibPhase = 0.0;
+        int64_t vibStart = 0;
+        bool choked = false;                  // falls within about a millisecond (choke)
+        int strike = -2;                      // the strike it belongs to (setPoly)
+        bool sounding() const { return gate || aEnv.stage == 1 || aEnv.level > 1e-4; }
+        bool lying(int64_t now, int64_t slack) const { return !choked && sounding() && (gate || gateEnd + slack >= now); } // held, or let go only just now
+    };
 
     double sample();                      // one internal (oversampled) sample
     bool sounding() const;
     void startNote(const ModelDNote& n, int64_t start);
+    void startPoly(const ModelDNote& n, int64_t start);
+    void hold(Tone& t, const ModelDNote& n, int64_t start, bool strike);
+    bool waits(double midi, int64_t start) const; // a note of this pitch starts then too
+    void closeGate(Tone& t);
     static double env(Env& e, double a, double d, double s, double release, double rate);
 
     double rate_ = 48000.0, irate_ = 96000.0;
@@ -97,19 +126,21 @@ private:
     double smoothCoef_ = 0.0, duckStep_ = 0.0;
     double cutoffLog_ = 0.0;              // the smoothed cutoff, in log2(Hz)
 
-    std::array<double, 3> phase_ {};
+    std::array<Tone, TONES> tones_ {};    // without setPoly only the first
+    int count_ = 1;
+    bool tied_ = false;
+    int strike_ = 0;                      // setPoly: notes that start within STRIKE_SEC of each other are one strike
+    int64_t strikeAt_ = 0;
+    double track_ = 60.0;                 // the pitch the filter follows: the lowest held tone
+    bool trackJump_ = true;               // the first tone after silence sets it at once
+    Memo cutoff_ {}, shelfCoef_ {}, glide_ {};
     double lfoPhase_ = 0.0;
     uint64_t rng_ = 0x9e3779b97f4a7c15ull;
     double pink_[3] {};
     double ladder_[4] {}, shelf_ = 0.0;
-    Env fEnv_ {}, aEnv_ {};
-    bool gate_ = false;
-    int64_t gateEnd_ = 0, now_ = 0;       // in internal frames
-    double pitch_ = 0.0, targetPitch_ = 0.0; // written MIDI pitch, glided
+    Env fEnv_ {};
+    int64_t now_ = 0;                     // in internal frames
     bool havePitch_ = false;
-    double vel_ = 1.0, velTarget_ = 1.0;
-    double vibSemi_ = 0.0, vibHz_ = 0.0, vibPhase_ = 0.0;
-    int64_t vibStart_ = 0;
     std::array<Pending, PENDING> pending_ {};
     int pendingCount_ = 0;
     std::vector<double> fir_;             // the halfband decimator's taps
@@ -117,7 +148,7 @@ private:
     int histAt_ = 0;
     bool silent_ = true;                  // the state was reset after the tone fell silent
     double driveLast_ = 0.0, kick_ = 0.0;  // the drive's last input (antialiasing); a start for the singing filter
-    bool choking_ = false;                // the contours fall within about a millisecond (choke)
+    bool choking_ = false;                // the filter contour falls within about a millisecond (choke)
 };
 
 } // namespace btg::detail

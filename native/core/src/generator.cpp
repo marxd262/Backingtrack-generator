@@ -758,6 +758,32 @@ void playPad(std::vector<Event>& events, const Bar& b, Rng& rng, const Params& p
     hold(voiced(b.second), change, b.end, static_cast<double>(b.changeStep) / b.sub);
 }
 
+// The Model D plays four tones at once (modeld.h). Of a strike with more, tones that double a lower one go first, from the top, then the fifth, then the highest but one. On the
+// finished events, so that everything else falls as it does for the other synth.
+void atMostFour(std::vector<Event>& events, const std::string& layer, const std::vector<Bar>& bars) {
+    std::map<double, std::vector<size_t>> strikes;
+    for (size_t i = 0; i < events.size(); ++i) if (events[i].layer == layer && events[i].type == Event::Type::note) strikes[events[i].t].push_back(i);
+    std::vector<bool> gone(events.size());
+    for (auto& [at, tones] : strikes) {
+        if (tones.size() <= 4) continue;
+        std::sort(tones.begin(), tones.end(), [&](size_t a, size_t b) { return events[a].midi < events[b].midi; });
+        const Bar& b = bars[static_cast<size_t>(events[tones[0]].bar)];
+        const Chord& chord = chordAt(b, static_cast<int>(std::lround(events[tones[0]].beat.value_or(0) * b.sub)));
+        const int fifth = (noteToPc(chord.root) + CHORD_BASS.at(chord.quality).first) % 12;
+        while (tones.size() > 4) {
+            size_t out = tones.size() - 2;
+            for (size_t i = 1; i < tones.size(); ++i) if (events[tones[i]].midi % 12 == fifth) out = i;
+            for (size_t i = 1; i < tones.size(); ++i)
+                if (std::any_of(tones.begin(), tones.begin() + static_cast<std::ptrdiff_t>(i), [&](size_t low) { return events[low].midi % 12 == events[tones[i]].midi % 12; })) out = i;
+            gone[tones[out]] = true;
+            tones.erase(tones.begin() + static_cast<std::ptrdiff_t>(out));
+        }
+        for (size_t i = 0; i < tones.size(); ++i) if (events[tones[i]].strum) events[tones[i]].strum = std::pair<int, int> { static_cast<int>(i), 4 };
+    }
+    size_t i = 0;
+    std::erase_if(events, [&](const Event&) { return gone[i++]; });
+}
+
 // ---------- song form on the finished stream (src/core/form-post.js) ----------
 
 std::vector<Event> postProcess(std::vector<Event> out, const Track& track, const std::vector<Bar>& bars, const std::vector<Section>& sections, Rng rng, const BandPlan& band) {
@@ -1268,6 +1294,7 @@ Song buildSong(const std::string& trackJson) {
     events = articulate(events, track, bars, sections, params, master.fork("art"), setup.band, keys);
     Song song;
     song.events = applyMicrotiming(std::move(events), track, bars, master.fork("timing"), amount);
+    for (const char* layer : { "chords", "pad" }) if (track.voice(layer).id == "modeld") atMostFour(song.events, layer, bars);
     song.bpm = track.bpm;
     song.seed = track.seed;
     for (const Bar& b : bars) song.barBeats.push_back(b.beats);

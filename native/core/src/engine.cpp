@@ -351,7 +351,13 @@ struct Engine::Impl {
         made->fx[lead] = detail::fxChainParams(t.lead.fuzz, t.lead.overdrive, t.lead.distortion, lead);
         // synth.js 231 to 234: a chain whose chosen voice makes the chorus itself (ownChorus: the classic chord synth) gets 0; the web reads
         // `chosen`, also when that voice failed to build
-        const auto chorus = [&](Layer l, double knob) { return detail::ownsChorus(LAYER_NAMES[l], voices[l].key) ? 0.0 : knob; };
+        const auto chorus = [&](Layer l, double knob) {
+            const std::string name = detail::LAYER_NAMES[l];
+            if (voices[l].key == name + "/modeld/poly") // the synth's own knob, or the song's if that is higher
+                if (const auto values = withTuning.find("synth/" + name); values != withTuning.end())
+                    if (const auto own = values->second.find("chorus"); own != values->second.end()) knob = std::max(knob, std::clamp(own->second / 10.0, 0.0, 1.0));
+            return detail::ownsChorus(LAYER_NAMES[l], voices[l].key) ? 0.0 : knob;
+        };
         made->vibrato[bass] = t.bass.vibrato; made->chorus[bass] = chorus(bass, t.bass.chorus);
         made->vibrato[chords] = t.chords.vibrato; made->chorus[chords] = chorus(chords, t.chords.chorus);
         made->vibrato[pad] = t.pad.vibrato; made->chorus[pad] = chorus(pad, t.pad.chorus);
@@ -986,7 +992,10 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     } else if (noteVoice) {
         // shortcut: a standing note within about 60 ms of a stop resets its layer's chains and so cuts the stopped song's faded effect tail on that layer,
         // upgrade: build the note's chains in the other generation when the tail still drains, if that cut is heard
-        m.applyFx(true, m.bpm.load(), asked);
+        // A Model D's note goes on in the last one's slot: while that sounds, its chains go on too and take what changed (the chorus' knob).
+        const VoiceState& last = m.auditions[asked];
+        const bool goesOn = last.mono >= 0 && last.serial == m.setup->serial[asked] && m.tones.monos[static_cast<size_t>(last.mono)].synth.busy();
+        m.applyFx(!goesOn, m.bpm.load(), asked);
     }
     // Stopped, the fade over, no tone left and the layer chains drained: the shelf and the compressors start empty, and the chain is skipped
     // until playing resumes. A note wakes it as a play does; the returns stay closed while it stands (dry, as the web's audition renders it).

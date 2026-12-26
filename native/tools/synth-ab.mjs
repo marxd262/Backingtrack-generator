@@ -30,7 +30,7 @@ const render = (layer, voice, tuning, wav) => {
   const ran = spawnSync(join(BIN, 'btg_render.exe'), [file, join(repo, 'native/assets/samples'), wav, '48000', '--dry', '--layers', '--tuning', tuningFile], { encoding: 'utf8' });
   if (ran.status !== 0) throw new Error(`btg_render ${wav}: ${ran.stdout}${ran.stderr}`);
 };
-for (const p of presets) {
+for (const p of presets.filter((x) => songs[x.kind])) { // bass and lead
   const name = `${p.kind}-${p.id}`;
   render(p.kind, p.kind === 'bass' ? { id: 'sample', variant: 'finger' } : { id: 'sample', variant: 'guitar' }, {}, join(out, `${name}-vorher.wav`));
   render(p.kind, { id: 'modeld', variant: 'mono' }, { [`synth/${p.kind}`]: tuningValues(p.values, specs) }, join(out, `${name}-nachher.wav`));

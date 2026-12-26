@@ -1,4 +1,4 @@
-// Der Synth nach Model-D-Art auf Bass und Lead (synth-panel.js; docs/superpowers/plans/2026-12-20-synth-model-d.md, Aufgabe 9): mit der Stimme
+// Der Synth nach Model-D-Art auf Bass, Akkorden, Pad und Lead (synth-panel.js; docs/superpowers/plans/2026-12-20-synth-model-d.md, Aufgabe 9): mit der Stimme
 // „Synth (Model D)“ erscheinen im Modul die Anzeige (statt der Amp-Anzeige) und die Schnellregler (statt der Klangknöpfe der Schicht); die Anzeige
 // öffnet das Fenster mit der ganzen Front. Presets wählen, Werte drehen („geändert“, die Hüllkurven-Zeichnung läuft mit), zurücksetzen, eigene
 // Presets speichern, umbenennen, löschen („(gelöscht)“), anhören, ein Dreh ohne Wiedergabe spielt die Vorhör-Note; Tastatur, Breite, Englisch.
@@ -38,6 +38,42 @@ test('Modul: Anzeige und Schnellregler statt Amp-Anzeige und Klangknöpfen; die 
   await expect(page.locator('.knob-cell:has(#timbre-bass-sub)')).toBeVisible();
 });
 
+test('Akkorde und Pad: Anzeige, eigene Schnellregler, eigene Reiter und der Chorus, den Bass und Lead nicht haben', async ({ page }) => {
+  await synthBass(page);
+  for (const [layer, quick, own, name, count] of [['chords', ['cutoff', 'emphasis', 'contour'], 'brightness', 'Akkorde', 5], ['pad', ['cutoff', 'emphasis', 'chorus'], 'attack', 'Pad', 5]]) {
+    await act(page, { action: 'setVoice', layer, id: 'modeld', variant: 'poly' });
+    await answered(page);
+    await expect(page.locator(`#voice-${layer} option:checked`)).toHaveText(/Model D/);
+    const chip = page.locator(`#synth-chip-${layer}`);
+    await expect(chip).toBeVisible();
+    await expect(page.locator(`#amp-chip-${layer}`)).toBeHidden();
+    await expect(page.locator(`.knob-cell:has(#timbre-${layer}-${own})`)).toBeHidden();
+    const at = [];
+    for (const key of quick) {
+      const cell = page.locator(`.knob-cell:has(#synth-quick-${layer}-${key})`);
+      await expect(cell).toBeVisible();
+      at.push(await cell.boundingBox());
+    }
+    expect(at[0].x).toBeLessThan(at[1].x);
+    expect(at[1].x).toBeLessThan(at[2].x);
+    expect(Math.abs(at[0].y - at[2].y)).toBeLessThan(2);
+    await chip.click();
+    await expect(panel(page).locator('h2')).toHaveText(`${name} · Synth`);
+    await expect(panel(page).locator('.synth-tab.on')).toHaveText(`${name} · ${count}`);
+    await expect(panel(page).locator('#synth-preset option')).toHaveCount(count);
+    await expect(panel(page).locator('#synth-chorus')).toBeVisible();
+    await panel(page).locator('#synth-chorus').focus();
+    const was = (await fromSession(page, 'state')).synths[layer].values.chorus;
+    await page.keyboard.press(was < 10 ? 'ArrowUp' : 'ArrowDown');
+    await expect.poll(async () => (await fromSession(page, 'state')).synths[layer].values.chorus).not.toBe(was);
+    await page.keyboard.press('Escape');
+    await expect(chip).toBeFocused();
+  }
+  await page.locator('#synth-chip-bass').click();
+  await expect(panel(page).locator('.synth-tab')).toHaveText([/^Bass · /, 'Akkorde · 5', 'Pad · 5', /^Lead · /, /^Eigene · /]);
+  await expect(panel(page).locator('#synth-chorus')).toBeHidden();
+});
+
 test('Presets, drehen, geändert, Hüllkurven-Zeichnung, zurücksetzen', async ({ page }) => {
   await synthBass(page);
   await page.locator('#synth-chip-bass').click();
@@ -69,6 +105,22 @@ test('Presets, drehen, geändert, Hüllkurven-Zeichnung, zurücksetzen', async (
   await panel(page).locator('#synth-reset').click();
   await expect(panel(page).locator('.synth-changed')).toHaveText('');
   expect((await fromSession(page, 'state')).synths.bass.values.osc1Wave).toBe((await fromSession(page, 'tables')).SYNTH.presets.find((p) => p.id === 'sub-bass').values.osc1Wave);
+});
+
+// der Zeiger eines Knopfs steht, wo der Wert ihn hinstellt (-135° bis 135°)
+const turned = (page, id) => page.locator(`.knob:has(#${id})`).evaluate((k) => {
+  const i = k.querySelector('input'), at = Number(/rotate\(([-\d.]+)/.exec(k.querySelector('g').getAttribute('transform'))[1]);
+  return Math.abs(at - (-135 + 270 * (Number(i.value) - Number(i.min)) / (Number(i.max) - Number(i.min))));
+});
+test('das Fenster öffnet mit den Knöpfen auf ihren Werten, auch ohne Wiedergabe und nach einer anderen Schicht', async ({ page }) => {
+  await synthBass(page);
+  await act(page, { action: 'setVoice', layer: 'pad', id: 'modeld', variant: 'poly' });
+  await answered(page);
+  for (const layer of ['bass', 'pad']) {
+    await page.locator(`#synth-chip-${layer}`).click();
+    for (const key of ['volume', 'cutoff', 'mix1', 'fDecay']) expect(await turned(page, `synth-${key}`)).toBeLessThan(0.5);
+    await page.keyboard.press('Escape');
+  }
 });
 
 test('eigene Presets: speichern, umbenennen, löschen; danach „(gelöscht)“', async ({ page }) => {

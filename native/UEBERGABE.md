@@ -971,3 +971,29 @@ Der verzerrte Rest ist die Zerre der Amps selbst (Pop-Punk spielt „bassdrive�
 - Mit einer Einzeltonlinie wirkt der Regler „Fülle“ fast nicht.
 
 **Nachgezogen** (2026-12-25, per Squash in `develop`): Der Stil heißt „Blues“ statt „Blues-Shuffle“ (nur der angezeigte Name; Kopien in „Meine Profile“ behalten ihren). Ein Profil ohne den Teil Stil, aber mit Rhythmus nimmt keinem Song mehr den Plan: In `applyParts` bleiben `band` und `keys` des Songs, wenn sie höher sind oder dem Profil fehlen. Das gilt für alle Stile, denn auch ein neues Rhythmus-Profil aus Rock (`band` = `2`) nahm Blues (`5`) den Plan.
+
+## Mehrstimmiger Model D für Akkorde und Pad (2026-12-26, Branch `feat/poly-synth-drone`)
+
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1), Plan `docs/superpowers/plans/2026-12-25-poly-synth.md`. Nicht in `develop`, Hörurteil offen.
+
+- **Klang:** `modeld.*` spielt mit `setPoly` bis zu acht Töne (vier klingende, vier ausklingende) durch ein Filter; je Ton drei Oszillatoren, Tonhöhe mit Glide, Anschlag und Lautstärke-Kontur, gemeinsam sind Rauschen, Drive, Filter, Filter-Kontur und Modulation. Einstimmig (Bass, Lead) ist er Sample für Sample wie vorher.
+- **Stimmen:** `chords/modeld/poly`, `pad/modeld/poly`. Höchstens vier Töne je Anschlag: Oktaven fallen zuerst weg, dann die Quinte (`atMostFour` in `generator.cpp`, auf den fertigen Ereignissen). Unter dem Pad bleiben gemeinsame Töne liegen, unter den Akkorden schlägt jeder neu an.
+- **Werte:** neuer Wert `chorus` (0–10), nur bei Akkorden und Pad; es gilt der höhere aus ihm und dem Chorus der Spur. Zehn Presets, fünf je Schicht. Alte Sitzungen ohne `chorus` laden mit 0.
+- **Automatische Wahl:** Akkorde und Pad in Funk 10 / 20 %, Psychedelic 15 / 35 %, Dreamy 20 / 35 %. Kein Amp dahinter; für die Spielweisen der Tasten (`keys.h`) zählt er als Synth.
+- **Oberfläche:** `synth-panel.js` kennt vier Schichten (`QUICK`), der Chorus-Knopf steht im Fenster nur bei Akkorden und Pad.
+- **Nebenbei behoben:** Ohne Wiedergabe standen die Knöpfe des Synth-Fensters beim Öffnen falsch (auch beim Bass). Spielt ein Riff allein (die Vorschau „Akkorde“ anhören), beginnt es jeden Akkord mit dem ganzen Akkord; vorher war keiner zu hören.
+- **Pegel:** Zupf-Akkord und Weiche Tasten halten länger als zuerst gesetzt, weil ihr Pegel sonst je Spielweise um bis zu 11 LU schwankte. `synth-levels.mjs` misst Akkorde gegen den klassischen Synth, Pads gegen die Streicher.
+
+**Gemessen** (vier Songs mit den NAM-Profilen des Nutzers, `chords` und `pad` je Preset gegen den klassischen Synth):
+
+- **Last:** Akkorde und Pad mit Model D brauchen zusammen rund 9 % eines Kerns (ganzer Mix 17 bis 19 statt 9 bis 11 %).
+- **Knackser:** keine; über 8 kHz ist keine Millisekunde lauter als −69 dB.
+- **Pegel:** Akkorde im Song im Mittel wie der klassische Synth, Pads auf 1 LU wie die Streicher.
+- **Tiefen:** Mit Bass wird es unter 120 Hz durch die Presets höchstens rund 1 dB lauter, nur die Rechteck-Orgel kommt bei synthlastigen Songs auf 2 dB.
+- **Mitten:** Zupf-Akkord und Funk-Stich sind zwischen 300 Hz und 3 kHz einige dB voller als der klassische Synth, weil hinter dem oft ein Amp steht.
+
+**Durchsicht (2026-12-26, unabhängig):** keine kritischen Befunde. Behoben: Der Chorus-Knopf wirkte im Stand erst nach dem nächsten Start (jede Vorhör-Note baute die Kette der Spur neu), und nach einem Sprung setzte ein noch klingendes Pad ohne Anschlag ein. Zurückgestellt:
+
+- Bei Emphasis über 8 könnte jeder Anschlag leise ticken (`kick_` in `startPoly`); kein Werk-Preset geht über 4,5.
+- Kein eigener Test für Sprung und Schleifenende mit mehreren Tönen in der Engine, und keiner dafür, dass nach dem Rückwechsel der Amp wieder da ist.
+- Älter als dieser Zweig: Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, bringt die alte Stimme des Profils mit (`profiles.cpp`, `auto`/`before`). In Dreamy spielt eine von Hand gewählte Gitarre nach E-Piano und Synth bis zur nächsten Variante durch den eingebauten Amp statt durch das NAM-Profil (`session.cpp`, `bringKeys`).

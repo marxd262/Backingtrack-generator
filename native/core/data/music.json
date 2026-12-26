@@ -40,6 +40,9 @@
       "synth": [
         "classic"
       ],
+      "modeld": [
+        "poly"
+      ],
       "string": [
         "electric"
       ],
@@ -73,6 +76,9 @@
     "pad": {
       "synth": [
         "classic"
+      ],
+      "modeld": [
+        "poly"
       ],
       "sample": [
         "strings",
@@ -2977,7 +2983,7 @@
   "styles": [
     {
       "id": "funk",
-      "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
+      "synth":  {"bass": {"chance": 0.3, "presets": ["funk-bass", "bubble-bass", "bounce-bass", "push-bass"]}, "chords": {"chance": 0.1, "presets": ["funk-stab", "pluck-chord", "brass-chord"]}, "pad": {"chance": 0.2, "presets": ["warm-pad", "dark-pad"]}, "lead": {"chance": 0, "presets": ["classic-lead", "square-lead"]}},
       "bpm": 100,
       "tempo": [92, 120],
       "fullness": 0.15,
@@ -3038,7 +3044,7 @@
     },
     {
       "id": "psych",
-      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "chords": {"chance": 0.15, "presets": ["square-organ", "pluck-chord", "soft-keys"]}, "pad": {"chance": 0.35, "presets": ["airy-pad", "dark-pad", "warm-pad"]}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
       "tempo": [96, 132],
       "band": 4,
@@ -3102,7 +3108,7 @@
     },
     {
       "id": "dreamy",
-      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
+      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "chords": {"chance": 0.2, "presets": ["soft-keys", "pluck-chord"]}, "pad": {"chance": 0.35, "presets": ["warm-pad", "airy-pad", "dark-pad"]}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
       "bpm": 80,
       "tempo": [70, 100],
       "band": 4,
@@ -3619,6 +3625,10 @@
         "kind": "synth",
         "hidden": false
       },
+      "modeld": {
+        "kind": "synth",
+        "hidden": false
+      },
       "string": {
         "kind": "model",
         "hidden": true
@@ -3638,6 +3648,10 @@
     },
     "pad": {
       "synth": {
+        "kind": "synth",
+        "hidden": false
+      },
+      "modeld": {
         "kind": "synth",
         "hidden": false
       },

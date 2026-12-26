@@ -459,6 +459,151 @@ int main() {
         std::printf("after silence: blocks of 256 and 64 differ from frame %zu (%zu: none)\n", at, a.size());
         CHECK(at == a.size() && peak(a) > 0.01);
     }
+    // ---------- several tones at once (chords and pad; docs/superpowers/plans/2026-12-25-poly-synth.md) ----------
+    const auto soft = [] { // three triangles below a closed filter: no edges of their own, so that a click stands out
+        ModelDParams p = plain(ModelDWave::tri);
+        for (int i = 0; i < 3; ++i) p.osc[static_cast<size_t>(i)] = { 8, ModelDWave::tri, i * 0.04, 0.5, true };
+        p.cutoffHz = 900.0; p.aA = 0.02; p.aD = 0.3; p.aS = 0.7;
+        return p;
+    };
+    const auto poly = [&](const ModelDParams& p, bool tied) { auto m = std::make_unique<ModelD>(); m->prepare(FS); m->setPoly(true, tied); m->set(p); return m; };
+    const auto stepIn = [](const std::vector<float>& x, double from, double to) {
+        double m = 0;
+        for (size_t i = static_cast<size_t>(from * 48000); i < static_cast<size_t>(to * 48000); ++i) m = std::max(m, static_cast<double>(std::fabs(x[i] - x[i - 1])));
+        return m;
+    };
+    {
+        // each of four tones on its pitch: the phase of its first partial over one second
+        ModelDParams p = plain(ModelDWave::tri);
+        auto m = poly(p, false);
+        const double chord[] = { 57, 60, 64, 67 };
+        for (const double midi : chord) m->note(noteAt(midi, 0, 1 << 30));
+        const std::vector<float> x = run(*m, static_cast<int>(FS * 3));
+        double worst = 0, low = 1e9, high = -1e9;
+        for (const double midi : chord) {
+            const double f = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+            const auto at = [&](double from) {
+                std::complex<double> sum = 0;
+                const size_t n = 24000, start = static_cast<size_t>(from * FS);
+                for (size_t i = 0; i < n; ++i) sum += static_cast<double>(x[start + i]) * (0.5 - 0.5 * std::cos(2 * PI * static_cast<double>(i) / n)) * std::polar(1.0, -2 * PI * f * static_cast<double>(start + i) / FS);
+                return sum;
+            };
+            const std::complex<double> a = at(1.0), b = at(2.0);
+            worst = std::max(worst, std::fabs(cents(f + std::arg(b / a) / (2 * PI), f)));
+            low = std::min(low, 20 * std::log10(std::abs(a)));
+            high = std::max(high, 20 * std::log10(std::abs(a)));
+        }
+        std::printf("four tones: worst %.3f cents, levels within %.1f dB\n", worst, high - low);
+        CHECK(worst <= 1.0 && high - low < 3.0);
+        // aliasing: four saws in octaves up to C8, every partial a multiple of the lowest
+        auto h = poly(plain(ModelDWave::saw), false);
+        for (const double midi : { 72.0, 84.0, 96.0, 108.0 }) h->note(noteAt(midi, 0, 1 << 30));
+        const std::vector<float> y = run(*h, static_cast<int>(FS * 1.5));
+        const double f0 = 440.0 * std::pow(2.0, (72 - 69) / 12.0), below = worstAlias(y, FS, f0, 40, 10000), mid = worstAlias(y, FS, f0, 10000, 16000);
+        std::printf("aliasing of four saws up to C8: below 10 kHz %.1f dB, 10-16 kHz %.1f dB\n", below, mid);
+        CHECK(below <= -60 && mid <= -45);
+    }
+    {
+        // four tones in one saturating filter stay a chord: little beside their own partials
+        ModelDParams p = plain();
+        p.osc[0].level = 0.7; p.cutoffHz = 1500.0; p.emphasis = 0.6;
+        auto m = poly(p, false);
+        const int hz[] = { 202, 254, 298, 402 };
+        for (const int f : hz) m->note(noteAt(69 + 12 * std::log2(f / 440.0), 0, 1 << 30));
+        const std::vector<float> x = run(*m, 48000);
+        double on = 0, off = 0;
+        for (int f = 30; f < 3000; f += 2) {
+            std::complex<double> sum = 0, z = 1;
+            const std::complex<double> w = std::polar(1.0, -2 * PI * f / FS);
+            for (size_t i = 24000; i < 48000; ++i) { sum += static_cast<double>(x[i]) * z; z *= w; }
+            (std::any_of(std::begin(hz), std::end(hz), [&](int tone) { return f % tone == 0; }) ? on : off) += std::norm(sum);
+        }
+        std::printf("a chord's growl: %.1f dB beside its partials\n", 10 * std::log10(off / on));
+        CHECK(off < on * 0.004);
+    }
+    {
+        // tones that come, go and glide make no click: Am, then F over its common tones, then silence
+        for (const bool tied : { false, true }) for (const double glide : { 0.0, 0.15 }) {
+            ModelDParams p = soft();
+            p.glideOn = glide > 0; p.glideSec = glide;
+            auto m = poly(p, tied);
+            for (const double midi : { 57.0, 60.0, 64.0 }) m->note(noteAt(midi, 0, 48000));
+            for (const double midi : { 57.0, 60.0, 65.0, 69.0 }) m->note(noteAt(midi, 48000, 48000));
+            const std::vector<float> x = run(*m, static_cast<int>(FS * 3));
+            const double calm = stepIn(x, 0.5, 0.9), change = stepIn(x, 0.98, 1.2), end = stepIn(x, 1.98, 2.3);
+            std::printf("steps (%s, glide %.2f): held %.5f, change %.5f, end %.5f\n", tied ? "pad" : "chords", glide, calm, change, end);
+            CHECK(finite(x) && change <= 2.0 * calm && end <= 2.0 * calm && peak(x) > 0.01);
+        }
+    }
+    {
+        // a pad's common tone sounds on, a chord's strike starts it anew
+        const auto around = [&](bool tied) {
+            ModelDParams p = soft();
+            p.aS = 0.3;
+            auto m = poly(p, tied);
+            m->note(noteAt(57, 0, 48000));
+            m->note(noteAt(57, 48000, 48000));
+            const std::vector<float> x = run(*m, static_cast<int>(FS * 1.5));
+            return rms(x, static_cast<size_t>(FS * 1.03), static_cast<size_t>(FS * 1.08)) / rms(x, static_cast<size_t>(FS * 0.9), static_cast<size_t>(FS * 0.95));
+        };
+        const double lying = around(true), struck = around(false);
+        std::printf("the same tone again: pad %.2f of its level, chord %.2f\n", lying, struck);
+        CHECK(std::fabs(lying - 1) < 0.1 && struck > 1.8);
+        // a jump lets it go: the same tone that comes back while it rings out begins anew, however long its note was
+        {
+            ModelDParams p = soft();
+            p.aS = 0.3; p.aD = 2.0;
+            auto m = poly(p, true);
+            m->note(noteAt(57, 0, 480000));
+            run(*m, 48000 * 5);
+            m->release();
+            run(*m, 9600);
+            m->note(noteAt(57, 0, 48000));
+            const std::vector<float> back = run(*m, 9600);
+            const double again = rms(back, 2400, 4800) / rms(back, 0, 48);
+            std::printf("back after a jump: %.2f of what still rang\n", again);
+            CHECK(again > 1.8);
+        }
+        // with glide a pad's changed tone moves over; without, it is on its new pitch at once
+        ModelDParams p = plain(ModelDWave::tri);
+        p.glideOn = true; p.glideSec = 0.3;
+        auto m = poly(p, true);
+        m->note(noteAt(57, 0, 48000));
+        m->note(noteAt(59, 48000, 96000));
+        const std::vector<float> x = run(*m, static_cast<int>(FS * 3));
+        const std::vector<float> early(x.begin() + 48500, x.begin() + 52000);
+        const double soon = pitchOf(early, FS, 0), late = pitchOf(x, FS, static_cast<size_t>(FS * 2.2));
+        CHECK(soon < 440.0 * std::pow(2.0, (58.5 - 69) / 12.0) && std::fabs(cents(late, 440.0 * std::pow(2.0, (59 - 69) / 12.0))) < 5);
+    }
+    {
+        // the same at any block size, also with more notes than it has tones
+        const auto play = [&](int block) {
+            ModelDParams p = soft();
+            p.noiseOn = true; p.noiseLevel = 0.05; p.filterMod = true; p.modAmount = 0.2; p.modMix = 1.0; p.aD = 1.0;
+            auto m = poly(p, false);
+            std::vector<float> out;
+            for (int k = 0; k < 6; ++k) {
+                // strummed, each note handed over in the block it starts in, as the engine does; 53 + k comes again in the next chord
+                for (int at = 0; at < 12800; at += block) {
+                    for (int j = 0; j < 4; ++j) if (const int start = 100 + 70 * j; start >= at && start < at + block) m->note(noteAt(50 + 3 * j + k, start - at, 9000));
+                    const std::vector<float> x = run(*m, block, block);
+                    out.insert(out.end(), x.begin(), x.end());
+                }
+            }
+            return out;
+        };
+        const std::vector<float> a = play(256), b = play(64);
+        CHECK(a == b && finite(a) && peak(a) > 0.01);
+        auto m = poly(soft(), false);
+        for (int j = 0; j < 12; ++j) m->note(noteAt(45 + 4 * j, 0, 24000));
+        const std::vector<float> x = run(*m, 96000);
+        CHECK(finite(x) && peak(x) > 0.01 && rms(x, 90000, 96000) == 0.0);
+        m->note(noteAt(57, 0, 1 << 30));
+        run(*m, 4800);
+        m->choke();
+        const std::vector<float> gone = run(*m, 4800);
+        CHECK(rms(gone, 1000, 4800) < 1e-4 && !m->busy());
+    }
     // ---------- cost ----------
     {
         ModelD m;
@@ -472,6 +617,13 @@ int main() {
         run(m, static_cast<int>(FS * 10));
         const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::printf("cost: 10 s of sound in %.1f ms (%.2f %% of one core)\n", sec * 1000, sec * 10);
+        for (const int tones : { 4, 8 }) {
+            auto many = poly(p, false);
+            for (int j = 0; j < tones; ++j) many->note(noteAt(48 + 3 * j, 0, 1 << 30));
+            const auto from = std::chrono::steady_clock::now();
+            run(*many, static_cast<int>(FS * 10));
+            std::printf("cost of %d tones: %.2f %% of one core\n", tones, std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count() * 10);
+        }
     }
     // ---------- the front's values (Task 2): laws, defaults, the way to the player as numbers ----------
     {
@@ -479,7 +631,7 @@ int main() {
         const std::vector<std::string> keys { "tune", "octave", "glide", "glideOn", "modMix", "modLeft", "modRight", "lfoRate", "lfoShape", "modAmount", "oscMod",
             "filterMod", "osc1Range", "osc1Wave", "osc2Range", "osc2Freq", "osc2Wave", "osc3Range", "osc3Freq", "osc3Wave", "osc3Kbd", "mix1", "mix1On", "mix2",
             "mix2On", "mix3", "mix3On", "noise", "noiseOn", "noisePink", "drive", "driveOn", "cutoff", "emphasis", "contour", "kbd1", "kbd2", "fAttack", "fDecay",
-            "fSustain", "aAttack", "aDecay", "aSustain", "decayOn", "volume", "trim" };
+            "fSustain", "aAttack", "aDecay", "aSustain", "decayOn", "volume", "chorus", "trim" };
         std::vector<std::string> named;
         bool complete = true;
         for (const Json& v : specs) {

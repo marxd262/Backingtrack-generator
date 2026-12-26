@@ -1,6 +1,6 @@
-// Synth nach Model-D-Art auf Bass und Lead (docs/superpowers/plans/2026-12-20-synth-model-d.md, Aufgabe 9; Skizze .superpowers/synth-skizze/b2.html):
+// Synth nach Model-D-Art auf Bass, Akkorden, Pad und Lead (docs/superpowers/plans/2026-12-20-synth-model-d.md, Aufgabe 9; Skizze .superpowers/synth-skizze/b2.html):
 // spielt eine Schicht die Stimme „Synth (Model D)“, steht oben links im Modul die Anzeige mit dem Preset (an der Stelle der Amp-Anzeige, die dann
-// fehlt) und im Knopfraster drei Schnellregler (Bass: Cutoff, Emphasis, Kontur; Lead: Cutoff, Emphasis, Glide; statt der Klangknöpfe der Schicht).
+// fehlt) und im Knopfraster drei Schnellregler (Cutoff, Emphasis und je Schicht ein dritter: QUICK; statt der Klangknöpfe der Schicht).
 // Die Anzeige öffnet das Fenster mit der ganzen Front in der Reihenfolge des Geräts (Steuerung, Oszillatoren, Mischer, Filter und Hüllkurven,
 // Ausgang), Presets (Werk und eigene, mit Reitern), „geändert“ und „(gelöscht)“, Zurücksetzen, Speichern unter einem Namen, Umbenennen,
 // Überschreiben, Löschen, „▶ Anhören“. Werte: tables().SYNTH (Gesetz, Spanne, Wahl, Schalter je Schlüssel), state.synths, derived().synthUser und
@@ -9,11 +9,11 @@
 import { t, getLanguage } from './i18n/index.js';
 import { session, send, holds, post, on } from './session.js';
 import { setAttr, setText } from './dom.js';
-import { createKnob } from './knob.js';
+import { createKnob, syncKnobs } from './knob.js';
 import { KNOB_SLOTS } from './knob-slots.js';
 
-const LAYERS = ['bass', 'lead'];
-const QUICK = { bass: ['cutoff', 'emphasis', 'contour'], lead: ['cutoff', 'emphasis', 'glide'] };
+const QUICK = { bass: ['cutoff', 'emphasis', 'contour'], chords: ['cutoff', 'emphasis', 'contour'], pad: ['cutoff', 'emphasis', 'chorus'], lead: ['cutoff', 'emphasis', 'glide'] };
+const LAYERS = Object.keys(QUICK);
 const NOTE_EVERY_MS = 300;
 const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
 const setFlag = (node, name, on) => { if (node[name] !== on) node[name] = on; };
@@ -227,11 +227,12 @@ export function initSynths() {
   moreWrap.append(more, menuBox);
   head.append(title, presetBox, changed, autoMark, reset, saveAs, moreWrap, el('span', { className: 'synth-spacer' }), probe, close);
   const tabs = el('div', { className: 'synth-tabs', role: 'tablist' });
-  const tabButtons = ['bass', 'lead', 'user'].map((k) => { const b = el('button', { type: 'button', role: 'tab', className: 'synth-tab' }); b.dataset.tab = k; b.addEventListener('click', () => { tab = k; render(); }); tabs.append(b); return b; });
+  const tabButtons = [...LAYERS, 'user'].map((k) => { const b = el('button', { type: 'button', role: 'tab', className: 'synth-tab' }); b.dataset.tab = k; b.addEventListener('click', () => { tab = k; render(); }); tabs.append(b); return b; });
   const flow = el('div', { className: 'synth-flow' });
   for (let i = 1; i <= 5; i++) { const f = el('div'); f.append(el('span', { className: 'synth-num', textContent: String(i) }), el('span')); f.lastChild.dataset.i18n = `synth.flow.${i}`; flow.append(f); }
   const column = (...children) => { const c = el('div', { className: 'synth-col' }); c.append(...children); return c; };
   const front = el('div', { className: 'synth-front' });
+  const chorus = knob('chorus', { size: 'm' }); // nur wo der Synth mehrstimmig spielt
   front.append(
     column(group('pitch', 'synth.g.pitch', row(knob('tune'), knob('octave'))),
       group('glide', 'synth.g.glide', pair(knob('glide'), led('glideOn', 'synth.on'), text('synth.glideHint'))),
@@ -245,7 +246,7 @@ export function initSynths() {
       group('drive', 'synth.g.drive', row(led('driveOn', 'synth.k.drive'), knob('drive', { label: false })))),
     column(group('filter', 'synth.g.filter', row(knob('cutoff', { size: 'm' }), knob('emphasis', { size: 'm' }), knob('contour', { size: 'm' })), row(text('synth.k.kbd'), keyboard())),
       envelope('f', 'synth.g.fenv'), envelope('a', 'synth.g.aenv', led('decayOn'))),
-    column(group('out', 'synth.g.out', knob('volume', { size: 'm' }))),
+    column(group('out', 'synth.g.out', knob('volume', { size: 'm' }), chorus)),
   );
   dialog.append(head, storage, editBox, tabs, flow, front);
   document.body.append(dialog);
@@ -320,7 +321,7 @@ export function initSynths() {
     const chip = el('button', { type: 'button', className: 'lcd alt amp-chip synth-chip', id: `synth-chip-${l}`, hidden: true });
     chip.dataset.i18nHint = 'hint.synth';
     chip.setAttribute('aria-haspopup', 'dialog');
-    chip.addEventListener('click', () => { layer = l; tab = session.state.synths?.[l]?.preset?.source === 'user' ? 'user' : l; opener = chip; editing = null; menu = false; dialog.showModal(); render(); });
+    chip.addEventListener('click', () => { layer = l; tab = session.state.synths?.[l]?.preset?.source === 'user' ? 'user' : l; opener = chip; editing = null; menu = false; dialog.showModal(); render(); syncKnobs(); });
     module.append(chip);
     const grid = module.querySelector('.inst-knobs');
     const before = grid.querySelector('.inst-divider');
@@ -415,6 +416,7 @@ export function initSynths() {
     for (const n of dialog.querySelectorAll('[data-i18n]')) if (!n.closest('.synth-menu')) setText(n, t(n.dataset.i18n));
     for (const n of dialog.querySelectorAll('[data-i18n-title]')) setAttr(n, 'title', t(n.dataset.i18nTitle));
     for (const n of dialog.querySelectorAll('[data-i18n-aria]')) setAttr(n, 'aria-label', t(n.dataset.i18nAria));
+    setFlag(chorus, 'hidden', layer !== 'chords' && layer !== 'pad');
     const v = st?.values ?? {};
     for (const [k, c] of Object.entries(controls)) c.render(k === 'kbd' ? null : v[k] ?? spec[k]?.default);
     drawEnvelopes(null, null);

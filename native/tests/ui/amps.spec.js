@@ -27,7 +27,7 @@ test('Akkorde, Lead und Bass haben eine Amp-Anzeige, die ihr Fenster öffnet; de
   await choose(page, 'lead', 'sample/guitar');
   await expect(page.locator('#amp-chip-lead')).toHaveText('Amp Clean (Twin)');
   await expect(page.locator('#amp-chip-bass')).toHaveText('Amp Aus');
-  for (const layer of ['drums', 'pad', 'percussion']) await expect(page.locator(`.instrument[data-layer="${layer}"] .amp-chip`)).toHaveCount(0);
+  for (const layer of ['drums', 'pad', 'percussion']) await expect(page.locator(`.instrument[data-layer="${layer}"] [id^="amp-chip-"]`)).toHaveCount(0);
   await open(page, 'chords');
   await expect(page.locator('label[for="amp-chords"]')).toHaveText('Amp');
   await expect(page.locator('#amp-chords option')).toHaveText(['Aus', 'Clean (Twin)', 'Clean (JC-120)', 'Warm', 'Chime', 'Crunch', 'Drive', 'High Gain', 'Metal', 'Fuzz']);

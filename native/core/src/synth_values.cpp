@@ -169,7 +169,7 @@ bool validSynths(const Json& synths) {
     for (auto it = synths.begin(); it != synths.end(); ++it) {
         const Json& l = it.value();
         // values and preset come together; a layer chosen by hand without the synth carries only its flags (Task 6)
-        if ((it.key() != "bass" && it.key() != "lead") || !l.is_object() || l.contains("values") != l.contains("preset")) return false;
+        if ((it.key() != "bass" && it.key() != "chords" && it.key() != "pad" && it.key() != "lead") || !l.is_object() || l.contains("values") != l.contains("preset")) return false;
         if (l.contains("values") && !validSynthValues(l.at("values"))) return false;
         const Json* preset = l.contains("preset") ? &l.at("preset") : nullptr;
         if (preset != nullptr && (!preset->is_object() || !preset->contains("id") || !preset->at("id").is_string() || preset->at("id").get<std::string>().size() > 100

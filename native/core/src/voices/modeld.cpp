@@ -1,4 +1,5 @@
-// The Model D synth as a voice (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 3): its values come from the tuning's
+// The Model D synth as a voice (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 3), under chords and pad with several tones at once
+// (docs/superpowers/plans/2026-12-25-poly-synth.md): its values come from the tuning's
 // synth/<layer> (synth_values.h); a voice instance holds one slot of Tones::monos (VoiceState::mono) and hands it its notes. A scoop's or a
 // slide's lead is left out: the note starts on its event with its own pitch (glide does that job here); the generator's vibrato is played.
 // A new setup with only other values reaches the sounding note through retune (no new attack).
@@ -17,6 +18,8 @@ class ModelDVoice final : public Voice {
 public:
     ModelDParams params;
 
+    bool poly() const { return layer == Engine::chords || layer == Engine::pad; }
+
     MonoSlot* slotOf(VoiceState& state, Tones& tones) const {
         if (state.mono < 0) return nullptr;
         MonoSlot& slot = tones.monos[static_cast<size_t>(state.mono)];
@@ -32,12 +35,15 @@ public:
             slot = &tones.monos[static_cast<size_t>(state.mono)];
             state.monoSerial = slot->serial;
         }
+        slot->synth.setPoly(poly(), layer == Engine::pad);
         slot->synth.set(params); // the voice's values now (an audition note after a turned knob; unchanged values change nothing)
         const double framesPerBeat = secondsPerBeat * tones.sr, lead = std::max(0.0, e.leadBeats);
         ModelDNote n;
         n.midi = e.midi;
-        n.vel = 0.75 + 0.25 * std::clamp(e.vel, 0.0, 1.0); // the generator's dynamics, lightly (the Model D knows none)
-        n.startFrame = delay + static_cast<int>(std::lround(lead * framesPerBeat));
+        n.vel = poly() ? std::clamp(e.vel, 0.0, 1.0) // as the classic synth
+                       : 0.75 + 0.25 * std::clamp(e.vel, 0.0, 1.0); // the generator's dynamics, lightly (the Model D knows none)
+        // a note on a block's edge is this block's last frame or the next one's first, as the beats round: the same frame either way
+        n.startFrame = delay + (tones.late > 1.0 - 1e-6 ? 1 : 0) + static_cast<int>(std::lround(lead * framesPerBeat));
         n.durFrames = std::max(0, static_cast<int>(std::lround((e.durBeats - lead) * framesPerBeat)));
         if (e.art == Art::vibrato) { // as the sampler reads it (sampler.cpp, Art::vibrato): from 0.3 s on, after its start time
             const double span = (e.durBeats - lead) * secondsPerBeat;

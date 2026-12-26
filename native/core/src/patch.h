@@ -33,9 +33,9 @@ static_assert(SYNTH_FRAMES == CHAIN_FRAMES, "an organ chain processes the chunk 
 // The organ chain slots (phase 5 ruling 2, eight since its fix wave): one voice instance's and seven ringing out.
 // shortcut: a ninth organ instance ringing at once still cuts the oldest chain's tones in one frame, upgrade: fade the taken chain's tones
 constexpr int CHAINS = 8;
-// The Model D synth slots (voices/modeld.cpp): one per layer that plays it (bass, lead), the rest for those that ring out after a voice
+// The Model D synth slots (voices/modeld.cpp): one per layer that plays it (bass, chords, pad, lead), the rest for those that ring out after a voice
 // switch and for standing audition notes.
-constexpr int MONOS = 6;
+constexpr int MONOS = 8;
 struct MonoSlot {
     ModelD synth;
     bool live = false;   // taken and not freed
