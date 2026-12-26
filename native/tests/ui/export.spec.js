@@ -3,7 +3,7 @@
 // btg_export_tests; hier der ganze Weg von der Seite bis zur Datei, mit einem kurzen Song (die kleinste Form bei 200 bpm, etwa eine Minute).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect, answered } from './fixture.js';
+import { test, expect, answered, settled } from './fixture.js';
 
 test.use({ locale: 'de-DE' });
 test.setTimeout(180_000);
@@ -183,6 +183,7 @@ test('endet der Export auf einer anderen Seite, steht das Ergebnis nach der Rüc
   await expect(page.locator('#export-phase')).toHaveText('Gespeichert.');
   await page.locator('#export-cancel').click();
   await expect(button).toHaveText('Export…'); // das Schließen kommt erst nach dem Klick an
+  await settled(page); // was die Seite im Augenblick des Wechsels schickt, kann verloren gehen; so schnell wechselt niemand
   await away();
   await expect(button).toHaveText('Export…');
 });

@@ -1277,3 +1277,5 @@ Ein Commit je Punkt, in der Reihenfolge der Abschnitte oben, dazu einer für die
 - Nach mehreren „Rückgängig“ über gewürfelte Songs führt « nicht immer zu dem Song, den man erwartet.
 - Jedes „Rückgängig“ während des Einzählers beginnt das Zählen neu.
 - Wird ein eigener Song genau in der kurzen Lücke zwischen zwei gewürfelten fertig geladen, endet das Weiterwürfeln.
+
+**Geprüft** (2026-12-26, voller Lauf am gemeinsamen Stand `dc0000d`): ctest 3/3 und 15/15, npm 55/55, Klang 227/227, Oberfläche 680 von 682. Die zwei übrigen: `preview.spec.js:257` (die App startete unter Last nicht in 15 s) ist allein grün. `export.spec.js:163` wechselte die Seite im selben Augenblick, in dem sie der Hülle noch etwas schickte. Der Test wartet jetzt darauf und ist unter Last 80 von 80 Mal grün, vorher fiel er 3 von 40 Mal durch.
