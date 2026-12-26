@@ -101,7 +101,7 @@ test('Wo ein Song beginnt und endet: am Ende stoppt er, ein neuer beginnt bei 0:
   await expect(play).toHaveText(de['track.start']);
   await play.click();
   await playing(page);
-  await expect.poll(() => time(page)).toMatch(/^0:0[01] /);
+  await expect.poll(() => time(page), { intervals: [30] }).toMatch(/^0:0[01] /);
 
   // away to the generator and back: at the place where it was left, and the lane shows that place
   await seek(page, 50);

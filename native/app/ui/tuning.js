@@ -56,7 +56,8 @@ export function initTuning({ page, current, layout, choose }) {
   const total = () => session.lanes?.beats ?? 0; // Schläge des ganzen Songs
   const perBar = () => total() / Math.max(1, barStarts(session.lanes?.events ?? noEvents).length);
   const secondsOf = (beats) => (beats * 60) / (session.lanes?.bpm || session.state.track.bpm);
-  const cursor = () => (wished && performance.now() - wished.at < 1000 && session.engine.cursor !== wished.beats ? wished.beats : session.engine.cursor ?? 0);
+  const counting = () => session.engine.playing && session.engine.standing && !session.engine.preview; // „Weitermachen“ steht beim Zählen an seinem Takt, nicht am Cursor
+  const cursor = () => (wished && performance.now() - wished.at < 1000 && session.engine.cursor !== wished.beats ? wished.beats : counting() ? session.engine.beats : session.engine.cursor ?? 0);
   function setCursor(beats, final) {
     wished = { beats, at: performance.now() };
     if (final || performance.now() - sentAt > 80) { // beim Ziehen höchstens zwölfmal in der Sekunde, das Loslassen immer

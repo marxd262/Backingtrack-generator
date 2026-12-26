@@ -67,6 +67,8 @@
     <section class="module" id="mod-go" aria-labelledby="mod-go-title">
     <h2 class="module-title" id="mod-go-title" data-i18n="mod.go"></h2>
     <button type="button" class="go" id="go" data-i18n-hint="hint.go"></button>
+    <!-- der Einzähler (count-in.js): ein Schalter für jede Seite, auf der Spielseite unter Tempo und Stil -->
+    <p class="count-in"><button type="button" class="chip" id="count-in" aria-pressed="false" data-i18n="ui.countIn" data-i18n-hint="hint.countIn" data-hint-below></button></p>
     <div class="now">
       <p class="now-chord lcd" id="now-chord"></p>
       <p class="position" id="position"></p>
@@ -147,10 +149,11 @@
             <dt data-i18n="ui.tempo"></dt><dd><span class="lcd" id="play-tempo"></span></dd>
             <dt data-i18n="ui.style"></dt><dd><span class="lcd" id="play-style"></span></dd>
           </dl>
+          <p class="count-in"><button type="button" class="chip" id="play-count-in" aria-pressed="false" data-i18n="ui.countIn" data-i18n-hint="hint.countIn"></button></p>
           <!-- Weiterwürfeln (roll-on.js): nach jedem Durchlauf ein neuer Song; die Zeile darunter sagt in den letzten Takten, was kommt -->
           <div class="roll-row">
             <button type="button" class="chip" id="roll-btn" popovertarget="roll-pop" aria-haspopup="dialog" aria-expanded="false" aria-controls="roll-pop" data-i18n-hint="hint.rollOn"><span class="led" id="roll-led" aria-hidden="true"></span><span data-i18n="ui.rollOn"></span></button>
-            <button type="button" class="chip" id="roll-back" data-i18n-label="ui.rollBack" data-i18n-hint="ui.rollBack">&#x21B6;</button>
+            <button type="button" class="chip" id="roll-back" data-i18n-label="ui.rollBack" data-i18n-hint="ui.rollBack">&laquo;</button>
           </div>
           <p class="roll-next" id="roll-next" aria-live="polite"></p>
           <div class="pop" id="roll-pop" popover role="dialog" aria-labelledby="roll-switch">

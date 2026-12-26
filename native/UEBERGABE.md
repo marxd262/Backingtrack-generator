@@ -1176,3 +1176,20 @@ Dazu kleinere: Beim schnellen Schließen gingen Änderungen verloren, die noch i
 Dazu kleinere: Eine offene Liste ändert sich nicht unter der Hand. Fehlende Dateien verschwinden schon beim nächsten Öffnen. Ein Video, das der Browser nicht zeigen kann (.avi, .wmv), lässt kein schwarzes Feld mehr stehen.
 
 **Geprüft** am Stand `22e2c8e`: ctest 15 von 15, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 646 im vollen Lauf. Die sechs übrigen liefen, während nebenher gebaut und gerendert wurde, und sind allein je dreimal grün (21 von 21).
+
+## Einzähler (2026-12-26, Branch `feat/count-in`, von `develop`)
+
+Aus dem Fund `engine-7` der Durchsicht vom 2026-12-22 (der Tempo-Trainer daraus ist verworfen). Ein Schalter „Einzähler“ unter „Los“, auf der Spielseite unter Tempo und Stil und bei eigenen Songs neben der Schleife, eine Wahl für alle. An: Vor jedem Start klickt es einen Takt, im Tempo und in der Taktart des Songs.
+
+- **Wo:** `btg/count_in.h` (wie viele Klicks, wann, ihr Klang), `Transport::Block::leadLeft`, `playFrom`, `playFile` und `playFromCursor` in `PluginProcessor.cpp`, `count-in.js`. PROTOKOLL Abschnitt 7, „Der Einzähler“.
+- **Wie:** Die Klicks füllen den Vorlauf, den der Transport schon hatte, und sind vom Beginn des Songs zurückgerechnet. Der Song kommt also genau einen Schlag nach dem letzten Klick.
+- **Eigene Songs:** gezählt wird im Tempo an der Abspielstelle, mit seinen Korrekturen (halb oder doppelt gezählt) und seiner Geschwindigkeit. Beginnt er zwischen zwei Schlägen, liegen die Klicks trotzdem auf den Schlägen davor.
+- **Nebenbei:** `seconds()` und das Video der Seite für eigene Songs laufen jetzt nicht mehr los, solange die Uhr steht.
+
+**Entscheidungen, die er nicht kennt:** aus nach dem ersten Start der App; ein tiefes, kurzes Holzklopfen, kein Betonen der Eins; im 6/8 zwei Takte zu zwei Klicks; „Weitermachen“ zählt auch vor; die Schleife und der Export zählen nicht vor.
+
+**Durchsicht** (frischer Prüfer): nichts Kritisches, drei wichtige Funde, alle behoben und getestet: Eigene Songs im 6/8 und 12/8 klickten auf jede Achtel; ein Sprung während des Zählens ließ die Klicks der alten Stelle stehen; „Weitermachen“ verlor seinen Takt, wenn man beim Zählen etwas änderte. Offen geblieben: Ein Klick, der beim Stoppen gerade klingt, endet hart (höchstens 40 ms).
+
+**Tests:** `test_count_in.cpp` (ctest `count_in`: Zahl, Stelle auf den Frame genau bei drei Blockgrößen, eigene Songs), `count-in.spec.js`. Gehört hat die Klicks noch niemand: Die Tests der App laufen stumm.
+
+**Geprüft** am Stand `5f76e53`: ctest 16 von 16, `npm test` 55 von 55, Klangvergleich 227 von 227, Oberfläche 640 von 645 im vollen Lauf. Einer der fünf war ein echter Fehler: Der Erklärtext des Schalters klappte über „Los“ auf und fing den Klick ab. Er steht jetzt darunter (`data-hint-below` in `hints.js`), danach `count-in`, `pages` und `hints` 25 von 25. Die anderen vier liefen unter Last und sind allein grün. Die Klicks hat noch niemand gehört, die Tests laufen stumm.

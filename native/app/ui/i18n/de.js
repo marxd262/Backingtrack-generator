@@ -1030,6 +1030,8 @@ export default {
   'audition.nothing': 'Es ist nichts geändert, also gibt es nichts zu exportieren.',
 
   'ui.export': 'Export…',
+  'ui.countIn': 'Einzähler',
+  'hint.countIn': 'Zählt nach „Los“ einen Takt mit Klicks vor, im Tempo des Songs. So hast du die Hände frei, bis es losgeht.',
   'export.title': 'Song exportieren',
   'export.format': 'Format',
   'export.mp3': 'MP3 (Audio)',

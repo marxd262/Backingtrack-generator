@@ -98,7 +98,7 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             done.text = p.previewing.load() == (int) message["seq"] ? "true" : "false"; // the page's card waits for it to play or not
         } else if (type == "chordGuide") done.text = p.guideNow (message["json"].toString().toStdString());
         else if (type == "action" || type == "playSession") {
-            const auto f = type == "action" ? p.act (message["json"].toString().toStdString(), answered) : p.playSession();
+            const auto f = type == "action" ? p.act (message["json"].toString().toStdString(), answered) : p.playSession ((bool) message["countIn"]);
             done.failed = f.failed;
             done.status = f.status;
             done.lanes = f.lanes;
@@ -121,18 +121,16 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
         else if (type == "exportTunables") done.text = p.tunablesNow();
         else if (type == "note") { // the audition's note of a layer (bass, chords, pad, lead); another name: nothing
             if (const int layer = layerNames.indexOf (message["layer"].toString()); layer >= 0) p.engine.playNote (static_cast<btg::Engine::Layer> (layer));
-        } else if (type == "seek") p.transport.seek ((double) message["beats"]);
+        } else if (type == "seek") p.seek ((double) message["beats"]);
         else if (type == "cursor") p.setCursor ((double) message["beats"]); // the generator's page: where the play key starts, playing a jump
         else if (type == "loop") p.transport.setLoop ((double) message["start"], (double) message["end"]);
         else if (type == "playFile") {
-            p.endPreview();
-            p.playsFile = true; // the page sets and clears the loop itself
-            p.sessionPlays = false;
             if (message.hasProperty ("rate")) p.fileRate = juce::jlimit (0.25, 2.0, (double) message["rate"]);
-            p.transport.play ((double) message["from"], 60.0 * p.fileRate, 0.0, p.trackState().seconds); // one beat = one second of the track; it stops at the end
+            p.playFile ((double) message["from"], (bool) message["countIn"]);
         } else if (type == "fileRate") { // speed of the loaded track, 1 = as recorded
             p.fileRate = juce::jlimit (0.25, 2.0, (double) message["rate"]);
             if (p.playsFile) p.transport.setTempo (60.0 * p.fileRate);
+            if (p.playsFile && p.transport.playing() && p.transport.standing()) p.seek (p.transport.beats()); // still counted in: at the new speed
         }
     } catch (const std::exception& e) {
         done.failed = e.what();

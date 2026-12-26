@@ -5,6 +5,7 @@ import { t, setLanguage } from './i18n/index.js';
 import { session, listen, send, post, start, holds, beatsNow } from './session.js';
 import { $, setText, setAttr, pressed } from './dom.js';
 import { positionLabel } from './position.js';
+import { countIn, initCountIn } from './count-in.js';
 import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js';
 import { initHints } from './hints.js';
@@ -178,7 +179,7 @@ $('surprise').addEventListener('click', () => send({ action: 'surprise', variant
 // Weitermachen: die Sitzung stellt die gemerkte wieder her, die Hülle spielt sie am gemerkten Takt; dann die Spielseite im Fokus
 $('resume').addEventListener('click', async () => {
   stopped = false; // ein Start nach dem Stopp davor: ein Klick auf „Stopp“ hält ihn an (in der Web-App spielt er gleich)
-  const answer = await send({ action: 'resume' });
+  const answer = await send({ action: 'resume', countIn: countIn() }); // `countIn` is the shell's
   errorsHidden = false;
   startFailed = false;
   if (answer.resumed) openFrom('resume', { mode: 'focus' });
@@ -224,7 +225,7 @@ async function playSession() {
   errorsHidden = true;
   startFailed = false;
   render();
-  const report = await start();
+  const report = await start(countIn());
   starting = false;
   stopped = false; // die Meldung des Starts kommt nach dem Stopp davor
   startFailed = !report.playing;
@@ -288,6 +289,7 @@ for (const button of document.querySelectorAll('[popovertarget]')) {
 let built = null;
 function build() {
   initHints();
+  initCountIn($('count-in'), $('play-count-in'));
   const { STYLE_PRESETS, VOICE_LAYERS } = session.tables;
   const keyScales = [
     buildKeyScale({ keyChips: $('key-chips'), scaleChips: $('scale-chips') }),

@@ -3,6 +3,7 @@
 // haben; render() rührt den Kasten nicht an, ein sichtbarer Hinweis bleibt also bei jedem Neuzeichnen stehen (solange das Element dasselbe bleibt).
 // Ein Element, das aufgeklappt ist (aria-expanded), ein aufgeklapptes enthält oder dessen Name es ist (label), zeigt keinen.
 // Ein Bedienelement ohne eigenen Hinweis zeigt mit dem Tastaturfokus den seines Namens, am Namen (ein label oder h4 bekommt nie den Fokus).
+// Der Kasten steht über dem Element, mit data-hint-below darunter (über dem Einzähler sitzt „Los“); wo dort kein Platz ist, auf der anderen Seite.
 // Ein Text mit Leerzeilen steht in Absätzen; ein Element in einem Behälter mit data-hint-beside zeigt ihn neben dem Behälter (rechts, sonst links), bis 21 rem breit.
 import { t } from './i18n/index.js';
 
@@ -66,9 +67,11 @@ export function initHints() {
     const w = tip.offsetWidth;
     const h = tip.offsetHeight;
     const b = box?.getBoundingClientRect();
+    const above = r.top - h - GAP, below = r.bottom + GAP;
+    const down = el.hasAttribute('data-hint-below') ? below + h <= innerHeight - MARGIN : above < MARGIN;
     const side = !b ? null : b.right + GAP + w <= innerWidth - MARGIN ? b.right + GAP : b.left - GAP - w >= MARGIN ? b.left - GAP - w : null;
     tip.style.left = `${side ?? Math.max(MARGIN, Math.min(innerWidth - w - MARGIN, r.left))}px`;
-    tip.style.top = `${side !== null ? Math.max(MARGIN, Math.min(innerHeight - h - MARGIN, r.top)) : r.top - h - GAP < MARGIN ? r.bottom + GAP : r.top - h - GAP}px`;
+    tip.style.top = `${side !== null ? Math.max(MARGIN, Math.min(innerHeight - h - MARGIN, r.top)) : down ? below : above}px`;
   };
   const hinted = (node) => node.closest?.('[data-i18n-hint], [data-hint-text]'); // das nächste Element mit einem der Attribute entscheidet
 

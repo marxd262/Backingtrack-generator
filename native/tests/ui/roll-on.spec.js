@@ -84,6 +84,29 @@ test('der Song endet nach einem Durchlauf, der angesagte beginnt von vorn, die T
   expect(songOf(await state(page))).toEqual(second);
 });
 
+test('der Einzähler zählt nur den ersten Song vor, die folgenden schließen ohne ihn an', async ({ page }) => {
+  await send(page, { action: 'setRollOn', on: true });
+  await page.locator('#play-go').click();
+  await page.locator('#play-count-in').click();
+  await page.evaluate(() => {
+    window.__stood = [];
+    let since = null;
+    window.__JUCE__.backend.addEventListener('engine', (m) => {
+      if (m.playing && m.standing) since ??= performance.now();
+      else if (since !== null) { window.__stood.push((performance.now() - since) / 1000); since = null; }
+    });
+  });
+  await page.locator('#play-go').click();
+  await expect.poll(() => page.evaluate(() => window.__stood.length)).toBe(1);
+  const { seed } = songOf(await state(page));
+  await nearEnd(page);
+  await nextSong(page, seed);
+  await expect.poll(async () => { const e = await engine(page); return e.playing && !e.standing && e.beats > 1 && e.beats < 8; }).toBe(true);
+  const [first, ...later] = await page.evaluate(() => window.__stood);
+  expect(first, 'vier Schläge bei 200').toBeGreaterThan(1.1);
+  expect(Math.max(0, ...later)).toBeLessThan(0.9);
+});
+
 test('ohne „Weiterwürfeln“ wiederholt sich der Song, auch wenn es kurz vor dem Ende ausgeht', async ({ page }) => {
   await send(page, { action: 'setRollOn', on: true });
   const { seed } = songOf(await state(page));

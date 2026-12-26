@@ -272,6 +272,8 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
     }
     try {
         const bool playing = songPlays();
+        const bool counting = playing && countClicks > 0 && transport.playing() && transport.standing(); // asked before the engine is given the song, which can take longer than the count
+        const double place = transport.beats();
         rollsOn = static_cast<bool> (state["rollOn"]["on"]);
         if (! songPlays()) sessionPlays = false; // switched off between two songs: that was the last one, switching on again does not go on with it
         loopBars = juce::jmax (1, static_cast<int> (state["loopBars"]));
@@ -279,7 +281,9 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         if (c.restart) {
             everything (t);
             f.status = engine.voiceStatus();
-            if (resume) playFrom (btg::barStart (t.track, static_cast<int> (state["resumed"]["bar"])), bpm, false); // in any case, at the bar it restored
+            if (resume) playFrom (btg::barStart (t.track, static_cast<int> (state["resumed"]["bar"])), bpm, false, // in any case, at the bar it restored
+                                   (bool) given["countIn"] ? countOf (bpm) : btg::CountIn());
+            else if (counting) playFrom (place < engine.lengthBeats() ? place : 0.0, bpm, false, countOf (bpm)); // counted anew, for the song as it is now
             else if (playing) {
                 const bool inPlace = c.inPlace && bar >= 0; // with no bar yet the web's state.current is null: from bar 1
                 playFrom (btg::barStart (t.track, inPlace ? bar % loopBars : 0), bpm, inPlace);
@@ -298,7 +302,10 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
         if (c.events) engine.setTrack (t.track); // with the track's voices
         else if (c.voices) engine.setVoices (juce::JSON::toString (sessionTrack["voices"], true).toStdString());
         if (c.events || c.voices) f.status = engine.voiceStatus();
-        if (c.tempo) transport.setTempo (bpm);
+        if (c.tempo) {
+            transport.setTempo (bpm);
+            if (counting) playFrom (place, bpm, false, countOf (bpm)); // the clicks in the new tempo, from the first one
+        }
         if (c.mix) mix (state);
         armEnd (transport.beats()); // the mode may have been switched
     } catch (const std::exception& e) {
@@ -330,10 +337,41 @@ void BackingtrackProcessor::mix (const juce::var& state) {
     }
 }
 
+void BackingtrackProcessor::giveCount (const btg::CountIn& count) {
+    countEvery = count.every;
+    countLast = count.last;
+    countClicks = count.clicks;
+}
+
+void BackingtrackProcessor::playFile (double from, bool counted) {
+    endPreview();
+    playsFile = true; // the page sets and clears the loop itself
+    sessionPlays = false;
+    const auto song = trackState();
+    btg::CountIn count;
+    if (counted) { // by the beats as the user counts them (his corrections)
+        std::vector<std::vector<double>> bars;
+        if (const auto shown = parsed (correctionsNow().view)["view"]["bars"]; const auto* list = shown.getArray())
+            for (const auto& bar : *list) {
+                auto& beats = bars.emplace_back();
+                if (const auto* times = bar["beats"].getArray()) for (const auto& beat : *times) beats.push_back (static_cast<double> (beat));
+            }
+        const auto found = parsed (song.analysis.toStdString());
+        count = btg::atSpeed (btg::countIn (bars, found["meter"].toString().toStdString(), static_cast<int> (found["beatsPerBar"]), from), fileRate);
+    }
+    giveCount (count);
+    transport.play (from, 60.0 * fileRate, count.lead(), song.seconds); // one beat = one second of the track; it stops at the end
+}
+
+void BackingtrackProcessor::seek (double beats) {
+    if (playsFile && transport.playing() && transport.standing()) playFile (beats, true); // still counted in: counted anew, for the beats there
+    else transport.seek (beats);
+}
+
 // the transport plays the session's song from `beats` (a bar's start: the core's barStart, which throws for a bar it does not know), after the web's lead of 0.15 s
 // shortcut: every start of the generator is delayed by the web version's 0.15 s (play.js LEAD at the tag web-final), during which the clock stands and the sum's
 // compressors settle on silence, upgrade: when a start must sound at once, age the chain's state by that time instead (a loaded file has none).
-void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace) {
+void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace, const btg::CountIn& count) {
     playsFile = false;
     transport.setLoop (0.0, 0.0);
     {
@@ -341,7 +379,8 @@ void BackingtrackProcessor::playFrom (double beats, double bpm, bool inPlace) {
         barInLead = inPlace;
     }
     sessionPlays = true;
-    transport.play (beats, bpm, leadSeconds);
+    giveCount (count);
+    transport.play (beats, bpm, leadSeconds + count.lead());
     armEnd (beats);
 }
 
@@ -382,7 +421,9 @@ std::string BackingtrackProcessor::nextSong (const std::string& action) {
     return juce::JSON::toString (juce::var (next), true).toStdString();
 }
 
-BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
+btg::CountIn BackingtrackProcessor::countOf (double bpm) const { return btg::countIn (60.0 / bpm, engine.beatsPerBar()); } // of the song the engine has
+
+BackingtrackProcessor::Followed BackingtrackProcessor::playSession (bool counted) {
     Texts t;
     {
         const juce::ScopedLock lock (sessionLock);
@@ -393,8 +434,9 @@ BackingtrackProcessor::Followed BackingtrackProcessor::playSession() {
     try {
         endPreview();
         everything (t);
+        const auto bpm = static_cast<double> (parsed (t.track)["bpm"]);
         if (cursor >= engine.lengthBeats()) cursor = 0.0; // a cursor behind the end of a shorter song: from the start
-        playFrom (cursor, static_cast<double> (parsed (t.track)["bpm"]), false);
+        playFrom (cursor, bpm, false, counted ? countOf (bpm) : btg::CountIn());
     } catch (const std::exception& e) {
         f.failed = e.what();
     }
@@ -449,6 +491,7 @@ void BackingtrackProcessor::startPreview (const Texts& t, int seq) {
     everything (t);
     previewing = seq;
     transport.setLoop (0.0, 0.0); // a loop would win over the end
+    giveCount ({});
     transport.play (0.0, static_cast<double> (track["bpm"]), leadSeconds, engine.lengthBeats());
 }
 
@@ -570,11 +613,14 @@ void BackingtrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     filePlayer.setGain (master->load() * master->load());
     // a loop end inside the block cuts it: the transport hands out the block in pieces
     for (int done = 0; done < frames;) {
-        const auto block = transport.advance (frames - done, getSampleRate());
+        auto block = transport.advance (frames - done, getSampleRate());
         auto* left = buffer.getWritePointer (0) + done;
         auto* right = buffer.getWritePointer (1) + done;
-        if (file) filePlayer.render (left, right, block.frames, block);
-        else engine.render (left, right, block.frames, block);
+        if (file) {
+            block.playing = block.playing && ! block.lead; // the lead of an own song is silence, not its first sample held
+            filePlayer.render (left, right, block.frames, block);
+        } else engine.render (left, right, block.frames, block);
+        if (block.lead) btg::addClicks (left, right, block, { countClicks, countEvery, countLast }, getSampleRate(), 0.6f * master->load() * master->load());
         done += block.frames;
     }
     // the output is the engine's again: what the file player played fades out (5 ms), not cut

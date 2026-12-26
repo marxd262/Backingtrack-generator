@@ -502,6 +502,7 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .facts dt { font-size: 12px; color: var(--title); }
 .facts dd { margin: 0; min-width: 0; }
 .facts .lcd { display: block; padding: 2px 6px; font-size: 12px; white-space: normal; overflow-wrap: anywhere; } /* ein langer Stilname bricht um, statt das Panel zu sprengen */
+.count-in { margin: 0; text-align: center; }
 .roll-row { display: flex; gap: 8px; margin-top: 10px; }
 #roll-btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; anchor-name: --roll; }
 #roll-pop { position-anchor: --roll; }

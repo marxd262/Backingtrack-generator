@@ -5,6 +5,7 @@
 #include "Storage.h"
 #include "WaveRenderer.h"
 
+#include <btg/count_in.h>
 #include <btg/engine.h>
 #include <btg/file_player.h>
 #include <btg/session.h>
@@ -101,7 +102,9 @@ public:
     std::string nextSong (const std::string& actionJson);
     // Loader thread. An action (its JSON text) and what follows it; `answered` gets the session's answer at once, before the lanes and the engine.
     Followed act (std::string actionJson, const std::function<void (const Answer&)>& answered);
-    Followed playSession();                // loader thread: the play key, the session's song from bar 1 with everything
+    Followed playSession (bool counted);   // loader thread: the play key, the session's song from bar 1 with everything; counted: after a count-in
+    void playFile (double from, bool counted); // loader thread: the user's own song from second `from`
+    void seek (double beats);              // loader thread
     std::optional<Answer> stopTransport(); // the thread that runs the transport's messages: stops; the answer when it remembered the session first
     Answer answerNow() const;              // any thread: the state and the profile view as they stand
     std::optional<Lanes> lanesNow() const; // any thread: the last lanes built
@@ -165,9 +168,13 @@ private:
     void everything (const Texts& t);      // loader thread: the engine with the whole state
     void startPreview (const Texts& t, int seq); // loader thread: plays t as a preview (its layers, once, from its start)
     void mix (const juce::var& state);
-    void playFrom (double beats, double bpm, bool inPlace); // from `beats` of the session's song
+    void playFrom (double beats, double bpm, bool inPlace, const btg::CountIn& count = {}); // from `beats` of the session's song
     void armEnd (double beats);            // loader thread: songEnd and the transport's end by rollsOn, the place and the song's length; nothing while no song plays
     int loopBars = 1;                      // loader thread: the bars of the song the engine has
+    btg::CountIn countOf (double bpm) const;    // of the session's song, a bar in its metre
+    void giveCount (const btg::CountIn& count); // before each play(): the clicks in its lead
+    std::atomic<int> countClicks { 0 };         // read by the audio thread while the transport stands
+    std::atomic<double> countEvery { 0.0 }, countLast { 0.0 };
     int lanesNumber = 0;                   // under sessionLock: the number of the newest lanes, as the state's answer carries it
     std::string lanesKey;                  // loader thread: laneKey of the track the newest lanes are built from
     std::optional<Lanes> lastLanes;        // under sessionLock

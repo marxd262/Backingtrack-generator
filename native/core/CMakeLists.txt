@@ -231,6 +231,10 @@ add_executable(btg_fx_tests tests/test_fx.cpp)
 target_link_libraries(btg_fx_tests PRIVATE btg_core)
 add_test(NAME fx COMMAND btg_fx_tests)
 
+add_executable(btg_count_in_tests tests/test_count_in.cpp)
+target_link_libraries(btg_count_in_tests PRIVATE btg_core)
+add_test(NAME count_in COMMAND btg_count_in_tests)
+
 # The building blocks of the synth voices: wave tables and oscillator, AudioParam timeline, the synth tone.
 add_executable(btg_synth_tests tests/test_synth.cpp)
 target_link_libraries(btg_synth_tests PRIVATE btg_core)

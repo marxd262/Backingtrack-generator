@@ -63,11 +63,11 @@ export function correct(action, control, fields = {}) {
   return new Promise((resolve) => corrected.set(n, resolve));
 }
 
-/** "Los": the shell plays the session's song from bar 1. Resolves with the engine's first report of this start (its `run` is the start's number):
+/** "Los": the shell plays the session's song from its cursor, after a count-in when asked for one. Resolves with the engine's first report of this start (its `run` is the start's number):
  *  `playing` false and `error` when the start failed. */
-export function start() {
+export function start(countIn = false) {
   const n = ++sent;
-  post('playSession', { seq: n });
+  post('playSession', { seq: n, countIn });
   return new Promise((resolve) => { starting = { n, resolve }; });
 }
 

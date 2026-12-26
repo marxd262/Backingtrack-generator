@@ -59,6 +59,7 @@ public:
         unsigned starts = 0;        // calls of play() so far: a change is a new start, also without a stopped block between
         bool lead = false;          // a block of a play's lead: playing, standing at the start place, nothing of the song is scheduled yet
         double bpm = 0.0;           // the tempo the clock will move with, given in a lead's blocks (there beatsPerFrame is 0); 0 where it is not given
+        long long leadLeft = 0;     // in a lead's blocks: frames from the first one until the clock moves (count_in.h)
     };
 
     // Audio thread. Covers at most `frames`; call again for the rest when a loop end cuts the block.
@@ -82,10 +83,11 @@ public:
         }
         if (leadLeft_ > 0) { // the lead: standing at the start; the block is cut where it ends, so the first moving frame is exact
             const int count = static_cast<int>(std::min<long long>(frames, leadLeft_));
+            const long long left = leadLeft_;
             leadLeft_ -= count;
             beats_ = beats;
             standing_ = true;
-            return { true, beats, 0.0, count, starts, true, bpm_.load() };
+            return { true, beats, 0.0, count, starts, true, bpm_.load(), left };
         }
         standing_ = false;
         const double step = bpm_ / 60.0 / sampleRate;

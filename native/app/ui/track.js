@@ -11,6 +11,7 @@ import { createWheel } from './wheel.js';
 import { loadLayout, saveLayout } from './layout-state.js';
 import { layoutStorage, readLang, saveLang } from './page-storage.js'; // the language and the layout's storage, shared with the generator's page
 import { t, setLanguage } from './i18n/index.js';
+import { countIn, initCountIn } from './count-in.js';
 import { session, listen, post, on, correct, holds } from './session.js';
 import { initSpaceKey } from './space-key.js';
 import TEXT from './track-text.js';
@@ -37,7 +38,7 @@ function showKey() { // a key chosen again since shows the hand until its answer
 let loop = null;                        // { start, end } in seconds
 let rate = 1;
 
-const ran = (e) => e.beats + (e.playing ? ((performance.now() - e.at) / 1000) * rate : 0); // one beat of the transport is one second
+const ran = (e) => e.beats + (e.playing && !e.standing ? ((performance.now() - e.at) / 1000) * rate : 0); // one beat of the transport is one second
 const seconds = () => Math.min(track ? track.seconds : 0, ran(engine));
 // What the page last asked the engine for (playFile, stop, seek), until a report of the engine shows it: an input counts from there, not from the
 // report before it, so two quick inputs are two (the messages wait in the shell's queue; the engine reports 30 times a second). A report shows it
@@ -47,12 +48,12 @@ const seconds = () => Math.min(track ? track.seconds : 0, ran(engine));
 // shortcut: a message that waits in the shell's queue longer than a second lets the next input count from the report before it again, and a near
 // wish lasts its full second even when the engine reached it at once: an input within it counts from the wish, also when the transport moved by
 // itself meanwhile (the song's end, a loop's wrap), upgrade: when the engine's report names the last message the shell took
-let wished = null; // { playing, beats, at, near }
+let wished = null; // { playing, beats, at, near, standing }: standing while the count-in is heard
 const intended = () => (wished ? Math.min(track.seconds, ran(wished)) : seconds());
 function wish(type, fields, playing, beats) {
   send(type, fields);
   const near = [engine, wished].some((e) => e && e.playing === playing && Math.abs(ran(e) - beats) < 0.5);
-  wished = { playing, beats, at: performance.now(), near };
+  wished = { playing, beats, at: performance.now(), near, standing: type === 'playFile' ? countIn() : engine.standing };
 }
 function seekTo(beats) {
   if (loop && beats >= loop.end) setLoop(null); // the transport would pull a place behind the loop back into it
@@ -331,6 +332,7 @@ $('video-toggle').addEventListener('click', () => {
   try { localStorage.setItem('btg.video', on ? 'on' : 'off'); } catch { /* then it holds until the page closes */ }
   showVideo(on);
 });
+initCountIn($('count-in'));
 $('open').addEventListener('click', () => send('openFile'));
 // the songs opened last (the shell keeps them, and names those whose file is there)
 // An open list stays as it is: no row moves away under the hand. So it is asked for before it opens, when the hand or the focus comes to the button
@@ -353,7 +355,7 @@ $('generator').addEventListener('click', () => { send('stop'); location.href = '
 $('play').addEventListener('click', () => { // starts or stops from what the page last asked for: two quick presses start and stop
   if ((wished ?? engine).playing) { wish('stop', {}, false, intended()); return; }
   const from = intended() >= track.seconds - 0.5 ? 0 : intended();
-  wish('playFile', { from, rate }, true, from);
+  wish('playFile', { from, rate, countIn: countIn() }, true, from);
 });
 $('zoom-in').addEventListener('click', () => setZoom(pxPerSec * 1.5));
 $('zoom-out').addEventListener('click', () => setZoom(pxPerSec / 1.5));
@@ -475,8 +477,9 @@ function draw() {
   if (!$('mod-video').hidden) { // the picture follows the engine: same place, same speed
     const video = $('video');
     if (video.playbackRate !== rate) video.playbackRate = rate;
-    if (engine.playing && video.paused) video.play().catch(() => {});
-    if (!engine.playing && !video.paused) video.pause();
+    const runs = engine.playing && !engine.standing; // not yet while it is counted in
+    if (runs && video.paused) video.play().catch(() => {});
+    if (!runs && !video.paused) video.pause();
     if (Math.abs(video.currentTime - t) > (engine.playing ? 0.25 : 0.04)) video.currentTime = t;
   }
   // the lane follows the playhead while it plays, unless the user just moved the view

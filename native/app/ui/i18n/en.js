@@ -1030,6 +1030,8 @@ export default {
   'audition.nothing': 'Nothing is changed, so there is nothing to export.',
 
   'ui.export': 'Export…',
+  'ui.countIn': 'Count-in',
+  'hint.countIn': 'Counts one bar of clicks after “Go”, at the tempo of the song. That leaves your hands free until it begins.',
   'export.title': 'Export song',
   'export.format': 'Format',
   'export.mp3': 'MP3 (audio)',
