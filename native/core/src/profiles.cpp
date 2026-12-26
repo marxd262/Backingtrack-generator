@@ -855,6 +855,14 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (auto it = over.begin(); it != over.end(); ++it) {
             Json l = it.value();
             if (l.is_object() && l.contains("values")) l["values"] = normalizeSynthValues(l.at("values")); // the front's keys, in its order
+            // what the profile's song knew about a voice or a job that does not come along says nothing here: this song's own holds, and its synth where the profile has none
+            const Json* all = member(s, "synths");
+            const Json* now = all != nullptr ? member(*all, it.key()) : nullptr;
+            const auto keep = [&](std::initializer_list<const char*> fields) {
+                for (const char* f : fields) { l.erase(f); if (const Json* v = now != nullptr ? member(*now, f) : nullptr) l[f] = *v; }
+            };
+            if (l.is_object() && (voices == nullptr || !has(*voices, "voices"))) { keep({ "auto", "before", "hand" }); if (!l.contains("values")) keep({ "values", "preset" }); }
+            if (l.is_object() && (voices == nullptr || !has(*voices, "jobs"))) keep({ "jobBefore", "jobHand" });
             s["synths"][it.key()] = std::move(l);
         }
     }
@@ -871,10 +879,12 @@ Json applyParts(const Json& session, const Json& partsGiven) {
                     for (const char* flag : { "auto", "before", "hand" }) s["synths"][it.key()].erase(flag);
         }
         if (has(*voices, "jobs")) {
-            // a profile from before the chords' shapes had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
+            // a profile from before the chords' shapes or the pad's drones had none: it brings their default, not the song's choice (a saved profile holds complete jobs)
             Json jobs = spreadValue(*member(*voices, "jobs"));
-            if (jobs.is_object() && !jobs.contains("chords")) jobs["chords"] = "barre";
+            if (jobs.is_object()) for (const auto& [layer, first] : { std::pair("chords", "barre"), std::pair("pad", "pad") }) if (!jobs.contains(layer)) jobs[layer] = first;
             merged(t, "jobs", jobs);
+            const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr; // as for the voices above
+            if (s.contains("synths") && s.at("synths").contains("pad") && (synths == nullptr || member(*synths, "pad") == nullptr)) for (const char* flag : { "jobBefore", "jobHand" }) s["synths"]["pad"].erase(flag);
         }
     }
     if (layers != nullptr && has(*layers, "layers")) merged(t, "layers", *member(*layers, "layers"));

@@ -99,7 +99,7 @@ Die Wahl steht im Modul des Pads, an derselben Stelle wie „Lead-Aufgabe“ und
 3. **Drohne, bleibt liegen:** Grundton und leiser die Quinte der Tonart.
 
 **Regeln der Drohne.**
-1. **Lage:** Mit Bass liegt der tiefste Ton zwischen E2 und D♯3. Ist die Bass-Spur aus, liegt er eine Oktave tiefer, zwischen E1 und D♯2, und übernimmt dessen Rolle. Das gilt für den ganzen Song und ändert sich, wenn man den Bass aus- oder einschaltet.
+1. **Lage:** Mit Bass liegt der tiefste Ton zwischen A2 und G♯3 (geändert 2026-12-26: von E2 an wurde der Mix unter 120 Hz bis zu 4 dB lauter). Ist die Bass-Spur aus, liegt er tiefer, zwischen E1 und D♯2, und übernimmt dessen Rolle. Das gilt für den ganzen Song und ändert sich, wenn man den Bass aus- oder einschaltet.
 2. **Durchgehend:** Die Drohne spielt auch in der Strophe, dort 3 dB leiser. Pausen, die der Bandplan dem Pad gibt, spielt sie nicht mit. Ein Stopp der ganzen Band gilt auch für sie.
 3. **Übergang:** Mit dem Model D gleitet sie legato zum nächsten Ton. Andere Stimmen schlagen beim Wechsel neu an.
 4. **Reibung, nur „bleibt liegen“:** Reibt die Quinte hart, setzt sie für diesen Akkord aus. Der Grundton bleibt immer liegen und wird leiser (6 dB), solange er reibt.

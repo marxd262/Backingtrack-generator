@@ -2,6 +2,7 @@
 // and the beat at which a bar begins.
 #include "btg/generator.h"
 #include "band.h"
+#include "drone.h"
 #include "harmony.h"
 #include "profiles.h"
 #include "track_internal.h"
@@ -62,6 +63,7 @@ std::string laneKey(const std::string& trackJson) {
     if (const detail::Json* band = detail::member(track, "band")) key.push_back(*band); // only where it is, so the other songs keep their key
     if (const detail::Json* keys = detail::member(track, "keys")) key.push_back(detail::Json::object({ { "keys", *keys } }));
     if (const std::string rock = detail::planKey(track); !rock.empty()) key.push_back(rock);
+    if (const std::string drone = detail::droneKey(track); !drone.empty()) key.push_back(drone);
     return detail::stringify(key);
 }
 

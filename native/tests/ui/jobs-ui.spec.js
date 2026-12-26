@@ -33,7 +33,7 @@ test('Lead-Modul: Auswahl Job mit Standard "off", alle sechs Aufgaben; Percussio
   await expect(page.locator('label[for="job-percussion"]')).toHaveText('Percussion-Part');
   expect(await values(page, 'percussion')).toEqual(['mixed', 'shaker', 'tambourine', 'congas', 'bongos', 'claves', 'cowbell']);
   // Schichten ohne Aufgaben bekommen keine Auswahl; Lead hat die Verzerrer, Percussion keine Knöpfe, aber den Hinweis
-  await expect(page.locator('select[id^="job-"]')).toHaveCount(3);
+  await expect(page.locator('select[id^="job-"]')).toHaveCount(4); // dazu die Griffe der Akkorde und das Pad
   await expect(module(page, 'lead').locator('.knob-cell:not(.synth-quick) input[type="range"]')).toHaveCount(5); // ohne die Schnellregler des Synths (nur mit ihm sichtbar)
   await expect(module(page, 'percussion').locator('input[type="range"]')).toHaveCount(0);
   await expect(module(page, 'percussion')).toContainText('Raum des Schlagzeugs');
@@ -64,6 +64,33 @@ test('die Griffe stehen in der Fußzeile der Folge direkt nach der Akkordfarbe, 
   const color = await page.locator('#chord-color .lcd-select').boundingBox();
   const shapes = await page.locator('#job-slot-chords .lcd-select').boundingBox();
   expect(shapes.height).toBe(color.height);
+});
+
+// das Pad: Fläche oder Drohne, klein unter den Knöpfen (die Zeilen 1 und 2, wo Lead und Percussion ihre Aufgabe haben, sind hier voll)
+test('Pad-Modul: Spielweise mit Standard "pad", alle drei; ohne Scrollen ganz zu sehen und unter den Knöpfen, mit Sample und mit Synth', async ({ page }) => {
+  await expect(job(page, 'pad')).toHaveValue('pad');
+  expect(await values(page, 'pad')).toEqual(['pad', 'follow', 'stay']);
+  await expect(page.locator('label[for="job-pad"]')).toHaveText('Spielweise');
+  await expect(page.locator('label[for="job-pad"]')).toHaveAttribute('data-i18n-hint', 'hint.job.pad');
+  for (const voice of ['sample/strings', 'modeld/poly']) {
+    await page.locator('#voice-pad').selectOption(voice);
+    await answered(page);
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const at = await module(page, 'pad').evaluate((m) => {
+        const box = (el) => el.getBoundingClientRect(), select = box(m.querySelector('#job-pad')), knobs = [...m.querySelectorAll('.knob-cell')].filter((c) => !c.hidden).map(box);
+        return { scrolls: m.scrollHeight > m.clientHeight, below: Math.min(...knobs.map((k) => select.top - k.bottom)), inside: box(m).bottom - select.bottom, height: select.height,
+          wide: m.querySelector('#job-pad').scrollWidth <= m.querySelector('#job-pad').clientWidth };
+      });
+      expect(at, `${voice} bei ${width}`).toMatchObject({ scrolls: false, wide: true });
+      expect(at.below).toBeGreaterThanOrEqual(0);
+      expect(at.inside).toBeGreaterThanOrEqual(3);
+      expect(at.height).toBeGreaterThanOrEqual(22);
+    }
+  }
+  await job(page, 'pad').selectOption('follow');
+  await answered(page);
+  expect((await fromSession(page, 'state')).track.jobs.pad).toBe('follow');
 });
 
 // Fülle (wie viele Töne ein Anschlag der Akkorde hat): ein Drehknopf direkt hinter den Griffen, mit jeder Stimme

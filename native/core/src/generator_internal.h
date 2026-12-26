@@ -82,6 +82,7 @@ struct Track {
     int band = 0;                             // plays by the band's plan (band.h), where the style and the meter have one: 1 funk and blues, 2 rock too, 3 reggae and country too, 4 psychedelic and dreamy too, 5 funk and blues in ways of their own
     int keys = 0;                             // 1: e-piano, organ, synth and pad play in ways of their own (keys.h), only where the band has a plan
     bool drumsOff = false;                    // the drums play into a closed switch (Session::track): the layers are all on, the band stops nowhere without them
+    bool bassOff = false;                     // the same for the bass: the pad's drone takes its place (drone.h)
     bool variety = false;
     std::vector<std::pair<std::string, std::vector<std::string>>> tags; // in the order given: it decides the order of sums
     std::map<std::string, bool> layers;
@@ -91,7 +92,7 @@ struct Track {
         bool electricPiano() const { return id == "epiano" || (id == "sample" && (variant == "epiano" || variant == "wurli" || variant == "cp80")); } // of the chords
     };
     std::map<std::string, Voice> voices;      // voices.<layer>: the rules ask which voice plays
-    std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (lead, percussion)
+    std::map<std::string, std::string> jobs;  // jobs.<layer>, for the layers that have jobs (chords, pad, lead, percussion)
     bool strum = false;                       // a preview's one strike: the chords strike the whole chord on the one of every bar and hold it, nothing else
     bool hasForm = false;
     std::vector<Part> parts;

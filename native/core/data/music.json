@@ -138,7 +138,11 @@
     },
     "pad": {
       "defaultOn": true,
-      "jobs": []
+      "jobs": [
+        "pad",
+        "follow",
+        "stay"
+      ]
     },
     "lead": {
       "defaultOn": true,
@@ -3044,7 +3048,7 @@
     },
     {
       "id": "psych",
-      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "chords": {"chance": 0.15, "presets": ["square-organ", "pluck-chord", "soft-keys"]}, "pad": {"chance": 0.35, "presets": ["airy-pad", "dark-pad", "warm-pad"]}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
+      "synth":  {"bass": {"chance": 0, "presets": ["saw-bass", "soft-bass"]}, "chords": {"chance": 0.15, "presets": ["square-organ", "pluck-chord", "soft-keys"]}, "pad": {"chance": 0.35, "presets": ["airy-pad", "dark-pad", "warm-pad"], "drone": {"chance": 0.4, "presets": ["deep-drone", "wandering-drone"]}}, "lead": {"chance": 0.35, "presets": ["violin-lead", "meow-lead", "ghost-lead", "fuzz-lead"]}},
       "bpm": 112,
       "tempo": [96, 132],
       "band": 4,
@@ -3108,7 +3112,7 @@
     },
     {
       "id": "dreamy",
-      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "chords": {"chance": 0.2, "presets": ["soft-keys", "pluck-chord"]}, "pad": {"chance": 0.35, "presets": ["warm-pad", "airy-pad", "dark-pad"]}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
+      "synth":  {"bass": {"chance": 0.15, "presets": ["soft-bass", "sub-bass", "air-bass"]}, "chords": {"chance": 0.2, "presets": ["soft-keys", "pluck-chord"]}, "pad": {"chance": 0.35, "presets": ["warm-pad", "airy-pad", "dark-pad"], "drone": {"chance": 0.4, "presets": ["deep-drone", "wandering-drone"]}}, "lead": {"chance": 0.3, "presets": ["flute-lead", "ghost-lead", "violin-lead"]}},
       "bpm": 80,
       "tempo": [70, 100],
       "band": 4,

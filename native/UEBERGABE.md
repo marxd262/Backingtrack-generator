@@ -997,3 +997,16 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 - Bei Emphasis über 8 könnte jeder Anschlag leise ticken (`kick_` in `startPoly`); kein Werk-Preset geht über 4,5.
 - Kein eigener Test für Sprung und Schleifenende mit mehreren Tönen in der Engine, und keiner dafür, dass nach dem Rückwechsel der Amp wieder da ist.
 - Älter als dieser Zweig: Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, bringt die alte Stimme des Profils mit (`profiles.cpp`, `auto`/`before`). In Dreamy spielt eine von Hand gewählte Gitarre nach E-Piano und Synth bis zur nächsten Variante durch den eingebauten Amp statt durch das NAM-Profil (`session.cpp`, `bringKeys`).
+
+## Drohne im Pad (2026-12-26, Branch `feat/pad-drone`, baut auf `feat/poly-synth-drone` auf)
+
+Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 2), Plan `docs/superpowers/plans/2026-12-26-pad-drone.md`. Nicht in `develop`, Hörurteil offen.
+
+- **Spielweisen** (`track.jobs.pad`): `pad` Fläche wie bisher, `follow` Grundton jedes Akkords (auch halbtaktig), `stay` Grundton und leise die Quinte der Tonart. Ohne die Angabe spielt die Fläche, Note für Note wie vorher.
+- **Töne** (`drone.cpp`, läuft ganz am Ende von `buildSong`): Sie ersetzt nur die Töne des Pads, alle anderen Spuren bleiben gleich. Tiefster Ton mit Bass A2 bis G♯3 (unter 120 Hz leiser), ohne Bass E1 bis D♯2. Sie spielt durch, auch in der Strophe (3 dB leiser), und schweigt nur bei einem Stopp der ganzen Band. Reibt die Quinte mit einem Akkord, setzt sie aus; reibt der Grundton, wird er 6 dB leiser. Ein weites Pad bekommt bei `follow` leise die Oktave dazu (Dreamy immer).
+- **Bass aus:** `Session::track()` setzt `bassOff`, wenn eine Drohne spielt; das Umschalten baut die Ereignisse neu (`droneKey`).
+- **Automatisch:** Würfeln Psychedelic oder Dreamy dem Pad den Model D, ist es in 40 % der Fälle `follow` mit „Tiefe Drohne“ oder „Wandernde Drohne“ (`music.json`, `synth.pad.drone`). `synths.pad.jobBefore` merkt sich, was vorher war, `jobHand` die Wahl von Hand.
+- **Oberfläche:** „Spielweise“ klein unter den Knöpfen des Pads, weil die Zeilen 1 und 2 dort voll sind.
+- **Nebenbei behoben:** Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, tauschte bei der nächsten Variante die Stimme des Songs.
+
+**Gemessen** (neun Songs in Psychedelic, Dreamy und Funk mit den NAM-Profilen des Nutzers, gegen das Pad „Warme Fläche“): Drohne im Mittel 1 dB leiser als die Fläche. Unter 120 Hz mit Bass +0,5 dB (`follow`, höchstens +1,1) und +1,3 dB (`stay`; in Dreamy 6 +3, weil der Bass dort leise ist), zwischen 300 Hz und 3 kHz etwas leiser als mit der Fläche.

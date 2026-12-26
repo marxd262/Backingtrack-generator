@@ -3567,6 +3567,120 @@ void wayGuitarChecks() {
 }
 
 // what a new song of the two styles gets from the session beside its plan
+// The pad's drones (docs/superpowers/plans/2026-12-26-pad-drone.md, Task 1): the root of each chord, or the key's root and fifth; every other layer plays what it plays over the pad.
+void droneChecks() {
+    static const char* const NAMES[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    const auto pcOf = [](const Json& root) { for (int pc = 0; pc < 12; ++pc) if (root == NAMES[pc]) return pc; return noteToPc(root.get<std::string>()); };
+    // chords of the key's own scale, as a rolled song has them: three tones or the seventh too, every third bar split
+    const auto inMode = [&](Json& t, int root, const std::string& mode, int seed) {
+        const std::vector<int> scale = modePcs(NAMES[root], mode);
+        t["key"] = { { "root", NAMES[root] }, { "mode", mode } };
+        Rng rng(static_cast<uint32_t>(seed));
+        const auto draw = [&] {
+            const size_t k = static_cast<size_t>(rng.next() * 7);
+            const auto over = [&](size_t n) { return (scale[(k + n) % 7] - scale[k] + 12) % 12; };
+            const bool seventh = rng.next() < 0.4;
+            const char* quality = over(4) == 6 ? "dim" : over(2) == 4 ? (!seventh ? "maj" : over(6) == 11 ? "maj7" : "dom7") : seventh ? "min7" : "min";
+            return chord(NAMES[scale[k]], quality);
+        };
+        for (Json& b : t["bars"]) { b["chord"] = draw(); b.erase("change"); if (rng.next() < 0.33 && b.at("beats") == 4) b["change"] = { { "at", 2 }, { "chord", draw() } }; }
+    };
+    int songs = 0, rubbing = 0, resting = 0, halves = 0;
+    for (const std::string style : { "funk", "blues", "rock", "dreamy", "psych", "reggae" }) for (const char* mode : { "major", "phrygian", "minor" }) for (int seed = 1; seed <= 20; ++seed) {
+        Json t = keysSong(style, seed, "synth");
+        inMode(t, seed * 5 % 12, mode, seed);
+        t["tags"]["synths"] = Json::array();
+        if (seed % 6 == 0) formOf(t, { part("verse", 8), part("break", 4), part("chorus", 8), part("outro", 4) }, 0.5, seed % 12 ? 0.4 : 0.8); // the band stops before a break
+        const bool tagged = seed % 4 == 0, wide = tagged || style == "dreamy", bass = seed % 3 != 0;
+        if (tagged) t["tags"]["synths"] = { "widePad" };
+        if (!bass) t["bassOff"] = true;
+        if (seed % 5 == 0) for (const char* field : { "band", "keys" }) t.erase(field);
+        const auto events = [](const Json& song) { return btg::buildEvents(btg::normalizeTrack(song.dump())); };
+        const auto plain = events(t);
+        for (const char* job : { "follow", "stay" }) {
+            ++songs;
+            Json d = t;
+            d["jobs"]["pad"] = job;
+            const auto drone = events(d);
+            const std::string name = style + " " + mode + " " + std::to_string(seed) + ", " + job + ": ";
+            const auto others = [](const Events& all) { Events out; for (const btg::Event& e : all) if (e.layer != "pad") out.push_back(e); return btg::eventsJson(out); };
+            check(others(plain) == others(drone), name + "another layer plays something else");
+            const int low = bass ? 45 : 28, key = pcOf(d.at("key").at("root")), fifth = (key + 7) % 12;
+            // what sounds at each chord: its events, and until when
+            std::vector<const btg::Event*> chords;
+            for (const btg::Event& e : drone) if (e.type == btg::Event::Type::chord) chords.push_back(&e);
+            bool place = true, tones = true, gaps = true, quiet = true, rest = true;
+            const double end = drone.empty() ? 0 : [&] { double last = 0; for (const btg::Event& e : drone) if (e.type == btg::Event::Type::note) last = std::max(last, e.t + e.dur); return last; }();
+            const auto places = placesOf(t);
+            const BandPlan plan = planOf(d);
+            for (size_t i = 0; i < chords.size(); ++i) {
+                const btg::Event& c = *chords[i];
+                const double from = c.t, to = i + 1 < chords.size() ? chords[i + 1]->t : end;
+                halves += c.beat.value_or(0) > 0;
+                std::map<int, const btg::Event*> now; // what sounds in the chord's middle; a drone that keeps its tones over a split bar strikes once
+                const double at = from + std::min(0.05, (to - from) / 2);
+                for (const btg::Event& e : drone) if (e.layer == "pad" && e.t <= at && e.t + e.dur > at) now[e.midi] = &e;
+                const auto& p = places[static_cast<size_t>(c.bar)];
+                const bool stops = (plan && plan.bars[static_cast<size_t>(c.bar)].end == "stop") || (p.bar == p.bars - 1 && c.bar + 1 < static_cast<int>(places.size()) && places[static_cast<size_t>(c.bar + 1)].kind == "break");
+                if (now.empty()) { gaps = gaps && stops && c.beat.value_or(0) >= 2; continue; } // a stop of two beats takes the second chord with it
+                const int root = std::string(job) == "stay" ? key : pcOf(c.chordRoot), lowest = now.begin()->first;
+                place = place && lowest >= low && lowest < low + 12 && now.rbegin()->first <= lowest + 12;
+                std::set<int> sounding;
+                bool rough = false, rubs = false;
+                for (const int m : chordTones(Chord { c.chordRoot, c.chordQuality }, 3)) sounding.insert(m % 12);
+                const auto against = [&](int pc) { return sounding.count((pc + 1) % 12) || (sounding.count((pc + 11) % 12) && !sounding.count(pc)); };
+                rough = std::string(job) == "stay" && against(key);
+                rubs = against(fifth);
+                rubbing += rough;
+                resting += std::string(job) == "stay" && rubs;
+                std::set<int> want { root };
+                if (std::string(job) == "stay" && !rubs) want.insert(fifth);
+                std::set<int> have;
+                for (const auto& [midi, e] : now) have.insert(midi % 12);
+                tones = tones && have == want && lowest % 12 == root && now.size() == (std::string(job) == "stay" ? want.size() : wide ? 2u : 1u);
+                // the root is quieter by half where it rubs, against the same part's other bars
+                for (size_t j = 0; j < i; ++j) if (places[static_cast<size_t>(chords[j]->bar)].part == p.part && p.kind != "build" && p.kind != "outro") {
+                    for (const btg::Event& e : drone) if (e.layer == "pad" && e.midi == lowest && e.t <= chords[j]->t + 0.001 && e.t + e.dur > chords[j]->t + 0.001) {
+                        std::set<int> then;
+                        for (const int m : chordTones(Chord { chords[j]->chordRoot, chords[j]->chordQuality }, 3)) then.insert(m % 12);
+                        const bool was = std::string(job) == "stay" && (then.count((key + 1) % 12) || (then.count((key + 11) % 12) && !then.count(key)));
+                        const double ratio = now.begin()->second->vel / e.vel;
+                        quiet = quiet && std::abs(ratio - (rough == was ? 1 : rough ? 0.5 : 2)) < 0.12;
+                    }
+                }
+                // no gap up to the next chord, but where the band stops
+                double until = from;
+                for (const btg::Event& e : drone) if (e.layer == "pad" && e.midi == lowest && e.t <= until + 1e-4) until = std::max(until, e.t + e.dur);
+                gaps = gaps && (stops || until >= to - 1e-3);
+                if (stops) for (const btg::Event& e : drone) if (e.layer == "pad" && e.bar == c.bar) rest = rest && e.t + e.dur <= from + (4 - c.beat.value_or(0)) * 60 / t.at("bpm").get<double>() - 0.9 * 60 / t.at("bpm").get<double>();
+            }
+            check(place, name + "the lowest tone lies outside its octave");
+            check(tones, name + "other tones than the root (and the key's fifth)");
+            check(quiet, name + "a root that rubs is not half as loud");
+            check(gaps, name + "a gap where the band does not stop");
+            check(rest, name + "a tone sounds into the band's stop");
+            // the Model D gives each new tone the nearest one that lies, in the events' order: the octave slides as far as the root, not across it
+            std::map<double, std::vector<int>> strikes;
+            for (const btg::Event& e : drone) if (e.layer == "pad") strikes[e.t].push_back(e.midi);
+            std::vector<int> lying;
+            int farthest = 0;
+            for (const auto& [at, now] : strikes) {
+                if (lying.size() == now.size()) {
+                    std::vector<int> left = lying;
+                    for (const int m : now) {
+                        const auto near = std::min_element(left.begin(), left.end(), [&](int x, int y) { return std::abs(x - m) < std::abs(y - m); });
+                        farthest = std::max(farthest, std::abs(*near - m));
+                        left.erase(near);
+                    }
+                }
+                lying = now;
+            }
+            check(farthest <= 11, name + "a tone slides over " + std::to_string(farthest) + " semitones");
+        }
+    }
+    std::printf("drone: %d songs, the root rubs under %d chords, the fifth rests under %d, %d second halves\n", songs, rubbing, resting, halves);
+    check(rubbing > 100 && resting > 100 && halves > 100, "hardly a chord that rubs, or a split bar");
+}
 void waySessionChecks() {
     std::map<std::string, int> seen;
     // "Akkorde": the chord instrument alone lets a progression be heard, whatever the song's guitar plays
@@ -3641,6 +3755,7 @@ int main(int argc, char** argv) {
     block("keys plan", keysPlanChecks);
     block("keys play", keysPlayChecks);
     block("modeld", modelDChecks);
+    block("drone", droneChecks);
     block("band rhythm", rhythmChecks);
     block("rock rhythm", rockRhythmChecks);
     block("reggae and country rhythm", newestRhythmChecks);

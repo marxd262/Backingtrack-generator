@@ -75,6 +75,7 @@ add_library(btg_core STATIC
     src/band_soft.cpp
     src/band_funk_blues.cpp
     src/keys.cpp
+    src/drone.cpp
     src/shapes.cpp
     src/articulation.cpp
     src/articulation_harmony.cpp

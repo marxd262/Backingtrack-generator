@@ -4,6 +4,7 @@
 // files (lead.cpp, percussion.cpp), the articulation step too. See generator_internal.h for the rules of the port.
 #include "articulation_internal.h"
 #include "band.h"
+#include "drone.h"
 #include "keys.h"
 #include "form_internal.h"
 #include "generator_internal.h"
@@ -122,13 +123,14 @@ Track parseTrack(const std::string& text) {
     t.band = static_cast<int>(number(j, "band").value_or(0));
     t.keys = static_cast<int>(number(j, "keys").value_or(0));
     t.drumsOff = j.contains("drumsOff");
+    t.bassOff = j.contains("bassOff");
     t.variety = j.contains("variety") && j["variety"].is_boolean() && j["variety"].get<bool>();
     for (const auto& [category, list] : j.at("tags").items()) t.tags.push_back({ category, list.get<std::vector<std::string>>() });
     for (const auto& [id, on] : j.at("layers").items()) t.layers[id] = on.is_boolean() && on.get<bool>();
     t.seed = static_cast<uint32_t>(static_cast<int64_t>(j.at("seed").get<double>())); // seed >>> 0
     for (const auto& [layer, voice] : j.at("voices").items()) t.voices[layer] = { voice.value("id", ""), voice.value("variant", "") };
     // completeJobs: the job given, else the first one of the layer
-    t.jobs = { { "chords", "barre" }, { "lead", "off" }, { "percussion", "mixed" } };
+    t.jobs = { { "chords", "barre" }, { "pad", "pad" }, { "lead", "off" }, { "percussion", "mixed" } };
     if (j.contains("jobs") && j["jobs"].is_object())
         for (auto& [layer, job] : t.jobs) if (j["jobs"].contains(layer) && j["jobs"][layer].is_string()) job = j["jobs"][layer].get<std::string>();
     t.strum = j.contains("strum") && j["strum"].is_boolean() && j["strum"].get<bool>();
@@ -1295,6 +1297,7 @@ Song buildSong(const std::string& trackJson) {
     Song song;
     song.events = applyMicrotiming(std::move(events), track, bars, master.fork("timing"), amount);
     for (const char* layer : { "chords", "pad" }) if (track.voice(layer).id == "modeld") atMostFour(song.events, layer, bars);
+    playDrone(song.events, track, bars, sections, params, setup.band);
     song.bpm = track.bpm;
     song.seed = track.seed;
     for (const Bar& b : bars) song.barBeats.push_back(b.beats);

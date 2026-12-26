@@ -1676,6 +1676,25 @@ int main(int argc, char** argv) {
             }
             check(rolled >= 4, "the funk songs rolled no synth bass: the check checks nothing");
         }
+        { // a profile with the sound alone, saved while the style had rolled a synth, says nothing about the voice the next variant gives back
+            int rolled = 0;
+            for (int variant = 1; variant <= 12; ++variant) {
+                SequenceStorage storage;
+                btg::Session s(storage);
+                act(s, R"({"action":"start","variant":)" + std::to_string(variant) + "}");
+                act(s, R"({"action":"setStyle","from":"start","style":"funk"})");
+                if (trackOf(s).at("voices").at("bass").at("id") != "modeld") continue;
+                ++rolled;
+                act(s, R"({"action":"saveProfile","name":"K","folder":null,"parts":["sound"],"id":"k"})");
+                act(s, R"({"action":"setStyle","from":"start","style":"rock"})");
+                const Json bass = trackOf(s).at("voices").at("bass");
+                load(s, "k");
+                check(stateOf(s).at("synths").at("bass").contains("values"), "the profile does not bring the synth's values");
+                act(s, R"({"action":"stepVariant","dir":1})");
+                check(trackOf(s).at("voices").at("bass") == bass, "a profile's sound brings the voice of the song it was saved in: " + trackOf(s).at("voices").at("bass").dump());
+            }
+            check(rolled >= 2, "the funk songs rolled no synth bass: the check checks nothing");
+        }
         { // session-9: "all voices" is a choice by hand, as each voice's own select is
             int rolled = 0;
             for (int variant = 1; variant <= 12; ++variant) {
@@ -3300,6 +3319,116 @@ int main(int argc, char** argv) {
                 check(std::fabs(r.hits / 250.0 - r.chance) <= (r.chance > 0 ? 0.08 : 0.0), r.style + " does not roll the " + r.layer + "' synth at its chance");
             }
             check(given && keyed && kinds, "a miss does not give the voice back, a rolled chord synth plays without the keys' part, or a preset is of another kind");
+        }
+        // the pad's drone (docs/superpowers/plans/2026-12-26-pad-drone.md, Task 2): psychedelic and dreamy roll it with the synth, a miss brings the pad back, a choice by hand holds
+        {
+            const auto padOf = [](const btg::Session& s) { return btg::detail::completeJobs(Json::parse(s.state()).at("track").at("jobs")).at("pad").get<std::string>(); };
+            const auto go = [](btg::Session& s, const Json& a) { return s.apply(a.dump()); };
+            const auto variant = [&](btg::Session& s, int v) { go(s, { { "action", "newVariant" }, { "variant", v } }); };
+            int synths = 0, drones = 0;
+            for (const std::string style : { "psych", "dreamy", "funk" }) {
+                SequenceStorage st;
+                btg::Session s(st);
+                go(s, { { "action", "start" }, { "variant", 1 } });
+                go(s, { { "action", "setStyle" }, { "style", style }, { "from", "play" } });
+                int hit = -1, miss = -1;
+                for (int v = 1; v <= 300; ++v) {
+                    variant(s, v);
+                    const Json pad = Json::parse(s.state()).at("synths").value("pad", Json::object());
+                    const bool rolled = pad.value("auto", false), drone = padOf(s) == "follow";
+                    if (style == "funk") { check(!drone, "funk rolls a drone"); continue; }
+                    synths += rolled;
+                    drones += drone;
+                    if (hit < 0 && drone) hit = v;
+                    if (miss < 0 && rolled && !drone) miss = v;
+                    const std::string preset = pad.contains("preset") ? pad.at("preset").at("id").get<std::string>() : "";
+                    check(padOf(s) != "stay" && (!drone || (rolled && (preset == "deep-drone" || preset == "wandering-drone"))), "a rolled drone without the synth and its preset");
+                    check(!rolled || drone || preset.find("drone") == std::string::npos, "a pad that is none plays a drone's preset");
+                }
+                if (hit < 0 || miss < 0) continue;
+                variant(s, hit);
+                const Json rolled = Json::parse(s.state()).at("synths");
+                go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "pad" } });
+                Json chosen = Json::parse(s.state()).at("synths");
+                check(chosen.at("pad").at("preset").at("id").get<std::string>().find("drone") == std::string::npos, "the pad chosen on a rolled drone keeps the drone's sound");
+                chosen["pad"] = rolled.at("pad");
+                check(chosen == rolled, "the pad's job rolls another layer's synth");
+                variant(s, miss); variant(s, hit);
+                check(padOf(s) == "pad", "a new variant takes back the pad chosen by hand");
+                go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "stay" } });
+                variant(s, miss); variant(s, hit);
+                check(padOf(s) == "stay", "a new variant takes the drone chosen by hand");
+                go(s, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+                check(padOf(s) == "stay", "the next style takes the drone at once");
+                go(s, { { "action", "setStyle" }, { "style", style }, { "from", "play" } });
+                variant(s, hit);
+                check(padOf(s) == "follow", "a new style keeps the choice by hand from rolling");
+                go(s, { { "action", "setStyle" }, { "style", "rock" }, { "from", "play" } });
+                check(padOf(s) == "stay", "a rolled drone outlives its style");
+                // a knob turned on a rolled drone: the synth stays, and what it plays with it
+                go(s, { { "action", "setStyle" }, { "style", style }, { "from", "play" } });
+                variant(s, hit);
+                go(s, { { "action", "setSynthValue" }, { "layer", "pad" }, { "key", "cutoff" }, { "value", 1 } });
+                variant(s, miss);
+                check(padOf(s) == "follow", "a variant takes the drone from the synth that was turned by hand");
+            }
+            std::printf("drone: %d of %d rolled synth pads\n", drones, synths);
+            check(synths > 150 && std::fabs(static_cast<double>(drones) / synths - 0.4) <= 0.08, "the drone does not come at its chance");
+            // without the bass it takes its place, and the events are built anew; a pad that is none does not care
+            SequenceStorage st;
+            btg::Session s(st);
+            go(s, { { "action", "start" }, { "variant", 2 } });
+            const Json muted { { "action", "toggleMute" }, { "layer", "bass" } };
+            check(!go(s, muted).events && !Json::parse(s.track()).contains("bassOff"), "the bass' mute rebuilds a song without a drone");
+            const std::string lanes = btg::laneKey(s.track());
+            check(go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "follow" } }).events && Json::parse(s.track()).contains("bassOff"), "a drone does not know that the bass is off");
+            const std::string low = btg::laneKey(s.track());
+            check(go(s, muted).events && !Json::parse(s.track()).contains("bassOff") && btg::laneKey(s.track()) != low && low != lanes, "the bass comes back and the drone stays in its place");
+            // profiles: with the voices goes the job; one from before it brings the pad; one with the sound alone says nothing about what the pad plays
+            go(s, { { "action", "saveProfile" }, { "name", "D" }, { "folder", nullptr }, { "parts", Json::array({ "voices" }) }, { "id", "d" } });
+            go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "stay" } });
+            go(s, { { "action", "profileSelect" }, { "key", "d" } });
+            go(s, { { "action", "loadProfile" } });
+            check(padOf(s) == "follow" && !Json::parse(s.state()).at("synths").value("pad", Json::object()).contains("jobHand"), "a profile does not bring the drone, or keeps the open song's choice");
+        }
+        // a profile of the sound alone: its values, never the song's voice and job, nor what the song knows about them
+        {
+            const auto padOf = [](const btg::Session& s) { return btg::detail::completeJobs(Json::parse(s.state()).at("track").at("jobs")).at("pad").get<std::string>(); };
+            const auto go = [](btg::Session& s, const Json& a) { return s.apply(a.dump()); };
+            const auto padSynth = [](const btg::Session& s) { return Json::parse(s.state()).value("synths", Json::object()).value("pad", Json::object()); };
+            const auto load = [&](btg::Session& s, const char* id) { go(s, { { "action", "profileSelect" }, { "key", id } }); go(s, { { "action", "loadProfile" } }); };
+            const auto save = [&](btg::Session& s, const char* id) { go(s, { { "action", "profileSelect" }, { "key", "session" } }); go(s, { { "action", "saveProfile" }, { "name", id }, { "folder", nullptr }, { "parts", Json::array({ "sound" }) }, { "id", id } }); };
+            const auto variant = [&](btg::Session& s, int v) { go(s, { { "action", "newVariant" }, { "variant", v } }); };
+            SequenceStorage st;
+            int first = 1; // a song whose pad never had a synth
+            for (;; ++first) { SequenceStorage own; btg::Session s(own); go(s, { { "action", "start" }, { "variant", first } }); if (!padSynth(s).contains("values")) break; }
+            btg::Session s(st);
+            go(s, { { "action", "start" }, { "variant", first } });
+            go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "stay" } });
+            save(s, "flags"); // the pad has no synth here, only the choice by hand
+            go(s, { { "action", "setVoice" }, { "layer", "pad" }, { "id", "modeld" }, { "variant", "poly" } });
+            go(s, { { "action", "setSynthValue" }, { "layer", "pad" }, { "key", "cutoff" }, { "value", 1 } });
+            save(s, "turned");
+            const Json turned = padSynth(s).at("values");
+            load(s, "flags");
+            check(padSynth(s).value("values", Json()) == turned, "a sound profile without the pad's synth takes the song's");
+            go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "pad" } });
+            go(s, { { "action", "setVoice" }, { "layer", "pad" }, { "id", "sample" }, { "variant", "strings" } });
+            go(s, { { "action", "setStyle" }, { "style", "dreamy" }, { "from", "play" } });
+            int hit = 0, miss = 0;
+            for (int v = 1; v <= 60 && (hit == 0 || miss == 0); ++v) { variant(s, v); (padOf(s) == "follow" ? hit : miss) = v; }
+            variant(s, hit);
+            const Json rolled = padSynth(s);
+            load(s, "turned");
+            const Json now = padSynth(s);
+            check(json::parse(now.at("values").dump()) == json::parse(turned.dump()) && now.value("auto", false) && now.value("before", Json()) == rolled.at("before") && now.contains("jobBefore"), "a sound profile makes the rolled drone the user's: " + now.dump());
+            variant(s, miss);
+            check(padOf(s) == "pad", "the rolled drone outlives the next variant after a sound profile");
+            variant(s, hit);
+            go(s, { { "action", "setJob" }, { "layer", "pad" }, { "job", "stay" } });
+            load(s, "turned");
+            variant(s, miss); variant(s, hit);
+            check(padOf(s) == "stay", "a sound profile forgets the pad's job chosen by hand");
         }
         // the sound sample of a layer's synth (Task 8): a short song on that layer alone, on the Model D with the session's values and sound; nothing changes
         {
