@@ -805,6 +805,10 @@ bool writeText(const std::filesystem::path& path, const std::string& text) {
 
 } // namespace
 
+// shortcut: GCC's time grows faster than the length of a function, optimising this one took it 48 minutes on GitHub; split the file if it gets slow again
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((optimize("O0")))
+#endif
 int main(int argc, char** argv) {
     const char* const usage = "usage: btg_logic_tests <folder> [--accept | --show <function> <place>]\n";
     bool accept = false;
