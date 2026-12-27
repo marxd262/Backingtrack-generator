@@ -185,16 +185,26 @@ struct Engine::Impl {
     float ampNow[2][CHUNK] = {}, ampWas[2][CHUNK] = {};
     // Audio thread: one configuration's output on a chunk whose input is io and whose dry frames the line holds from `pos` on: the amp mixed
     // with its dry line at its own latency; no amp: the input as it is
+    static void middle(const float* left, const float* right, int channels, double in, float* mid, int count) { // what a NAM amp hears
+        for (int i = 0; i < count; ++i) mid[i] = static_cast<float>((channels == 2 ? 0.5f * (left[i] + right[i]) : left[i]) * in);
+    }
     void ampOut(const Setup::Amp& a, int g, int l, int bank, int channels, float* const io[2], float out[2][CHUNK], int count, int pos) {
         if (a.nam[g] != nullptr) {
-            float* const mid = out[1]; // the right channel's buffer holds the middle until it is written
-            for (int i = 0; i < count; ++i) mid[i] = static_cast<float>((channels == 2 ? 0.5f * (io[0][i] + io[1][i]) : io[0][i]) * a.in);
-            a.nam[g]->process(mid, out[0], count);
+            if (networkIn) std::copy(networked[0], networked[0] + count, out[0]); // offline: no switch, one generation
+            else {
+                float* const mid = out[1]; // the right channel's buffer holds the middle until it is written
+                middle(io[0], io[1], channels, a.in, mid, count);
+                a.nam[g]->network(mid, out[0], count);
+            }
+            a.nam[g]->finish(out[0], count);
             for (int i = 0; i < count; ++i) out[0][i] = static_cast<float>(out[0][i] * a.out / a.in);
             if (channels == 2) std::copy(out[0], out[0] + count, out[1]);
         } else if (a.preset >= 0) {
-            for (int c = 0; c < channels; ++c)
-                for (int i = 0; i < count; ++i) out[c][i] = static_cast<float>(amp[bank][g][l][c].process(static_cast<float>(io[c][i] * a.in)) * a.out / a.in);
+            for (int c = 0; c < channels; ++c) {
+                for (int i = 0; i < count; ++i) out[c][i] = static_cast<float>(io[c][i] * a.in);
+                amp[bank][g][l][c].process(out[c], count);
+                for (int i = 0; i < count; ++i) out[c][i] = static_cast<float>(out[c][i] * a.out / a.in);
+            }
         } else {
             for (int c = 0; c < channels; ++c) std::copy(io[c], io[c] + count, out[c]);
             return;
@@ -223,6 +233,16 @@ struct Engine::Impl {
         return { runs[0].get(), runs[1].get() };
     }
     bool draft = false; // Engine::setDraft
+    unsigned plays = ~0u, affects = ~0u; // Engine::setShare
+    Stem stemIn, stemOut, networkIn;
+    BusStem busOut, busIn; // Engine::setBuses
+    static void resound(detail::Convolver* in, const float* left, const float* right, float* outLeft, float* outRight, int count) { // reverb or room; none: silence
+        if (in != nullptr) in->process(left, right, outLeft, outRight, count);
+        else for (float* const channel : { outLeft, outRight }) std::fill(channel, channel + count, 0.0f);
+    }
+    float networked[2][CHUNK] = {}; // from networkIn: the network's output for the layer at work
+    const Setup* newest() const { return pendingSetup ? pendingSetup.get() : setup.get(); } // before render took it over
+    void pass(const Stem& to, int l, int count) { to(static_cast<Layer>(l), buffers[tones.gen[l]][l][0], buffers[tones.gen[l]][l][1], count); }
     std::mutex runsLock; // of the map alone: its entries stay where they are
     std::array<std::unique_ptr<detail::NamRun>, 2>& runsOf(const std::tuple<int, uint64_t, bool>& key) {
         const std::lock_guard<std::mutex> hold(runsLock);
@@ -230,6 +250,7 @@ struct Engine::Impl {
     }
     // The amp the session chose for the layer, where its voice is one an amp plays on (threads as namFor)
     Setup::Amp ampOf(int l, const std::string& voiceKey, const Tuning& withTuning) {
+        if ((affects >> l & 1u) == 0) return {};
         const auto& sd = detail::soundData();
         const auto chosenAmp = withTuning.find(std::string("amp/") + LAYER_NAMES[l]);
         const auto onVoices = sd.ampVoices.find(LAYER_NAMES[l]);
@@ -277,7 +298,7 @@ struct Engine::Impl {
     detail::Echo echo;
     double echoWetNow = 0.0, echoFeedbackNow = 0.0, echoToneSet = 2400.0;
     bool echoAtOnce = true; // the next playing block with a tempo sets the echo's time at once (a start), later ones glide
-    double wetAt[CHUNK];    // the wet fade's value of each frame of the chunk, for the second pass
+    double wetAt[CHUNK];    // the wet fade's value of each frame of the chunk
     int wetFadeFrames = 2400, wetFadeLeft = -1; // the wet returns' fade after a stop or a restart: frames left, -1 = none
     bool wetClosed = false;                     // a stop's fade is over: the wet returns stay at 0 until playing resumes
     bool quiet = false;                         // stopped, faded, no tone and the layer chains drained: the chain is skipped
@@ -457,8 +478,10 @@ struct Engine::Impl {
     }
     // Audio thread: the sends empty (convolvers, room filters, echo), as in the web's new graph at every play().
     void clearSends() {
-        if (setup && setup->reverb) setup->reverb->reset();
-        if (setup && setup->room) setup->room->reset();
+        if (!busIn) { // else another thread may play them already (resound)
+            if (setup && setup->reverb) setup->reverb->reset();
+            if (setup && setup->room) setup->room->reset();
+        }
         echo.reset();
         for (detail::Biquad* f : { &roomHp[0], &roomHp[1], &roomLp[0], &roomLp[1] }) clear(*f);
     }
@@ -614,6 +637,48 @@ Engine::~Engine() = default;
 void Engine::setDraft(bool on) {
     const std::lock_guard<std::recursive_mutex> hold(impl_->control);
     impl_->draft = on;
+}
+
+void Engine::setShare(unsigned tones, unsigned effects, Stem in, Stem out) {
+    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+    impl_->plays = tones;
+    impl_->affects = effects;
+    impl_->stemIn = std::move(in);
+    impl_->stemOut = std::move(out);
+}
+
+void Engine::setNetwork(Stem in) {
+    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+    impl_->networkIn = std::move(in);
+}
+
+int Engine::networkMemory(Layer layer) const {
+    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+    const auto* setup = impl_->newest();
+    return setup != nullptr && setup->amp[layer].nam[0] != nullptr ? setup->amp[layer].nam[0]->memory() : 0;
+}
+
+void Engine::network(Layer layer, const float* left, const float* right, float* out, int frames) {
+    const auto& setup = *impl_->newest();
+    const auto& amp = setup.amp[layer];
+    amp.nam[0]->set(amp.gain, amp.eq);
+    float mid[CHUNK];
+    for (int done = 0; done < frames; done += CHUNK) {
+        const int count = std::min(CHUNK, frames - done);
+        Impl::middle(left + done, right + done, setup.voice[layer]->stereo() ? 2 : 1, amp.in, mid, count);
+        amp.nam[0]->network(mid, out + done, count);
+    }
+}
+
+void Engine::setBuses(BusStem out, BusStem in) {
+    const std::lock_guard<std::recursive_mutex> hold(impl_->control);
+    impl_->busOut = std::move(out);
+    impl_->busIn = std::move(in);
+}
+
+void Engine::resound(Bus bus, const float* left, const float* right, float* outLeft, float* outRight, int frames) {
+    // the control side's: render moves its setups about meanwhile
+    Impl::resound((bus == Bus::reverb ? impl_->reverb : impl_->room).get(), left, right, outLeft, outRight, frames);
 }
 
 void Engine::setPackSource(PackSource source) {
@@ -1182,7 +1247,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             for (;;) {
                 if (m.next < events.size() && events[m.next].beat + lap < to) {
                     const PlayEvent& e = events[m.next++];
-                    const Voice* voice = m.setup ? m.setup->voice[e.layer].get() : nullptr;
+                    const Voice* voice = m.setup && (m.plays >> e.layer & 1u) ? m.setup->voice[e.layer].get() : nullptr;
                     if (e.beat + lap < m.skipBefore) {
                         // triggered before the place just jumped to: gone, unless it is a glide whose note is still ahead. That one
                         // begins now with the lead that is left (sampler.js 128: 20 ms or less is none, the tone begins on its note).
@@ -1247,6 +1312,8 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             } else if (s.orphan) s.live = false;
         }
         m.tones.quantum = (m.tones.quantum + count) % 128;
+        if (m.stemIn) // setShare
+            for (int l = 0; l < layerCount; ++l) if ((m.plays >> l & 1u) == 0 && (!m.stemOut || (m.affects >> l & 1u))) m.pass(m.stemIn, l, count);
         // The distortion chains hear the sum of the layer's tones, before mute, fader and trim (synth.js: voice -> fx.input), the modulation
         // chains what comes out of them: in one channel, the right one then taking the left until the chorus makes two of it, or in two where
         // the voice feeds two (Voice::stereo). Each generation hears the tones started under it. The current one runs while playing, as the
@@ -1257,6 +1324,8 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         // the output of one that runs joins
         // the current one's.
         for (const Layer l : Impl::FX_LAYERS) {
+            if ((m.affects >> l & 1u) == 0) continue;
+            if (m.networkIn) m.networkIn(l, m.networked[0], m.networked[1], count);
             const int now = m.tones.gen[l];
             for (const int g : { now, 1 - now }) {
                 int& quietFor = m.quietFor[g][l];
@@ -1297,6 +1366,11 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             }
         }
 
+        if (m.stemOut) { // setShare
+            for (int l = 0; l < layerCount; ++l) if ((m.plays | m.affects) >> l & 1u) m.pass(m.stemOut, l, count);
+            continue;
+        }
+
         const float masterTarget = m.master * m.master;
         const bool limit = m.limiterOn;
         const Setup* s = m.setup.get();
@@ -1305,51 +1379,73 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         const double echoWetTarget = s ? s->echoWet : 0.0, echoFeedbackTarget = s ? s->echoFeedback : 0.0;
         const double glueOutTarget = s ? s->bus.glueOut : 1.0, limiterOutTarget = s ? s->bus.limiterOut : 1.0;
         float peak[layerCount + 1] = {};
-        // First pass: the layers and the echo's return into the dry sum (m = dry · master gain), the reverb's input (m and the drums' send)
-        // and the room's. The wet fade's value of each frame is kept for the second pass.
-        for (int i = 0; i < count; ++i) {
-            float sum[2] = { 0.0f, 0.0f }, room[2] = { 0.0f, 0.0f }, drumsSend[2] = { 0.0f, 0.0f }, echoIn[2] = { 0.0f, 0.0f };
-            for (int l = 0; l < layerCount; ++l) {
-                const float target = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l];
-                m.gainNow[l] += smoothLevel * (target - m.gainNow[l]);
-                m.panNow[l] += smoothLevel * (m.panTarget(l) - m.panNow[l]);
-                m.roomSendsNow[l] += smoothLevel * ((s ? static_cast<float>(s->roomSends[l]) : 0.0f) - m.roomSendsNow[l]);
-                const float g = m.gainNow[l] * m.trim[l];
-                const auto& layer = m.buffers[m.tones.gen[l]][l]; // both generations' output (the chains above)
-                const float tl = layer[0][i] * g, tr = layer[1][i] * g; // after mute, fader and trim: the drums' send taps here
-                const float x = tl * (1 - m.panNow[l]), y = tr * (1 + m.panNow[l]);   // synth.js balance: the room's send taps here
-                peak[l] = std::max(peak[l], std::max(std::fabs(x), std::fabs(y)));
-                sum[0] += x;
-                sum[1] += y;
-                room[0] += m.roomSendsNow[l] * x;
-                room[1] += m.roomSendsNow[l] * y;
-                if (m.roomLayer[l]) { drumsSend[0] += tl; drumsSend[1] += tr; }
-                if (m.echoLayer[l]) { echoIn[0] += tl; echoIn[1] += tr; }
-            }
+        for (int i = 0; i < count; ++i) { // the wet fade's value of each frame, for both passes
             double wet = m.wetClosed ? 0.0 : 1.0;
             if (m.wetFadeLeft >= 0) { // at 0 it stays 0 to the end of the chunk; after it the sends are emptied
                 wet = static_cast<double>(m.wetFadeLeft) / m.wetFadeFrames;
                 if (m.wetFadeLeft > 0) --m.wetFadeLeft;
             }
             m.wetAt[i] = wet;
-            m.echoWetNow += smoothLevel * (echoWetTarget - m.echoWetNow);
-            m.echoFeedbackNow += smoothLevel * (echoFeedbackTarget - m.echoFeedbackNow);
-            float echoOut[2];
-            m.echo.process(echoIn[0], echoIn[1], m.echoFeedbackNow, echoOut[0], echoOut[1]);
-            // The sum (synth.js 64, 91, 100, 102): the master gain; the echo's return is in it, so the reverb hears it and the drums' send.
-            m.masterGainNow += smoothLevel * (masterGainTarget - m.masterGainNow);
-            m.roomSendNow += smoothLevel * (roomSendTarget - m.roomSendNow);
-            for (int c = 0; c < 2; ++c) {
-                const double dry = (sum[c] + wet * m.echoWetNow * echoOut[c]) * m.masterGainNow;
-                m.mixed[c][i] = static_cast<float>(dry);
-                m.reverbIn[c][i] = static_cast<float>(dry + m.roomSendNow * drumsSend[c]);
-                m.roomIn[c][i] = room[c];
+        }
+        // First pass: the layers and the echo's return into the dry sum (m = dry · master gain), the reverb's input (m and the drums' send)
+        // and the room's.
+        if (!m.busIn) {
+            float sum[2][CHUNK] = {}, drumsSend[2][CHUNK] = {}, echoIn[2][CHUNK] = {};
+            for (auto& channel : m.roomIn) std::fill(channel, channel + count, 0.0f);
+            const auto follow = [&](float& now, float target, float* out) { // each frame's value on the way to the target
+                for (int i = 0; i < count; ++i) {
+                    const float next = now + smoothLevel * (target - now);
+                    if (next == now) { std::fill(out + i, out + count, now); return; } // it moves no more
+                    out[i] = now = next;
+                }
+            };
+            for (int l = 0; l < layerCount; ++l) {
+                float gain[CHUNK], pan[CHUNK], send[CHUNK], x[CHUNK];
+                follow(m.gainNow[l], m.muted[l] ? 0.0f : m.fader[l] * m.fader[l], gain);
+                follow(m.panNow[l], m.panTarget(l), pan);
+                follow(m.roomSendsNow[l], s ? static_cast<float>(s->roomSends[l]) : 0.0f, send);
+                for (int i = 0; i < count; ++i) gain[i] *= m.trim[l];
+                for (int c = 0; c < 2; ++c) {
+                    const float* const layer = m.buffers[m.tones.gen[l]][l][c]; // both generations' output (the chains above)
+                    for (int i = 0; i < count; ++i) x[i] = layer[i] * gain[i]; // after mute, fader and trim: the drums' send taps here
+                    if (m.roomLayer[l]) for (int i = 0; i < count; ++i) drumsSend[c][i] += x[i];
+                    if (m.echoLayer[l]) for (int i = 0; i < count; ++i) echoIn[c][i] += x[i];
+                    const float side = c == 0 ? -1.0f : 1.0f; // synth.js balance: the room's send taps here
+                    for (int i = 0; i < count; ++i) x[i] *= 1 + side * pan[i];
+                    for (int i = 0; i < count; ++i) sum[c][i] += x[i];
+                    for (int i = 0; i < count; ++i) m.roomIn[c][i] += send[i] * x[i];
+                    for (int i = 0; i < count; ++i) peak[l] = std::max(peak[l], std::fabs(x[i]));
+                }
+            }
+            for (int i = 0; i < count; ++i) {
+                m.echoWetNow += smoothLevel * (echoWetTarget - m.echoWetNow);
+                m.echoFeedbackNow += smoothLevel * (echoFeedbackTarget - m.echoFeedbackNow);
+                float echoOut[2];
+                m.echo.process(echoIn[0][i], echoIn[1][i], m.echoFeedbackNow, echoOut[0], echoOut[1]);
+                // The sum (synth.js 64, 91, 100, 102): the master gain; the echo's return is in it, so the reverb hears it and the drums' send.
+                m.masterGainNow += smoothLevel * (masterGainTarget - m.masterGainNow);
+                m.roomSendNow += smoothLevel * (roomSendTarget - m.roomSendNow);
+                for (int c = 0; c < 2; ++c) {
+                    const double dry = (sum[c][i] + m.wetAt[i] * m.echoWetNow * echoOut[c]) * m.masterGainNow;
+                    m.mixed[c][i] = static_cast<float>(dry);
+                    m.reverbIn[c][i] = static_cast<float>(dry + m.roomSendNow * drumsSend[c][i]);
+                }
             }
         }
-        if (s && s->reverb) s->reverb->process(m.reverbIn[0], m.reverbIn[1], m.reverbOut[0], m.reverbOut[1], count);
-        else for (auto& channel : m.reverbOut) std::fill(channel, channel + count, 0.0f);
-        if (s && s->room) s->room->process(m.roomIn[0], m.roomIn[1], m.roomOut[0], m.roomOut[1], count);
-        else for (auto& channel : m.roomOut) std::fill(channel, channel + count, 0.0f);
+        if (m.busOut) { // setBuses
+            m.busOut(Bus::dry, m.mixed[0], m.mixed[1], count);
+            m.busOut(Bus::reverb, m.reverbIn[0], m.reverbIn[1], count);
+            m.busOut(Bus::room, m.roomIn[0], m.roomIn[1], count);
+            continue;
+        }
+        if (m.busIn) {
+            m.busIn(Bus::dry, m.mixed[0], m.mixed[1], count);
+            m.busIn(Bus::reverb, m.reverbOut[0], m.reverbOut[1], count);
+            m.busIn(Bus::room, m.roomOut[0], m.roomOut[1], count);
+        } else {
+            Impl::resound(s ? s->reverb.get() : nullptr, m.reverbIn[0], m.reverbIn[1], m.reverbOut[0], m.reverbOut[1], count);
+            Impl::resound(s ? s->room.get() : nullptr, m.roomIn[0], m.roomIn[1], m.roomOut[0], m.roomOut[1], count);
+        }
         // Second pass (synth.js 88 to 91, 214 to 226): the bus is the dry sum, the reverb's return and the room's (120 Hz highpass, tone lowpass),
         // then the brightness shelf. Wet values and the shelf follow their targets.
         for (int i = 0; i < count; ++i) {

@@ -1322,3 +1322,48 @@ Der Nutzer fand die App hakelig: Beim Stilwechsel spielten Instrumente, Klang un
 **Durchsicht** (frischer Prüfer, 2026-12-26): zwei Funde, beide behoben. Jeder Rhythmus-Regler ließ die Band neu einsetzen (Tests in `test_switch.cpp` und `test_undo.cpp`), und eine Lambda-Funktion mit AVX2 ließ sich mit GCC und Clang nicht übersetzen.
 
 **Geprüft** (2026-12-26): Der volle Lauf am letzten Stand des Zweigs ist ganz grün: ctest 19/19, npm 55/55, Klang 227/227, Oberfläche 682/682 (drei zugleich, 21 min). In den zwei Läufen davor waren ctest 19/19, npm 55/55 und Klang 227/227 grün, von der Oberfläche 676 und 680 von 682. Ein Fund war echt (der Regler oben, behoben). Die übrigen sind einzeln grün: viermal zeigte die App unter Last 15 s lang keine Seite, einmal lief die Wartezeit des Tests mit dem Fenster von TONE3000 ab (`amps.spec.js:237`), zweimal brach das Laden zweier Bilder ab (`profiles.spec.js:350` und `:367`, Ursache nicht gefunden, in 84 weiteren Läufen nicht wieder; die Meldung nennt jetzt den Schritt). `develop` verhält sich gleich: 100 von 100 Starts gelingen hier wie dort, und unter Überlast fallen dieselben Tests durch (10 von 36, hier 9 von 36).
+
+## Video-Export schneller (2026-12-27, per Squash in `develop`)
+
+Der Nutzer fand den Export von Videos langsam. Sein Ziel für den Rock-Song von 3:08: 1080p mit 30 Bildern unter 12 s, 4K mit 60 Bildern unter 50 s, auf zwei Kernen mindestens halbiert, Bild und Ton unverändert, die Datei nicht größer. Schluss nach höchstens zehn Runden.
+
+| Ryzen 7 9800X3D, RTX 4070, seine NAM-Sammlung | vorher | nachher |
+|---|---|---|
+| 1080p, 30 Bilder | 35,0–37,5 s | 11,7–11,8 s |
+| 4K, 60 Bilder | 133,7 s | 66,6–66,8 s |
+| 1080p, 30 Bilder, nur zwei Kerne | 50,6 s | 16,3–17,8 s |
+| 4K, 60 Bilder, nur zwei Kerne | 224,5 s | 71,2–71,7 s |
+
+**4K verfehlt das Ziel, und auf dieser Karte ist nichts mehr zu holen:** Der Encoder-Chip läuft das ganze Video über zu 98 bis 100 %. Allein, ohne Zeichnen und Ton, braucht er 5,2 ms je Bild, für die 11 269 Bilder also 59 s. Schneller ginge es nur mit schlechterem Bild, weniger Bildern oder einem anderen Format (HEVC, AV1).
+
+**Woran es lag, und was jetzt gilt:**
+
+- **Bilder:** `ExportFrame::paint` zeichnet nur bis zur letzten Gruppe, die sich bewegt, und sagt, welche Rechtecke neu sind. `PictureStrip` holt die Stücke vieler Bilder auf einmal von der Grafikkarte. `MediaWriter` rechnet sie selbst in die Farben des Encoders um (`toNv12`, in ganzen Zahlen wie Windows). Vorher ging jedes Bild ganz hin und her.
+- **Zwei Encoder:** Jeder schreibt eine Hälfte der Bilder, die zweite ab einem Schlüsselbild. `MediaWriter::join` hängt sie und den Ton ohne neues Kodieren aneinander. Mit fester Rate bleibt es bei einem, weil der die Rate über den Song verteilt. Drei und mehr sind langsamer.
+- **Ton:** `SongSound` rendert den Song auf mehreren Kernen und gibt dieselben Samples wie eine Engine allein. Aufgeteilt wird mit `Engine::setShare` (Töne und Effekte je Spur), `setNetwork` (das NAM-Netz in Stücken zu 4 s, denn es vergisst) und `setBuses` (Summe, Hall, Raum). Netze, die nicht vergessen (LSTM, andere Raten), laufen in einem Stück.
+- **Töne und Effekte** sind im Kern selbst schneller, auch beim Spielen und in der Wellenform (10 bis 35 % je nach Stil): ein kurzer Weg für Töne ohne Spielweise (`Tone::goOn`), links und rechts zugleich (`detail::Pair`), Verzerrer und Orgelstufe in Blöcken statt Bild für Bild.
+- **Nebeneinander:** Der Ton geht schon beim Rendern in seinen Encoder. Positionen, stehendes Bild und Encoder entstehen in derselben Zeit. `position()` wird nur noch einmal je Schlag gefragt.
+
+**Gleich geblieben:**
+
+- Ton: dieselben Bits wie vorher, in der fertigen Datei und in elf Stilen gegen den alten Kern.
+- Bild: Vor dem Kodieren weichen 29 von 5635 Bildern in einem Pixel um höchstens 6 von 255 ab (Direct2D glättet eine Kante anders, wenn sein Zeichenpuffer genau dort voll wird). Nach dem Kodieren sind in 1080p 3128 von 5635 Bildern bitgleich, das schlechteste liegt bei 62,7 dB; in 4K 5073 von 11 269, das schlechteste bei 61,1 dB. Zeiten und Schlüsselbilder sitzen an denselben Stellen.
+- Größe: in 1080p 3 kB mehr (26 515 221 statt 26 511 805 Byte), in 4K 2 kB weniger.
+
+**Ohne Encoder auf der Grafikkarte** nimmt Windows seinen eigenen (`MediaWriter::Video::graphicsCard = false` erzwingt ihn, für Tests). 1080p mit 30 Bildern dauert damit 12,3 s, mit zwei Kernen 30 s. Zwei Encoder sind auch hier nie langsamer als einer.
+
+**Grenzen:**
+
+- In 4K ohne Encoder auf der Grafikkarte belegen die zwei Encoder zusammen 4,3 GB (einer allein 2,4 GB, dann 33 statt 27 s), gemessen mit 16 Threads und 30 Bildern.
+- Ein Model D mit Akkorden hängt an einem Kern: Beim Psychedelic-Song dauert der Ton 5,7 s statt 1,8 s.
+- Gemessen ist nur mit einer NVIDIA-Karte und dem Encoder von Windows, nicht mit AMD oder Intel.
+
+**Verworfen (gemessen):** drei bis acht Encoder, die schnellste Stufe des Encoders (1,1 dB schlechter und 4 % größer), ein größerer Vorrat an Puffern, die Drosselung des Sink Writers abschalten (3 % für 300 MB), die grobe Wellenform der Seite statt der eigenen, der Model D (seine Zeit verteilt sich auf viele Zeilen).
+
+**Durchsicht** (frischer Prüfer, 2026-12-27): drei Funde behoben. Mit dem Encoder von Windows kam die zweite Hälfte ein Bild zu spät, weil er B-Bilder macht und seine Dateien ein Bild später beginnen. Hall und Raum konnten auf dem ersten Block des Lesers zusammentreffen, der sie leerte. Ein Encoder, der keinen Puffer mehr hergibt, hielt den Export für immer an; jetzt endet er nach 20 s mit einem Fehler. Dazu kam ein Test, der den Ton der vielen Threads mit dem einer Engine vergleicht, ihn mittendrin beendet und Pakete fehlschlagen lässt (`ExportTests.cpp`).
+
+**Klein und zurückgestellt:** Scheitert das Video an etwas anderem als dem Encoder (volle Platte), malt der Export es noch einmal ganz, bevor er den Fehler meldet. Die Engines der Spuren entstehen mit normaler statt niedriger Priorität, für einen Augenblick am Anfang. Eine Ausnahme ohne Text würde die wartenden Threads nicht wecken (keine bekannt).
+
+**Geprüft** (2026-12-27, `7b8eda3`): ctest 19 von 19, npm 55 von 55, Klang 227 von 227. Oberfläche in zwei vollen Läufen 681 und 680 von 682, die drei Ausfälle sind verschieden und einzeln grün: `form-panel.spec.js:210` (die Seite zeichnete nicht mehr, 9 von 9), `amps.spec.js:171` (die Verbindung zum WebView riss ab, kein Absturz im Protokoll von Windows, 60 von 60) und `nam-shell.spec.js:61`. Der Kern übersetzt mit Clang für Linux auf x86-64 und ARM. Der geänderte Klang-Code lief 264 Songs lang unter dem Speicherprüfer von MSVC (elf Stile, krumme Blockgrößen, Wechsel im Spiel) ohne Fund.
+
+**Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Die Ursache ist nicht gesucht.

@@ -4060,6 +4060,8 @@ int main(int argc, char** argv) {
                         ++boundaries;
                         if (before.at("span") != p.at("span") || !(from < beats)) fail(here + ": at the boundary of two parts the span " + before.at("span").dump() + " becomes " + p.at("span").dump());
                     }
+                    // between two whole beats nothing changes: the video export asks once per beat (AvExport.cpp)
+                    if (beats != std::floor(beats) && (p != before || Json::parse(session.position(beats + 0.49998)) != p)) fail(here + ": another position within the beat");
                     before = p;
                 }
             }

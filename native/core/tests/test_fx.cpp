@@ -1,6 +1,7 @@
 // The layer effects alone (guitar_fx.h; Task 19: mod_fx.h): Chromium's nodes as the web app's chains use them (phase-4-design.md 4, 5).
 #include "../src/guitar_fx.h"
 #include "../src/mod_fx.h"
+#include "../src/simd.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,37 @@ static int failures = 0;
 using namespace btg::detail;
 
 int main() {
+    // Fir runs a block at once and gives the bits of its definition, y[n] = sum k[j]·x[n - j] in float from the oldest term to the newest, however the input is
+    // cut, with the wide instructions and without. Red when the terms are added in another order or fused.
+    {
+        std::vector<float> kernel(Fir::K), x(3000), y(x.size()), expected(x.size());
+        unsigned seed = 1;
+        const auto noise = [&] { seed = seed * 1664525u + 1013904223u; return static_cast<float>(seed >> 8) / 8388608.0f - 1.0f; };
+        for (float& v : kernel) v = noise();
+        for (float& v : x) v = noise();
+        for (size_t n = 0; n < x.size(); ++n) {
+            volatile float sum = 0.0f; // each step rounded to float
+            for (size_t j = Fir::K; j-- > 0;) { volatile float term = n >= j ? kernel[j] * x[n - j] : 0.0f; sum = sum + term; }
+            expected[n] = sum;
+        }
+        const bool wide = avx2;
+        for (const bool on : { wide, false }) {
+            avx2 = on;
+            for (const size_t cut : { size_t { 1 }, size_t { 7 }, size_t { 64 }, size_t { 100 }, size_t { Fir::RUN } }) {
+                Fir fir;
+                fir.kernel = kernel.data();
+                for (size_t at = 0; at < x.size(); at += cut) {
+                    const size_t n = std::min(cut, x.size() - at);
+                    std::copy_n(x.begin() + static_cast<long>(at), n, fir.entry());
+                    fir.run(y.data() + at, static_cast<int>(n));
+                }
+#if defined(BTG_X64) // an ARM compiler fuses the portable loop
+                CHECK(y == expected);
+#endif
+            }
+        }
+        avx2 = wide;
+    }
     // Shaper with the curve [-1, 1] (the identity) is the samplers alone: an impulse comes out 128 (2x) or 192 (4x) frames late, a
     // constant passes with the gain of 1 within 1e-5 (the kernels' sums, computed from the formulas of up_sampler.cc and down_sampler.cc, are
     // 1 + 3e-7 and 1 + 2e-7). With the soft curve a constant 0.1 comes out as tanh(0.25) within 1e-5 relative.
@@ -22,16 +54,18 @@ int main() {
         Shaper shaper;
         shaper.prepare(line, 2, factor);
         std::vector<float> y(1024);
-        for (size_t i = 0; i < y.size(); ++i) y[i] = shaper.process(i == 0 ? 0.5f : 0.0f);
+        y[0] = 0.5f;
+        shaper.process(y.data(), static_cast<int>(y.size()));
         const size_t at = static_cast<size_t>(std::max_element(y.begin(), y.end(), [](float a, float b) { return std::fabs(a) < std::fabs(b); }) - y.begin());
         CHECK(at == static_cast<size_t>(Shaper::latency(factor)) && Shaper::latency(factor) == (factor == 2 ? 128 : 192));
         shaper.reset();
-        float dc = 0.0f;
-        for (int i = 0; i < 2000; ++i) dc = shaper.process(0.25f);
+        std::vector<float> steady(2000, 0.25f), low(2000, 0.1f);
+        shaper.process(steady.data(), 2000);
+        const float dc = steady.back();
         Shaper soft;
         soft.prepare(guitarCurve(Curve::soft), CURVE_POINTS, factor);
-        float shaped = 0.0f;
-        for (int i = 0; i < 2000; ++i) shaped = soft.process(0.1f);
+        soft.process(low.data(), 2000);
+        const float shaped = low.back();
         std::printf("shaper %dx: impulse at %zu, dc gain %.6f, soft(0.1) %.6f\n", factor, at, dc / 0.25f, shaped);
         CHECK(std::fabs(dc / 0.25f - 1) < 1e-5 && std::fabs(shaped / std::tanh(0.25f) - 1) < 1e-5);
     }

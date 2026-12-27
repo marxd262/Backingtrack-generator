@@ -48,7 +48,7 @@ public:
     static constexpr int FACTOR = 4;
     void set(const AmpPreset* preset, double gainDb, const AmpEq& eq, double sampleRate);
     void reset();
-    float process(float x); // one frame, late by latency()
+    void process(float* x, int n); // in place, late by latency()
     static int latency() { return Shaper::latency(FACTOR); }
     const AmpPreset* preset() const { return preset_; }
 

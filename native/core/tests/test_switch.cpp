@@ -16,6 +16,7 @@
 #include <iterator>
 #include <new>
 #include <stdexcept>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -226,6 +227,99 @@ int main(int, char** argv) {
         }
         CHECK(played[0] != played[1]);
         CHECK(played[0] == played[2]);
+    }
+
+    // a song's work shared by several engines (setShare, the export): the very samples of one engine alone, with an amp, an organ, a Model D, effects, the rooms
+    // and the compressors, from two bars before the song's end into its tail
+    {
+        using E = btg::Engine;
+        json band = funk;
+        band["voices"]["chords"] = { { "id", "organ" }, { "variant", "jazz" } };
+        band["voices"]["pad"] = { { "id", "modeld" }, { "variant", "poly" } };
+        const Music music { band.dump(), R"({"chords":{"overdrive":0.4},"lead":{"chorus":0.5,"vibrato":0.3}})", full.tuning, full.models };
+        using Pipe = std::vector<float>[E::layerCount][2]; // what has gone in and not come out yet
+        Pipe notes, finished;
+        size_t moved = 0;
+        const auto into = [&](Pipe& pipe) {
+            return [&](E::Layer l, float* left, float* right, int frames) {
+                pipe[l][0].insert(pipe[l][0].end(), left, left + frames);
+                pipe[l][1].insert(pipe[l][1].end(), right, right + frames);
+                moved += static_cast<size_t>(frames);
+            };
+        };
+        const auto from = [&](Pipe& pipe, E::Layer l, float* left, float* right, int frames) {
+            float* const to[2] = { left, right };
+            for (int c = 0; c < 2; ++c) {
+                CHECK(pipe[l][c].size() >= static_cast<size_t>(frames));
+                std::copy(pipe[l][c].begin(), pipe[l][c].begin() + frames, to[c]);
+                pipe[l][c].erase(pipe[l][c].begin(), pipe[l][c].begin() + frames);
+            }
+        };
+        const auto fromNotes = [&](E::Layer l, float* left, float* right, int frames) { from(notes, l, left, right, frames); };
+        const unsigned all = (1u << E::layerCount) - 1, apart = 1u << E::bass | 1u << E::chords | 1u << E::pad;
+        Player alone, player, onBass, onChords, onPad, sum;
+        player.engine.setShare(all & ~(1u << E::pad), 0, nullptr, into(notes));
+        onBass.engine.setShare(0, 1u << E::bass, fromNotes, into(finished));
+        onChords.engine.setShare(0, 1u << E::chords, fromNotes, into(finished));
+        onPad.engine.setShare(1u << E::pad, 1u << E::pad, fromNotes, into(finished)); // the Model D
+        // the network of the bass's amp, played by two more: one until the middle, the other from there on, which heard something else long before
+        Player early, late;
+        std::vector<float> networks;
+        onBass.engine.setNetwork([&](E::Layer l, float* left, float*, int frames) {
+            CHECK(l == E::bass && networks.size() >= static_cast<size_t>(frames));
+            std::copy(networks.begin(), networks.begin() + frames, left);
+            networks.erase(networks.begin(), networks.begin() + frames);
+        });
+        // the sum in two halves, the reverb and the room between them, which play before the second half's first block
+        Player sends;
+        std::map<E::Bus, std::vector<float>> buses[2];
+        sends.engine.setShare(0, all & ~apart, [&](E::Layer l, float* left, float* right, int frames) { from(apart >> l & 1u ? finished : notes, l, left, right, frames); }, nullptr);
+        sends.engine.setBuses([&](E::Bus bus, float* left, float* right, int frames) {
+            float wet[2][BLOCK];
+            float* const both[2] = { left, right };
+            if (bus != E::Bus::dry) sum.engine.resound(bus, left, right, wet[0], wet[1], frames);
+            for (int c = 0; c < 2; ++c) buses[c][bus].insert(buses[c][bus].end(), bus == E::Bus::dry ? both[c] : wet[c], (bus == E::Bus::dry ? both[c] : wet[c]) + frames);
+        }, nullptr);
+        sum.engine.setShare(0, 0, nullptr, nullptr);
+        sum.engine.setBuses(nullptr, [&](E::Bus bus, float* left, float* right, int frames) {
+            float* const to[2] = { left, right };
+            for (int c = 0; c < 2; ++c) {
+                CHECK(buses[c][bus].size() >= static_cast<size_t>(frames));
+                std::copy(buses[c][bus].begin(), buses[c][bus].begin() + frames, to[c]);
+                buses[c][bus].erase(buses[c][bus].begin(), buses[c][bus].begin() + frames);
+            }
+        });
+        Player* const players[] = { &player, &onBass, &onChords, &onPad, &sends, &sum, &alone };
+        for (Player* p : { &early, &late }) p->set(music);
+        for (Player* p : players) {
+            p->engine.setLimiter(true);
+            p->set(music);
+            p->transport.play(p->engine.lengthBeats() - 8, 100);
+        }
+        std::vector<std::vector<float>> played(2);
+        btg::Transport::Block block;
+        const int blocks = static_cast<int>(2 * bar * RATE) / BLOCK, tail = RATE / BLOCK, middle = blocks / 2;
+        const int memory = early.engine.networkMemory(E::bass), warm = (memory + BLOCK - 1) / BLOCK;
+        CHECK(memory > 0 && warm < middle / 2);
+        CHECK(early.engine.networkMemory(E::chords) == 0); // a preset
+        for (int i = 0; i < blocks + tail; ++i) {
+            block = i < blocks ? alone.transport.advance(BLOCK, RATE) : btg::Transport::Block { true, block.beats + block.frames * block.beatsPerFrame, 0.0, BLOCK, block.starts };
+            for (Player* p : players) {
+                p->engine.render(p->l.data(), p->r.data(), BLOCK, block);
+                if (p != &player) continue;
+                const float* const left = &notes[E::bass][0].back() + 1 - BLOCK;
+                const float* const right = &notes[E::bass][1].back() + 1 - BLOCK;
+                if (i < middle) early.engine.network(E::bass, left, right, early.l.data(), BLOCK);
+                if (i < 9 || i >= middle - warm) late.engine.network(E::bass, left, right, late.l.data(), BLOCK);
+                const auto& now = i < middle ? early.l : late.l;
+                networks.insert(networks.end(), now.begin(), now.end());
+            }
+            for (const auto& [p, out] : { std::pair { &alone, &played[0] }, std::pair { &sum, &played[1] } })
+                for (const auto* side : { &p->l, &p->r }) out->insert(out->end(), side->begin(), side->end());
+        }
+        CHECK(moved == static_cast<size_t>(blocks + tail) * BLOCK * (5 + 3)); // five layers' notes, three layers' sound
+        CHECK(rms(played[0], 0, 2) > 0.01);
+        CHECK(played[0] == played[1]);
     }
 
     std::printf("switch: %d failures\n", failures);

@@ -93,20 +93,26 @@ void AmpRun::reset() {
     eq_.reset();
 }
 
-float AmpRun::process(float x) {
+void AmpRun::process(float* x, int n) {
     const AmpPreset& p = *preset_;
-    double v = x;
-    for (int i = 0; i < p.preCount; ++i) v = pre_[i].process(v);
-    if (p.sagSlope > 0.0) {
-        const double a = std::fabs(v);
-        env_ += (a > env_ ? p.sagAttack : p.sagRelease) * (a - env_);
-        if (env_ > sagThreshold_) v *= std::pow(env_ / sagThreshold_, -p.sagSlope);
+    for (int at = 0; at < n; ++at) {
+        double v = x[at];
+        for (int i = 0; i < p.preCount; ++i) v = pre_[i].process(v);
+        if (p.sagSlope > 0.0) {
+            const double a = std::fabs(v);
+            env_ += (a > env_ ? p.sagAttack : p.sagRelease) * (a - env_);
+            if (env_ > sagThreshold_) v *= std::pow(env_ / sagThreshold_, -p.sagSlope);
+        }
+        x[at] = static_cast<float>(v * drive_ / AmpPreset::RANGE);
     }
     // the drive into the curve and back: the curve's slope at rest is 1, so a quiet signal passes at its own level
-    v = shaper_.process(static_cast<float>(v * drive_ / AmpPreset::RANGE)) / drive_;
-    for (int i = 0; i < p.postCount; ++i) v = post_[i].process(v);
-    v = eq_.process(v);
-    return static_cast<float>(v * p.out);
+    shaper_.process(x, n);
+    for (int at = 0; at < n; ++at) {
+        double v = x[at] / drive_;
+        for (int i = 0; i < p.postCount; ++i) v = post_[i].process(v);
+        v = eq_.process(v);
+        x[at] = static_cast<float>(v * p.out);
+    }
 }
 
 } // namespace btg::detail

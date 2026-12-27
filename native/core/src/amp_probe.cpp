@@ -45,8 +45,8 @@ std::pair<double, std::vector<std::pair<double, double>>> ampPresetMakeup(const 
     const auto makeup = [&](double moreDb) { // the gain turned is the level turned: only their sum reaches the curve (AmpRun keeps the quiet level)
         AmpRun run;
         run.set(&preset, amp.gain + moreDb, {}, RATE);
-        std::vector<float> y(x.size());
-        std::transform(x.begin(), x.end(), y.begin(), [&](float v) { return run.process(v); });
+        std::vector<float> y = x;
+        run.process(y.data(), static_cast<int>(y.size()));
         return dry - kLevelDb(y.data(), y.size(), RATE);
     };
     const double level = makeup(0);
