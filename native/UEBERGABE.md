@@ -1367,3 +1367,29 @@ Der Nutzer fand den Export von Videos langsam. Sein Ziel für den Rock-Song von 
 **Geprüft** (2026-12-27, `7b8eda3`): ctest 19 von 19, npm 55 von 55, Klang 227 von 227. Oberfläche in zwei vollen Läufen 681 und 680 von 682, die drei Ausfälle sind verschieden und einzeln grün: `form-panel.spec.js:210` (die Seite zeichnete nicht mehr, 9 von 9), `amps.spec.js:171` (die Verbindung zum WebView riss ab, kein Absturz im Protokoll von Windows, 60 von 60) und `nam-shell.spec.js:61`. Der Kern übersetzt mit Clang für Linux auf x86-64 und ARM. Der geänderte Klang-Code lief 264 Songs lang unter dem Speicherprüfer von MSVC (elf Stile, krumme Blockgrößen, Wechsel im Spiel) ohne Fund.
 
 **Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Die Ursache ist nicht gesucht.
+
+## Stil „LoFi“ (2026-12-28, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-28-lofi-design.md`, Plan `docs/superpowers/plans/2026-12-28-lofi.md`. Abgenommen am 2026-12-28.
+
+- **Zwölfter Stil mit drei Spielarten** (`planLofi` in `band_lofi.cpp`, `band: 8`): `dusty` (staubig, 40 %, 82 BPM), `sleepy` (verschlafen, 30 %, 70 BPM), `jazzy` (jazzig, 30 %, 78 BPM). Die Regeln sind an 120 Schlagzeug- und 55 Akkord-Schleifen, 31 Aufnahmen von Trommlern und 65 Songs gezählt (`C:\dev\song-study`: `lofi_band.py`, `lofi_audio.py`, `lofi_chords.py`).
+- **Eine Spielart bringt eigene Instrumente mit** (`ways.*.voices`): in `jazzy` Besen, Kontrabass und Jazz-Gitarre. `voicesFromStyle` in der Sitzung sagt je Schicht, ob das Instrument noch vom Stil kommt; ein von Hand gewähltes bleibt.
+- **Der Pegel kennt Spielart und Gitarre** (`ways.*.level` und `guitarLevel`, gehen als `mix/style` an die Engine): Jede Gitarre spielt in LoFi so weich, dass der Song gut 3 dB leiser wäre als mit dem E-Piano. Besen und Kontrabass machen nichts aus (0,1 und 0,3 dB, gemessen an 120 Songs).
+- **Swing:** je Song ein Wert zwischen 0,58 und 0,66, für alle Instrumente derselbe. Snare, Hi-Hat und Akkorde kommen etwas später als die Kick; der Regler „Locker“ macht daraus mehr oder weniger. Sechzehntel der Hi-Hat gibt es nur bis 100 BPM.
+- **Zwei Knöpfe im „Gesamtklang“** für alle Stile: `master.tape` („Band“: leiern, dunkler, weich gestaucht) und `master.crackle` („Knistern“), `tape.cpp`. Auf 0 laufen sie nicht mit. Sie zählen vom Start der Wiedergabe an, nicht nach der Stelle im Song, sonst spränge das Leiern an jeder Wiederholung. Das Schlagwort „staubig“ (`dusty`) stellt beide.
+- **Akkorde:** neuer Typ `maj9`; Farben `jazz7` und `jazz`; acht neue Folgen, die nur LoFi würfelt.
+
+**Warum `jazz7` neben `sevenths`:** In natürlichem Moll macht `sevenths` aus der VII. Stufe einen Akkord mit großer Septime (Gmaj7 in a-Moll, das Fis liegt nicht in der Tonleiter). Das traf 14 von 30 LoFi-Songs in Moll. `sevenths` selbst zu korrigieren ändert, was geteilte Folgen-Nummern bauen; das verbietet die Prüfung „blocks“. Offen beim Nutzer: `sevenths` trotzdem überall korrigieren und `jazz7` streichen?
+
+**Gilt für alle Stile:**
+- Der Kontrabass spielt ohne den Amp, den der Stil gewählt hat (wie das Klavier). Die Amp-Profile verschoben ihn um bis zu 9 dB. Eine Wahl von Hand bleibt.
+- Behoben: Wechselte der Stil bei gleichen Amps, blieb die Engine beim Pegel des alten Stils (Pop-Punk zu Hard Rock: 2,5 dB daneben). `pushedKey` kennt jetzt den Pegel.
+- Ein von Hand gewählter Amp ist jetzt immer als solcher vermerkt (`auto: false`). Vorher ging er verloren, wenn er zufällig dem entsprach, was der Stil für das Instrument einer anderen Spielart hat.
+
+**Durchsicht** (unabhängig, frischer Kontext): nichts Kritisches, vier wichtige Funde, alle behoben, jeder mit einem vorher roten Test. Nach Stop und Stilwechsel wirkte das „Band“ des alten Songs rund eine Sekunde nach; nach einer anderen Abtastrate blieb sein Filter der alte; der Pegel hing an der Spielart statt am Instrument; der von Hand gewählte Amp (oben). Zurückgestellt: Ein Profil, das nur Instrumente enthält, verliert in Stilen mit gewürfeltem Model D manchmal Bass oder Akkorde an ihn (schon vor diesem Zweig so).
+
+**Gemessen** (30 ganze Songs mit den NAM-Profilen des Nutzers): im Mittel −14,5 (staubig), −15,0 (verschlafen) und −15,0 LUFS (jazzig). Band und Knistern kosten rund 0,15 % eines Kerns, ein Stilwechsel dauert so lange wie vorher (Mittel 29 ms). Elf alte Stile bitgleich zu `6b664df`, 451 Songs der alten Stile mit gleichen Noten. Der Export ist Sample für Sample gleich einer einzelnen Engine, auch mit zwei Kernen.
+
+**Nicht gezählt, sondern gewählt:** die Anteile der Spielarten, der Rhythmus der Akkorde, die Instrumente je Spielart, die Gewichte der Folgen, die Stärke von Band und Knistern. Der Nutzer hat sie beim Hören abgenommen.
+
+**Grenzen:** 3/4 und 6/8 spielen das allgemeine Muster. Kein eigenes staubiges Schlagzeug (Weg C im Entwurf).

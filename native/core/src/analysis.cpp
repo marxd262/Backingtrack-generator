@@ -109,7 +109,7 @@ std::string chordName(const Analysis::Chord& chord) {
     static const std::pair<const char*, const char*> SUFFIX[] = {
         { "maj", "" }, { "min", "m" }, { "dim", "dim" }, { "aug", "aug" }, { "sus2", "sus2" }, { "sus4", "sus4" }, { "power", "5" },
         { "dom7", "7" }, { "maj7", "maj7" }, { "min7", "m7" }, { "m7b5", "m7b5" }, { "dim7", "dim7" }, { "maj6", "6" }, { "min6", "m6" },
-        { "add9", "add9" }, { "dom9", "9" }, { "min9", "m9" },
+        { "add9", "add9" }, { "dom9", "9" }, { "min9", "m9" }, { "maj9", "maj9" },
     };
     for (const auto& [kind, suffix] : SUFFIX) if (chord.kind == kind) return chordName(chord.root, false) + suffix;
     return chordName(chord.root, chord.minor);

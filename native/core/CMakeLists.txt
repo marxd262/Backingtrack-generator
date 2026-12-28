@@ -76,6 +76,7 @@ add_library(btg_core STATIC
     src/band_soft.cpp
     src/band_synth.cpp
     src/band_ballad.cpp
+    src/band_lofi.cpp
     src/band_funk_blues.cpp
     src/keys.cpp
     src/drone.cpp
@@ -96,6 +97,7 @@ add_library(btg_core STATIC
     src/amp_model.cpp
     src/amp_probe.cpp
     src/nam_amp.cpp
+    src/tape.cpp
     src/mod_fx.cpp
     src/osc.cpp
     src/param.cpp

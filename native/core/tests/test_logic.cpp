@@ -563,7 +563,7 @@ const std::map<std::string, std::function<json(const json&)>> FUNCTIONS {
     { "fxChainThrows", [](const json& in) {
         try { fxChainParams(0.5, 0, 0, layerOf(in.get<std::string>())); return json { { "threw", false } }; }
         catch (const std::invalid_argument&) { return json { { "threw", true } }; } } },
-    // the 47 fields in the order and with the defaults of DEFAULT_TIMBRE
+    // the 49 fields in the order and with the defaults of DEFAULT_TIMBRE
     { "timbreFields", [](const json&) {
         Timbre t;
         json names = json::array(), defaults = json::array();
@@ -1865,7 +1865,25 @@ int main(int argc, char** argv) {
             if (ones == 0 || changes == 0 || wrongOne > 0 || wrongChange > 0) { std::printf("FAIL: the bass does not start a chord on its root\n"); ++styleWrong; }
         } catch (const std::exception& e) { std::printf("FAIL: the bass root check threw: %s\n", e.what()); ++styleWrong; }
     }
-    std::printf("style: %d of 29 checks wrong\n", styleWrong);
+    // maj9 and the chord colour "jazz" (docs/superpowers/specs/2026-12-28-lofi-design.md, "Akkorde")
+    try {
+        const Chord c { "C", "maj9" };
+        const auto wrong = [&](bool bad, const char* what) { if (bad) { std::printf("FAIL: maj9: %s\n", what); ++styleWrong; } };
+        wrong(chordTones(c, 3) != std::vector<int> { 48, 52, 55, 59, 62 }, "its tones on C");
+        wrong(guitarChord(c) != std::vector<int> { 48, 52, 59, 62, 67 }, "the guitar's shape on C");
+        wrong(ownChordBass("maj9") != std::pair(7, 11), "the bass's fifth and seventh");
+        const Json key { { "root", "C" }, { "mode", "major" } };
+        std::string got;
+        for (const auto& [root, base] : { std::pair("C", "maj"), std::pair("D", "min"), std::pair("F", "maj"), std::pair("G", "maj"), std::pair("B", "dim") })
+            got += colorChord(Json { { "root", root }, { "quality", base } }, "jazz", key).at("quality").get<std::string>() + " ";
+        wrong(got != "maj9 min9 maj9 dom9 m7b5 ", ("the colour jazz in C major: " + got).c_str());
+        wrong(colorChord(Json { { "root", "C" }, { "quality", "maj9" } }, "sevenths", key).at("quality") != "maj7", "back to the colour sevenths");
+        // the chord on the VII of natural minor (G in A minor): its major seventh is not in the scale; in dorian it is
+        const auto onG = [](const char* color, const char* mode) { return colorChord(Json { { "root", "G" }, { "quality", "maj" } }, color, Json { { "root", "A" }, { "mode", mode } }).at("quality").get<std::string>(); };
+        wrong(onG("jazz7", "minor") != "dom7" || onG("jazz", "minor") != "dom9", "the VII of minor has a seventh outside the scale");
+        wrong(onG("sevenths", "minor") != "maj7" || onG("jazz7", "dorian") != "maj7" || onG("jazz", "dorian") != "maj9" || onG("extended", "minor") != "add9" || onG("groove", "minor") != "maj", "the VII elsewhere has changed");
+    } catch (const std::exception& e) { std::printf("FAIL: the maj9 check threw: %s\n", e.what()); ++styleWrong; }
+    std::printf("style: %d of 36 checks wrong\n", styleWrong);
     // Shapes of the rhythm guitar (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): generated on D, G, B, e from rules, each
     // the nearest to the shape before. "xx2210" is the fret per string from the low E, x muted.
     int shapesWrong = 0;
@@ -1899,7 +1917,7 @@ int main(int argc, char** argv) {
         // 3: every quality on every root from every position: a shape that passes and leaves E and A muted; none only for F5 and F#5
         int wrongShapes = 0;
         static const char* const ROOTS[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        for (const char* quality : { "maj", "min", "dim", "aug", "sus2", "sus4", "power", "dom7", "maj7", "min7", "m7b5", "dim7", "maj6", "min6", "add9", "dom9", "min9" })
+        for (const char* quality : { "maj", "min", "dim", "aug", "sus2", "sus4", "power", "dom7", "maj7", "min7", "m7b5", "dim7", "maj6", "min6", "add9", "dom9", "min9", "maj9" })
             for (const char* root : ROOTS)
                 for (int p = 0; p <= 9; ++p) {
                     const Chord chord { root, quality };
@@ -2214,7 +2232,7 @@ int main(int argc, char** argv) {
             act({ { "action", "start" }, { "variant", 3 } });
             check(field() == 0.15, "the first song (funk) starts at " + std::to_string(field()));
             const Json styles = Json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-            check(styles.size() == 11, "not the eleven styles");
+            check(styles.size() == 12, "not the twelve styles");
             for (const Json& p : styles) {
                 const std::string id = p.at("id");
                 act({ { "action", "setRhythmKnob" }, { "knob", "fullness" }, { "value", 80 } });
@@ -2243,10 +2261,10 @@ int main(int argc, char** argv) {
         const auto check = [&](bool ok, const std::string& what) { ++bandFieldChecks; if (!ok) { std::printf("FAIL: band field: %s\n", what.c_str()); ++bandFieldWrong; } };
         std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
         const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
-        // 1: 1 to 7 or nothing
+        // 1: 1 to 8 or nothing
         const auto refused = [&](const Json& value) { Json t = funk; t["band"] = value; return btg::validateTrack(t.dump()).find("badBand") != std::string::npos; };
-        check(refused(8) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1 to 7 is not refused with badBand");
-        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(5) && !refused(6) && !refused(7) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1 to 7, null or no field is refused");
+        check(refused(9) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1 to 8 is not refused with badBand");
+        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(5) && !refused(6) && !refused(7) && !refused(8) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1 to 8, null or no field is refused");
         const auto act = [](btg::Session& session, const Json& a) { session.apply(a.dump()); };
         const auto bandOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("band", 0); }; // 0: no field
         const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
@@ -2434,15 +2452,15 @@ int main(int argc, char** argv) {
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
         const auto rules = [](int band) { return Json::object({ { "rhythm", Json::object({ { "band", band } }) } }); };
         for (const int band : { 2, 3, 4, 5 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
-        check(sanitizeParts(rules(8)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 8");
-        // the numbers 6 and 7 are synthwave and the ballad themselves: they come with their style only, and its song keeps them
-        for (const int style : { 6, 7 }) {
+        check(sanitizeParts(rules(9)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 9");
+        // the numbers 6 to 8 are synthwave, the ballad and LoFi themselves: they come with their style only, and its song keeps them
+        for (const int style : { 6, 7, 8 }) {
             const std::string number = std::to_string(style);
             check(sanitizeParts(rules(style)).at("parts").at("rhythm").value("band", 0) == style, "a rhythm part does not keep the rules " + number);
             check(loaded(rules(style)) == 0, "a rhythm part gives a song without a plan the rules " + number);
-            for (const int band : { 1, 5, 13 - style }) { open["track"]["band"] = band; check(loaded(rules(style)) == band, "a rhythm part gives a song with the rules " + std::to_string(band) + " the rules " + number); }
+            for (const int band : { 1, 5, 6, 7, 8 }) if (band != style) { open["track"]["band"] = band; check(loaded(rules(style)) == band, "a rhythm part gives a song with the rules " + std::to_string(band) + " the rules " + number); }
             open["track"]["band"] = style;
-            for (const int band : { 1, 5, 6, 7 }) check(loaded(rules(band)) == style, "a rhythm part takes a song its rules " + number + " and leaves it " + std::to_string(band));
+            for (const int band : { 1, 5, 6, 7, 8 }) check(loaded(rules(band)) == style, "a rhythm part takes a song its rules " + number + " and leaves it " + std::to_string(band));
             open["track"].erase("band");
         }
         // a style part alone: a song with a plan takes the style's rules, else the page says country and the band plays rock's; one without keeps its notes
@@ -2454,7 +2472,7 @@ int main(int argc, char** argv) {
         both["rhythm"] = Json::object({ { "band", 1 } });
         check(loaded(both) == 1, "with a rhythm part the style part decides about the band");
         // 8: the copies of the factory profiles
-        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 5 }, { "blues", 5 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 }, { "synthwave", 6 }, { "ballad", 7 } })
+        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 5 }, { "blues", 5 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 }, { "synthwave", 6 }, { "ballad", 7 }, { "lofi", 8 } })
             check(factoryParts(id).at("rhythm").value("band", 0) == band, "the factory profile " + id + " has the wrong band");
         // 9: the page draws the lanes anew
         Json with = funk;
@@ -3850,7 +3868,7 @@ int main(int argc, char** argv) {
         normal(Json::array({ 7 }), am, Json::array({ 7, 0, 0, 0 }));
         normal(Json::array({ 7, 1 }), am, Json::array({ 7, 1, 0, 0 }));
         normal(Json::array({ 17, 8, 5, 4 }), am, Json::array({ 17, 8, 5, 4 }));
-        for (const Json& bad : { Json::array({ 0, 0, 0, 0 }), Json::array({ 25 }), Json::array({ 7, 9 }), Json::array({ 7, 0, 6 }), Json::array({ 7, 0, 0, 5 }), Json::array({ 7, 0, 0, 0, 0 }), Json::array(),
+        for (const Json& bad : { Json::array({ 0, 0, 0, 0 }), Json::array({ 28 }), Json::array({ 7, 9 }), Json::array({ 7, 0, 6 }), Json::array({ 7, 0, 0, 5 }), Json::array({ 7, 0, 0, 0, 0 }), Json::array(),
                                  Json::array({ 7, 0.5 }), Json::array({ -1 }), Json("7.1") }) {
             normal(bad, am, Json());
             try { barsFor(bad, am, Json(4), Json("triads")); fail("barsFor takes " + bad.dump()); } catch (const std::invalid_argument&) {}
@@ -3890,7 +3908,7 @@ int main(int argc, char** argv) {
         const auto entry = [](const Json& options, const char* list, const char* id) { for (const Json& o : options.at(list)) if (o.at("id") == id) return o; return Json(); };
         const auto applies = [&](const Json& options, const char* list, const char* id) { return entry(options, list, id).at("applies").get<bool>(); };
         const Json plain = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(4), Json("triads"));
-        if (plain.at("pattern").size() != 24 || plain.at("pattern").at(6).at("name") != "i-bVI-bVII-i" || plain.at("pattern").at(6).at("n") != 7) fail("the patterns of A minor: " + plain.at("pattern").dump());
+        if (plain.at("pattern").size() != 27 || plain.at("pattern").at(6).at("name") != "i-bVI-bVII-i" || plain.at("pattern").at(6).at("n") != 7) fail("the patterns of A minor: " + plain.at("pattern").dump());
         bool allLayouts = plain.at("layout").size() == 9;
         for (const Json& o : plain.at("layout")) allLayouts = allLayouts && o.at("applies") == true;
         if (!allLayouts) fail("the layouts of 7.0.0.0: " + plain.at("layout").dump());
@@ -3902,7 +3920,7 @@ int main(int argc, char** argv) {
             fail("secondaryDominant on 3.0.0.0 in C major: applies in 4/4, not in 3/4");
         if (const Json three = codeOptions(Json({ 7, 0, 0, 0 }), am, Json(3), Json("triads")); applies(three, "layout", "fast") || !applies(three, "layout", "wide")) fail("the layouts in 3/4: " + three.at("layout").dump());
         const Json none = codeOptions(Json(), am, Json(4), Json("triads"));
-        bool noneApplies = none.at("pattern").size() == 24;
+        bool noneApplies = none.at("pattern").size() == 27;
         for (const char* list : { "layout", "ending", "spice" }) for (const Json& o : none.at(list)) noneApplies = noneApplies && o.at("applies") == false;
         if (!noneApplies) fail("codeOptions without a code: " + none.dump());
         std::printf("blocks: %d checks wrong (%d combinations of pattern, layout, ending, spice, meter and colour built)\n", blocksWrong, combinations);
@@ -5845,7 +5863,7 @@ int main(int argc, char** argv) {
             const std::string got = names(Json::array({ n }), keyOf(root, mode));
             if (got != want) fail(std::to_string(n) + " in " + root + " " + mode + " gives " + got + ", not " + want);
         }
-        for (const auto& [mode, n] : std::vector<std::pair<const char*, int>> { { "minor", 25 }, { "major", 18 }, { "dorian", 10 } })
+        for (const auto& [mode, n] : std::vector<std::pair<const char*, int>> { { "minor", 28 }, { "major", 23 }, { "dorian", 10 } })
             if (!normalizeCode(Json::array({ n }), keyOf("A", mode)).is_null()) fail(std::to_string(n) + " in A " + mode + " is a code");
     } catch (const std::exception& e) { std::printf("FAIL: the progression starts check threw: %s\n", e.what()); ++progressionStartsWrong; }
     std::printf("progression starts: %d checks wrong\n", progressionStartsWrong);
@@ -5864,7 +5882,7 @@ int main(int argc, char** argv) {
         };
         std::vector<std::string> styleIds;
         for (const Json& s : musicTable().at("styles")) styleIds.push_back(s.at("id").get<std::string>());
-        if (styleIds.size() != 11) fail("the music table has " + std::to_string(styleIds.size()) + " styles, not 11");
+        if (styleIds.size() != 12) fail("the music table has " + std::to_string(styleIds.size()) + " styles, not 12");
         int built = 0, withChord = 0, bassChecked = 0, bassRests = 0, positionChecked = 0, boardChecked = 0, wheelChecked = 0;
         std::map<std::string, int> nonRest; // per style: the places of the outside chord where the bass plays
         std::array<int, 3> withTone {}, hasTone {}, hasToneInChords {}, chordLayerTones {}, strayTones {}; // per case: sessions with the chord, with its non-scale tone in a pitched layer and in the chords; tones of the chords and the pad; those not of the chord
@@ -6032,7 +6050,7 @@ int main(int argc, char** argv) {
                 fail(std::string(cases[i].name) + ": " + std::to_string(withTone[i]) + " sessions with the chord (" + std::to_string(expected) + "), the tone outside the scale in a layer in " + std::to_string(hasTone[i]) + ", in the chords in " + std::to_string(hasToneInChords[i]) + ", " + std::to_string(chordLayerTones[i]) + " tones of the full shapes");
         }
         for (const std::string& style : styleIds) if (nonRest[style] == 0) fail(style + ": the bass plays in no place of the outside chords");
-        if (withChord != 99) fail("the outside chord is in " + std::to_string(withChord) + " of the 165 sessions, not 99");
+        if (withChord != 108) fail("the outside chord is in " + std::to_string(withChord) + " of the 180 sessions, not 108");
         std::printf("outside chords: %d checks wrong (%d combinations built, %d with the outside chord: bass checked in %d, a bass rest in %d; the tone outside the scale in the chords in %d; position %d, fretboard %d, wheel %d)\n", outsideChordsWrong, built, withChord, bassChecked, bassRests, hasToneInChords[0] + hasToneInChords[1] + hasToneInChords[2], positionChecked, boardChecked, wheelChecked);
     } catch (const std::exception& e) { std::printf("FAIL: outside chords threw: %s\n", e.what()); ++outsideChordsWrong; }
     // Task 27: where the web coerces a value (a text as an index or as `bars`, a number joined to a text) or indexes what is no list, the core throws, so these are no cases of the file either.
@@ -6795,10 +6813,10 @@ int main(int argc, char** argv) {
         };
         const auto outsideOf = [](const Json& k) { std::string out; for (const Json& t : k.at("outside")) out += (out.empty() ? "" : " ") + t.get<std::string>(); return out; };
         const Json& E = row(alone, "E");
-        check(kinds(E) == "maj aug sus2 sus4 power dom7 maj7 maj6 add9 dom9", "the kinds of E", kinds(E));
+        check(kinds(E) == "maj aug sus2 sus4 power dom7 maj7 maj6 add9 dom9 maj9", "the kinds of E", kinds(E));
         std::string eOutside;
         for (const Json& k : E.at("kinds")) eOutside += k.at("quality").get<std::string>() + "[" + outsideOf(k) + "] ";
-        check(eOutside == "maj[] aug[] sus2[F#] sus4[] power[] dom7[] maj7[D#] maj6[C#] add9[F#] dom9[F#] ", "the tones of E's kinds outside the scale", eOutside);
+        check(eOutside == "maj[] aug[] sus2[F#] sus4[] power[] dom7[] maj7[D#] maj6[C#] add9[F#] dom9[F#] maj9[D# F#] ", "the tones of E's kinds outside the scale", eOutside);
         const Json e7 = kind(E, "dom7");
         check(e7.at("name") == "E7" && e7.at("tones") == Json::array({ "E", "G#", "B", "D" }), "E7's name and tones", e7.dump());
         said(e7.at("explain")[0], "guide.kind.head(kind=chord.dom7,name=E7,tones=E G# B D)+guide.sound.dom7", "the head of E7");
@@ -7258,7 +7276,7 @@ int main(int argc, char** argv) {
             }
             // every preview track of the block's kinds: valid and built, in each of the eleven styles, with a form and without
             const Json styles = Json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-            pcheck(styles.size() == 11, "not eleven styles", styles.dump());
+            pcheck(styles.size() == 12, "not twelve styles", styles.dump());
             for (const Json& style : styles)
                 for (const bool withForm : { true, false }) {
                     auto r = made({ "Am", "F", "C", "G" });

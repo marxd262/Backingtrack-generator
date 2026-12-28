@@ -154,13 +154,14 @@ void drumRules(Env& env) {
             if (e->name != "snare") continue;
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
             if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
-            const std::string stick = plan && plan->ballad() ? "" : P.stick; // real ballads hardly have one
+            const bool lofi = plan && plan->lofi();
+            const std::string stick = plan && (plan->ballad() || (lofi && (plan->way != BandWay::sleepy || plan->figure))) ? "" : P.stick; // real ballads hardly have one, of LoFi the sleepy verse
             if (train) continue; // the snare itself keeps the time
             if (stick == "always" || (stick == "verse" && c.verse) || (stick == "quiet" && c.energy < 0.4)) e->name = "sideStick";
-            else if (P.rimshot && !c.verse && !(plan && plan->synthwave())) e->name = "rimshot";
+            else if (P.rimshot && !c.verse && !(plan && plan->synthwave()) && !lofi) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad()))) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad() || plan->lofi()))) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }
@@ -308,7 +309,7 @@ void bassRules(Env& env) {
 
 // flam: a quiet grace hit of the same name 15 to 30 ms before, in the fill and rarely on the backbeat, never in the roll
 void drumRulesB(Env& env) {
-    if (env.band && env.band.bars.front().synthwave()) return; // a machine has no second stick
+    if (env.band && (env.band.bars.front().synthwave() || env.band.bars.front().lofi())) return; // a machine has no second stick, and LoFi's part ends with two strokes at most
     std::vector<Event*> hits;
     for (Event* e : env.out) if (isHit(*e, "drums")) hits.push_back(e);
     for (Event* e : hits) {

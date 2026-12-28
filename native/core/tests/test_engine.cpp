@@ -817,6 +817,52 @@ int main(int argc, char** argv) {
                   && std::any_of(pattern.begin(), pattern.end(), [](const btg::Event& e) { return e.layer == "chords" && e.beat.value_or(0) > 0; }));
         }
     }
+    // The tape and the crackle on the sum (tape.h): with both knobs at 0 a song sounds as without them, bit for bit; with them otherwise, and nothing allocates. The
+    // crackle goes on over a loop's seam and begins anew with a play.
+    {
+        nlohmann::json song = nlohmann::json::parse(track);
+        song["voices"] = { { "drums", { { "id", "synth" }, { "variant", "classic" } } }, { "bass", { { "id", "synth" }, { "variant", "classic" } } }, { "chords", { { "id", "synth" }, { "variant", "classic" } } } };
+        const auto played = [&](const char* sound, double seconds, double loopBeats, bool again) {
+            btg::Engine e;
+            e.setLimiter(false); // so that the crackle is what it adds
+            e.prepare(48000);
+            e.setSound(sound);
+            e.setTrack(song.dump());
+            btg::Transport t;
+            std::vector<float> left(static_cast<size_t>(seconds * 48000)), right(left.size());
+            const auto run = [&] {
+                t.play(0.0, e.bpm());
+                if (loopBeats > 0) t.setLoop(0.0, loopBeats);
+                for (size_t i = 0; i + 480 <= left.size();) {
+                    const auto p = t.advance(480, 48000);
+                    counting = true;
+                    e.render(left.data() + i, right.data() + i, p.frames, p);
+                    counting = false;
+                    i += static_cast<size_t>(p.frames);
+                }
+            };
+            allocations = frees = 0;
+            run();
+            if (again) run();
+            CHECK(allocations == 0 && frees == 0);
+            return std::pair(left, right);
+        };
+        const auto plain = played("{}", 4, 0, false);
+        CHECK(plain == played(R"({"master":{"tape":0,"crackle":0}})", 4, 0, false));
+        CHECK(plain.first != played(R"({"master":{"tape":0.25}})", 4, 0, false).first);
+        const auto crackle = [&](double loop, bool again) { // what the knob adds
+            auto with = played(R"({"master":{"crackle":0.5}})", 6, loop, again).first;
+            const auto without = played("{}", 6, loop, again).first;
+            for (size_t i = 0; i < with.size(); ++i) with[i] -= without[i];
+            return with;
+        };
+        const auto apart = [](const std::vector<float>& a, size_t from, const std::vector<float>& b, size_t at) { double top = 0; for (size_t i = 0; i < 24000; ++i) top = std::max(top, std::fabs(static_cast<double>(a[from + i]) - b[at + i])); return top; };
+        const double beat = 60 / song.at("bpm").get<double>() * 48000;
+        const auto once = crackle(0, false), looped = crackle(4, false), second = crackle(0, true);
+        CHECK(apart(once, 4800, second, 4800) < 1e-5);
+        CHECK(apart(once, 0, looped, static_cast<size_t>(4 * beat)) > 1e-3);
+        CHECK(apart(once, static_cast<size_t>(4 * beat) + 2400, looped, static_cast<size_t>(4 * beat) + 2400) < 1e-5);
+    }
     // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
     // events of the chords in every bar, in each of the eleven styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
     // part may pause a layer for a bar: the preview does neither)
@@ -826,7 +872,7 @@ int main(int argc, char** argv) {
             bool write(const std::string&, const std::string&) override { return true; }
         };
         const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-        CHECK(styles.size() == 11);
+        CHECK(styles.size() == 12);
         for (const auto& style : styles)
             for (const bool form : { true, false }) {
                 Nothing storage;

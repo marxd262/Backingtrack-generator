@@ -187,7 +187,7 @@ test('unter den aufgeklappten Arten steht, was der gestrichelte Rand und die Rau
   }
 });
 
-test('„Art“ an E: die zehn Arten, gestrichelt die mit fremdem Ton; ein Klick auf E7 spielt sie und setzt E7 in die Folge', async ({ page }) => {
+test('„Art“ an E: die elf Arten, gestrichelt die mit fremdem Ton; ein Klick auf E7 spielt sie und setzt E7 in die Folge', async ({ page }) => {
   await openList(page);
   const more = item(page, 'E').locator('.guide-more');
   const kinds = item(page, 'E').locator('.guide-kind');
@@ -196,12 +196,12 @@ test('„Art“ an E: die zehn Arten, gestrichelt die mit fremdem Ton; ein Klick
   await expect(more).toHaveAccessibleName('andere Akkordart für E');
   await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
-  expect(await kinds.allTextContents()).toEqual(['E', 'Eaug', 'Esus2', 'Esus4', 'E5', 'E7', 'Emaj7', 'E6', 'Eadd9', 'E9']);
-  expect(await item(page, 'E').locator('.guide-kind.guide-out').allTextContents()).toEqual(['Esus2', 'Emaj7', 'E6', 'Eadd9', 'E9']);
+  expect(await kinds.allTextContents()).toEqual(['E', 'Eaug', 'Esus2', 'Esus4', 'E5', 'E7', 'Emaj7', 'E6', 'Eadd9', 'E9', 'Emaj9']);
+  expect(await item(page, 'E').locator('.guide-kind.guide-out').allTextContents()).toEqual(['Esus2', 'Emaj7', 'E6', 'Eadd9', 'E9', 'Emaj9']);
   // der Name der Art: kurz, lang (wie im Fenster von früher), dann ob ein Ton fremd ist
   await expect(item(page, 'E').locator('.guide-kind.guide-out').first()).toHaveAttribute('aria-label', `Esus2, ${de['chord.sus2']}, ${de['guide.kindOutside']}`);
   await expect(item(page, 'E').locator('.guide-kind[data-quality="dom7"]')).toHaveAccessibleName(`E7, ${de['chord.dom7']}`);
-  expect(await item(page, 'E').locator('.guide-kind').evaluateAll((els) => els.map((el) => getComputedStyle(el).outlineStyle))).toEqual(['none', 'none', 'dashed', 'none', 'none', 'none', 'dashed', 'dashed', 'dashed', 'dashed']);
+  expect(await item(page, 'E').locator('.guide-kind').evaluateAll((els) => els.map((el) => getComputedStyle(el).outlineStyle))).toEqual(['none', 'none', 'dashed', 'none', 'none', 'none', 'dashed', 'dashed', 'dashed', 'dashed', 'dashed']);
   // der Name der Art und ihr Klang stehen im Hinweis und als Beschreibung
   const e7 = item(page, 'E').locator('.guide-kind[data-quality="dom7"]');
   await expect(e7).toHaveAttribute('data-hint-text', /^E7 · Dominantseptakkord \(E, G#, B, D\): Dur mit kleiner Septime/);

@@ -9,7 +9,7 @@ namespace btg::detail {
 
 namespace {
 
-enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy, ballad, cruising, galloping, machine }; // rock: hard rock too, its keys have the same ways
+enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy, ballad, lofi, sleepy, cruising, galloping, machine }; // rock: hard rock too, its keys have the same ways
 
 struct Register { int low, high; }; // MIDI
 const Register EPIANO { 48, 69 }, ORGAN { 65, 79 }, FULL_ORGAN { 53, 67 }, SYNTH { 57, 69 }, SKANK_SYNTH { 62, 76 }, PAD { 60, 72 }, PAD_OVER_SYNTH { 64, 76 };
@@ -38,6 +38,7 @@ Style styleOf(const Track& track, const BandBar& any) {
     if (any.funk() || any.blues()) return any.funk() ? Style::funk : Style::blues;
     if (any.synthwave()) return any.way == BandWay::cruising ? Style::cruising : any.way == BandWay::galloping ? Style::galloping : Style::machine;
     if (any.ballad()) return Style::ballad;
+    if (any.lofi()) return any.way == BandWay::sleepy ? Style::sleepy : Style::lofi;
     if (any.soft()) return any.way < BandWay::halfTime ? Style::psych : Style::dreamy;
     return any.reggae() ? Style::reggae : any.country() ? Style::country : any.way > BandWay::hardDriving ? Style::popPunk : Style::rock;
 }
@@ -52,22 +53,22 @@ std::vector<std::pair<KeyWay, double>> waysOf(const std::string& instrument, Sty
         case Style::country: return { { W::figure, 0.65 }, { W::hold, 0.15 }, { W::through, 0.2 } };
         case Style::dreamy: return { { W::hold, 0.5 }, { W::broken, 0.3 }, { W::figure, 0.2 } };
         case Style::ballad: return { { W::figure, 0.45 }, { W::through, 0.25 }, { W::broken, 0.2 }, { W::hold, 0.1 } };
-        case Style::cruising: return { { W::hold, 1 } };
-        case Style::galloping: case Style::machine: return { { W::figure, 1 } };
+        case Style::cruising: case Style::sleepy: return { { W::hold, 1 } };
+        case Style::galloping: case Style::machine: case Style::lofi: return { { W::figure, 1 } };
         default: return { { W::figure, 0.6 }, { W::hold, 0.15 }, { W::through, 0.25 } };
     }
     if (instrument == "organ") switch (style) {
         case Style::funk: case Style::psych: return { { W::lie, 0.4 }, { W::stabs, 0.6 } };
         case Style::popPunk: case Style::ballad: return { { W::lie, 0.8 }, { W::stabs, 0.2 } };
         case Style::country: case Style::dreamy: return { { W::lie, 0.7 }, { W::stabs, 0.3 } };
-        case Style::cruising: return { { W::lie, 1 } };
+        case Style::cruising: case Style::lofi: case Style::sleepy: return { { W::lie, 1 } };
         default: return { { W::lie, 0.6 }, { W::stabs, 0.4 } };
     }
     if (style == Style::funk) return { { W::riff, 0.6 }, { W::chords, 0.4 } };
     if (style == Style::blues) return { { W::riff, 0.6 }, { W::lie, 0.4 } };
     if (style == Style::dreamy) return { { W::broken, 0.6 }, { W::lie, 0.4 } };
     if (style == Style::ballad) return { { W::broken, 0.4 }, { W::lie, 0.6 } };
-    if (style == Style::cruising) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
+    if (style == Style::cruising || style == Style::lofi || style == Style::sleepy) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
     if (style == Style::galloping) return { { W::figure, 1 } };
     if (style == Style::machine) return { { W::riff, 0.4 }, { W::figure, 0.6 } };
     return { { W::riff, 0.45 }, { W::broken, 0.55 } };
@@ -362,7 +363,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
 
             std::vector<Stroke> strokes = f[static_cast<size_t>(out.half)].played(densityOf(track, sec, bar));
             const auto rests = [&](int from) { std::erase_if(strokes, [&](const Stroke& s) { return s.step >= from; }); };
-            const bool bands = synthwave && synth && way == KeyWay::figure; // the band's own figure
+            const bool lofi = out.lofi() && way != KeyWay::broken, bands = lofi || (synthwave && synth && way == KeyWay::figure); // the band's own figure
             if (bands) strokes.clear();
             if (bands || way == KeyWay::skank || way == KeyWay::bubble) for (const int s : out.chords) { if (way != KeyWay::bubble || s % 4 == 2) strokes.push_back({ s, out.stressed(s) }); }
             else {
@@ -387,7 +388,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
             }
             for (size_t k = 0; k < strokes.size(); ++k) {
                 const auto& [step, strong, rung] = strokes[k];
-                const double most = soft && way == KeyWay::broken ? 16 : bands && out.stopped ? 1.5 : longest(way, strong, funk); // there a tone rings until the next one
+                const double most = lofi || (soft && way == KeyWay::broken) ? 16 : bands && out.stopped ? 1.5 : longest(way, strong, funk); // there a tone rings until the next one
                 const double next = k + 1 < strokes.size() ? strokes[k + 1].step : out.end == "stop" ? 12 : 16;
                 Voicing chord = chords[change >= 0 && step >= change];
                 const bool whole = alone && way == KeyWay::riff && (step == 0 || step == change); // without the band the riff names each chord first

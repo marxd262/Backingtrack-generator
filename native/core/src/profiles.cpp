@@ -381,7 +381,7 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6 || *v == 7) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6 || *v == 7 || *v == 8) out["band"] = *v; else bad(); }
         if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
@@ -431,6 +431,10 @@ private:
                 return pick;
             });
             if (nonEmpty(d)) out["voices"] = *d;
+        }
+        if (const Json* v = member(f, "voicesFromStyle")) {
+            if (!v->is_array() || !std::all_of(v->begin(), v->end(), [](const Json& layer) { return oneOf(layer, voiceLayers()); })) bad();
+            else if (out.contains("voices")) out["voicesFromStyle"] = *v;
         }
         if (const Json* v = member(f, "jobs")) {
             const std::optional<Json> d = dict(v, layerIds(), [](const Json& value, const std::string& layer) { return isJob(layer, value); });
@@ -721,6 +725,7 @@ Json captureParts(const Json& session, const Json& ids) {
         } else if (id == "voices") {
             // complete (the defaults too): loading mixes per key, an empty object could never bring the default back
             part["voices"] = completeVoices(orNull(member(t, "voices"))); part["jobs"] = completeJobs(orNull(member(t, "jobs")));
+            put(part, "voicesFromStyle", member(session, "voicesFromStyle"));
         } else if (id == "layers") {
             put(part, "layers", member(t, "layers"));
         } else if (id == "mixer") {
@@ -827,7 +832,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (const char* k : { "band", "keys" }) { // saved without the band's plan or the keys' own ways: sounds as it did
             const Json* given = member(*r, k);
             if (style == nullptr && has(t, k) && (given == nullptr || *given < *member(t, k))) continue; // the song keeps its style: another style's or older rules would take its plan
-            if (style == nullptr && given != nullptr && *given >= 6) continue; // the bands 6 and 7 are synthwave and the ballad themselves
+            if (style == nullptr && given != nullptr && *given >= 6) continue; // the bands from 6 on are synthwave, the ballad and LoFi themselves
             if (given != nullptr) t[k] = *given; else t.erase(k);
         }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
@@ -874,6 +879,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         if (has(*voices, "voices")) {
             const Json over = spreadValue(*member(*voices, "voices")), before = completeVoices(orNull(member(t, "voices"))).at("chords");
             merged(t, "voices", over);
+            if (has(*voices, "voicesFromStyle")) s["voicesFromStyle"] = *member(*voices, "voicesFromStyle"); else s.erase("voicesFromStyle");
             if (r == nullptr && has(t, "band") && completeVoices(orNull(member(t, "voices"))).at("chords") != before) t["keys"] = 1; // as choosing the voice (setVoice)
             // the synth the open song's style had rolled, or a choice by hand there, says nothing about a voice that comes from here (else the next variant gives back the
             // voice of that song); where the part "sound" names the layer's synth, its own flags hold
@@ -1007,8 +1013,8 @@ std::vector<std::string> ampChoices(const std::string& layer) {
 
 Json styleAmps(const std::string& styleId, const Json& voices) {
     Json out = Json::object();
-    const Json chords = completeVoices(voices).at("chords");
-    const bool piano = Track::Voice { chords.at("id").get<std::string>(), chords.at("variant").get<std::string>() }.electricPiano();
+    const Json complete = completeVoices(voices), &chords = complete.at("chords");
+    const bool doubleBass = complete.at("bass").at("variant") == "upright", piano = Track::Voice { chords.at("id").get<std::string>(), chords.at("variant").get<std::string>() }.electricPiano();
     for (const Json& p : music().at("styles")) {
         if (p.at("id") != styleId) continue;
         const Json* amps = member(p, "amps");
@@ -1016,7 +1022,7 @@ Json styleAmps(const std::string& styleId, const Json& voices) {
             const Json* chosen = amps != nullptr ? member(*amps, layer) : nullptr;
             const std::vector<std::string> choices = ampChoices(layer);
             Json a = ampStart(layer);
-            if (piano && layer == "chords") a["preset"] = "off";
+            if ((piano && layer == "chords") || (doubleBass && layer == "bass")) a["preset"] = "off";
             else if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
             out[layer] = std::move(a);
         }
@@ -1167,7 +1173,7 @@ Json factoryParts(const std::string& styleId) {
 
 namespace {
 const std::vector<std::string>& sessionFields() {
-    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "tempoFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
+    static const std::vector<std::string> f { "track", "scale", "style", "chordColor", "chordColorFromStyle", "tempoFromStyle", "voicesFromStyle", "mix", "pan", "organ", "amps", "synths", "progressions", "held" };
     return f;
 }
 } // namespace

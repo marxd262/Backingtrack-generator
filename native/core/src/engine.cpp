@@ -17,6 +17,7 @@
 #include "sampler.h"
 #include "sound_data.h"
 #include "sound_model.h"
+#include "tape.h"
 #include "track_internal.h"
 
 #include <nlohmann/json.hpp>
@@ -78,6 +79,7 @@ struct Setup {
         bool on() const { return preset >= 0 || nam[0] != nullptr; }
         bool operator==(const Amp&) const = default;
     } amp[Engine::layerCount];
+    detail::TapeParams tape;
     double masterGain = 0.6, styleGain = 1.0, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
     std::shared_ptr<detail::Convolver> reverb, room;
@@ -288,6 +290,7 @@ struct Engine::Impl {
     bool fxAtOnce = true; // the next playing block with a setup is a start: every layer's chains are built anew (createInstruments, { immediate: true }; applyFx)
     double masterGainNow = MASTER, styleGainNow = 1.0, shelfNow = 0.0, shelfSet = 0.0; // the sum's gain (synth.js `master`) and the shelf's gain now, and the one its coefficients are for
     detail::Biquad shelf[2];
+    detail::Tape tape;
     detail::Compressor glue, limiter; // Chromium's compressors (limiter: the name of the node in synth.js); each keeps its state across a restart
     double glueOutNow = 1.0, limiterOutNow = 1.0; // the gains behind them
     bool glueWasIn = false, limiterWasIn = false; // in the chain in the last chunk (a compressor that comes back is reset)
@@ -378,6 +381,7 @@ struct Engine::Impl {
         const double styleDb = style != withTuning.end() && style->second.count("db") ? std::clamp(style->second.at("db"), -12.0, 12.0) : 0.0;
         made->masterGain = MASTER * mix.level;
         made->styleGain = std::pow(10.0, styleDb / 20);
+        made->tape = detail::tapeParams(t.master);
         made->shelfDb = mix.shelfDb;
         made->shelfHz = mix.shelfFreq;
         made->width = mix.width;
@@ -1023,6 +1027,7 @@ void Engine::prepare(double sampleRate) {
     m.masterNow = m.master * m.master;
     m.echo.prepare(sampleRate); // allocates: the line's size depends on the rate
     m.echoAtOnce = true;
+    m.tape.prepare(sampleRate); // allocates: its delays
     m.glue.prepare(static_cast<float>(sampleRate)); // a fresh node, before settleSum gives it its parameters
     m.limiter.prepare(static_cast<float>(sampleRate));
     m.settleSum();
@@ -1145,6 +1150,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             m.reseek = false;
         }
     }
+    if (block.playing && !block.lead && m.startPending) m.tape.start(); // with the song, not with its lead: so an export wobbles as the player does
     if (!block.lead) m.startPending = false;
     m.wasPlaying = block.playing;
     m.expected = block.beats + frames * step;
@@ -1200,6 +1206,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                && std::none_of(m.tones.chains.begin(), m.tones.chains.end(), [](const detail::OrganChain& c) { return c.busy(); })
                && std::none_of(m.tones.monos.begin(), m.tones.monos.end(), [](const detail::MonoSlot& s) { return s.live && s.synth.busy(); }) && m.drained()) {
         for (detail::Biquad& f : m.shelf) clear(f);
+        m.tape.clear();
         m.glue.reset();
         m.limiter.reset();
         m.quiet = true;
@@ -1466,6 +1473,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             }
             for (int c = 0; c < 2; ++c) m.shelved[c][i] = static_cast<float>(m.shelf[c].process(bus[c]));
         }
+        m.tape.process(m.shelved[0], m.shelved[1], count, s ? s->tape : detail::TapeParams {}, block.playing && !block.lead); // in front of the compressors: an old recording, mastered today
         // The bus compressors (applyBus): glue, its gain, limiter, its gain; the glue only when the bus is on. Limiter off: none of it.
         // One that was left out comes back empty (its ring would replay up to 1024 frames from before, its detector and gain are stale).
         const bool glueIn = limit && s && s->bus.on;

@@ -24,7 +24,7 @@ const FUNK_1234 = {
   'chords.brightness': 74, 'chords.length': 30, 'chords.vibrato': 0, 'chords.chorus': 0, 'chords.tremolo': 0, 'chords.fuzz': 0, 'chords.overdrive': 0, 'chords.distortion': 0,
   'pad.attack': 50, 'pad.cutoff': 50, 'pad.lfoSpeed': 52, 'pad.lfoDepth': 50, 'pad.shimmer': 0, 'pad.thickness': 50, 'pad.fuzz': 0, 'pad.overdrive': 0, 'pad.distortion': 0, 'pad.vibrato': 0, 'pad.chorus': 0,
   'lead.fuzz': 0, 'lead.overdrive': 0, 'lead.distortion': 0, 'lead.vibrato': 0, 'lead.chorus': 0,
-  'master.brightness': 50, 'master.echo': 49, 'master.reverb': 50, 'master.width': 50, 'master.roomSize': 50, 'master.roomWet': 50,
+  'master.brightness': 50, 'master.echo': 49, 'master.reverb': 50, 'master.width': 50, 'master.roomSize': 50, 'master.roomWet': 50, 'master.tape': 0, 'master.crackle': 0,
 };
 // resolveTimbre der Web-App (src/core/timbre.js 40) in Prozent: Funk (bass.fuzz 0), Funk mit bass "gritty" und bassSound "sub" (bass.sub 60,
 // bass.fuzz 30), Psych (bass.fuzz 60); Funk mit mood "bright": master.brightness 0,85 (masterParams gibt daraus shelfDb 6,3, nicht 0)
@@ -58,10 +58,10 @@ async function playFast(page) {
   await expect(position(page)).toHaveText('Takt 2 von 96', { timeout: BAR_TIMEOUT });
 }
 
-test('47 Knöpfe in 5 Modulen und im Mixer, alle beschriftet ohne rohen Schlüsselnamen; ein Modul je Schicht in Reihenfolge', async ({ page }) => {
+test('49 Knöpfe in 5 Modulen und im Mixer, alle beschriftet ohne rohen Schlüsselnamen; ein Modul je Schicht in Reihenfolge', async ({ page }) => {
   const { DEFAULT_TIMBRE, LAYER_IDS } = await fromSession(page, 'tables');
   const FIELDS = await fields(page);
-  expect(FIELDS).toHaveLength(47);
+  expect(FIELDS).toHaveLength(49);
   expect(await page.locator('.instrument').evaluateAll((els) => els.map((e) => e.dataset.layer))).toEqual(LAYER_IDS);
   for (const [g, fs] of Object.entries(DEFAULT_TIMBRE)) {
     await expect(group(page, g), g).toHaveCount(1);
@@ -217,6 +217,18 @@ test('Klang-Schlagwort während der Wiedergabe erreicht die Audioknoten (Helligk
   expect(await lastSent(page, 'toggleTag')).toEqual({ seq: expect.any(Number), action: 'toggleTag', category: 'mood', tag: 'bright', sound: true });
   expect(await contexts(page)).toBe(1);
   await playGo(page).click();
+});
+
+test('Schlagwort „staubig“ stellt Band auf 25 und Knistern auf 35, ohne es stehen beide auf 0', async ({ page }) => {
+  await openTags(page);
+  const chip = page.locator('#tags [data-category="mood"][data-tag="dusty"]');
+  await expect(chip).toHaveText('staubig');
+  for (const [tape, crackle] of [['25', '35'], ['0', '0']]) {
+    await chip.click();
+    await answered(page);
+    await expect(slider(page, 'master', 'tape')).toHaveValue(tape);
+    await expect(slider(page, 'master', 'crackle')).toHaveValue(crackle);
+  }
 });
 
 test('Knöpfe sind auch bei 1200 px bedienbar: klein 28 px in den Modulen, mittel 44 px im Mixer', async ({ page }) => {

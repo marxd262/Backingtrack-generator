@@ -394,6 +394,20 @@
         14
       ],
       "group": "extended"
+    },
+    "maj9": {
+      "symbol": "maj9",
+      "on": [
+        "maj"
+      ],
+      "intervals": [
+        0,
+        4,
+        7,
+        11,
+        14
+      ],
+      "group": "extended"
     }
   },
   "chordGroups": [
@@ -587,7 +601,8 @@
         "dreamy",
         "dark",
         "bright",
-        "psychedelic"
+        "psychedelic",
+        "dusty"
       ]
     },
     {
@@ -742,6 +757,10 @@
       "master.reverb": 0.25,
       "chords.chorus": 0.25,
       "pad.lfoDepth": 0.2
+    },
+    "dusty": {
+      "master.tape": 0.25,
+      "master.crackle": 0.35
     },
     "dreamy": {
       "master.reverb": 0.2,
@@ -1265,7 +1284,8 @@
       "rock": "rock",
       "hardrock": "rock",
       "synthwave": "pop",
-      "ballad": "pop"
+      "ballad": "pop",
+      "lofi": "jam"
     },
     "targetSizes": [
       24,
@@ -1690,6 +1710,45 @@
           "synthwave": 1,
           "ballad": 1
         }
+      },
+      {
+        "name": "i-iv vamp",
+        "degrees": [
+          0,
+          3,
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 3
+        }
+      },
+      {
+        "name": "ii-V-i-i",
+        "degrees": [
+          1,
+          7,
+          0,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 1.2
+        }
+      },
+      {
+        "name": "iv-VII-III-VI",
+        "degrees": [
+          3,
+          6,
+          2,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 1.15
+        }
       }
     ],
     "major": [
@@ -1700,7 +1759,10 @@
           4,
           5,
           3
-        ]
+        ],
+        "styles": {
+          "lofi": 0.5
+        }
       },
       {
         "name": "I-IV-V-IV",
@@ -1709,7 +1771,10 @@
           3,
           4,
           3
-        ]
+        ],
+        "styles": {
+          "lofi": 0.5
+        }
       },
       {
         "name": "I-vi-IV-V",
@@ -1718,7 +1783,10 @@
           5,
           3,
           4
-        ]
+        ],
+        "styles": {
+          "lofi": 0.5
+        }
       },
       {
         "name": "I-I-IV-V",
@@ -1727,7 +1795,10 @@
           0,
           3,
           4
-        ]
+        ],
+        "styles": {
+          "lofi": 0.5
+        }
       },
       {
         "name": "I-IV-V-I",
@@ -1958,7 +2029,73 @@
           "*": 0,
           "country": 0.75,
           "reggae": 0.45,
-          "funk": 0.7
+          "funk": 0.7,
+          "lofi": 0.75
+        }
+      },
+      {
+        "name": "ii-V-I-vi",
+        "degrees": [
+          1,
+          4,
+          0,
+          5
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 0.75
+        }
+      },
+      {
+        "name": "I-vi-ii-V",
+        "degrees": [
+          0,
+          5,
+          1,
+          4
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 4
+        }
+      },
+      {
+        "name": "vi-ii-V-I",
+        "degrees": [
+          5,
+          1,
+          4,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 0.75
+        }
+      },
+      {
+        "name": "IV-iii-ii-I",
+        "degrees": [
+          3,
+          2,
+          1,
+          0
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 0.75
+        }
+      },
+      {
+        "name": "I-IV vamp",
+        "degrees": [
+          0,
+          3,
+          0,
+          3
+        ],
+        "styles": {
+          "*": 0,
+          "lofi": 3
         }
       }
     ],
@@ -1970,7 +2107,10 @@
           3,
           0,
           6
-        ]
+        ],
+        "styles": {
+          "lofi": 3
+        }
       },
       {
         "name": "i-IV-VII-IV",
@@ -1979,7 +2119,10 @@
           3,
           6,
           3
-        ]
+        ],
+        "styles": {
+          "lofi": 3
+        }
       },
       {
         "name": "i-VII-IV-i",
@@ -2009,7 +2152,8 @@
         ],
         "styles": {
           "*": 0,
-          "funk": 3
+          "funk": 3,
+          "lofi": 3
         }
       },
       {
@@ -2025,7 +2169,8 @@
         ],
         "styles": {
           "*": 0,
-          "funk": 1
+          "funk": 1,
+          "lofi": 3
         }
       },
       {
@@ -2047,7 +2192,8 @@
           "country": 0.45,
           "poppunk": 0.45,
           "synthwave": 0.45,
-          "ballad": 0.45
+          "ballad": 0.45,
+          "lofi": 3
         }
       },
       {
@@ -2069,7 +2215,8 @@
           "country": 0.45,
           "poppunk": 0.45,
           "synthwave": 0.45,
-          "ballad": 0.45
+          "ballad": 0.45,
+          "lofi": 0.85
         }
       },
       {
@@ -2091,7 +2238,8 @@
           "country": 0.45,
           "poppunk": 0.45,
           "synthwave": 0.45,
-          "ballad": 0.45
+          "ballad": 0.45,
+          "lofi": 0.85
         }
       }
     ],
@@ -2151,7 +2299,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       },
       {
@@ -2173,7 +2322,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       }
     ],
@@ -2233,7 +2383,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       },
       {
@@ -2255,7 +2406,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       }
     ],
@@ -2315,7 +2467,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       },
       {
@@ -2337,7 +2490,8 @@
           "country": 0.65,
           "poppunk": 0.7,
           "synthwave": 0.65,
-          "ballad": 0.65
+          "ballad": 0.65,
+          "lofi": 0.65
         }
       }
     ]
@@ -2837,13 +2991,25 @@
         "maj": "maj",
         "min": "min7",
         "dim": "m7b5"
+      },
+      "jazz7": {
+        "maj": "maj7",
+        "min": "min7",
+        "dim": "m7b5"
+      },
+      "jazz": {
+        "maj": "maj9",
+        "min": "min9",
+        "dim": "m7b5"
       }
     },
     "dominant": {
       "sevenths": "dom7",
       "extended": "dom9",
       "blues": "dom7",
-      "groove": "dom7"
+      "groove": "dom7",
+      "jazz7": "dom7",
+      "jazz": "dom9"
     }
   },
   "styleColors": {
@@ -2877,6 +3043,10 @@
     "ballad": {
       "chordColor": "triads",
       "chordColorAlt": "extended"
+    },
+    "lofi": {
+      "chordColor": "jazz7",
+      "chordColorAlt": "jazz"
     }
   },
   "scales": {
@@ -3767,6 +3937,24 @@
         "pad": true,
         "lead": false
       }
+    },
+    {
+      "id": "lofi",
+      "level": 0,
+      "guitarLevel": 5,
+      "synth": {"pad": {"chance": 0.4, "presets": ["dark-pad", "warm-pad"]}},
+      "bpm": 82,
+      "tempo": [76, 90],
+      "ways": {"sleepy": {"bpm": 70, "tempo": [62, 76], "level": 1},
+               "jazzy": {"bpm": 78, "tempo": [72, 86],
+                         "voices": {"drums": {"id": "sample", "variant": "brushes"}, "bass": {"id": "sample", "variant": "upright"}, "chords": {"id": "sample", "variant": "jazz"}}}},
+      "band": 8,
+      "keys": 1,
+      "tags": {"drums": [], "bass": ["calm"], "synths": ["warm"], "rhythm": [], "mood": ["dusty"], "development": ["withBreakouts"], "drumSound": [], "bassSound": ["round"],
+               "chordSound": ["mellow"], "padSound": ["swelling"]},
+      "voices": {"bass": {"id": "sample", "variant": "finger"}, "chords": {"id": "epiano", "variant": "rhodes"}, "drums": {"id": "sample", "variant": "standard"}},
+      "amps": {"chords": "warm", "lead": "warm", "bass": "basswarm"},
+      "layers": {"pad": true, "lead": false}
     }
   ],
   "meterGrid": {
@@ -4263,6 +4451,13 @@
         1
       ],
       "min9": [
+        0,
+        2,
+        4,
+        6,
+        1
+      ],
+      "maj9": [
         0,
         2,
         4,

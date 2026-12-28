@@ -527,11 +527,21 @@ test('Pegelanzeige: leuchtet bei laufender Wiedergabe je Kanal und am Gesamtkana
   for (const name of ['drums', 'master']) await expect.poll(() => meterLevel(page, name), { message: name, timeout: BAR_TIMEOUT }).toBe(0);
 });
 
-test('Modul Gesamtklang: eigenes Modul neben dem Mixer mit dem Schalter Alle Samples und den sechs Gesamt-Knöpfen', async ({ page }) => {
+test('Modul Gesamtklang: eigenes Modul neben dem Mixer mit dem Schalter Alle Samples und den acht Gesamt-Knöpfen', async ({ page }) => {
   await openPlayPage(page);
   await expect(page.getByRole('region', { name: 'Gesamtklang' })).toBeVisible();
   await expect(page.locator('#mod-master #all-voices')).toHaveCount(1);
-  await expect(page.locator('#mod-master #mixer-master input[type="range"]')).toHaveCount(6);
+  await expect(page.locator('#mod-master #mixer-master input[type="range"]')).toHaveCount(8);
+  // Band und Knistern: Knöpfe wie die anderen, von links an (0 ist aus), und das Modul wird durch sie nicht höher
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const [field, name] of [['tape', 'Band'], ['crackle', 'Knistern']]) {
+    await expect(page.locator(`label[for="timbre-master-${field}"]`)).toHaveText(name);
+    await expect(page.locator(`#timbre-master-${field}`)).toHaveValue('0');
+  }
+  const height = () => page.locator('#mod-master').evaluate((el) => el.getBoundingClientRect().height);
+  const before = await height();
+  for (const field of ['tape', 'crackle']) await page.locator(`#mixer-master > :has(#timbre-master-${field})`).evaluate((el) => { el.style.display = 'none'; });
+  expect(await height()).toBe(before);
   await expect(page.locator('#mod-mixer #mixer-master, #mod-mixer #all-voices')).toHaveCount(0);
   await chooseLanguage(page, 'en');
   await expect(page.locator('#mod-master-title')).toHaveText('Master sound');

@@ -43,7 +43,7 @@ const expected = async (page, key, seed, c) => {
 };
 
 test('sechs Farben in einer Auswahl, die Farbe des Stils steht am Anfang', async ({ page }) => {
-  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords', 'Blues', 'Groove']);
+  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords', 'Blues', 'Groove', 'Jazz 7', 'Jazz']);
   await answered(page);
   await expect(colorSelect(page)).toHaveValue(startColor(await seedOf(page)));
 });
@@ -153,7 +153,7 @@ test('Tastatur und beide Sprachen ohne rohe Schlüssel', async ({ page }) => {
   await answered(page);
   await expect(colorSelect(page)).toHaveValue('power');
   await chooseLanguage(page, 'en');
-  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove']);
+  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove', 'Jazz 7', 'Jazz']);
   await expect(page.locator('label[for="color-select"]')).toHaveText('Chord colour');
   for (const text of await page.locator('#chord-color option, #chord-color label').allTextContents()) {
     expect(RAW_KEY.test(text.trim()), text).toBe(false);

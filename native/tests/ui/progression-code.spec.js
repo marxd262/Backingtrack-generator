@@ -146,7 +146,7 @@ test('Feld: 7.0.1 ergibt acht Chips; 99, abc und leer werden gemeldet, die Chips
 });
 
 // Muster, die nicht zu Hause beginnen (Spec 2026-12-09-muster-anfang): eines ohne Gewicht im Stil lässt sich von Hand wählen, gehalten bleibt es beim Würfeln stehen
-test('Muster 20 in a-Moll bei Funk (dort ohne Gewicht): Chips Dm F Am G, Zahl 20.0.0.0; gehalten lässt der Würfel es über 10 Klicks stehen; 25 gibt es nicht', async ({ page }) => {
+test('Muster 20 in a-Moll bei Funk (dort ohne Gewicht): Chips Dm F Am G, Zahl 20.0.0.0; gehalten lässt der Würfel es über 10 Klicks stehen; 28 gibt es nicht', async ({ page }) => {
   await setup(page);
   for (const action of [{ action: 'setStyle', style: 'funk', from: 'play' }, { action: 'setRoot', root: 'A', from: 'play' }, { action: 'setScale', scale: 'minor', from: 'play' },
     { action: 'setChordColor', color: 'triads' }]) await sessionSend(page, action);
@@ -167,7 +167,7 @@ test('Muster 20 in a-Moll bei Funk (dort ohne Gewicht): Chips Dm F Am G, Zahl 20
     if (i === 1) expect((await fromSession(page, 'state')).notice).not.toBe('ui.allHeld');
   }
   const { refusals } = await fromSession(page, 'state');
-  await enter(page, '25');
+  await enter(page, '28');
   expect((await fromSession(page, 'state')).refusals).toBe(refusals + 1);
   await expect(page.locator('#tuning-message')).toHaveText(de['ui.codeInvalid']);
 });
