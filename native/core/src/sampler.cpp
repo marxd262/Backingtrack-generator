@@ -1,4 +1,5 @@
 #include "sampler.h"
+#include "simd.h"
 
 #include "generator_internal.h"
 #include "patch.h"
@@ -162,10 +163,87 @@ void Tone::choke(long long inFrames, double timeConstant, double sampleRate) {
     chokeMul = std::exp(-1 / (timeConstant * sampleRate));
 }
 
+namespace {
+struct BiquadPair { // the filters of the left and the right side, a step of Biquad::process of both at once
+    Pair b0, b1, b2, a1, a2, x1, x2, y1, y2;
+    void take(const Biquad (&f)[2]) {
+        const auto both = [&](double Biquad::* of) { return Pair::of(f[0].*of, f[1].*of); };
+        b0 = both(&Biquad::b0); b1 = both(&Biquad::b1); b2 = both(&Biquad::b2); a1 = both(&Biquad::a1); a2 = both(&Biquad::a2);
+        x1 = both(&Biquad::x1); x2 = both(&Biquad::x2); y1 = both(&Biquad::y1); y2 = both(&Biquad::y2);
+    }
+    void give(Biquad (&f)[2]) const { // the state
+        const auto both = [&](double Biquad::* of, Pair v) { f[0].*of = v.left(); f[1].*of = v.right(); };
+        both(&Biquad::x1, x1); both(&Biquad::x2, x2); both(&Biquad::y1, y1); both(&Biquad::y2, y2);
+    }
+    Pair process(Pair x) {
+        const Pair y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        return y;
+    }
+};
+
+// A stretch of a tone in which nothing but its level, its place and its filters move: frame(at) is the sample's frame there (both sides).
+struct Going { double at, step, level, levelMul, tail, tailMul, choked, chokedMul; Pair pan; };
+template <typename Frame> void goOn(Going& g, Frame frame, BiquadPair* filters, int filterCount, float* left, float* right, int n) {
+    Going now = g; // of its own: the compiler sees that left and right do not lie there
+    for (int k = 0; k < n; ++k, now.at += now.step) {
+        now.level *= now.levelMul;
+        now.tail *= now.tailMul;
+        now.choked *= now.chokedMul;
+        const int whole = static_cast<int>(now.at);
+        const double frac = now.at - whole, gain = now.level * now.tail * now.choked;
+        Pair x = (frame(whole) * Pair::of(1 - frac, 1 - frac) + frame(whole + 1) * Pair::of(frac, frac)) * Pair::of(gain, gain);
+        for (int f = 0; f < filterCount; ++f) x = filters[f].process(x);
+        x = x * now.pan;
+        left[k] += static_cast<float>(x.left());
+        right[k] += static_cast<float>(x.right());
+    }
+    g = now;
+}
+} // namespace
+
+// A choked tone ends at a gain of 1e-7. It rings on through its layer's effect chain: behind distortion 1 the end at 1e-4 was a
+// step of -51 dB re the layer's peak (engine test, chords; -35 dB in the review's probe of the chain alone), and the step falls
+// with the gain (measured at 1e-7: -154 dB, below the tail's own -94 dB). It costs time: a choked tone rings 16 time constants (9 at 1e-4).
+static constexpr double CHOKED = 1e-7;
+
+int Tone::steady(int count) const {
+    if (delay > 0 || art != Art::none || stage == attack || stage == hold) return 0;
+    long long n = count;
+    if (stage == decay) n = std::min<long long>(n, decayLeft - 1);
+    if (stage == release) n = std::min<long long>(n, releaseLeft - 1);
+    else if (toNoteEnd >= 0) n = std::min(n, toNoteEnd);
+    if (chokeIn > 0) n = std::min(n, chokeIn);
+    if (chokeIn == 0) n = std::min(n, static_cast<long long>(std::log(CHOKED / chokeGain) / std::log(chokeMul)) - 2);
+    const double room = ((loop ? loopEnd : frames) - 2 - pos) / rate; // a frame to spare: the place is a sum of many steps
+    return room < static_cast<double>(n) ? std::max(0, static_cast<int>(room)) : static_cast<int>(std::max(0LL, n));
+}
+
 void Tone::render(float* left, float* right, int count) {
     const auto ease = [](double x) { return x * x * (3 - 2 * x); };
-    const int sides = channels == 2 ? 2 : 1; // a mono pack is filtered once and copied to both sides
+    const int other = channels == 2 ? 1 : 0; // the right side's channel; a mono pack is the same on both
+    BiquadPair both[6]; // the filters, then the bend's shelf
+    for (int f = 0; f < filterCount; ++f) both[f].take(filters[f]);
+    both[5].take(shelf);
+    const Pair pan = Pair::of(panLeft, panRight);
+    const auto sides = [&](int at) { const float* const frame = data + at * channels; return other == 1 ? Pair::of(frame) : Pair::of(frame[0], frame[0]); };
     for (int i = 0; i < count && active; ++i) {
+        if (const int n = steady(count - i); n > 0) { // most of a tone's life: the loop below without what does not happen
+            Going g { pos, rate, level, stage == decay ? decayMul : stage == release ? releaseMul : 1.0, tailGain, tailMul, chokeGain, chokeIn == 0 ? chokeMul : 1.0, pan };
+            if (channels == 2) goOn(g, [from = data](int at) { return Pair::of(from + 2 * at); }, both, filterCount, left + i, right + i, n);
+            else goOn(g, [from = data, all = channels](int at) { return Pair::of(from[at * all], from[at * all]); }, both, filterCount, left + i, right + i, n);
+            pos = g.at;
+            level = g.level;
+            tailGain = g.tail;
+            chokeGain = g.choked;
+            if (stage == decay) decayLeft -= n;
+            if (stage == release) releaseLeft -= n;
+            if (toNoteEnd > 0) toNoteEnd = std::max(0LL, toNoteEnd - n);
+            if (chokeIn > 0) chokeIn -= n;
+            age += n;
+            i += n - 1;
+            continue;
+        }
         if (delay > 0) { --delay; continue; }
         if (toNoteEnd == 0 && stage != release) {
             stage = release;
@@ -180,16 +258,14 @@ void Tone::render(float* left, float* right, int count) {
             case sustain: break;
             case release: level *= releaseMul; if (--releaseLeft <= 0) active = false; break;
         }
-        // A choked tone ends at a gain of 1e-7. It rings on through its layer's effect chain: behind distortion 1 the end at 1e-4 was a
-        // step of -51 dB re the layer's peak (engine test, chords; -35 dB in the review's probe of the chain alone), and the step falls
-        // with the gain (measured at 1e-7: -154 dB, below the tail's own -94 dB). It costs time: a choked tone rings 16 time constants (9 at 1e-4).
-        if (chokeIn == 0) { chokeGain *= chokeMul; if (chokeGain < 1e-7) active = false; }
+        if (chokeIn == 0) { chokeGain *= chokeMul; if (chokeGain < CHOKED) active = false; }
         else if (chokeIn > 0) --chokeIn;
         tailGain *= tailMul;
 
         // the articulation's pitch factor, bend shelf and fade at this frame
         double step = rate, fade = 1.0;
-        const double tau = static_cast<double>(age++) / sr;
+        const double tau = art != Art::none ? static_cast<double>(age) / sr : 0.0;
+        ++age;
         switch (art) {
             case Art::slideIn: case Art::scoop:
                 if (tau < artLength) step *= std::pow(r0, 1 - tau / artLength);
@@ -209,6 +285,8 @@ void Tone::render(float* left, float* right, int count) {
                     shelfNow = db;
                     const Biquad f = highshelf(1800, db, sr);
                     for (Biquad& b : shelf) { b.b0 = f.b0; b.b1 = f.b1; b.b2 = f.b2; b.a1 = f.a1; b.a2 = f.a2; }
+                    both[5].give(shelf);
+                    both[5].take(shelf);
                 }
                 break;
             }
@@ -232,18 +310,16 @@ void Tone::render(float* left, float* right, int count) {
         if (!loop && at >= frames - 1) { active = false; break; }
         const int after = loop && at + 1 >= loopEnd ? loopStart : at + 1;
         const double frac = pos - at, gain = level * tailGain * chokeGain;
-        double out[2];
-        for (int c = 0; c < sides; ++c) {
-            double x = (data[at * channels + c] * (1 - frac) + data[after * channels + c] * frac) * gain;
-            for (int f = 0; f < filterCount; ++f) x = filters[f][c].process(x);
-            if (art == Art::bend) x = shelf[c].process(x);
-            out[c] = x * fade;
-        }
-        if (sides == 1) out[1] = out[0];
-        left[i] += static_cast<float>(out[0] * panLeft);
-        right[i] += static_cast<float>(out[1] * panRight);
+        Pair x = (sides(at) * Pair::of(1 - frac, 1 - frac) + sides(after) * Pair::of(frac, frac)) * Pair::of(gain, gain);
+        for (int f = 0; f < filterCount; ++f) x = both[f].process(x);
+        if (art == Art::bend) x = both[5].process(x);
+        x = x * Pair::of(fade, fade) * pan;
+        left[i] += static_cast<float>(x.left());
+        right[i] += static_cast<float>(x.right());
         pos += step;
     }
+    for (int f = 0; f < filterCount; ++f) both[f].give(filters[f]);
+    both[5].give(shelf);
 }
 
 Tone* Tones::start(const Note& n) {

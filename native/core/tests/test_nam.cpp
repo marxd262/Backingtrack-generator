@@ -174,7 +174,7 @@ void sameLoudness(const std::filesystem::path& dir) {
             run.set(&preset, e.gain + gain, {}, rate);
             auto y = at(x, voice - AMP_PROBE_DB);
             const double dry = kLevelDb(y.data(), y.size(), rate);
-            for (float& v : y) v = run.process(v);
+            run.process(y.data(), static_cast<int>(y.size()));
             heard = std::max(heard, std::abs(kLevelDb(y.data(), y.size(), rate) + ampMakeupDb(e, voice, gain) - dry));
         }
         std::printf("same loudness: preset %-10s table off by %.2f dB, heard off by %.2f dB\n", e.id.c_str(), off, heard);
@@ -270,6 +270,32 @@ void twins(const std::filesystem::path& dir) {
 
 } // namespace
 
+// What the export builds on: a network that forgets gives the same samples whatever it heard before the last memory() frames, in the same blocks
+void memory(const std::filesystem::path& dir) {
+    constexpr int BLOCK = 256, blocks = 120;
+    std::vector<float> x(BLOCK * blocks), whole(x.size()), late(x.size());
+    for (size_t i = 0; i < x.size(); ++i) x[i] = 0.3f * static_cast<float>(std::sin(0.031 * static_cast<double>(i)) * std::sin(0.00007 * static_cast<double>(i) * static_cast<double>(i % 5000)));
+    for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+        std::string error;
+        const std::string name = entry.path().filename().string();
+        const auto run = btg::detail::NamRun::make(text(entry.path()), 48000, BLOCK, error, true);
+        if (!run) continue;
+        const int frames = run->memory();
+        std::printf("  %-28s remembers %d frames\n", name.c_str(), frames);
+        // not the slimmable ones: the container holds an LSTM, the WaveNet does not say how much it remembers
+        check((frames > 0) == (name == "A2.nam" || name.rfind("wavenet", 0) == 0 || name == "my_model.nam"), (name + ": whether it forgets").c_str());
+        if (frames == 0) continue;
+        const int from = 80, ahead = (frames + BLOCK - 1) / BLOCK;
+        check(ahead < from - 10, (name + ": a short memory").c_str());
+        for (int b = 0; b < blocks; ++b) run->network(&x[static_cast<size_t>(b * BLOCK)], &whole[static_cast<size_t>(b * BLOCK)], BLOCK);
+        const auto other = btg::detail::NamRun::make(text(entry.path()), 48000, BLOCK, error, true);
+        for (int b = 0; b < blocks; ++b) if (b < 7 || b >= from - ahead) other->network(&x[static_cast<size_t>(b * BLOCK)], &late[static_cast<size_t>(b * BLOCK)], BLOCK);
+        check(std::equal(whole.begin() + from * BLOCK, whole.end(), late.begin() + from * BLOCK), (name + ": another start, other samples").c_str());
+    }
+    std::string error;
+    check(btg::detail::NamRun::make(text(dir / "A2.nam"), 44100, BLOCK, error)->memory() == 0, "between the resamplers it must hear the song from its beginning");
+}
+
 int main() try {
     const std::filesystem::path dir = BTG_NAM_EXAMPLES;
     for (const char* name : { "A2.nam", "wavenet_a1_standard.nam", "lstm.nam" }) {
@@ -288,6 +314,7 @@ int main() try {
     }
     twins(dir);
     namRun(dir);
+    memory(dir);
     sameLoudness(dir);
     sound(dir);
     resampler();

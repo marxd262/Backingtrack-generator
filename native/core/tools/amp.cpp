@@ -72,12 +72,10 @@ int main(int argc, char** argv) {
             btg::detail::AmpRun amp;
             amp.set(&preset, one.value("gain", 0.0), btg::detail::AmpEq { 0.0, 0.0, one.value("tone", 0.0) }, rate);
             const int lat = btg::detail::AmpRun::latency();
-            std::vector<float> y(n);
-            for (size_t i = 0; i < n + static_cast<size_t>(lat); ++i) {
-                const float v = amp.process(i < n ? x[i] : 0.0f);
-                if (i >= static_cast<size_t>(lat)) y[i - static_cast<size_t>(lat)] = v;
-            }
-            out.write(reinterpret_cast<const char*>(y.data()), static_cast<std::streamsize>(n * 4));
+            std::vector<float> y = x;
+            y.resize(n + static_cast<size_t>(lat));
+            amp.process(y.data(), static_cast<int>(y.size()));
+            out.write(reinterpret_cast<const char*>(y.data() + lat), static_cast<std::streamsize>(n * 4));
         };
         if (j.is_array()) for (const auto& one : j) run(one);
         else run(j);

@@ -2,12 +2,18 @@
 // The whole export from the app's page: native/tests/ui/export.spec.js.
 #include "ExportFrame.h"
 #include "MediaWriter.h"
+#include "SongSound.h"
+
+#include <btg/pack.h>
 
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 #if JUCE_WINDOWS
  #include <windows.h>
@@ -55,11 +61,72 @@ Read readBack (const juce::File& file) {
 }
 #endif
 
+#if JUCE_WINDOWS
+struct Packet {
+    LONGLONG time;
+    bool key;
+    std::vector<BYTE> bytes;
+    bool operator== (const Packet&) const = default;
+};
+// the encoded pictures or the encoded sound of a file
+std::vector<Packet> encoded (const juce::File& file, bool sound) {
+    using Microsoft::WRL::ComPtr;
+    std::vector<Packet> out;
+    ComPtr<IMFSourceReader> reader;
+    if (FAILED (MFCreateSourceReaderFromURL (file.getFullPathName().toWideCharPointer(), nullptr, &reader))) return out;
+    for (;;) {
+        DWORD flags = 0;
+        LONGLONG time = 0;
+        ComPtr<IMFSample> sample;
+        if (FAILED (reader->ReadSample (static_cast<DWORD> (sound ? MF_SOURCE_READER_FIRST_AUDIO_STREAM : MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, nullptr, &flags, &time, &sample))
+            || (flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0) return out;
+        if (sample == nullptr) continue;
+        ComPtr<IMFMediaBuffer> buffer;
+        BYTE* data = nullptr;
+        DWORD bytes = 0;
+        if (FAILED (sample->ConvertToContiguousBuffer (&buffer)) || FAILED (buffer->Lock (&data, nullptr, &bytes))) return out;
+        out.push_back ({ time, MFGetAttributeUINT32 (sample.Get(), MFSampleExtension_CleanPoint, 0) != 0, { data, data + bytes } });
+        buffer->Unlock();
+    }
+}
+#endif
+
 // 440 Hz, a second at 48 kHz
 std::vector<juce::int16> tone() {
     std::vector<juce::int16> pcm (48000 * 2);
     for (int i = 0; i < 48000; ++i) pcm[static_cast<size_t> (i) * 2] = pcm[static_cast<size_t> (i) * 2 + 1] = static_cast<juce::int16> (8000 * std::sin (i * 2 * juce::MathConstants<double>::pi * 440 / 48000));
     return pcm;
+}
+
+#if JUCE_WINDOWS
+// an image as the video's next picture
+bool put (MediaWriter& w, const juce::Image& image) {
+    const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readOnly);
+    w.change (pixels.data, pixels.lineStride, image.getBounds());
+    return w.picture();
+}
+#endif
+
+// The video's own colours (NV12) of one pixel and of two by two: what Windows' converter gives, by which the export's pictures went before (measured
+// on 65536 random colours and 2^20 random pixels, each equal)
+void colours() {
+    const auto of = [] (std::array<juce::uint32, 4> argb) { // left and right above, left and right below
+        juce::uint8 pixels[16], y[4], uv[2];
+        for (int i = 0; i < 4; ++i)
+            for (int k = 0; k < 4; ++k) pixels[i * 4 + k] = static_cast<juce::uint8> (argb[static_cast<size_t> (i)] >> (8 * k));
+        MediaWriter::toNv12 (pixels, 8, 2, 2, y, 2, uv, 2);
+        return std::array<int, 6> { y[0], y[1], y[2], y[3], uv[0], uv[1] };
+    };
+    const auto is = [&] (juce::uint32 argb, int y, int u, int v) {
+        const auto c = of ({ argb, argb, argb, argb });
+        expect (c == std::array<int, 6> { y, y, y, y, u, v }, "colour " + juce::String::toHexString (static_cast<int> (argb)) + " is " + juce::String (c[0]) + " " + juce::String (c[4]) + " " + juce::String (c[5]));
+    };
+    is (0xff000000, 16, 128, 128);
+    is (0xffffffff, 235, 127, 128);
+    is (0xffe9e9e6, 216, 126, 128); // the panel, as in the files before
+    is (0xffc88b63, 144, 104, 156);
+    const auto mixed = of ({ 0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffffff });
+    expect (mixed == std::array<int, 6> { 63, 172, 32, 235, 128, 128 }, "the colour of two by two is the mean of the four, not " + juce::String (mixed[4]) + " " + juce::String (mixed[5]));
 }
 
 void writer (const juce::File& folder) {
@@ -70,7 +137,7 @@ void writer (const juce::File& folder) {
     {   // MP3: two seconds of the tone
         const auto file = folder.getChildFile ("tone.mp3");
         juce::String error;
-        auto w = MediaWriter::open (file, 48000, 192, std::nullopt, error);
+        auto w = MediaWriter::open (file, MediaWriter::Audio { 48000, 192, false }, std::nullopt, error);
         expect (w != nullptr, "mp3 opens: " + error);
         if (w) {
             expect (w->audio (pcm.data(), 48000) && w->audio (pcm.data(), 48000) && w->finish(), "mp3 written: " + w->error());
@@ -83,14 +150,14 @@ void writer (const juce::File& folder) {
     {   // MP4: a second of 640 x 360 at 30 pictures a second, a picture per frame and the audio after it
         const auto file = folder.getChildFile ("tone.mp4");
         juce::String error;
-        auto w = MediaWriter::open (file, 48000, 192, MediaWriter::Video { 640, 360, 30, 1'000'000 }, error);
+        auto w = MediaWriter::open (file, MediaWriter::Audio { 48000 }, MediaWriter::Video { 640, 360, 30, 1'000'000 }, error);
         expect (w != nullptr, "mp4 opens: " + error);
         if (w) {
             juce::Image picture (juce::Image::ARGB, 640, 360, true);
             bool ok = true;
             for (int i = 0; i < 30 && ok; ++i) {
                 picture.clear (picture.getBounds(), juce::Colour::fromHSV (static_cast<float> (i) / 30, 0.8f, 0.9f, 1.0f));
-                ok = w->picture (picture) && w->audio (pcm.data() + i * 1600 * 2, 1600);
+                ok = put (*w, picture) && w->audio (pcm.data() + i * 1600 * 2, 1600);
             }
             expect (ok && w->finish(), "mp4 written: " + w->error());
             w.reset();
@@ -105,7 +172,7 @@ void writer (const juce::File& folder) {
         for (const int quality : { 0, 70 }) {
             const auto file = folder.getChildFile ("still-" + juce::String (quality) + ".mp4");
             juce::String error;
-            auto w = MediaWriter::open (file, 48000, 192, MediaWriter::Video { 1280, 720, 30, 4'000'000, quality }, error);
+            auto w = MediaWriter::open (file, MediaWriter::Audio { 48000 }, MediaWriter::Video { 1280, 720, 30, 4'000'000, quality }, error);
             expect (w != nullptr, "mp4 opens with quality " + juce::String (quality) + ": " + error);
             if (! w) continue;
             juce::Image picture (juce::Image::ARGB, 1280, 720, true);
@@ -118,7 +185,7 @@ void writer (const juce::File& folder) {
                 g.setColour (juce::Colour (0xffe3465e));
                 g.fillRect (100, 600, 10 * i, 60);
                 g.fillRect (12 * i, 0, 4, 720);
-                ok = w->picture (picture) && w->audio (pcm.data() + (i % 30) * 1600 * 2, 1600);
+                ok = put (*w, picture) && w->audio (pcm.data() + (i % 30) * 1600 * 2, 1600);
             }
             expect (ok && w->finish(), "mp4 with quality " + juce::String (quality) + " written: " + w->error());
             w.reset();
@@ -127,15 +194,42 @@ void writer (const juce::File& folder) {
         // How much smaller depends on the encoder: an NVIDIA one gives 46 %, Windows' software one (CI, no GPU) 64 %; an ignored quality gives equal files
         expect (sizes[1] > 0 && sizes[1] < sizes[0], "by quality, pictures that mostly stand take less than the fixed rate's file: " + juce::String (sizes[1]) + " against " + juce::String (sizes[0]) + " bytes");
     }
-    {   // a picture of another size is refused
+    // an MP4 put together from files of its own for the sound and for two halves of the pictures: the same encoded pictures and sound, in their time. Windows'
+    // own encoder makes B pictures, and its files begin a picture late.
+    for (const bool card : { true, false }) {
+        const auto name = [&] (const char* n) { return folder.getChildFile (n); };
         juce::String error;
-        auto w = MediaWriter::open (folder.getChildFile ("size.mp4"), 48000, 192, MediaWriter::Video { 640, 360, 30, 1'000'000 }, error);
-        expect (w != nullptr && ! w->picture (juce::Image (juce::Image::ARGB, 320, 180, true)), "a picture of another size is refused");
+        const auto part = [&] (const char* file, std::optional<MediaWriter::Audio> audio, int pictures) { // each second half a second bright, half a second dark
+            auto w = MediaWriter::open (name (file), audio, pictures > 0 ? std::optional (MediaWriter::Video { 640, 360, 30, 1'000'000, 70, card }) : std::nullopt, error);
+            expect (w != nullptr, juce::String (file) + " opens: " + error);
+            if (w == nullptr) return;
+            juce::Image picture (juce::Image::ARGB, 640, 360, true);
+            bool ok = true;
+            for (int i = 0; i < pictures && ok; ++i) {
+                picture.clear (picture.getBounds(), i % 30 < 15 ? juce::Colours::white : juce::Colours::black);
+                ok = put (*w, picture);
+            }
+            for (int i = 0; audio && i < 6 && ok; ++i) ok = w->audio (pcm.data(), 48000);
+            expect (ok && w->finish(), juce::String (file) + " written: " + w->error());
+        };
+        part ("sound.mp4", MediaWriter::Audio { 48000 }, 0);
+        part ("first.mp4", std::nullopt, 120); // four seconds: a key picture's distance
+        part ("second.mp4", std::nullopt, 60);
+        expect (MediaWriter::join ({ name ("first.mp4"), name ("second.mp4") }, name ("sound.mp4"), name ("joined.mp4"), error), "joined: " + error);
+        const auto r = readBack (name ("joined.mp4"));
+        expect (r.ok && r.video == MFVideoFormat_H264 && r.audio == MFAudioFormat_AAC && r.width == 640, "the joined file holds the pictures and the sound");
+        expect (std::abs (r.seconds - 6.0) < 0.1, "the joined file is 6 s long, not " + juce::String (r.seconds));
+        for (const bool sound : { false, true }) {
+            auto want = encoded (name (sound ? "sound.mp4" : "first.mp4"), sound), more = sound ? std::vector<Packet> {} : encoded (name ("second.mp4"), false);
+            for (auto& p : more) want.push_back ({ p.time + 40'000'000, p.key, std::move (p.bytes) });
+            expect (want.size() >= 180 && encoded (name ("joined.mp4"), sound) == want, juce::String ("the joined file's ") + (sound ? "sound" : "pictures") + " are those of the parts, each at its time" + (card ? "" : " (Windows' encoder)"));
+        }
+        expect (! MediaWriter::join ({ name ("not there.mp4") }, name ("sound.mp4"), name ("none.mp4"), error) && error.isNotEmpty(), "a part that is missing is an error");
     }
     MFShutdown();
 #else
     juce::String error;
-    expect (MediaWriter::open (folder.getChildFile ("x.mp3"), 48000, 192, std::nullopt, error) == nullptr && error.isNotEmpty(), "no export outside Windows, and it says so");
+    expect (MediaWriter::open (folder.getChildFile ("x.mp3"), MediaWriter::Audio { 48000, 192, false }, std::nullopt, error) == nullptr && error.isNotEmpty(), "no export outside Windows, and it says so");
 #endif
 }
 
@@ -164,7 +258,7 @@ void frame (const juce::File& fonts) {
         const float k = static_cast<float> (height) / 1080;
         const ExportFrame painter (width, height, song, ExportFrame::loadFonts (fonts), position);
         juce::Image picture (juce::Image::ARGB, width, height, true);
-        painter.paint (picture, position, {}, 6.0, 3.0, 1.0);
+        painter.paint (picture, { position, {}, 6.0, 3.0, 1.0 });
         const auto at = [&] (float x, float y) { return picture.getPixelAt (juce::roundToInt (x * k), juce::roundToInt (y * k)); };
         const juce::String size = " at " + juce::String (height) + "p";
         // the pixels of a design rectangle that are not the panel's colour: where something is drawn
@@ -177,7 +271,7 @@ void frame (const juce::File& fonts) {
         };
         expect (drawn (picture, 80, 200, 646, 692) == 0 && drawn (picture, 1160, 1280, 646, 692) == 0, "one progression: no letters above the chips" + size);
         juce::Image second (juce::Image::ARGB, width, height, true);
-        painter.paint (second, two, {}, 6.0, 3.0, 1.0);
+        painter.paint (second, { two, {}, 6.0, 3.0, 1.0 });
         // to look at the pictures: with BTG_EXPORT_FRAMES naming a folder that exists they are written there as PNG (the test program draws off-screen)
         if (const juce::File dump (juce::SystemStats::getEnvironmentVariable ("BTG_EXPORT_FRAMES", {})); dump.isDirectory()) {
             const auto write = [&] (const juce::String& name, const juce::Image& image) {
@@ -200,7 +294,7 @@ void frame (const juce::File& fonts) {
                 "progressions":[[{"name":"Am","degree":"i","role":"ROLE"},{"name":"Dm","degree":"iv","role":"later"},{"name":"Am","degree":"i","role":"later"}],[{"name":"E","degree":"V","role":"later"}]],
                 "fretboard":[{"string":0,"fret":5,"pc":9,"name":"A","degree":"4","scale":true,"current":false,"next":NOTE,"root":false,"third":false,"seventh":false}],NEXT})")
                 .replace ("NOTE", note).replace ("ROLE", juce::String (note) == "true" ? "next" : "later").replace ("NEXT", next);
-            painter.paint (image, juce::JSON::parse (text), {}, 14.0, 7.0, 1.0);
+            painter.paint (image, { juce::JSON::parse (text), {}, 14.0, 7.0, 1.0 });
             return image;
         };
         const auto announced = lastChord ("true", R"("nextName":"Am","countdown":2,"upcoming":1)"), silent = lastChord ("false", R"("nextName":null,"countdown":null,"upcoming":null)");
@@ -222,6 +316,169 @@ void frame (const juce::File& fonts) {
     }
 }
 
+// The position of a song of four bars at a beat, as Session::position gives it: Am, Dm (its second half G), Am, E, each tone in another part.
+juce::var positionAt (double beats) {
+    const int beat = juce::jmin (15, static_cast<int> (beats + 1e-6)), bar = beat / 4;
+    const int chord = bar < 2 ? bar + (beat >= 6 ? 1 : 0) : bar + 1; // the split bar's G from beat 6
+    const char* names[] { "Am", "Dm", "G", "Am", "E", "Am" };
+    const int starts[] { 0, 4, 6, 8, 12, 16 };
+    juce::String notes, chips;
+    for (int string = 0; string < 6; ++string)
+        for (int fret = string % 3; fret <= 15; fret += 3) {
+            const int kind = (fret + string * 5) % 12;
+            const auto says = [&] (const char* key, bool yes) { return ",\"" + juce::String (key) + (yes ? "\":true" : "\":false"); };
+            notes << (notes.isEmpty() ? "" : ",") << "{\"string\":" << string << ",\"fret\":" << fret << ",\"name\":\"" << "CDEFGAB"[kind % 7] << "\",\"degree\":\"" << kind % 7 + 1 << "\""
+                  << says ("scale", kind % 4 != 1) << says ("current", (kind + chord) % 3 == 0) << says ("next", (kind + chord + 1) % 5 < 2) << says ("root", kind % 5 == 0) << says ("third", kind % 5 == 1)
+                  << says ("seventh", kind % 5 == 2) << "}";
+        }
+    for (int i = 0; i < 4; ++i)
+        chips << (i == 0 ? "" : ",") << "{\"name\":\"" << (i == 1 ? "Dm G" : names[i == 0 ? 0 : i + 1]) << "\",\"degree\":\"iv\",\"role\":\"" << (i == bar ? "now" : i == (bar + 1) % 4 ? "next" : "later") << "\"}";
+    return juce::JSON::parse ("{\"bar\":" + juce::String (bar) + ",\"beat\":" + juce::String (beat) + ",\"name\":\"" + names[chord] + "\",\"nextName\":\"" + names[chord + 1] + "\",\"countdown\":"
+                              + juce::String (starts[chord + 1] - beat) + ",\"span\":{\"from\":" + juce::String (starts[chord]) + ",\"to\":" + juce::String (starts[chord + 1]) + "},\"progressions\":[[" + chips
+                              + "],[{\"name\":\"C\",\"degree\":\"III\",\"role\":\"later\"}]],\"playing\":0,\"upcoming\":" + (bar == 3 ? "1" : "null") + ",\"fretboard\":[" + notes + "]}");
+}
+
+// The same picture. Direct2D, which draws JUCE's images on Windows, draws one picture twice with a pixel in some thousand pictures a few shades off: so much is let pass
+bool samePicture (const juce::Image& a, const juce::Image& b) {
+    const juce::Image::BitmapData x (a, juce::Image::BitmapData::readOnly), y (b, juce::Image::BitmapData::readOnly);
+    int off = 0;
+    for (int row = 0; row < a.getHeight(); ++row) {
+        const auto *p = x.getLinePointer (row), *q = y.getLinePointer (row);
+        const int bytes = a.getWidth() * 4;
+        if (std::memcmp (p, q, static_cast<size_t> (bytes)) == 0) continue;
+        for (int i = 0; i < bytes; ++i) {
+            if (std::abs (p[i] - q[i]) > 16) return false;
+            off += p[i] != q[i];
+        }
+    }
+    return off <= 12; // four pixels of three colours
+}
+
+// The song's pictures one after the other: the rectangles that changed, put over the picture before, make the picture drawn anew
+void drawnOn (const juce::File& fonts) {
+    ExportFrame::Song song;
+    song.title = "Rock";
+    song.scale = "Tonleiter: A Moll-Pentatonik";
+    song.barWord = "Takt";
+    song.inWord = "in";
+    song.parts = { { 1, 1, "Strophe 1" }, { 2, 2, "Refrain 1" }, { 3, 4, "Bridge" } };
+    song.barStarts = { 0, 4, 8, 12, 16 };
+    song.bpm = 120;
+    song.seconds = 9; // a second of tail
+    for (int i = 0; i < ExportFrame::columns; ++i) song.peaks.push_back (0.1f + 0.8f * static_cast<float> (i * 37 % 100) / 100);
+    for (const int height : { 720, 1440 }) { // no whole multiples of the design's size: the edges between pixels too
+        const int width = height * 16 / 9;
+        const ExportFrame painter (width, height, song, ExportFrame::loadFonts (fonts), positionAt (0));
+        juce::Image canvas = ExportFrame::canvasOf (width, height), anew (juce::Image::ARGB, width, height, true);
+        juce::Image picture (juce::Image::ARGB, width, height, true, juce::SoftwareImageType()); // made of the pieces alone
+        PictureStrip strip (width, height);
+        std::vector<ExportFrame::Moment> moments;
+        double area = 0;
+        size_t handed = 0;
+        int wrong = 0;
+        const auto handOut = [&] {
+            strip.handOut (
+                [&] (const juce::uint8* pixels, int stride, juce::Rectangle<int> r) {
+                    juce::Image::BitmapData to (picture, juce::Image::BitmapData::readWrite);
+                    for (int y = 0; y < r.getHeight(); ++y) std::memcpy (to.getPixelPointer (r.getX(), r.getY() + y), pixels + y * stride, static_cast<size_t> (r.getWidth()) * 4);
+                    area += static_cast<double> (r.getWidth()) * r.getHeight() / (static_cast<double> (width) * height);
+                },
+                [&] {
+                    painter.paint (anew, moments[handed++]);
+                    wrong += ! samePicture (picture, anew);
+                    return true;
+                });
+        };
+        juce::var before;
+        double changedAt = -1;
+        for (double seconds = 0; seconds < song.seconds; seconds += 1.0 / 30) {
+            const double beats = juce::jmin (seconds * 2, 16 - 1e-6);
+            const auto now = positionAt (beats);
+            if (! moments.empty() && now["name"] != moments.back().now["name"]) {
+                before = moments.back().now;
+                changedAt = seconds;
+            }
+            const ExportFrame::Moment moment { now, before, beats, seconds, changedAt < 0 ? 1.0 : seconds - changedAt };
+            const auto changed = painter.paint (canvas, moment, moments.empty() ? nullptr : &moments.back());
+            if (! strip.add (canvas, changed)) {
+                handOut();
+                expect (strip.add (canvas, changed), "one picture fits an empty strip");
+            }
+            moments.push_back (moment);
+        }
+        handOut();
+        expect (handed == moments.size(), "each picture is handed out");
+        const auto count = static_cast<double> (moments.size());
+        const juce::String size = " of " + juce::String (moments.size()) + " at " + juce::String (height) + "p";
+        auto silent = song;
+        silent.peaks.clear();
+        ExportFrame later (width, height, silent, ExportFrame::loadFonts (fonts), positionAt (0));
+        later.setPeaks (song.peaks);
+        painter.paint (anew, moments[100]);
+        later.paint (canvas, moments[100]);
+        expect (samePicture (canvas, anew), "a frame that gets its waveform later draws the same picture at " + juce::String (height) + "p");
+        expect (wrong == 0, "a picture made from the one before is the one drawn anew, not in " + juce::String (wrong) + size);
+        expect (area / count < 0.15, "a picture draws only what changes, not " + juce::String (100 * area / count, 1) + " % of it" + size);
+    }
+}
+
+// The export's sound on its threads (SongSound.h): the samples one engine alone renders, to the bit; it ends when it is let go of, and says what failed
+void sound (const juce::File& trackFile) {
+    const auto track = juce::JSON::parse (trackFile);
+    for (const char* layer : { "chords", "pad", "lead", "percussion" }) track["layers"].getDynamicObject()->setProperty (layer, true);
+    track["voices"].getDynamicObject()->setProperty ("pad", juce::JSON::parse (R"({"id":"modeld","variant":"poly"})"));
+    const auto model = juce::File (BTG_NAM_EXAMPLES).getChildFile ("A2.nam").loadFileAsString().toStdString(); // its network is played in stretches
+    const auto id = btg::Engine::namModelId (model);
+    const auto text = juce::JSON::toString (track, true).toStdString();
+    const WaveRenderer::Song song { text, "{}", R"({"amp/bass":{"nam":)" + std::to_string (id) + "}}",
+                                    "{\"track\":" + text + R"(,"mix":{"master":0.7,"drums":0.8,"bass":0.8,"chords":0.7,"pad":0.6,"lead":0.7,"percussion":0.5},"pan":{"chords":0.3}})", { { id, model } } };
+    const btg::Engine::PackSource packs = [] (const std::string& pack) { return btg::loadPackFiles (BTG_SAMPLES, pack); };
+    constexpr double rate = 48000.0, tail = 1.0;
+    std::vector<float> left (SongSound::block), right (left), l (left), r (left);
+
+    btg::Engine one;
+    one.setPackSource (packs);
+    one.prepare (rate);
+    one.setSong (song.track, song.sound, song.tuning, song.nams);
+    WaveRenderer::mixInto (one, song.state);
+    btg::Transport transport;
+    transport.play (0.0, one.bpm());
+    const auto songFrames = static_cast<juce::int64> (one.lengthBeats() * 60.0 / one.bpm() * rate) - 1;
+    {
+        SongSound many (packs, song, rate, tail);
+        juce::int64 at = 0, differ = 0;
+        float loudest = 0.0f;
+        btg::Transport::Block now;
+        while (const int n = many.read (left.data(), right.data())) {
+            now = at < songFrames ? transport.advance (n, rate) : btg::Transport::Block { true, now.beats + now.frames * now.beatsPerFrame, 0.0, n, now.starts };
+            one.render (l.data(), r.data(), n, now);
+            for (size_t i = 0; i < static_cast<size_t> (n); ++i) {
+                differ += left[i] != l[i] || right[i] != r[i];
+                loudest = juce::jmax (loudest, std::fabs (l[i]));
+            }
+            at += n;
+        }
+        expect (at == songFrames + static_cast<juce::int64> (tail * rate) && at == many.frames(), "the song and its tail, not " + juce::String (at) + " frames");
+        expect (differ == 0 && loudest > 0.1f, "several engines give what one gives, not " + juce::String (differ) + " other samples of " + juce::String (at));
+    }
+    for (const int blocks : { 0, 1, 500 }) { // let go of while its threads wait and work
+        SongSound many (packs, song, rate, tail);
+        for (int i = 0; i < blocks; ++i) many.read (left.data(), right.data());
+    }
+    int failed = 0;
+    for (bool whole = false; ! whole; failed += ! whole) { // a pack that cannot be read, for each thread's engine in turn
+        std::atomic<int> good { failed * 5 };
+        try {
+            SongSound many ([&] (const std::string& pack) { return --good < 0 ? throw std::runtime_error ("no such pack") : packs (pack); }, song, rate, tail);
+            while (many.read (left.data(), right.data()) > 0) {}
+            whole = true;
+        } catch (const std::exception& e) {
+            expect (juce::String (e.what()).contains ("no such pack"), juce::String ("it says which pack is missing, not ") + e.what());
+        }
+    }
+    expect (failed > 4, "engines on several threads read packs, not " + juce::String (failed));
+}
+
 } // namespace
 
 int main (int argc, char** argv) {
@@ -229,8 +486,11 @@ int main (int argc, char** argv) {
     const juce::TemporaryFile folder;
     folder.getFile().createDirectory();
     const juce::File fonts = argc > 1 ? juce::File (juce::String (argv[1])) : juce::File();
+    colours();
     writer (folder.getFile());
     frame (fonts);
+    drawnOn (fonts);
+    sound (juce::File (juce::String (argc > 2 ? argv[2] : "")));
     folder.getFile().deleteRecursively();
     std::printf ("%s\n", failures == 0 ? "export: all passed" : "export: failures");
     return failures == 0 ? 0 : 1;

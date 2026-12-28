@@ -2,8 +2,8 @@
 
 // The distortion chain of a layer (src/audio/guitar-fx.js, created by createGuitarFx) as the web app's graph computes it in Chromium: its
 // gains are AudioParams (Ramp), its filters BiquadFilterNodes (Biquad::step), its four curves WaveShaperNodes with Chromium's oversampling
-// (Shaper). Everything runs one frame at a time in float, in the order of the graph (phase-4-design.md 2 to 4). No allocation, no lock,
-// no throw once prepared.
+// (Shaper). Everything runs in float, node after node in the order of the graph, a run of frames at a time (phase-4-design.md 2 to 4). No allocation,
+// no lock, no throw once prepared.
 
 #include "btg/engine.h"
 #include "sampler.h"
@@ -25,6 +25,7 @@ struct Ramp {
     void jump(float x);                                                                     // param.value = x (and nothing scheduled)
     void to(float x, double delaySeconds, double tc, double sampleRate, bool endsWithValue = true); // from the value now; no end value: the bias
     float next() { return idle ? last : advance(); }
+    void run(float* out, int n) { for (int i = 0; i < n; ++i) out[i] = next(); }
 
 private:
     float advance();
@@ -35,33 +36,30 @@ constexpr int CURVE_POINTS = 16385; // guitar-fx.js POINTS
 enum class Curve { soft, hard, fuzz, muff };
 const float* guitarCurve(Curve c); // guitar-fx.js 7 to 19, computed once; GuitarFx::prepare touches it first, so it is never first on the audio thread
 
-// One FIR, y[n] = sum k[j]·x[n - j], one frame at a time, written as a scatter into a ring of accumulators (each sample adds k[j]·x to the
-// output j frames ahead): the loops carry no dependence, so they vectorise under /fp:precise. K = 128 taps.
+// One FIR, y[n] = sum k[j]·x[n - j] over K = 128 taps, a run of frames at once: nothing in it depends on its own output, so many frames can be summed side by
+// side. The terms are added from the oldest to the newest, which fixes the rounding (the bits do not depend on how the input is cut into runs).
 struct Fir {
-    static constexpr int K = 128;
+    static constexpr int K = 128, RUN = 256; // taps, the most frames of a run
     const float* kernel = nullptr;
-    float acc[K] = {};
-    int at = 0;
-    float push(float x);
+    float line[K + RUN] = {}; // the last K inputs, then the run's
+    float* entry() { return line + K; } // where a run's input goes
+    void run(float* y, int n);
     void reset();
 };
 // UpSampler (up_sampler.cc), block size 128: even output = the input 64 frames late, odd output = the kernel's interpolation.
 struct Up {
     Fir fir;
-    float delay[64] = {};
-    int pos = 0;
     void prepare();
-    void reset();
-    void push(float x, float& even, float& odd);
+    void reset() { fir.reset(); }
+    void run(const float* x, float* y, int n); // n frames in, 2 n out
 };
 // DownSampler (down_sampler.cc): half-band kernel of 256 taps (only the odd ones are kept, 128) plus the centre tap 0.5 on the even samples.
 struct Down {
     Fir fir;
-    float delay[64] = {}, odd = 0.0f; // the even samples of the 2x stream, 64 frames late; the odd one the last pair ended with
-    int pos = 0;
+    float even[64 + Fir::RUN] = {}, odd = 0.0f; // the even samples of the 2x stream, 64 frames late; the odd one the last run ended with
     void prepare();
     void reset();
-    float push(float first, float second);
+    void run(const float* x, float* y, int n); // 2 n frames in, n out
 };
 
 // WaveShaperNode with oversample '2x' or '4x' (wave_shaper_handler.cc): up, the curve on every sample, down; 4x runs it twice.
@@ -71,10 +69,11 @@ public:
     // another curve (amp_model.h, a preset switched mid-song): fresh (never prepared) prepares and resets, else the state goes on
     void setCurve(const float* curve, int points, int factor, bool fresh);
     void reset();
-    float process(float x); // one frame in, one frame out, late by latency(factor)
+    void process(float* x, int n);  // in place, late by latency(factor)
     static int latency(int factor); // 128 or 192 frames
 private:
-    float lookup(float x) const;
+    static constexpr int RUN = Fir::RUN / 2; // the inner samplers of 4x run at twice the rate
+    void shape(float* x, int n) const;
     const float* curve_ = nullptr;
     int points_ = 0, factor_ = 2;
     float scale_ = 0.0f;
@@ -96,7 +95,12 @@ public:
     void process(float* left, float* right, int count, bool stereo);
 
 private:
+    static constexpr int RUN = 128; // the most frames the nodes run at once
     struct Stage { Ramp bypass, wet, drive, makeup; };
+    struct StageGains {
+        float bypass[RUN], wet[RUN], drive[RUN], makeup[RUN];
+        void run(Stage& of, int n) { of.bypass.run(bypass, n); of.wet.run(wet, n); of.drive.run(drive, n); of.makeup.run(makeup, n); }
+    };
     // the chain's twelve filters in the order of the graph: coefficients from prepare, state from reset
     enum { odHp, odLp, distHp, distLp1, distLp2, fuzzHp, toneLp, toneHp, cabHp, cabPeak, cabLp1, cabLp2, filterCount };
     struct Channel { Shaper soft, hard, fuzz, muff; Biquad filter[filterCount]; };

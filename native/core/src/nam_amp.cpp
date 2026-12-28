@@ -173,6 +173,17 @@ std::shared_ptr<const NamModel> namModel(uint64_t id, const std::string& text) {
     return known[id] = readNam(text, error);
 }
 
+namespace {
+// Whether every network in the model is one that forgets (convolutions): a container names its parts', a WaveNet its condition's
+bool forgets(const nlohmann::json& j) {
+    if (j.is_array() && !j.empty() && j.front().is_number()) return true; // weights
+    if (!j.is_structured()) return true;
+    if (const auto name = j.is_object() ? j.find("architecture") : j.end(); j.is_object() && name != j.end())
+        if (*name != "WaveNet" && *name != "ConvNet" && *name != "Linear" && *name != "SlimmableContainer") return false;
+    return std::all_of(j.begin(), j.end(), [](const auto& part) { return forgets(part); });
+}
+} // namespace
+
 NamRun::~NamRun() = default;
 
 std::unique_ptr<NamRun> NamRun::make(const std::string& text, double sampleRate, int maxBlock, std::string& error, bool full, bool bass) {
@@ -208,6 +219,7 @@ std::unique_ptr<NamRun> NamRun::make(std::shared_ptr<const NamModel> model, doub
     run->a_.assign(static_cast<size_t>(modelBlock), 0.0f);
     run->b_.assign(static_cast<size_t>(modelBlock), 0.0f);
 
+    if (!run->resample_ && forgets(model->json)) run->memory_ = dsp.GetPrewarmSamples();
     run->levels_ = NamLevels::of(std::move(model), full, bass);
     dsp.Reset(run->modelRate_, modelBlock);
     if (run->resample_) {
@@ -238,7 +250,7 @@ void NamRun::run(const float* in, float* out, int n) {
     dsp_->process(ins, outs, n);
 }
 
-void NamRun::process(const float* in, float* out, int n) {
+void NamRun::network(const float* in, float* out, int n) {
     if (!resample_) run(in, out, n);
     else {
         up_.push(in, n);
@@ -248,6 +260,9 @@ void NamRun::process(const float* in, float* out, int n) {
         down_.push(b_.data(), m);
         down_.pop(out, n);
     }
+}
+
+void NamRun::finish(float* out, int n) {
     for (int i = 0; i < n; ++i) out[i] = static_cast<float>(eq_.process(out[i]));
 }
 

@@ -101,7 +101,11 @@ public:
     static std::unique_ptr<NamRun> make(std::shared_ptr<const NamModel> model, double sampleRate, int maxBlock, std::string& error, bool full = false, bool bass = false);
     ~NamRun();
     void set(double gainDb, const AmpEq& eq); // the knobs; the state stays
-    void process(const float* in, float* out, int n); // mono, n <= maxBlock
+    void process(const float* in, float* out, int n) { network(in, out, n); finish(out, n); } // mono, n <= maxBlock
+    void network(const float* in, float* out, int n); // its two halves: the model (between the resamplers) ...
+    void finish(float* out, int n);                   // ... and the knobs after it
+    // Frames after which the network's output no longer depends on what it heard before; 0: it may remember for ever (an LSTM, the resamplers' phase)
+    int memory() const { return memory_; }
     int latency() const { return latency_; }          // frames at the device's rate (the resamplers'; 0 at the model's own rate)
     // dB to add to the output so that a voice that reaches the amp at voiceDb (RMS, dBFS) is as loud (K-weighted) as it is dry, at this gain knob
     // and with the treble turned by so much (the profile may start with less: session.cpp putNam). May measure (NamLevels)
@@ -112,7 +116,7 @@ private:
     NamRun() = default;
     std::unique_ptr<nam::DSP> dsp_;
     double modelRate_ = 48000.0, rate_ = 48000.0, inputGain_ = 1.0, gain_ = 1.0;
-    int latency_ = 0, maxBlock_ = 0;
+    int latency_ = 0, maxBlock_ = 0, memory_ = 0;
     bool resample_ = false;
     StreamResampler up_, down_;
     std::vector<float> a_, b_; // scratch at the model's rate

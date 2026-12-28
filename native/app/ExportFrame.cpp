@@ -17,6 +17,32 @@ constexpr float wx0 = 80, wx1 = 1840, wy = 935, wh = 140;
 constexpr float chipsX = 80, chipsWidth = 1200, chipY = 700, chipHeight = 120, rightX = 1310;
 const int markers[] { 3, 5, 7, 9, 12, 15, 17, 19, 21 };
 
+constexpr float dotY = chipY + 92, noteRoom = 36; // the beats' line; half the side of the square a tone with its ring and its name lies in
+
+// the place of the chip `i` of `n`, and how much smaller than four chips' it is
+struct ChipRow { float width, gap, k; };
+ChipRow chipRow (int n) {
+    float gap = 30, w = std::min (290.0f, (chipsWidth - gap * static_cast<float> (n - 1)) / static_cast<float> (n));
+    if (w < 120) {
+        gap = 10;
+        w = (chipsWidth - gap * static_cast<float> (n - 1)) / static_cast<float> (n);
+    }
+    return { w, gap, std::max (0.4f, w / 290.0f) };
+}
+juce::Rectangle<float> chipPlace (const ChipRow& row, int i) { return { chipsX + static_cast<float> (i) * (row.width + row.gap), chipY, row.width, chipHeight }; }
+bool sounds (const juce::var& chip) { const auto role = chip["role"].toString(); return role == "now" || role == "hold"; }
+
+// the beats' dots of a bar
+struct DotRow { int count; float spacing, r; };
+DotRow dotRow (double beats) {
+    const int count = std::max (1, static_cast<int> (std::lround (beats)));
+    const float spacing = std::min (64.0f, 300.0f / static_cast<float> (count));
+    return { count, spacing, std::min (22.0f, spacing * 0.34f) };
+}
+float dotX (const DotRow& row, int beat) { return rightX + 26 + static_cast<float> (beat) * row.spacing; }
+
+juce::Rectangle<float> around (float x, float y, float room) { return { x - room, y - room, 2 * room, 2 * room }; }
+
 float stringY (int string) { return y0 + static_cast<float> (string) * stringGap; }
 
 juce::Path circle (float x, float y, float r) {
@@ -57,12 +83,26 @@ ExportFrame::Fonts ExportFrame::loadFonts (const juce::File& folder) {
     return { load ("barlow-400.ttf"), load ("barlow-600.ttf"), load ("share-tech-mono-400.ttf") };
 }
 
+juce::Image ExportFrame::canvasOf (int width, int height) {
+    juce::Image image (juce::Image::ARGB, width, height, true);
+    if (auto* card = image.getPixelData()->getBackupExtensions()) card->setBackupEnabled (false);
+    return image;
+}
+
 ExportFrame::ExportFrame (int w, int h, Song s, Fonts f, const juce::var& position)
     : width (w), height (h), song (std::move (s)), fonts (std::move (f)), still (juce::Image::RGB, w, h, true) {
     song.frets = std::clamp (song.frets, 5, 22);
     juce::Graphics g (still);
-    g.addTransform (juce::AffineTransform::scale (static_cast<float> (width) / designWidth, static_cast<float> (height) / designHeight));
+    g.addTransform (scale());
     paintStill (g, position);
+    paintPeaks (g);
+}
+
+void ExportFrame::setPeaks (std::vector<float> peaks) {
+    song.peaks = std::move (peaks);
+    juce::Graphics g (still);
+    g.addTransform (scale());
+    paintPeaks (g);
 }
 
 juce::Font ExportFrame::font (float size, bool semibold) const {
@@ -120,7 +160,7 @@ void ExportFrame::paintStill (juce::Graphics& g, const juce::var& position) cons
         for (const auto& n : *notes)
             if (flag (n, "scale") && static_cast<int> (n["fret"]) <= song.frets) g.fillPath (circle (noteX (n["fret"]), stringY (n["string"]), 33));
 
-    // 4. the waveform as it is before it is played: the parts' tints and borders, the peaks in grey
+    // 4. the waveform's parts, their tints and borders (the peaks in grey: paintPeaks)
     for (size_t k = 0; k < song.parts.size(); ++k) {
         const auto& part = song.parts[k];
         if (part.from < 1 || part.from > static_cast<int> (song.barStarts.size())) continue;
@@ -135,6 +175,9 @@ void ExportFrame::paintStill (juce::Graphics& g, const juce::var& position) cons
             g.fillRect (std::round (xa), wy - wh / 2 - 34, 1.0f, wh + 34);
         }
     }
+}
+
+void ExportFrame::paintPeaks (juce::Graphics& g) const { // on the parts' tints
     g.setColour (inkAlpha (0.25f));
     for (size_t i = 0; i < song.peaks.size(); ++i) {
         const float hh = song.peaks[i] * wh;
@@ -188,41 +231,121 @@ void ExportFrame::paintNotes (juce::Graphics& g, const juce::var& fretboard, flo
     }
 }
 
-void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::var& before, double beats, double seconds, double sinceChange) const {
-    juce::Graphics g (image);
-    g.drawImageAt (still, 0, 0);
-    g.addTransform (juce::AffineTransform::scale (static_cast<float> (width) / designWidth, static_cast<float> (height) / designHeight));
-
-    const int bar = std::clamp (static_cast<int> (now["bar"]), 0, std::max (0, static_cast<int> (song.barStarts.size()) - 2));
-    const double barStart = song.barStarts.empty() ? 0.0 : song.barStarts[static_cast<size_t> (bar)];
-    const double barEnd = song.barStarts.size() < 2 ? barStart + 4 : song.barStarts[static_cast<size_t> (bar + 1)];
-    const double inBar = std::clamp (beats - barStart, 0.0, barEnd - barStart), beatFrac = beats - std::floor (beats);
+ExportFrame::Look ExportFrame::lookOf (const Moment& m) const {
+    Look l;
+    const auto& now = m.now;
+    l.bar = std::clamp (static_cast<int> (now["bar"]), 0, std::max (0, static_cast<int> (song.barStarts.size()) - 2));
+    l.barStart = song.barStarts.empty() ? 0.0 : song.barStarts[static_cast<size_t> (l.bar)];
+    l.barEnd = song.barStarts.size() < 2 ? l.barStart + 4 : song.barStarts[static_cast<size_t> (l.bar + 1)];
+    const double inBar = std::clamp (m.beats - l.barStart, 0.0, l.barEnd - l.barStart);
+    l.played = inBar / (l.barEnd - l.barStart);
+    l.beatNow = static_cast<int> (std::floor (inBar + 1e-6));
+    l.beatFrac = m.beats - std::floor (m.beats);
+    if (now["span"].isObject()) l.chordEnd = now["span"]["to"];
     // position() looks on across the loop's seam; the video ends there, so a change at the song's end never comes: nothing of it is announced
-    const bool ends = now["span"].isObject() && ! song.barStarts.empty() && static_cast<double> (now["span"]["to"]) >= song.barStarts.back() - 1e-6;
-    const bool hasNext = ! ends && (now["countdown"].isInt() || now["countdown"].isDouble());
-    const bool lastBeat = hasNext && static_cast<int> (now["countdown"]) == 1;
-    const float pulseNext = static_cast<float> (std::sin (beatFrac * juce::MathConstants<double>::pi));
+    l.ends = now["span"].isObject() && ! song.barStarts.empty() && l.chordEnd >= song.barStarts.back() - 1e-6;
+    l.hasNext = ! l.ends && (now["countdown"].isInt() || now["countdown"].isDouble());
+    if (l.hasNext) l.countdown = now["countdown"];
+    l.lastBeat = l.countdown == 1;
+    l.pulse = static_cast<float> (std::sin (l.beatFrac * juce::MathConstants<double>::pi));
+    l.fade = static_cast<float> (std::min (1.0, m.sinceChange / 0.15));
+    l.nextStrength = l.ends ? 0.0f : l.lastBeat ? 0.75f + 0.25f * l.pulse : 0.55f;
+    const auto* lists = now["progressions"].getArray();
+    const int playing = static_cast<int> (now["playing"]);
+    if (lists != nullptr && playing >= 0 && playing < lists->size()) l.chips = lists->getReference (playing).getArray();
+    return l;
+}
+
+// What moves within a bar, each with its place; a new element in paint() that does needs its own here (the test "a picture made from the one before")
+ExportFrame::Changes ExportFrame::changes (const Moment& from, const Moment& to) const {
+    const juce::Rectangle<int> whole (width, height);
+    const auto a = lookOf (from), b = lookOf (to);
+    if (a.bar != b.bar || ! juce::exactlyEqual (a.chordEnd, b.chordEnd)) return { juce::RectangleList<int> (whole) };
+    Changes found { {}, Group::playing };
+    auto& list = found.places;
+    const float k = static_cast<float> (width) / designWidth; // the video is 16:9 as the design
+    const auto add = [&] (juce::Rectangle<float> place) { // a pixel of room, on even pixels: the video's colours are kept per two by two
+        const auto r = (place * k).getSmallestIntegerContainer().expanded (1);
+        const int left = r.getX() & ~1, top = r.getY() & ~1;
+        list.add (juce::Rectangle<int> (left, top, ((r.getRight() + 1) & ~1) - left, ((r.getBottom() + 1) & ~1) - top).getIntersection (whole));
+    };
+
+    if (a.fade < 1.0f || b.fade < 1.0f) {
+        found.last = Group::notes;
+        add ({ noteX (0) - noteRoom, stringY (0) - noteRoom, x1 - noteX (0) + 2 * noteRoom, stringY (5) - stringY (0) + 2 * noteRoom });
+    } else if (! juce::exactlyEqual (a.nextStrength, b.nextStrength)) {
+        found.last = Group::notes;
+        if (const auto* notes = to.now["fretboard"].getArray())
+            for (const auto& n : *notes)
+                if (flag (n, "next") && static_cast<int> (n["fret"]) <= song.frets) add (around (noteX (n["fret"]), stringY (n["string"]), noteRoom));
+    }
+    if (b.chips != nullptr) {
+        const auto row = chipRow (b.chips->size());
+        for (int i = 0; i < b.chips->size(); ++i) {
+            const auto chip = chipPlace (row, i);
+            if (sounds (b.chips->getReference (i))) {
+                const auto upTo = [&] (double played) { return chip.getX() + chip.getWidth() * static_cast<float> (played); };
+                add ({ upTo (std::min (a.played, b.played)), chipY, upTo (std::max (a.played, b.played)) - upTo (std::min (a.played, b.played)), chipHeight });
+            } else if ((a.lastBeat || b.lastBeat) && b.chips->getReference (i)["role"].toString() == "next") {
+                found.last = Group::chips;
+                add (chip.expanded (6)); // its border grows to 9
+            }
+        }
+    }
+    if (a.beatNow != b.beatNow || a.countdown != b.countdown) {
+        found.last = Group::beats;
+        add ({ rightX - 20, dotY - 44, designWidth - rightX + 20, 88 });
+    } else if (a.beatFrac < 0.35 || b.beatFrac < 0.35) {
+        found.last = Group::beats;
+        const auto row = dotRow (b.barEnd - b.barStart);
+        add (around (dotX (row, b.beatNow), dotY, row.r + 13));
+    }
+    const float xa = secondsX (std::min (from.seconds, to.seconds)), xb = secondsX (std::max (from.seconds, to.seconds));
+    add ({ xa - 2, wy - wh / 2 - 6, xb - xa + 4, wh + 12 });
+    if (clock (from.seconds) != clock (to.seconds)) add ({ wx1 - 400, wy + wh / 2 + 10, 402, 44 });
+    return found;
+}
+
+// The groups up to the last one that moves are drawn whole, though only the changes are read: Direct2D smooths a shape a little differently when a clip region
+// cuts through it or when other shapes come before it, which would show against a picture drawn anew.
+juce::RectangleList<int> ExportFrame::paint (juce::Image& canvas, const Moment& moment, const Moment* shown) const {
+    const auto changed = shown != nullptr ? changes (*shown, moment) : Changes { juce::RectangleList<int> (juce::Rectangle<int> (width, height)) };
+    const auto moves = [&] (Group group) { return changed.last >= group; };
+    juce::Graphics g (canvas);
+    if (moves (Group::notes)) g.drawImageAt (still, 0, 0);
+    else
+        for (const auto& place : changed.places) {
+            const juce::Graphics::ScopedSaveState saved (g);
+            g.reduceClipRegion (place);
+            g.drawImageAt (still, 0, 0);
+        }
+    g.addTransform (scale());
+
+    const auto& now = moment.now;
+    const auto& before = moment.before;
+    const auto look = lookOf (moment);
+    const int bar = look.bar;
+    const bool ends = look.ends;
 
     // 1. the part on the right of the title line
     const Part* part = nullptr;
     for (const auto& p : song.parts)
         if (bar + 1 >= p.from && bar + 1 <= p.to) part = &p;
-    if (part != nullptr) {
+    if (part != nullptr && moves (Group::notes)) {
         g.setColour (inkSoft);
         g.setFont (font (52, true));
         text (g, part->label, 1840, 100, 600, juce::Justification::centredRight);
     }
 
     // 2. the tones: a change of chord fades in over 0.15 s; in the last beat before the next chord its tones grow stronger
-    const float fade = static_cast<float> (std::min (1.0, sinceChange / 0.15));
-    if (fade < 1.0f && before.isObject()) paintNotes (g, before["fretboard"], 1.0f - fade, 1.0f);
-    paintNotes (g, now["fretboard"], fade, ends ? 0.0f : lastBeat ? 0.75f + 0.25f * pulseNext : 0.55f);
+    if (moves (Group::notes) && look.fade < 1.0f && before.isObject()) paintNotes (g, before["fretboard"], 1.0f - look.fade, 1.0f);
+    if (moves (Group::notes)) paintNotes (g, now["fretboard"], look.fade, look.nextStrength);
 
     // 3. the progression that sounds (position().progressions[playing]): the chip that sounds fills over its bar, the next one pulses in the last beat
     const auto* lists = now["progressions"].getArray();
     const int playing = static_cast<int> (now["playing"]);
-    const auto* entries = lists != nullptr && playing >= 0 && playing < lists->size() ? lists->getReference (playing).getArray() : nullptr;
-    if (lists != nullptr && lists->size() > 1 && entries != nullptr) { // as in the display: the sounding progression's letter on the left, the next one's (when it is another) as "> B" on the right
+    const auto* entries = look.chips;
+    if (moves (Group::chips) && lists != nullptr && lists->size() > 1 && entries != nullptr) { // as in the display: the sounding progression's letter on the left, the next one's (when it is another) as "> B" on the right
         const auto letter = [] (int index) { return juce::String::charToString (static_cast<juce::juce_wchar> ('A' + index)); };
         const float y = chipY - 34, right = chipsX + chipsWidth;
         g.setFont (font (46, true)); // the video's semibold: the mono face is too thin to read at a glance
@@ -237,18 +360,13 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
         }
     }
     if (entries != nullptr && ! entries->isEmpty()) {
-        const int n = entries->size();
-        float gap = 30, chipW = std::min (290.0f, (chipsWidth - gap * static_cast<float> (n - 1)) / static_cast<float> (n));
-        if (chipW < 120) {
-            gap = 10;
-            chipW = (chipsWidth - gap * static_cast<float> (n - 1)) / static_cast<float> (n);
-        }
-        const float k = std::max (0.4f, chipW / 290.0f);
-        for (int i = 0; i < n; ++i) {
+        const auto row = chipRow (entries->size());
+        const float k = row.k;
+        for (int i = 0; i < entries->size(); ++i) {
             const auto& c = entries->getReference (i);
-            const auto role = c["role"].toString();
-            const bool isNow = role == "now" || role == "hold", isNext = role == "next" && ! ends;
-            const juce::Rectangle<float> chip (chipsX + static_cast<float> (i) * (chipW + gap), chipY, chipW, chipHeight);
+            const bool isNow = sounds (c), isNext = c["role"].toString() == "next" && ! ends;
+            if (! moves (Group::chips) && ! isNow) continue;
+            const auto chip = chipPlace (row, i);
             const float corner = 14 * std::min (1.0f, k * 1.5f);
             g.setColour (isNow ? pinkSoft : chipBack);
             g.fillRoundedRectangle (chip, corner);
@@ -258,52 +376,54 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
                 juce::Graphics::ScopedSaveState saved (g);
                 g.reduceClipRegion (shape);
                 g.setColour (pink);
-                g.fillRect (chip.withWidth (chip.getWidth() * static_cast<float> (inBar / (barEnd - barStart))));
+                g.fillRect (chip.withWidth (chip.getWidth() * static_cast<float> (look.played)));
             }
             g.setColour (isNext ? teal : isNow ? pink : inkSoft);
-            g.drawRoundedRectangle (chip, corner, isNext ? (lastBeat ? 5 + 4 * pulseNext : 5.0f) : 2.0f);
+            g.drawRoundedRectangle (chip, corner, isNext ? (look.lastBeat ? 5 + 4 * look.pulse : 5.0f) : 2.0f);
             g.setColour (isNow ? black : ink);
             g.setFont (font (60 * k, true));
             g.drawFittedText (c["name"].toString(), chip.withHeight (80 * std::min (1.0f, k + 0.2f)).reduced (8, 0).toNearestInt().withY (static_cast<int> (chipY + 12)),
                               juce::Justification::centred, 1, 0.6f);
             g.setColour (isNow ? black : inkSoft);
             g.setFont (font (30 * std::max (k, 0.7f), false));
-            text (g, c["degree"].toString(), chip.getCentreX(), chipY + 98, chipW - 8, juce::Justification::centred);
+            text (g, c["degree"].toString(), chip.getCentreX(), chipY + 98, row.width - 8, juce::Justification::centred);
         }
     }
     // on the right: the bar, its beats (a pulse on each, stronger on the one), the countdown to the next chord
-    g.setColour (ink);
-    g.setFont (font (46, true));
-    text (g, song.barWord + " " + juce::String (bar + 1) + " / " + juce::String (std::max (1, static_cast<int> (song.barStarts.size()) - 1)), rightX, chipY + 30, 530,
-          juce::Justification::centredLeft);
-    const int beatCount = std::max (1, static_cast<int> (std::lround (barEnd - barStart)));
-    const float spacing = std::min (64.0f, 300.0f / static_cast<float> (beatCount)), dotR = std::min (22.0f, spacing * 0.34f);
-    const int beatNow = static_cast<int> (std::floor (inBar + 1e-6));
-    for (int b = 0; b < beatCount; ++b) {
-        const float x = rightX + 26 + static_cast<float> (b) * spacing, y = chipY + 92;
-        if (b == beatNow) {
-            const float pulse = static_cast<float> (std::max (0.0, 1 - beatFrac / 0.35)) * (b == 0 ? 12.0f : 7.0f) * dotR / 22;
-            g.setColour (pink.withAlpha (0.35f));
-            g.fillPath (circle (x, y, dotR + pulse));
-            g.setColour (pink);
-            g.fillPath (circle (x, y, dotR));
-        } else {
-            g.setColour (inkSoft);
-            g.strokePath (circle (x, y, dotR), juce::PathStrokeType (3));
+    if (moves (Group::beats)) {
+        g.setColour (ink);
+        g.setFont (font (46, true));
+        text (g, song.barWord + " " + juce::String (bar + 1) + " / " + juce::String (std::max (1, static_cast<int> (song.barStarts.size()) - 1)), rightX, chipY + 30, 530,
+              juce::Justification::centredLeft);
+        const auto dotsRow = dotRow (look.barEnd - look.barStart);
+        for (int b = 0; b < dotsRow.count; ++b) {
+            const float x = dotX (dotsRow, b), y = dotY, dotR = dotsRow.r;
+            if (b == look.beatNow) {
+                const float pulse = static_cast<float> (std::max (0.0, 1 - look.beatFrac / 0.35)) * (b == 0 ? 12.0f : 7.0f) * dotR / 22;
+                g.setColour (pink.withAlpha (0.35f));
+                g.fillPath (circle (x, y, dotR + pulse));
+                g.setColour (pink);
+                g.fillPath (circle (x, y, dotR));
+            } else {
+                g.setColour (inkSoft);
+                g.strokePath (circle (x, y, dotR), juce::PathStrokeType (3));
+            }
         }
-    }
-    if (hasNext && now["nextName"].isString()) {
-        g.setColour (inkSoft);
-        g.setFont (font (34, false));
-        const float x = rightX + 26 + static_cast<float> (beatCount) * spacing;
-        text (g, juce::String::fromUTF8 ("\xe2\x86\x92 ") + now["nextName"].toString() + " " + song.inWord + " " + juce::String (static_cast<int> (now["countdown"])), x, chipY + 92,
-              1840 - x, juce::Justification::centredLeft);
+        if (look.hasNext && now["nextName"].isString()) {
+            g.setColour (inkSoft);
+            g.setFont (font (34, false));
+            const float x = dotX (dotsRow, dotsRow.count);
+            text (g, juce::String::fromUTF8 ("\xe2\x86\x92 ") + now["nextName"].toString() + " " + song.inWord + " " + juce::String (look.countdown), x, dotY,
+                  1840 - x, juce::Justification::centredLeft);
+        }
     }
 
     // 4. the waveform: the part that played in teal, the parts' names (the one that plays a touch stronger), the playhead, the time
-    const float at = secondsX (seconds);
+    const float at = secondsX (moment.seconds);
+    // the columns that came since the last picture, and those under the playhead with the room changes() leaves
+    const float since = ! moves (Group::all) ? (secondsX (std::min (moment.seconds, shown->seconds)) - wx0 - 8) / (wx1 - wx0) * static_cast<float> (song.peaks.size()) : 0.0f;
     g.setColour (teal);
-    for (size_t i = 0; i < song.peaks.size(); ++i) {
+    for (size_t i = static_cast<size_t> (std::max (0.0f, since)); i < song.peaks.size(); ++i) {
         const float x = wx0 + static_cast<float> (i) * (wx1 - wx0) / static_cast<float> (song.peaks.size());
         if (x > at) break;
         const float hh = song.peaks[i] * wh;
@@ -321,5 +441,45 @@ void ExportFrame::paint (juce::Image& image, const juce::var& now, const juce::v
     g.fillRect (at - 2, wy - wh / 2 - 6, 4.0f, wh + 12);
     g.setColour (ink);
     g.setFont (mono (30));
-    text (g, clock (seconds) + " / " + clock (song.seconds), wx1, wy + wh / 2 + 32, 400, juce::Justification::centredRight);
+    text (g, clock (moment.seconds) + " / " + clock (song.seconds), wx1, wy + wh / 2 + 32, 400, juce::Justification::centredRight);
+    return changed.places;
+}
+
+PictureStrip::PictureStrip (int width, int height) : strip (ExportFrame::canvasOf (width, height)) {}
+
+bool PictureStrip::add (const juce::Image& canvas, const juce::RectangleList<int>& changed) {
+    std::vector<Piece> pieces;
+    int px = x, py = y, row = rowHeight;
+    for (const auto& r : changed) {
+        if (px + r.getWidth() > strip.getWidth()) {
+            px = 0;
+            py += row;
+            row = 0;
+        }
+        if (py + r.getHeight() > strip.getHeight()) return false;
+        pieces.push_back ({ r, { px, py } });
+        px += r.getWidth();
+        row = std::max (row, r.getHeight());
+    }
+    juce::Graphics g (strip);
+    for (const auto& p : pieces) {
+        const juce::Graphics::ScopedSaveState saved (g);
+        g.reduceClipRegion (p.place.withPosition (p.at));
+        g.drawImageAt (canvas, p.at.x - p.place.getX(), p.at.y - p.place.getY());
+    }
+    pictures.push_back (std::move (pieces));
+    x = px;
+    y = py;
+    rowHeight = row;
+    return true;
+}
+
+void PictureStrip::handOut (const std::function<void (const juce::uint8*, int, juce::Rectangle<int>)>& piece, const std::function<bool()>& picture) {
+    const juce::Image::BitmapData pixels (strip, juce::Image::BitmapData::readOnly);
+    for (const auto& pieces : pictures) {
+        for (const auto& p : pieces) piece (pixels.getPixelPointer (p.at.x, p.at.y), pixels.lineStride, p.place);
+        if (! picture()) break;
+    }
+    pictures.clear();
+    x = y = rowHeight = 0;
 }

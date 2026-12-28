@@ -203,6 +203,9 @@ struct Tone {
     void start(const Note& n, double sampleRate, uint64_t number);
     void choke(long long inFrames, double timeConstant, double sampleRate); // inFrames count from the tone's own start, not from the chunk's
     void render(float* left, float* right, int count);
+
+private:
+    int steady(int count) const; // how many of the next frames, at most `count`, only go on: nothing begins or ends in them, no articulation, no loop's seam
 };
 
 struct Tones; // the pool of tones of all layers (patch.h: its synth tones need SynthTone, which needs Biquad above)

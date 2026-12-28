@@ -291,17 +291,26 @@ void OrganChain::process(float* left, float* right, int count, int quantum) {
             i += n;
         }
     }
-    // The graph, frame by frame (organ.js 87 to 90, organ-leslie.js 21 to 41), in float as Chromium's nodes compute it
+    // The graph (organ.js 87 to 90, organ-leslie.js 21 to 41), in float as Chromium's nodes compute it: what lies ahead of the preamp's curve, the curve,
+    // then frame by frame the rest.
+    // pre: the wheels, the clicks through their highpass, the percussion through its envelope; the swell; the clean path and the
+    // preamp, both into the Leslie
+    float through[CHAIN_FRAMES], driven[CHAIN_FRAMES];
     for (int i = 0; i < count; ++i) {
         const long long f = age + i;
         const bool q = (quantum + i) % 128 == 0;
-        const float lv = level.next(f, q), sw = swell.next(f, q), cl = clean.next(f, q), di = driveIn.next(f, q), dout = driveOut.next(f, q);
-        const float pe = percEnv.next(f, q), dr = dry_.next(f, q), wt = wet_.next(f, q);
-        // pre: the wheels, the clicks through their highpass, the percussion through its envelope; the swell; the clean path and the
-        // preamp, both into the Leslie
+        const float sw = swell.next(f, q), cl = clean.next(f, q), di = driveIn.next(f, q), pe = percEnv.next(f, q);
         const float pre = in[wheels][i] + clicks_.step(in[clicks][i]) + in[percussion][i] * pe;
         const float s = pre * sw;
-        const float x = s * cl + dc_.step(shaper_.process(s * di)) * dout;
+        through[i] = s * cl;
+        driven[i] = s * di;
+    }
+    shaper_.process(driven, count);
+    for (int i = 0; i < count; ++i) {
+        const long long f = age + i;
+        const bool q = (quantum + i) % 128 == 0;
+        const float lv = level.next(f, q), dout = driveOut.next(f, q), dr = dry_.next(f, q), wt = wet_.next(f, q);
+        const float x = through[i] + dc_.step(driven[i]) * dout;
         // per rotor the crossover (horn highpass, drum lowpass), per mic the delay the LFO moves (Doppler) and the gain it moves (1 + am LFO),
         // into the merger's channel of the mic
         float mix[2] = { 0.0f, 0.0f };

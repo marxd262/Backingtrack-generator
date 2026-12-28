@@ -86,6 +86,26 @@ public:
     int keptBuffers() const;                 // tests only, a control call: the sets of buffers of the string voices the control side keeps (a
                                              // voice or a ringing tone holds each; one that nothing holds is freed at the next publish)
 
+    // Offline, a song's work shared by engines on several cores (the export): this one plays the notes of the layers in `tones` (bit l: Layer l) and runs the
+    // amps and effects of those in `effects`. A layer whose notes it does not play comes in from `in`, chunk by chunk, ahead of the effects. With `out` it hands
+    // on every layer it worked on, behind them, and sums nothing (render leaves its output as it was). Fed with the same song and the same blocks, the one without
+    // `out` puts out the samples that one engine alone would, to the bit, if one engine plays the notes of all layers (they share a pool of tones, whose order
+    // is the order they are added in) but a Model D's, which has none there. Before the first setSong, never while render runs.
+    using Stem = std::function<void(Layer layer, float* left, float* right, int frames)>;
+    void setShare(unsigned tones, unsigned effects, Stem in, Stem out);
+    // The network of a layer's amp (a NAM model), most of an amp's work, can be shared further: it forgets, so several engines can play it a stretch of the song
+    // each, side by side. They hear their stretch and the networkMemory frames before it, in the blocks render gets, and give the very samples one would.
+    int networkMemory(Layer layer) const; // of the song set; 0: no network on the layer, or one that must hear the song from its beginning
+    void network(Layer layer, const float* left, const float* right, float* out, int frames); // the layer's notes through it; no render on this engine
+    void setNetwork(Stem in);             // render takes the output of its layers' networks from here (into `left`), chunk by chunk, and runs none
+    // And the sum: with `out` render ends where the reverb and the room begin and hands on, chunk by chunk, the dry sum and what those two hear; with `in` it
+    // begins behind them, with the dry sum and what they give. Before the first setSong, never while render runs. resound is one of the two, for a thread each,
+    // also while render runs: over one play, from its first frame on, on an engine that has the song and its `in`, or that renders nothing.
+    enum class Bus { dry, reverb, room };
+    using BusStem = std::function<void(Bus bus, float* left, float* right, int frames)>;
+    void setBuses(BusStem out, BusStem in);
+    void resound(Bus bus, const float* left, const float* right, float* outLeft, float* outRight, int frames);
+
     // Before rendering and never during it (JUCE prepareToPlay): builds what depends on the rate (the reverb's and the room's responses, the
     // synth voices' noise and the organ chains' delays, and at a new rate every voice again, with the same serials: the organ's waves are
     // per rate, up to about 5 ms per organ voice the first time at 96 kHz, 0.1 ms once its waves are cached; the string voices' buffers of

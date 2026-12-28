@@ -608,6 +608,45 @@ int main(int argc, char** argv) {
         CHECK(*std::max_element(out.begin(), out.end()) == 0.0f && *std::min_element(out.begin(), out.end()) == 0.0f);
         btg::detail::avx2 = had;
     }
+    // Tone: the frames in which a tone only rings on take a lean path. A vibrato of no depth keeps it on the full one, whose bits it gives: mono and stereo,
+    // each number of filters, looped and to its end, decaying, choked in its middle, however the frames are cut. Red when the lean path counts a stage, the
+    // choke or the place wrong or runs over the loop's seam.
+    {
+        using namespace btg::detail;
+        for (const int channels : { 1, 2 }) {
+            btg::Pack pack;
+            pack.channels = channels;
+            pack.samples = { { 0, 30000, 44100.0, 9000, 20000 } };
+            pack.audio.resize(static_cast<size_t>(30000 * channels));
+            for (size_t i = 0; i < pack.audio.size(); ++i) pack.audio[i] = static_cast<float>(std::sin(0.031 * static_cast<double>(i)) * (0.2 + 0.1 * static_cast<double>(i % 7)));
+            btg::Pack::Zone zone;
+            zone.hold = 0.01;
+            zone.decay = 0.2;
+            zone.sustainDb = 6;
+            zone.release = 0.15;
+            const Eq eq { 3, -4, 700, 5, 3000 };
+            for (const bool loop : { false, true })
+                for (const double filter : { 20000.0, 2500.0 })
+                    for (const Eq* const with : { static_cast<const Eq*>(nullptr), &eq })
+                        for (const int chokeAt : { -1, 0, 9000 }) {
+                            zone.loop = loop;
+                            Tone lean;
+                            lean.start({ .pack = &pack, .zone = &zone, .key = 63, .dur = 0.5, .vel = 0.7, .filter = filter, .naturalDecay = 2, .eq = with, .delay = 77, .panLeft = 0.4f }, 48000, 1);
+                            if (chokeAt >= 0) lean.choke(chokeAt, 0.015, 48000);
+                            Tone full = lean;
+                            full.art = Art::vibrato;
+                            full.artLength = 1;
+                            std::vector<std::vector<float>> out(4, std::vector<float>(40000));
+                            const auto play = [&](Tone& tone, size_t to, size_t cut) {
+                                for (size_t at = 0; at < 40000; at += cut) tone.render(&out[to][at], &out[to + 1][at], static_cast<int>(std::min(cut, 40000 - at)));
+                            };
+                            play(lean, 0, 256);
+                            play(full, 2, 100);
+                            CHECK(lean.filterCount == (with ? 4 : 0) + (filter < 20000 ? 1 : 0) && !lean.active && !full.active);
+                            CHECK(out[0] == out[2] && out[1] == out[3] && *std::max_element(out[0].begin(), out[0].end()) > 0.01f);
+                        }
+        }
+    }
     // Chromium reverb.cc, CalculateNormalizationScale: 1 / rms over both channels, times 10^(-58/20), times 44100 / rate; silence: 1 / 0.000125.
     {
         using btg::detail::normalizationScale;

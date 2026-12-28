@@ -260,58 +260,78 @@ float Ramp::advance() {
     return out;
 }
 
-void Fir::reset() { std::fill(std::begin(acc), std::end(acc), 0.0f); at = 0; }
+void Fir::reset() { std::fill(std::begin(line), std::end(line), 0.0f); }
 
 namespace {
-// sum[j] += k[j] * x for j < n. The kernel is a pointer member and `at` another member, so the compiler must assume that the stores may change
-// what the loop reads; the promise of __restrict holds: the kernel is shared static data (kernels()), `sum` points into the object's own
-// accumulators, and the two calls of Fir::push touch disjoint parts of them. The parameters carry it, so it ends with the call.
 #if defined(BTG_X64)
-BTG_AVX2 int scatterWide(float* sum, const float* k, int n, float x) { // the frames it did; the rest is the loop's below
-    const __m256 v = _mm256_set1_ps(x);
-    int j = 0;
-    for (; j + 8 <= n; j += 8) _mm256_storeu_ps(sum + j, _mm256_add_ps(_mm256_mul_ps(_mm256_loadu_ps(k + j), v), _mm256_loadu_ps(sum + j))); // no FMA: the same bits as the loop below
+// The outputs of 64 frames side by side, then of 8; the frames it did, the rest is the loop's below. x: the first frame's input, its past in front of it.
+BTG_AVX2 int firWide(const float* kernel, const float* x, float* y, int n) {
+    int i = 0;
+    for (; i + 64 <= n; i += 64) {
+        __m256 a = _mm256_setzero_ps(), b = a, c = a, d = a, e = a, f = a, g = a, h = a;
+        for (int j = Fir::K - 1; j >= 0; --j) { // no FMA: the same bits as the loop below
+            const __m256 k = _mm256_broadcast_ss(kernel + j);
+            const float* const from = x + i - j;
+            a = _mm256_add_ps(a, _mm256_mul_ps(k, _mm256_loadu_ps(from)));
+            b = _mm256_add_ps(b, _mm256_mul_ps(k, _mm256_loadu_ps(from + 8)));
+            c = _mm256_add_ps(c, _mm256_mul_ps(k, _mm256_loadu_ps(from + 16)));
+            d = _mm256_add_ps(d, _mm256_mul_ps(k, _mm256_loadu_ps(from + 24)));
+            e = _mm256_add_ps(e, _mm256_mul_ps(k, _mm256_loadu_ps(from + 32)));
+            f = _mm256_add_ps(f, _mm256_mul_ps(k, _mm256_loadu_ps(from + 40)));
+            g = _mm256_add_ps(g, _mm256_mul_ps(k, _mm256_loadu_ps(from + 48)));
+            h = _mm256_add_ps(h, _mm256_mul_ps(k, _mm256_loadu_ps(from + 56)));
+        }
+        const __m256 sums[] = { a, b, c, d, e, f, g, h };
+        for (int r = 0; r < 8; ++r) _mm256_storeu_ps(y + i + 8 * r, sums[r]);
+    }
+    for (; i + 8 <= n; i += 8) {
+        __m256 a = _mm256_setzero_ps();
+        for (int j = Fir::K - 1; j >= 0; --j) a = _mm256_add_ps(a, _mm256_mul_ps(_mm256_broadcast_ss(kernel + j), _mm256_loadu_ps(x + i - j)));
+        _mm256_storeu_ps(y + i, a);
+    }
     _mm256_zeroupper();
-    return j;
+    return i;
 }
 #endif
-void scatter(float* __restrict sum, const float* __restrict k, int n, float x) {
-    int j = 0;
-#if defined(BTG_X64)
-    if (avx2) j = scatterWide(sum, k, n, x);
-#endif
-    for (; j < n; ++j) sum[j] += k[j] * x;
-}
 } // namespace
 
-float Fir::push(float x) {
-    const int first = K - at;
-    scatter(acc + at, kernel, first, x);
-    scatter(acc, kernel + first, K - first, x);
-    const float y = acc[at];
-    acc[at] = 0.0f;
-    at = (at + 1) & (K - 1);
-    return y;
+void Fir::run(float* y, int n) {
+    int i = 0;
+#if defined(BTG_X64)
+    if (avx2) i = firWide(kernel, entry(), y, n);
+#endif
+    if (i < n) {
+        float sum[RUN] = {}; // of its own: the compiler sees that nothing else lies there
+        for (int j = K - 1; j >= 0; --j) {
+            const float tap = kernel[j];
+            const float* const from = entry() - j;
+            for (int at = i; at < n; ++at) sum[at] += tap * from[at];
+        }
+        std::copy(sum + i, sum + n, y + i);
+    }
+    std::copy(line + n, line + n + K, line);
 }
 
 void Up::prepare() { fir.kernel = kernels().up; }
-void Up::reset() { fir.reset(); std::fill(std::begin(delay), std::end(delay), 0.0f); pos = 0; }
-void Up::push(float x, float& even, float& odd) {
-    even = delay[pos];
-    delay[pos] = x;
-    pos = (pos + 1) & 63;
-    odd = fir.push(x);
+void Up::run(const float* x, float* y, int n) {
+    float odd[Fir::RUN];
+    std::copy(x, x + n, fir.entry());
+    for (int i = 0; i < n; ++i) y[2 * i] = fir.entry()[i - 64];
+    fir.run(odd, n);
+    for (int i = 0; i < n; ++i) y[2 * i + 1] = odd[i];
 }
 
 void Down::prepare() { fir.kernel = kernels().down; }
-void Down::reset() { fir.reset(); std::fill(std::begin(delay), std::end(delay), 0.0f); odd = 0.0f; pos = 0; }
-float Down::push(float first, float second) {
-    float y = fir.push(odd); // the odd sample of the 2x stream before this pair: one frame late, as the reduced kernel's shift
-    y += 0.5f * delay[pos]; // the centre term: the even sample 128 stream frames (64 of ours) back
-    delay[pos] = first;
-    pos = (pos + 1) & 63;
-    odd = second;
-    return y;
+void Down::reset() { fir.reset(); std::fill(std::begin(even), std::end(even), 0.0f); odd = 0.0f; }
+void Down::run(const float* x, float* y, int n) {
+    float* const in = fir.entry(); // the odd samples one frame late, as the reduced kernel's shift
+    in[0] = odd;
+    for (int i = 1; i < n; ++i) in[i] = x[2 * i - 1];
+    odd = x[2 * n - 1];
+    for (int i = 0; i < n; ++i) even[64 + i] = x[2 * i];
+    fir.run(y, n);
+    for (int i = 0; i < n; ++i) y[i] += 0.5f * even[i]; // the centre term: the even sample 128 stream frames (64 of ours) back
+    std::copy(even + n, even + n + 64, even);
 }
 
 void Shaper::prepare(const float* curve, int points, int factor) {
@@ -336,28 +356,32 @@ void Shaper::setCurve(const float* curve, int points, int factor, bool fresh) {
 int Shaper::latency(int factor) { return factor == 2 ? 128 : 192; }
 
 // WaveShaperHandler::WaveShaperCurveValues, the x86 path, all in float: the index, its clamped neighbour, the interpolation
-float Shaper::lookup(float x) const {
-    float v = (x + 1.0f) * scale_;
+void Shaper::shape(float* x, int n) const {
     const float top = static_cast<float>(points_ - 1);
-    if (!(v > 0.0f)) v = 0.0f; // also a NaN
-    else if (v > top) v = top;
-    const int max = points_ - 1, i1 = std::min(static_cast<int>(v), max), i2 = std::min(i1 + 1, max);
-    const float f = v - static_cast<float>(i1), v1 = curve_[i1], v2 = curve_[i2];
-    return f * (v2 - v1) + v1;
+    const int max = points_ - 1;
+    for (int i = 0; i < n; ++i) {
+        float v = (x[i] + 1.0f) * scale_;
+        if (!(v > 0.0f)) v = 0.0f; // also a NaN
+        else if (v > top) v = top;
+        const int i1 = std::min(static_cast<int>(v), max), i2 = std::min(i1 + 1, max);
+        const float f = v - static_cast<float>(i1), v1 = curve_[i1], v2 = curve_[i2];
+        x[i] = f * (v2 - v1) + v1;
+    }
 }
 
-float Shaper::process(float x) {
-    float even, odd;
-    up1_.push(x, even, odd);
-    if (factor_ == 2) return down1_.push(lookup(even), lookup(odd));
-    float pair[2];
-    const float stream[2] = { even, odd };
-    for (int k = 0; k < 2; ++k) {
-        float e, o;
-        up2_.push(stream[k], e, o);
-        pair[k] = down2_.push(lookup(e), lookup(o));
+void Shaper::process(float* x, int n) {
+    float two[2 * RUN], four[4 * RUN];
+    for (; n > 0; x += RUN, n -= RUN) {
+        const int run = std::min(n, RUN);
+        up1_.run(x, two, run);
+        if (factor_ == 2) shape(two, 2 * run);
+        else {
+            up2_.run(two, four, 2 * run);
+            shape(four, 4 * run);
+            down2_.run(four, two, 2 * run);
+        }
+        down1_.run(two, x, run);
     }
-    return down1_.push(pair[0], pair[1]);
 }
 
 void GuitarFx::prepare(Engine::Layer layer, double sampleRate) {
@@ -449,37 +473,58 @@ void GuitarFx::process(float* left, float* right, int count, bool stereo) {
     }
     float* const x[2] = { left, right };
     const int channels = stereo ? 2 : 1;
-    for (int i = 0; i < count; ++i) {
-        const float odBypassGain = od_.bypass.next(), odDrive = od_.drive.next(), odMakeup = od_.makeup.next(), odWet = od_.wet.next();
-        const float distBypassGain = dist_.bypass.next(), distDrive = dist_.drive.next(), distMakeup = dist_.makeup.next(), distWet = dist_.wet.next();
-        const float fuzzBypassGain = fuzz_.bypass.next(), fuzzIn = fuzzIn_.next(), bias = bias_.next(), fuzzDrive = fuzz_.drive.next(), fuzzMakeup = fuzz_.makeup.next(), fuzzWet = fuzz_.wet.next();
-        const float cabDry = cabDry_.next(), cabWet = cabWet_.next(), wetOut = wetOut_.next(), dry = dry_.next();
+    for (int done = 0; done < count; done += RUN) {
+        const int n = std::min(RUN, count - done);
+        StageGains od, dist, fuzz;
+        float fuzzIn[RUN], bias[RUN], cabDry[RUN], cabWet[RUN], wetOut[RUN], dry[RUN];
+        od.run(od_, n);
+        dist.run(dist_, n);
+        fuzz.run(fuzz_, n);
+        fuzzIn_.run(fuzzIn, n);
+        bias_.run(bias, n);
+        cabDry_.run(cabDry, n);
+        cabWet_.run(cabWet, n);
+        wetOut_.run(wetOut, n);
+        dry_.run(dry, n);
         for (int c = 0; c < channels; ++c) {
             Channel& ch = channel_[c];
             Biquad* const f = ch.filter;
-            const float in = x[c][i], s = in * ref_; // the input node (gain 1), then `scaled`
-            // overdrive: the highpassed copy driven and added to the signal, soft clipping at 2x, lowpass
-            const float odBypass = s * odBypassGain;
-            const float odDriven = f[odHp].step(s) * odDrive;
-            const float odClipped = ch.soft.process(s + odDriven);
-            const float odOut = odBypass + (f[odLp].step(odClipped) * odMakeup) * odWet;
-            // distortion: highpass, drive, lowpass, hard clipping at 4x, lowpass
-            const float distBypass = odOut * distBypassGain;
-            const float distDriven = f[distHp].step(odOut) * distDrive;
-            const float distClipped = ch.hard.process(f[distLp1].step(distDriven));
-            const float distOut = distBypass + (f[distLp2].step(distClipped) * distMakeup) * distWet;
+            float* const io = x[c] + done;
+            float past[RUN], driven[RUN]; // beside the stage at work, through it
+            for (int i = 0; i < n; ++i) { // overdrive: the highpassed copy driven and added to the signal, soft clipping at 2x, lowpass
+                const float s = io[i] * ref_; // the input node (gain 1), then `scaled`
+                past[i] = s * od.bypass[i];
+                const float odDriven = f[odHp].step(s) * od.drive[i];
+                driven[i] = s + odDriven;
+            }
+            ch.soft.process(driven, n);
+            for (int i = 0; i < n; ++i) { // distortion: highpass, drive, lowpass, hard clipping at 4x, lowpass
+                const float odOut = past[i] + (f[odLp].step(driven[i]) * od.makeup[i]) * od.wet[i];
+                past[i] = odOut * dist.bypass[i];
+                const float distDriven = f[distHp].step(odOut) * dist.drive[i];
+                driven[i] = f[distLp1].step(distDriven);
+            }
+            ch.hard.process(driven, n);
             // fuzz: its input gain (fuzzIn), the bias in front of the drive (a mono source, in both channels), the Fuzz Face curve at 4x,
             // highpass, 1.5, the Big Muff curve at 2x, the tone's two branches
-            const float fuzzBypass = distOut * fuzzBypassGain;
-            const float fuzzDriven = (distOut * fuzzIn + bias) * fuzzDrive;
-            const float muff = ch.muff.process(f[fuzzHp].step(ch.fuzz.process(fuzzDriven)) * 1.5f);
-            const float tone = f[toneLp].step(muff) * 0.7f + f[toneHp].step(muff) * 0.6f;
-            const float fuzzOut = fuzzBypass + (tone * fuzzMakeup) * fuzzWet;
-            // cabinet: highpass, bell, two lowpasses; the dry part of the cabinet stage beside it; then 1 / ref and the chain's output gain
-            const float cabDried = fuzzOut * cabDry;
-            const float cabbed = f[cabLp2].step(f[cabLp1].step(f[cabPeak].step(f[cabHp].step(fuzzOut)))) * cabWet;
-            const float wet = ((cabDried + cabbed) * invRef_) * wetOut;
-            x[c][i] = in * dry + wet;
+            for (int i = 0; i < n; ++i) {
+                const float distOut = past[i] + (f[distLp2].step(driven[i]) * dist.makeup[i]) * dist.wet[i];
+                past[i] = distOut * fuzz.bypass[i];
+                driven[i] = (distOut * fuzzIn[i] + bias[i]) * fuzz.drive[i];
+            }
+            ch.fuzz.process(driven, n);
+            for (int i = 0; i < n; ++i) driven[i] = f[fuzzHp].step(driven[i]) * 1.5f;
+            ch.muff.process(driven, n);
+            for (int i = 0; i < n; ++i) {
+                const float muff = driven[i];
+                const float tone = f[toneLp].step(muff) * 0.7f + f[toneHp].step(muff) * 0.6f;
+                const float fuzzOut = past[i] + (tone * fuzz.makeup[i]) * fuzz.wet[i];
+                // cabinet: highpass, bell, two lowpasses; the dry part of the cabinet stage beside it; then 1 / ref and the chain's output gain
+                const float cabDried = fuzzOut * cabDry[i];
+                const float cabbed = f[cabLp2].step(f[cabLp1].step(f[cabPeak].step(f[cabHp].step(fuzzOut)))) * cabWet[i];
+                const float wet = ((cabDried + cabbed) * invRef_) * wetOut[i];
+                io[i] = io[i] * dry[i] + wet;
+            }
         }
     }
 }
