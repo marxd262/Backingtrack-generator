@@ -9,7 +9,7 @@ import en from '../../app/ui/i18n/en.js';
 const RAW_KEY = /^(ui|hint|tag|style|err|layer|scale|mode|category|view|group|timbre|chord|chordGroup|chordColor|groove|meter|mod|layout|ending|spice|block|richness|why)\.[A-Za-z.]+$/;
 const FIELDS = ['pattern', 'layout', 'ending', 'spice', 'color', 'chords'];
 const NAMES = { pattern: 'Muster', layout: 'Aufteilung', ending: 'Schluss', spice: 'Würze', color: 'Akkordfarbe', chords: 'Akkorde' };
-const COLORS = ['triads', 'sevenths', 'extended', 'power', 'blues', 'groove'];
+const COLORS = ['triads', 'sevenths', 'extended', 'power', 'blues', 'groove', 'jazz'];
 
 test.use({ locale: 'de-DE' });
 
@@ -191,7 +191,7 @@ test('„Freigeben“ ist ohne Gehaltenes gesperrt; mit Gehaltenem löst ein Kli
   await expect(page.locator('#color-select')).toHaveValue('sevenths');
 });
 
-test('Akkordfarbe: eine Auswahl mit sechs Einträgen, ihre Liste erklärt jeden; eine Wahl färbt die Takte um und hält die Farbe, ein Stilwechsel lässt sie', async ({ page }) => {
+test('Akkordfarbe: eine Auswahl mit sieben Einträgen, ihre Liste erklärt jeden; eine Wahl färbt die Takte um und hält die Farbe, ein Stilwechsel lässt sie', async ({ page }) => {
   await start(page);
   const colorSelect = page.locator('#color-select');
   expect(await colorSelect.locator('option').evaluateAll((os) => os.map((o) => o.value))).toEqual(COLORS);

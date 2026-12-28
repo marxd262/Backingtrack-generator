@@ -37,7 +37,7 @@ const RHYTHMS = {
   funk: '1001001010100110', psych: '1010101010101010', dreamy: '1000000010000000',
   blues: '1000100110001001', rock: '1000001010100000', hardrock: '1010001010100010',
   reggae: '0000100000001000', country: '1000001010000010', poppunk: '1011101110111011',
-  synthwave: '1010101010101111', ballad: '1000100011001000',
+  synthwave: '1010101010101111', ballad: '1000100011001000', lofi: '1000001000100000',
 };
 
 // --- was die Seite selbst hält: Sprache, Seite, Fokus/Einstellen (Sprache und Speicher des Layouts teilt sie mit der Seite für eigene Tracks) ---
@@ -401,9 +401,9 @@ function render() {
   for (const k of built.keyScales) k.render();
   if (!holds(built.styleSelect) && built.styleSelect.value !== style) built.styleSelect.value = style;
   for (const card of $('style-cards').children) {
-    const { id, bpm: styleBpm, fastest } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
+    const { id, bpm: styleBpm, slowest, fastest } = tables.STYLE_PRESETS.find((p) => p.id === card.dataset.style);
     setText(card.querySelector('.card-name'), t(`style.${id}`));
-    setText(card.querySelector('.card-bpm'), `${fastest ? `${styleBpm}–${fastest}` : styleBpm} ${t('ui.bpm')}`);
+    setText(card.querySelector('.card-bpm'), `${fastest ? `${slowest}–${fastest}` : styleBpm} ${t('ui.bpm')}`);
     setText(card.querySelector('.card-hint'), t(`style.${id}.hint`));
     pressed(card, id === style);
   }

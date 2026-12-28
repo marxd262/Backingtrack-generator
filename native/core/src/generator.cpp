@@ -38,7 +38,7 @@ const std::map<std::string, std::string> DEFAULT_GROOVE { { "4/4", "straight" },
 const std::map<std::string, std::pair<int, int>> CHORD_BASS {
     { "maj", { 7, 10 } }, { "min", { 7, 10 } }, { "dim", { 6, 10 } }, { "aug", { 8, 10 } }, { "sus2", { 7, 10 } }, { "sus4", { 7, 10 } },
     { "power", { 7, 10 } }, { "dom7", { 7, 10 } }, { "maj7", { 7, 11 } }, { "min7", { 7, 10 } }, { "m7b5", { 6, 10 } }, { "dim7", { 6, 9 } },
-    { "maj6", { 7, 9 } }, { "min6", { 7, 9 } }, { "add9", { 7, 10 } }, { "dom9", { 7, 10 } }, { "min9", { 7, 10 } },
+    { "maj6", { 7, 9 } }, { "min6", { 7, 9 } }, { "add9", { 7, 10 } }, { "dom9", { 7, 10 } }, { "min9", { 7, 10 } }, { "maj9", { 7, 11 } },
 };
 
 const std::map<std::string, Groove>& grooves() {
@@ -879,8 +879,9 @@ std::vector<Event> applyMicrotiming(std::vector<Event> out, const Track& track, 
     static const Offsets STRAIGHT { { "snare", 5 }, { "ghost", 2 }, { "hat", -1 }, { "openHat", -1 }, { "bass", 3 }, { "chords", 2 } };
     static const Offsets FUNKY { { "snare", 3 }, { "ghost", 4 }, { "bass", 1 }, { "chords", -3 }, { "percussion", -2 } };
     static const Offsets SWING { { "snare", 9 }, { "ghost", 5 }, { "hat", -2 }, { "openHat", -2 }, { "bass", -3 }, { "chords", 4 } };
+    static const Offsets LOFI { { "snare", 7 }, { "ghost", 7 }, { "hat", 5 }, { "openHat", 5 }, { "bass", 2 }, { "chords", 5 } }; // everybody drags behind the kick
     static const std::map<std::string, std::string> DRUM_FALLBACK { { "sideStick", "snare" }, { "rimshot", "snare" }, { "ride", "hat" }, { "rideBell", "hat" }, { "hatHalf", "openHat" }, { "hatPedal", "hat" } };
-    const Offsets& offsets = (!bars.empty() && bars[0].sub != 4) || track.tag("rhythm", "swing") ? SWING : track.tag("rhythm", "funky") ? FUNKY : STRAIGHT;
+    const Offsets& offsets = track.band == 8 && playsBand(track, bars) ? LOFI : (!bars.empty() && bars[0].sub != 4) || track.tag("rhythm", "swing") ? SWING : track.tag("rhythm", "funky") ? FUNKY : STRAIGHT;
     const double pi = 3.141592653589793;
     struct Drift { double ms, p1, p2, f1, f2; };
     std::map<std::string, Drift> drifts; // every layer draws, playing or not: the order is fixed
@@ -1048,7 +1049,7 @@ std::vector<int> chordTones(const Chord& chord, int octave) {
         { "maj", { 0, 4, 7 } }, { "min", { 0, 3, 7 } }, { "dim", { 0, 3, 6 } }, { "aug", { 0, 4, 8 } }, { "sus2", { 0, 2, 7 } }, { "sus4", { 0, 5, 7 } },
         { "power", { 0, 7 } }, { "dom7", { 0, 4, 7, 10 } }, { "maj7", { 0, 4, 7, 11 } }, { "min7", { 0, 3, 7, 10 } }, { "m7b5", { 0, 3, 6, 10 } },
         { "dim7", { 0, 3, 6, 9 } }, { "maj6", { 0, 4, 7, 9 } }, { "min6", { 0, 3, 7, 9 } }, { "add9", { 0, 4, 7, 14 } }, { "dom9", { 0, 4, 7, 10, 14 } },
-        { "min9", { 0, 3, 7, 10, 14 } },
+        { "min9", { 0, 3, 7, 10, 14 } }, { "maj9", { 0, 4, 7, 11, 14 } },
     };
     const int base = 12 * (octave + 1) + noteToPc(chord.root);
     std::vector<int> out;
@@ -1067,7 +1068,7 @@ std::vector<int> guitarChord(const Chord& chord) {
         { "maj", { 0, 7, 12, 16, 19 } }, { "min", { 0, 7, 12, 15, 19 } }, { "dom7", { 0, 7, 10, 16, 19 } }, { "maj7", { 0, 7, 11, 16, 19 } },
         { "min7", { 0, 7, 10, 15, 19 } }, { "sus4", { 0, 7, 12, 17, 19 } }, { "sus2", { 0, 7, 12, 14, 19 } }, { "power", { 0, 7, 12 } },
         { "maj6", { 0, 7, 9, 16, 19 } }, { "min6", { 0, 7, 9, 15, 19 } }, { "m7b5", { 0, 6, 10, 15 } }, { "dom9", { 0, 4, 10, 14, 19 } },
-        { "min9", { 0, 3, 10, 14, 19 } }, { "add9", { 0, 7, 12, 14, 16 } }, { "dim7", { 0, 6, 9, 15 } },
+        { "min9", { 0, 3, 10, 14, 19 } }, { "add9", { 0, 7, 12, 14, 16 } }, { "dim7", { 0, 6, 9, 15 } }, { "maj9", { 0, 4, 11, 14, 19 } },
     };
     const int pc = noteToPc(chord.root), eFret = (pc - 4 + 12) % 12, aFret = (pc - 9 + 12) % 12;
     const bool e = eFret <= 4;
@@ -1173,6 +1174,7 @@ SongSetup setupOf(const std::string& trackJson) {
     out.sections = track.hasForm ? buildFormArrangement(track) : buildArrangement(track, out.params, arrangementRng);
     out.bars = barTimeline(track);
     if (playsBand(track, out.bars)) out.band = planBand(track, out.bars, out.sections, out.params, *out.groove, master.fork("band"));
+    if (out.band.swing) out.params.swing = *out.band.swing;
     if (out.band && track.keys && !track.strum) out.keys = planKeys(track, out.bars, out.sections, out.params, out.band, master.fork("keys"));
     return out;
 }

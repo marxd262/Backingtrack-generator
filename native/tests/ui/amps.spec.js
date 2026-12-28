@@ -52,7 +52,7 @@ test('Wähler und Knöpfe gehen an die Sitzung und als Feinwert an den Player; e
   await answered(page);
   await page.locator('#amp-chords-tone').fill('25');
   await answered(page);
-  expect((await amps(page)).chords).toEqual({ preset: 'crunch', gain: 0.75, tone: 0.25 });
+  expect((await amps(page)).chords).toEqual({ preset: 'crunch', gain: 0.75, tone: 0.25, auto: false }); // von Hand gewählt
   await expect(page.locator('#amp-chords-gain')).toHaveAttribute('aria-valuetext', '12 dB');
   await expect(page.locator('#amp-chip-chords')).toHaveText('Amp Crunch');
   await open(page, 'bass');
@@ -61,7 +61,7 @@ test('Wähler und Knöpfe gehen an die Sitzung und als Feinwert an den Player; e
   await expect(page.locator('#amp-bass-mix')).toBeEnabled();
   await page.locator('#amp-bass-mix').fill('80');
   await answered(page);
-  expect((await amps(page)).bass).toEqual({ preset: 'bassgrowl', gain: 0.5, tone: 0.5, mix: 0.8 });
+  expect((await amps(page)).bass).toEqual({ preset: 'bassgrowl', gain: 0.5, tone: 0.5, mix: 0.8, auto: false });
   // ein anderer Stil schlägt seine Amps vor
   await page.keyboard.press('Escape');
   await chooseStyle(page, 'hardrock');

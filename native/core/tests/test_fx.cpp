@@ -2,10 +2,12 @@
 #include "../src/guitar_fx.h"
 #include "../src/mod_fx.h"
 #include "../src/simd.h"
+#include "../src/tape.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 #include <vector>
 
 static int failures = 0;
@@ -14,7 +16,167 @@ static int failures = 0;
 
 using namespace btg::detail;
 
+// The tape and the crackle on the sum (tape.h; docs/superpowers/plans/2026-12-28-lofi.md, task 1).
+struct Stereo { std::vector<float> l, r; };
+static Stereo sine(double hz, double amp, double seconds, double sr) {
+    Stereo s { std::vector<float>(static_cast<size_t>(seconds * sr)), {} };
+    for (size_t i = 0; i < s.l.size(); ++i) s.l[i] = static_cast<float>(amp * std::sin(2 * 3.14159265358979 * std::fmod(hz * static_cast<double>(i) / sr, 1.0)));
+    s.r = s.l;
+    return s;
+}
+static void play(Tape& tape, Stereo& s, size_t from, size_t to, const TapeParams& p, bool sounding, size_t chunk = 256) {
+    for (size_t at = from; at < to; at += chunk) {
+        const size_t n = std::min(chunk, to - at);
+        tape.process(s.l.data() + at, s.r.data() + at, static_cast<int>(n), p, sounding);
+    }
+}
+static double rms(const std::vector<float>& x, size_t from, size_t to) {
+    double sum = 0;
+    for (size_t i = from; i < to; ++i) sum += static_cast<double>(x[i]) * x[i];
+    return std::sqrt(sum / static_cast<double>(to - from));
+}
+static double dB(double x) { return 20 * std::log10(x + 1e-30); }
+static double largestStep(const std::vector<float>& x, size_t from, size_t to) {
+    double top = 0;
+    for (size_t i = std::max<size_t>(from, 1); i < to; ++i) top = std::max(top, std::fabs(static_cast<double>(x[i]) - x[i - 1]));
+    return top;
+}
+static void tapeChecks() {
+    const double sr = 48000;
+    const auto at = [&](double seconds) { return static_cast<size_t>(seconds * sr); };
+    { // off is the input, bit for bit
+        Tape tape;
+        tape.prepare(sr);
+        Stereo s { std::vector<float>(at(1)), std::vector<float>(at(1)) };
+        unsigned seed = 7;
+        for (size_t i = 0; i < s.l.size(); ++i) { seed = seed * 1664525u + 1013904223u; s.l[i] = static_cast<float>(seed >> 8) / 8388608.0f - 1.0f; s.r[i] = -0.5f * s.l[i]; }
+        const Stereo before = s;
+        tape.start();
+        play(tape, s, 0, s.l.size(), {}, true);
+        CHECK(s.l == before.l && s.r == before.r);
+    }
+    for (const auto& [knob, low, high] : { std::tuple(0.25, 4.0, 6.0), std::tuple(1.0, 16.0, 25.0) }) { // the pitch in cents, from the rising zero crossings of 1 kHz
+        Tape tape;
+        tape.prepare(sr);
+        Stereo s = sine(1000, 0.25, 20, sr);
+        tape.start();
+        play(tape, s, 0, s.l.size(), { knob, 0 }, true);
+        std::vector<double> crossings;
+        for (size_t i = 1; i < s.l.size(); ++i) if (s.l[i - 1] < 0 && s.l[i] >= 0) crossings.push_back(static_cast<double>(i) - s.l[i] / (static_cast<double>(s.l[i]) - s.l[i - 1]));
+        double top = 0, sum = 0;
+        int n = 0;
+        for (size_t i = 10; i + 10 < crossings.size(); i += 10, ++n) { // ten periods: 10 ms
+            const double cents = 1200 * std::log2(10 * sr / 1000 / (crossings[i + 10] - crossings[i]));
+            top = std::max(top, std::fabs(cents));
+            sum += cents;
+        }
+        CHECK(top > low && top <= high && std::fabs(sum / n) < 0.5);
+        std::printf("tape %.2f: at most %.2f cents, %.3f on average\n", knob, top, sum / n);
+    }
+    const auto change = [&](double hz, double knob) { // of the level in dB
+        Tape tape;
+        tape.prepare(sr);
+        Stereo s = sine(hz, 0.25, 3, sr);
+        const double before = rms(s.l, at(1), at(3));
+        tape.start();
+        play(tape, s, 0, s.l.size(), { knob, 0 }, true);
+        return dB(rms(s.l, at(1), at(3))) - dB(before);
+    };
+    CHECK(std::fabs(change(1000, 0.25)) < 0.5);
+    CHECK(change(12000, 0.25) < -3);
+    CHECK(change(8000, 1) < -9);
+    { // turning it, with jumps from one end to the other, does not click; and back at 0 it is the input again
+        Tape tape;
+        tape.prepare(sr);
+        Stereo s = sine(100, 0.5, 6, sr);
+        const Stereo before = s;
+        const double step = largestStep(s.l, 0, at(1));
+        tape.start();
+        for (int k = 0; k < 6; ++k) play(tape, s, at(0.5 * k), at(0.5 * (k + 1)), { k % 2 ? 1.0 : 0.0, 0 }, true);
+        play(tape, s, at(3), s.l.size(), {}, true);
+        CHECK(largestStep(s.l, 0, s.l.size()) < 1.5 * step);
+        CHECK(std::equal(s.l.begin() + static_cast<long>(at(5.5)), s.l.end(), before.l.begin() + static_cast<long>(at(5.5))));
+        CHECK(rms(s.l, at(1), at(3)) > 0);
+        Stereo twin = before; // the cut of the blocks changes nothing
+        Tape other;
+        other.prepare(sr);
+        other.start();
+        for (int k = 0; k < 6; ++k) play(other, twin, at(0.5 * k), at(0.5 * (k + 1)), { k % 2 ? 1.0 : 0.0, 0 }, true, 77);
+        play(other, twin, at(3), twin.l.size(), {}, true, 77);
+        CHECK(twin.l == s.l && twin.r == s.r);
+    }
+    { // a new start in the middle of a tone does not click, and soon sounds as a fresh one
+        Tape tape, fresh;
+        tape.prepare(sr);
+        fresh.prepare(sr);
+        Stereo s = sine(100, 0.5, 4, sr), t = s;
+        const double step = largestStep(s.l, 0, at(1));
+        tape.start();
+        play(tape, s, 0, at(2.3), { 1, 0 }, true);
+        tape.start();
+        play(tape, s, at(2.3), s.l.size(), { 1, 0 }, true);
+        CHECK(largestStep(s.l, 0, s.l.size()) < 1.5 * step);
+        fresh.start();
+        play(fresh, t, at(2.3), t.l.size(), { 1, 0 }, true);
+        double off = 0;
+        for (size_t i = at(2.36); i < s.l.size(); ++i) off = std::max(off, std::fabs(static_cast<double>(s.l[i]) - t.l[i]));
+        CHECK(off < 1e-5);
+    }
+    { // after a stop the next song has its own tape from its first frame, and after another sample rate its own filter
+        const auto song = [&](Tape& tape, double rate, const TapeParams& p) {
+            Stereo s = sine(3000, 0.5, 2, rate);
+            tape.start();
+            play(tape, s, 0, s.l.size(), p, true);
+            return s.l;
+        };
+        const auto alone = [&](double rate, const TapeParams& p) { Tape tape; tape.prepare(rate); return song(tape, rate, p); };
+        for (const auto& [before, now] : { std::pair(1.0, 0.0), std::pair(0.0, 1.0), std::pair(1.0, 0.25) }) {
+            Tape tape;
+            tape.prepare(sr);
+            song(tape, sr, { before, before });
+            tape.clear();
+            CHECK(song(tape, sr, { now, now }) == alone(sr, { now, now }));
+        }
+        Tape tape;
+        tape.prepare(96000);
+        song(tape, 96000, { 0.5, 0 });
+        tape.prepare(sr);
+        CHECK(song(tape, sr, { 0.5, 0 }) == alone(sr, { 0.5, 0 }));
+    }
+    { // the crackle: only while the song plays, louder with the knob, never the same again but the same at every start
+        const auto noise = [&](Tape& tape, double knob, double seconds, bool sounding) {
+            Stereo s { std::vector<float>(at(seconds)), std::vector<float>(at(seconds)) };
+            play(tape, s, 0, s.l.size(), { 0, knob }, sounding);
+            return s;
+        };
+        Tape tape;
+        tape.prepare(sr);
+        tape.start();
+        const Stereo first = noise(tape, 0.35, 60, true), second = noise(tape, 0.35, 60, true), after = noise(tape, 0.35, 1, false);
+        CHECK(first.l != second.l && first.l != first.r);
+        CHECK(std::all_of(after.l.begin() + static_cast<long>(at(0.02)), after.l.end(), [](float x) { return x == 0.0f; }));
+        CHECK(largestStep(after.l, 0, after.l.size()) < 0.05);
+        const double level = dB(rms(first.l, 0, first.l.size())), peak = dB(*std::max_element(first.l.begin(), first.l.end()));
+        CHECK(level > -72 && level < -52 && peak > -45 && peak < -30);
+        std::printf("crackle 0.35: %.1f dBFS, peak %.1f\n", level, peak);
+        tape.start();
+        const Stereo again = noise(tape, 0.35, 60, true);
+        CHECK(std::equal(first.l.begin() + static_cast<long>(at(0.1)), first.l.end(), again.l.begin() + static_cast<long>(at(0.1))));
+        double before = -200;
+        for (const double knob : { 0.1, 0.35, 0.7, 1.0 }) {
+            Tape one;
+            one.prepare(sr);
+            one.start();
+            const double now = dB(rms(noise(one, knob, 20, true).l, 0, at(20)));
+            CHECK(now > before + 4);
+            before = now;
+        }
+        CHECK(before < -38);
+    }
+}
+
 int main() {
+    tapeChecks();
     // Fir runs a block at once and gives the bits of its definition, y[n] = sum k[j]·x[n - j] in float from the oldest term to the newest, however the input is
     // cut, with the wide instructions and without. Red when the terms are added in another order or fused.
     {

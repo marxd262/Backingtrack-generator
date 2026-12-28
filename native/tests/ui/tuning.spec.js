@@ -618,6 +618,7 @@ const presetPressed = {
   country: ['bass.bouncy', 'bassSound.plucky', 'chordSound.ringing', 'development.fullFromStart', 'drumSound.crisp', 'drums.dry', 'mood.bright', 'padSound.airy'],
   poppunk: ['bass.bouncy', 'bassSound.plucky', 'chordSound.biting', 'development.fullFromStart', 'drumSound.crisp', 'drumSound.snappy', 'drums.driving', 'drums.heavy', 'mood.bright', 'padSound.thick', 'rhythm.straight'],
   ballad: ['bass.calm', 'bassSound.round', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.roomy', 'padSound.swelling', 'synths.widePad'],
+  lofi: ['bass.calm', 'bassSound.round', 'chordSound.mellow', 'development.withBreakouts', 'mood.dusty', 'padSound.swelling', 'synths.warm'],
   synthwave: ['bass.deepFat', 'bassSound.resonant', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.punchy', 'drumSound.roomy', 'drumSound.snappy', 'drums.driving', 'padSound.swelling', 'padSound.thick', 'rhythm.straight', 'synths.arpeggio', 'synths.widePad'],
 };
 

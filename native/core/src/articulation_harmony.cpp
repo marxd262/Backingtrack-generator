@@ -300,7 +300,7 @@ void leadRules(Env& env) {
     }
 }
 
-// Keys, second group: rolled chords in the ballad, a crushed third in the blues, a barked stab in funk.
+// Keys, second group: rolled chords in the ballad and in the sleepy LoFi, a crushed third in the blues, a barked stab in funk.
 void keyRulesB(Env& env) {
     if (!playsElectricPiano(env.track)) return;
     const std::string& profile = env.profile;
@@ -324,8 +324,10 @@ void keyRulesB(Env& env) {
             e.beat = *e.beat + d / (b.stepSec * b.sub);
             e.dur = r6(std::max(0.02, e.dur - d));
         };
-        if (profile == "ballad" && ((s == 0 && c.change) || stab.tones[0]->t == lastT) && env.roll(c, "keysB", "roll", s) < env.p(0.2)) {
-            const double total = 0.015 + 0.025 * env.roll(c, "keysB", "rollTime", s);
+        const BandBar* plan = env.band.at(stab.bar);
+        const bool lofi = plan && plan->lofi(), slowly = lofi && env.keys.way == KeyWay::hold; // sleepy: every chord, slowly enough to hear it
+        if (slowly || (profile == "ballad" && !lofi && ((s == 0 && c.change) || stab.tones[0]->t == lastT) && env.roll(c, "keysB", "roll", s) < env.p(0.2))) {
+            const double time = env.roll(c, "keysB", "rollTime", s), total = slowly ? std::min(0.04 + 0.04 * time, 0.4 * b.stepSec) : 0.015 + 0.025 * time;
             std::vector<Event*> all = stab.tones;
             std::stable_sort(all.begin(), all.end(), [](const Event* x, const Event* y) { return x->midi < y->midi; });
             for (size_t i = 1; i < all.size(); ++i)

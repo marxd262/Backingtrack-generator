@@ -47,7 +47,10 @@
       { "name": "bVII-bVI-V-i", "sum": "7bbff9be" },
       { "name": "bVI-V-i-i", "sum": "56ade37f" },
       { "name": "iv-V-i-i", "sum": "32a763ff" },
-      { "name": "bIII-bVII-i-bVI", "sum": "630c1712" }
+      { "name": "bIII-bVII-i-bVI", "sum": "630c1712" },
+      { "name": "i-iv vamp", "sum": "73527046" },
+      { "name": "ii-V-i-i", "sum": "0b2844b8" },
+      { "name": "iv-VII-III-VI", "sum": "fdb65283" }
     ],
     "major": [
       { "name": "I-V-vi-IV", "sum": "cad9dcc1" },
@@ -66,7 +69,12 @@
       { "name": "IV-V-I-I", "sum": "76c4bb0a" },
       { "name": "IV-I-IV-V", "sum": "3accff25" },
       { "name": "V-IV-I-I", "sum": "0cb0d27c" },
-      { "name": "ii-V-I-I", "sum": "7407f279" }
+      { "name": "ii-V-I-I", "sum": "7407f279" },
+      { "name": "ii-V-I-vi", "sum": "cfdff822" },
+      { "name": "I-vi-ii-V", "sum": "c3b0f702" },
+      { "name": "vi-ii-V-I", "sum": "f93f75e2" },
+      { "name": "IV-iii-ii-I", "sum": "e639e333" },
+      { "name": "I-IV vamp", "sum": "e344e966" }
     ],
     "dorian": [
       { "name": "i-IV-i-VII", "sum": "adda0ba2" },

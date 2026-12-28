@@ -172,9 +172,22 @@ Json synthStateOf(const Json& s, const Json& user) {
     }
     return out;
 }
+// What the style has for the way of playing the variant rolls (synthwave, LoFi), else null: `ways` of the style (`wish` is `style`) or of one of its synths.
+Json ofWay(const Json& wish, const Json& style, const Json& seed) {
+    const Json* ways = wish.is_object() ? detail::member(wish, "ways") : nullptr;
+    return ways == nullptr ? Json() : ways->value(detail::wayName(style.value("band", 0), static_cast<uint32_t>(numberOf(seed))), Json());
+}
+// The level of the song's style, or of the way of playing its variant rolls, in dB; null without one. A guitar on the chords adds `guitarLevel` (LoFi plays it softly).
+Json levelOf(const Json& s) {
+    const Json& p = preset(s.at("style").get<std::string>());
+    const Json way = ofWay(p, p, s.at("track").at("seed")), chords = detail::completeVoices(s.at("track").at("voices")).at("chords");
+    const Json level = way.is_object() && way.contains("level") ? way.at("level") : detail::orNull(detail::member(p, "level"));
+    if (!p.contains("guitarLevel") || chords.at("id") != "sample" || !detail::guitarVariant(chords.at("variant").get<std::string>())) return level;
+    return numberOf(level) + numberOf(p.at("guitarLevel"));
+}
 std::string pushedKey(const Json& s, const Json& settings) {
     return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "")
-        + synthTuning(s).dump();
+        + synthTuning(s).dump() + levelOf(s).dump();
 }
 Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
     Json out = detail::organTuning(s.at("organ"));
@@ -182,7 +195,7 @@ Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
         const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
-    if (const Json* level = detail::member(preset(s.at("style").get<std::string>()), "level")) out["mix/style"] = Json::object({ { "db", *level } });
+    if (const Json level = levelOf(s); !level.is_null()) out["mix/style"] = Json::object({ { "db", level } });
     const Json synth = synthTuning(s);
     for (auto it = synth.begin(); it != synth.end(); ++it) out[it.key()] = it.value();
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
@@ -557,28 +570,31 @@ void bringKeys(Json& s, const Json& voices) { // the voices before
     Json& t = trackOf(s);
     if (t.contains("band") && detail::completeVoices(t.at("voices")).at("chords") != detail::completeVoices(voices).at("chords")) t["keys"] = 1;
 }
-// What the style has for the way of playing the variant rolls (synthwave; docs/superpowers/plans/2026-12-26-synthwave.md), else null: `ways` of the style or of one of its synths.
-Json ofWay(const Json& wish, const Json& seed) {
-    const Json* ways = wish.is_object() ? detail::member(wish, "ways") : nullptr;
-    if (ways == nullptr) return Json();
-    const detail::BandWay way = detail::synthwaveWay(static_cast<uint32_t>(numberOf(seed)));
-    return ways->value(way == detail::BandWay::cruising ? "cruising" : way == detail::BandWay::galloping ? "galloping" : "machine", Json());
-}
 // The style's tempo in the song's meter: a quarter tempo, in 6/8 and 12/8 the same speed of eighths holds.
 Json styleTempo(const Json& s) {
     const Json& p = preset(s.at("style").get<std::string>());
-    const Json way = ofWay(p, s.at("track").at("seed"));
+    const Json way = ofWay(p, p, s.at("track").at("seed"));
     return num(convertTempo(numberOf((way.is_object() ? way : p).at("bpm")), "4/4", meterKey(s.at("track").at("meter"))));
 }
 // After another variant: a tempo that is the style's (tempoFromStyle: not set by hand, not rolled) is that of its way of playing.
 void followWay(Json& s) {
     if (s.value("tempoFromStyle", false) && preset(s.at("style").get<std::string>()).contains("ways")) trackOf(s)["bpm"] = styleTempo(s);
 }
+// The style's instruments, over them those of the way its variant rolls.
+Json styleVoices(const Json& p, const Json& seed) {
+    Json voices = p.at("voices");
+    const Json way = ofWay(p, p, seed);
+    if (way.is_object() && way.contains("voices")) voices.update(way.at("voices"));
+    return voices;
+}
+bool waysBringVoices(const Json& p) { return p.contains("ways") && std::any_of(p.at("ways").begin(), p.at("ways").end(), [](const Json& way) { return way.contains("voices"); }); }
 // `progression` false: the caller sees to the colour and the progressions after it (surprise), so that they are rolled once, after the form
 void applyStyle(Json& s, const std::string& id, bool progression = true) {
     const Json& p = preset(id);
     s["style"] = id;
     if (p.contains("ways")) s["tempoFromStyle"] = true; else s.erase("tempoFromStyle"); // before the reference below: a new key moves the others
+    s.erase("voicesFromStyle");
+    if (waysBringVoices(p)) for (const auto& [layer, voice] : p.at("voices").items()) s["voicesFromStyle"].push_back(layer); // the layers whose instrument goes with the way (Step::followVoices)
     Json& t = trackOf(s);
     t["bpm"] = styleTempo(s);
     t["tags"] = p.at("tags");
@@ -591,7 +607,7 @@ void applyStyle(Json& s, const std::string& id, bool progression = true) {
             for (const char* flag : { "auto", "before", "hand", "jobBefore", "jobHand" }) l.erase(flag);
         }
     Json voices = t.at("voices"); // { ...state.track.voices, ...p.voices }
-    for (auto it = p.at("voices").begin(); it != p.at("voices").end(); ++it) voices[it.key()] = it.value();
+    voices.update(styleVoices(p, t.at("seed")));
     t["voices"] = detail::completeVoices(voices);
     t["jobs"]["bass"] = "line";
     t["timbre"] = Json::object();
@@ -821,8 +837,9 @@ constexpr const char* NEWER_NAME = "profiles.newer.json";
 
 // the tempo a dice gives the state's style, or the way of playing its variant has: in the style's own span where it has one (the tempi its songs play eighths at), else ten percent around its tempo
 Json rolledTempo(const Json& s, double draw) {
-    const Json way = ofWay(preset(s.at("style")), s.at("track").at("seed"));
-    const Json& style = way.is_object() ? way : preset(s.at("style"));
+    const Json& own = preset(s.at("style"));
+    const Json way = ofWay(own, own, s.at("track").at("seed"));
+    const Json& style = way.is_object() ? way : own;
     const std::string meter = meterKey(s.at("track").at("meter"));
     double rolled = convertTempo(numberOf(style.at("bpm")), "4/4", meter) * (0.9 + draw * 0.2);
     if (style.contains("tempo")) {
@@ -903,15 +920,24 @@ struct Step {
     }
     void renderOrgan() { const std::string key = pushedKey(s, namSettings); if (key != pushed) { pushed = key; c.sound = true; } } // organ-panel.js 62-64, and the amps
     // app.js 340-346; the free places of all progressions and the count follow the variant, held ones stay (the variant is all else): first the form, then the dice
-    void setVariant(const Json& seed) { t()["seed"] = seed; followWay(s); rollNewForm(s, false); rollAll(s, numberOf(seed)); pickSynths(); pickAmps(); restartIfPlaying(true); }
+    // After another variant: the instruments that are still the style's (voicesFromStyle: not chosen by hand, not kept) are those of its way of playing.
+    void followVoices() {
+        const Json& p = preset(s.at("style").get<std::string>());
+        if (!s.contains("voicesFromStyle") || !waysBringVoices(p)) return;
+        const Json before = t().at("voices"), wish = styleVoices(p, t().at("seed"));
+        for (const Json& layer : s.at("voicesFromStyle")) if (const Json* voice = detail::member(wish, layer.get<std::string>().c_str())) t()["voices"][layer.get<std::string>()] = *voice;
+        ampFollowsVoice(before);
+    }
+    void setVariant(const Json& seed) { t()["seed"] = seed; followWay(s); followVoices(); rollNewForm(s, false); rollAll(s, numberOf(seed)); pickSynths(); pickAmps(); restartIfPlaying(true); }
     // The style chooses a synth (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 6): per synth layer the style's chance (music.json styles[].synth),
     // rolled with the song's variant in its own fork (the song's other rolls stay as they were); a hit plays the Model D with one of the style's presets and
     // keeps the voice it replaced (`before`), a miss on a layer the style rolled gives that voice back. A hand choice (`hand`) holds until the next style;
     // the setting of the automatic choice (nam.json settings.auto) is the amps' and the synth's.
     void pickSynths(const std::string& only = "") { // `only`: that layer alone
-        const Json wish = detail::orNull(detail::member(preset(s.at("style").get<std::string>()), "synth"));
+        const Json& p = preset(s.at("style").get<std::string>());
+        const Json wish = detail::orNull(detail::member(p, "synth"));
         const uint32_t seed = static_cast<uint32_t>(numberOf(t().at("seed")));
-        const auto wayOf = [&](const Json& w) { return ofWay(w, t().at("seed")); }; // a style may have its own sounds and the bass' job for each of its ways of playing
+        const auto wayOf = [&](const Json& w) { return ofWay(w, p, t().at("seed")); }; // a style may have its own sounds and the bass' job for each of its ways of playing
         if (only.empty()) { // the bass' job with every variant, until one is chosen by hand (setJob); the line is back once the song has another style
             const Json bass = wayOf(wish.is_object() ? wish.value("bass", Json()) : Json()), known = s.value("synths", Json::object()).value("bass", Json::object());
             if (!known.value("jobHand", false) && bass.is_object()) {
@@ -960,7 +986,7 @@ struct Step {
     void pickDrone(const Json& wish, uint32_t seed) {
         Json* l = s.contains("synths") && s.at("synths").contains("pad") ? &s["synths"]["pad"] : nullptr;
         if (l == nullptr || l->value("jobHand", false)) return;
-        const Json way = ofWay(wish, t().at("seed")), drone = way.is_object() && way.contains("drone") ? way.at("drone") : wish.is_object() ? wish.value("drone", Json()) : Json();
+        const Json way = ofWay(wish, preset(s.at("style").get<std::string>()), t().at("seed")), drone = way.is_object() && way.contains("drone") ? way.at("drone") : wish.is_object() ? wish.value("drone", Json()) : Json();
         detail::Rng rng = detail::Rng(seed).fork("synth:drone");
         const double draw = rng.next(), which = rng.next();
         Json& job = t()["jobs"]["pad"];
@@ -1008,6 +1034,7 @@ struct Step {
         t()["bpm"] = anew("tempo") ? rolledTempo(s, draw("tempo")) : was.at("track").at("bpm");
         s.erase("tempoFromStyle"); // rolled, or kept by the user's choice
         bringBand(s);
+        if (anew("instruments")) followVoices(); else s.erase("voicesFromStyle");
         const Json& entries = s.at("progressions");
         const bool harmony = anew("progression");
         const bool free = harmony && std::none_of(entries.begin(), entries.end(), [](const Json& e) { return e.at("held").at("pattern") == true || e.at("held").at("chords") == true; });
@@ -1044,7 +1071,7 @@ struct Step {
             Json& l = s["amps"][layer];
             const Json& preset = detail::orNull(detail::member(wish.at(layer), "preset"));
             if (!styleChose(l, preset) || (onlyEmpty && l.contains("nam"))) continue;
-            l["preset"] = preset; // a song from before a piano went without the guitar's amp
+            l["preset"] = preset; // a song from before a piano and a double bass went without the style's amp
             const auto tag = preset.is_string() ? detail::soundData().presetTags.find(preset.get<std::string>()) : detail::soundData().presetTags.end();
             std::vector<std::pair<std::string, std::string>> candidates; // id, name
             if (tag != detail::soundData().presetTags.end())
@@ -1067,18 +1094,20 @@ struct Step {
             l["auto"] = true;
         }
     }
-    // The chords' voice was another one: an amp the style chose goes with it (styleAmps: a piano plays without the guitar's), a hand choice stays.
+    // The chords' or the bass's voice was another one: an amp the style chose goes with it (styleAmps: a piano plays without the guitar's, a double bass without the bass's), a hand choice stays.
     void ampFollowsVoice(const Json& before) {
-        if (!s.contains("amps") || !s.at("amps").is_object() || !s.at("amps").contains("chords")) return;
-        const auto wish = [&](const Json& voices) { return detail::styleAmps(s.at("style").get<std::string>(), voices).at("chords").at("preset"); };
-        const Json was = wish(before), now = wish(t().at("voices"));
-        Json& l = s["amps"]["chords"];
-        if (was == now || !styleChose(l, was)) return;
-        putNam("chords", nullptr, nullptr);
-        l.erase("auto");
-        l["preset"] = now;
-        pickAmps(false, "chords");
-        c.sound = true;
+        if (!s.contains("amps") || !s.at("amps").is_object()) return;
+        const Json was = detail::styleAmps(s.at("style").get<std::string>(), before), now = detail::styleAmps(s.at("style").get<std::string>(), t().at("voices"));
+        for (const char* layer : { "chords", "bass" }) {
+            if (!s.at("amps").contains(layer)) continue;
+            Json& l = s["amps"][layer];
+            if (was.at(layer).at("preset") == now.at(layer).at("preset") || !styleChose(l, was.at(layer).at("preset"))) continue;
+            putNam(layer, nullptr, nullptr);
+            l.erase("auto");
+            l["preset"] = now.at(layer).at("preset");
+            pickAmps(false, layer);
+            c.sound = true;
+        }
     }
     // A layer's profile (null: none, its preset plays). The drive and the treble go to where they start with it, unless a hand moved them: they still stand
     // where they started with the one before, which `start` keeps where it is not the middle (the profile may be gone or tagged otherwise since then).
@@ -1191,6 +1220,7 @@ const std::map<std::string, Handler>& handlers() {
                 if (!variant) { x.t()["seed"] = num(numberOf(x.a.at("variant"))); bringBand(x.s); }
                 x.t()["bpm"] = tempo ? bpm : rolledTempo(x.s, numberOf(x.a.at("tempo"))); // after the variant: its way of playing may have its own
                 x.s.erase("tempoFromStyle");
+                x.followVoices();
                 if (!key) {
                     x.s["scale"] = scale;
                     chooseRoot(x.s, pick(music().at("roots"), numberOf(x.a.at("root"))), !reroll);
@@ -1471,6 +1501,7 @@ const std::map<std::string, Handler>& handlers() {
                                    bringKeys(x.s, before);
                                    x.ampFollowsVoice(before);
                                    for (const std::string& layer : synthLayers()) x.byHand(layer);
+                                   x.s.erase("voicesFromStyle");
                                    x.c.voices = true; } } },
         { "setVoice", { [](const Json&, const Json& a) {
                 const Json& layer = field(a, "layer");
@@ -1496,6 +1527,7 @@ const std::map<std::string, Handler>& handlers() {
                     x.s["synths"][layer]["preset"] = Json::object({ { "id", p.at("id") }, { "source", "factory" }, { "name", p.at("name") } });
                 }
                 if (oneOf(Json(layer), synthLayers())) x.byHand(layer);
+                if (x.s.contains("voicesFromStyle")) std::erase(x.s["voicesFromStyle"].get_ref<Json::array_t&>(), Json(layer)); // so does the way (followVoices)
             },
             [](const Json& s, const Json& a) { // voices-panel.js 100: the select shows `${id}/${variant}`
                 const Json voice = detail::completeVoices(s.at("track").at("voices")).at(a.at("layer").get<std::string>());
@@ -1540,7 +1572,10 @@ const std::map<std::string, Handler>& handlers() {
                           return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>()) && oneOf(field(a, "preset"), detail::ampChoices(layer.get<std::string>())); },
                       [](Step& x) {
                           Json& l = x.s["amps"][x.a.at("layer").get<std::string>()];
-                          const bool styles = l.contains("auto") || l.contains("nam"); // over the style's choice or an earlier hand choice: marked, so the next song keeps it
+                          // over the style's choice or an earlier hand choice, or not what the style has for the instrument now: marked, so the next song keeps it (it may be what
+                          // the style has for the instrument of another way of playing)
+                          const bool styles = l.contains("auto") || l.contains("nam")
+                                              || detail::styleAmps(x.s.at("style").get<std::string>(), x.t().at("voices")).at(x.a.at("layer").get<std::string>()).at("preset") != x.a.at("preset");
                           l["preset"] = x.a.at("preset");
                           x.putNam(x.a.at("layer").get<std::string>(), nullptr, nullptr);
                           if (styles) l["auto"] = false; else l.erase("auto");
@@ -2028,6 +2063,7 @@ const std::map<std::string, ProfileHandler>& profileHandlers() {
                                const Json* sound = detail::member(c.node.at("parts"), "sound");
                                if (sound == nullptr || detail::member(*sound, "amps") == nullptr) x.ampFollowsVoice(voices); // the profile's own amps are as they were saved
                                if (detail::member(c.node.at("parts"), "variant") != nullptr && detail::member(c.node.at("parts"), "tempo") == nullptr) followWay(x.s);
+                               if (detail::member(c.node.at("parts"), "variant") != nullptr && detail::member(c.node.at("parts"), "voices") == nullptr) x.followVoices();
                                assignStored(x.s, c.node.at("parts"), form);
                                x.restartIfPlaying(false);
                                say(x, Json::array({ msg("ui.profileLoaded") }));
@@ -2920,7 +2956,10 @@ std::string Session::tables() {
             for (auto it = music().at("chords").begin(); it != music().at("chords").end(); ++it) chords[it.key()] = Json::object({ { "group", it.value().at("group") } });
             for (const Json& p : music().at("styles")) {
                 Json style = Json::object({ { "id", p.at("id") }, { "bpm", p.at("bpm") } });
-                if (p.contains("ways")) for (const Json& way : p.at("ways")) style["fastest"] = std::max(numberOf(way.at("bpm")), style.value("fastest", 0.0)); // a way of playing with its own tempo
+                if (p.contains("ways")) for (const Json& way : p.at("ways")) { // ways of playing with a tempo of their own: from the slowest to the fastest
+                    style["slowest"] = num(std::min(numberOf(way.at("bpm")), numberOf(style.value("slowest", p.at("bpm")))));
+                    style["fastest"] = num(std::max(numberOf(way.at("bpm")), numberOf(style.value("fastest", p.at("bpm")))));
+                }
                 styles.push_back(style);
             }
             detail::Timbre defaults;

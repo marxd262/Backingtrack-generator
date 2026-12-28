@@ -847,7 +847,7 @@
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"Cconstructor\",\"Am\",\"Cconstructor\"],\"current\":\"Cconstructor\",\"next\":\"Cconstructor\"}","sum":"0ee18bf2e0740998"},
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"C__proto__\",\"Am\",\"C__proto__\"],\"current\":\"C__proto__\",\"next\":\"C__proto__\"}","sum":"0ee18bf2e0740998"},
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"CtoString\",\"Am\",\"CtoString\"],\"current\":\"CtoString\",\"next\":\"CtoString\"}","sum":"0ee18bf2e0740998"},
-{"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"Cmaj9\",\"Am\",\"Cmaj9\"],\"current\":\"Cmaj9\",\"next\":\"Cmaj9\"}","sum":"0ee18bf2e0740998"},
+{"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"Cmaj13\",\"Am\",\"Cmaj13\"],\"current\":\"Cmaj13\",\"next\":\"Cmaj13\"}","sum":"0ee18bf2e0740998"},
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"A7#9\",\"Am\",\"A7#9\"],\"current\":\"A7#9\",\"next\":\"A7#9\"}","sum":"e0a7f381e39de32a"},
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"C/E\",\"Am\",\"C/E\"],\"current\":\"C/E\",\"next\":\"C/E\"}","sum":"0ee18bf2e0740998"},
 {"in":"{\"key\":{\"root\":\"A\",\"mode\":\"minor\"},\"scale\":\"minor\",\"chords\":[\"Ammaj7\",\"Am\",\"Ammaj7\"],\"current\":\"Ammaj7\",\"next\":\"Ammaj7\"}","sum":"e0a7f381e39de32a"},

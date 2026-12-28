@@ -18,7 +18,7 @@ struct BassTimbre { double sub = 0, fuzz = 0, overdrive = 0, distortion = 0, plu
 struct ChordsTimbre { double brightness = 0.5, length = 0.5, vibrato = 0, chorus = 0, tremolo = 0, fuzz = 0, overdrive = 0, distortion = 0; };
 struct PadTimbre { double attack = 0.5, cutoff = 0.5, lfoSpeed = 0.5, lfoDepth = 0.5, shimmer = 0, thickness = 0.5, fuzz = 0, overdrive = 0, distortion = 0, vibrato = 0, chorus = 0; };
 struct LeadTimbre { double fuzz = 0, overdrive = 0, distortion = 0, vibrato = 0, chorus = 0; };
-struct MasterTimbre { double brightness = 0.5, echo = 0.5, reverb = 0.5, width = 0.5, roomSize = 0.5, roomWet = 0.5; };
+struct MasterTimbre { double brightness = 0.5, echo = 0.5, reverb = 0.5, width = 0.5, roomSize = 0.5, roomWet = 0.5, tape = 0, crackle = 0; };
 struct Timbre { DrumsTimbre drums; BassTimbre bass; ChordsTimbre chords; PadTimbre pad; LeadTimbre lead; MasterTimbre master; };
 
 struct MasterParams { double shelfDb, level, shelfFreq, echoWet, echoFeedback, echoTone, reverbWet, roomSize, roomWet, width; };
@@ -35,7 +35,7 @@ struct ModParams { bool active; struct { bool on; double hz, depth; } vibrato; s
 struct ModTable { double vibCents, vibBase, chorusBase, chorusDepth, chorusHz[2], chorusPan, chorusLevel; };
 extern const ModTable MOD;
 
-// Calls f(group, field, value) for the 47 fields of t in DEFAULT_TIMBRE's order (completeTimbre and the logic test use it).
+// Calls f(group, field, value) for the 49 fields of t in DEFAULT_TIMBRE's order (completeTimbre and the logic test use it).
 void forEachField(Timbre& t, const std::function<void(const char* group, const char* field, double& value)>& f);
 
 // timbre.js: only an object counts, a group only when it is an object, a field only when it is a finite number (clamped to [0, 1]); the rest is DEFAULT_TIMBRE. Never throws.

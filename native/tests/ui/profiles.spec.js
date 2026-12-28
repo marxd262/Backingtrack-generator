@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade', 'LoFi'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -164,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 11 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 12 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
@@ -1197,6 +1197,7 @@ test('Ziehen auf ungültige Ziele (selbst, Nachfahren, eigener Ordner, Werksprof
   await page.getByLabel('Neuer Name').fill('');
   await acted(page, page.locator('#profile-rename-go').click());
   await expect(message(page)).toHaveText('Bitte einen Namen eingeben.');
+  await item(page, 'P').scrollIntoViewIfNeeded(); // die letzten Zeilen liegen unter dem Rand des Baums
   await mouseTo(page, grip(page, 'P'), item(page, 'Z'));
   await expect(item(page, 'Z')).toHaveAttribute('data-drop', 'ok');
   await acted(page, page.keyboard.press('Escape'));

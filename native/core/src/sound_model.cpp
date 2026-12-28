@@ -46,6 +46,7 @@ void forEachField(Timbre& t, const std::function<void(const char* group, const c
     f("lead", "chorus", t.lead.chorus);
     f("master", "brightness", t.master.brightness); f("master", "echo", t.master.echo); f("master", "reverb", t.master.reverb); f("master", "width", t.master.width);
     f("master", "roomSize", t.master.roomSize); f("master", "roomWet", t.master.roomWet);
+    f("master", "tape", t.master.tape); f("master", "crackle", t.master.crackle);
 }
 
 Timbre completeTimbre(const std::string& timbreJson) {

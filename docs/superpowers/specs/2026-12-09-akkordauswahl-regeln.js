@@ -30,6 +30,7 @@
     ['add9', 'add9', ['maj'], [0, 4, 7, 14], [0, 2, 4, 1]],
     ['dom9', '9', ['maj'], [0, 4, 7, 10, 14], [0, 2, 4, 6, 1]],
     ['min9', 'm9', ['min'], [0, 3, 7, 10, 14], [0, 2, 4, 6, 1]],
+    ['maj9', 'maj9', ['maj'], [0, 4, 7, 11, 14], [0, 2, 4, 6, 1]],
   ].map(([id, symbol, on, semis, letters]) => ({ id, symbol, on, semis, letters }));
 
   // fn je Stufe: home = kommt an, move = führt weiter, tension = Spannung. mark: die Stufe, die der Skalenart ihre Farbe gibt (-1: keine).
@@ -194,6 +195,7 @@
     'sound.add9': 'Ein Ton mehr obendrauf: glitzert, ohne die Richtung zu ändern.',
     'sound.dom9': 'Septakkord mit None: satt und funkig.',
     'sound.min9': 'Moll mit Septime und None: sehr weich, schwebend.',
+    'sound.maj9': 'Dur mit großer Septime und None: weich und offen, der Klang von Jazz und LoFi.',
     'fits.all': 'Alle Töne gehören zur Tonleiter: fügt sich ein.',
     'fits.outsideOne': 'Sein {tone} gehört nicht zur Tonleiter von {key}. Das fällt auf: bewusst einsetzen.',
     'fits.outsideMany': '{tones} gehören nicht zur Tonleiter von {key}. Das fällt auf: bewusst einsetzen.',
@@ -204,6 +206,7 @@
     'chord.sus4': 'Sus4', 'chord.power': 'Powerchord', 'chord.dom7': 'Septakkord', 'chord.maj7': 'Major-7', 'chord.min7': 'Mollseptakkord', 'chord.m7b5': 'Halbvermindert',
     'chord.dim7': 'Verminderter Septakkord', 'chord.maj6': 'Dur mit Sexte', 'chord.min6': 'Moll mit Sexte', 'chord.add9': 'Dur mit None', 'chord.dom9': 'Nonenakkord',
     'chord.min9': 'Moll-Nonenakkord',
+    'chord.maj9': 'Dur mit großer Septime und None',
   };
   const R = (key, params) => (params ? { key, params } : { key });
   // ein Grund als Text: die Werte eingesetzt, ein Grund als Wert zuerst selbst zu Text gemacht, eine Liste mit ", " verbunden

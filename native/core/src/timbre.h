@@ -18,7 +18,7 @@
 
 namespace btg::detail {
 
-// timbre.js. Domain: a track's `tags`: null, missing or { category: [tag ids] } (what normalizeTrack gives). Returns the 47 knobs { group: { field: value } }, the defaults moved by the
+// timbre.js. Domain: a track's `tags`: null, missing or { category: [tag ids] } (what normalizeTrack gives). Returns the 49 knobs { group: { field: value } }, the defaults moved by the
 // effect of each chosen tag (a tag counts once, in the order the tags are named) and clamped to [0, 1]. Throws std::invalid_argument where the JavaScript does (collectTags): an unknown
 // category, a tag the category does not have, a list that is no array (a text that is not empty, a number, an object, null). A value that is no object, or no list of entries, has
 // none (a number, `true`, an empty text or list): the defaults. A non-empty text as a category's list is read by the web character by character, and no tag is one character: the

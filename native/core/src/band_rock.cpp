@@ -131,6 +131,7 @@ std::string planKey(const Json& track) {
     const bool hard = on("mood", "dark");
     const bool off = track.contains("drumsOff") || (drums != nullptr && !truthy(*drums));
     const double tempo = bpm != nullptr && bpm->is_number() ? bpm->get<double>() : 0;
+    if (*band == 8) return tempo > 100 ? "plain" : ""; // LoFi reads no tag, and the tempo for its hi-hat only
     std::string key = std::string(hard ? "hard" : "rock") + std::to_string(cymbalPace(tempo)) + (hard && off ? "off" : "");
     const bool ringing = on("chordSound", "ringing"), plucky = on("bassSound", "plucky");
     if (*band >= 3 ? ringing || plucky : ringing && plucky && on("rhythm", "straight")) key += "sounds"; // what makes it country (profileOf), by the rules 2 without a plan

@@ -554,6 +554,9 @@ Json colorChord(const Json& chord, const Json& color, const Json& key) {
         if (*base == "maj" && data().dominantColors.count(colorName)) {
             const std::string mode = jsStringOf(own(key, "mode"));
             dominant = rootPc(&chord) == noteToPcOf(allowedChords(key).at(static_cast<size_t>(data().dominant.at(mode))).at("root"));
+            // The VII of natural minor leads to the III as a dominant: its major seventh is not in the scale (G7 in A minor)
+            const std::string& major = table->second.at("maj");
+            dominant = dominant || (mode == "minor" && (major == "maj7" || major == "maj9") && (rootPc(&chord) - noteToPcOf(own(key, "root")->get<std::string>()) + 12) % 12 == 10);
         }
         return Json::object({ { "root", valueOf(own(chord, "root")) }, { "quality", dominant ? data().dominantColors.at(colorName) : table->second.at(*base) } });
     } catch (const std::exception&) { // the web's guards: whatever the lookups throw leaves the chord as it is
