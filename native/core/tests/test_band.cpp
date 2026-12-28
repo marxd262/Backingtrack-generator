@@ -4500,8 +4500,20 @@ void lofiSessionChecks() {
         song.act({ { "action", "setStyle" }, { "style", "funk" }, { "from", "play" } });
         load("j");
         check(voicesOf(song) == jazz, "the profile does not bring its instruments");
-        for (const int v : { first(dusty), first(sleepy), first(jazzy) }) { next(song, v); const Voices now = voicesOf(song); // funk may roll a synth of its own
-            for (const auto& [layer, voice] : now) check((voice == jazz.at(layer) || voice.starts_with("modeld/")) && stateOf(song).at("track").at("band") == 5, "funk takes the instruments of a LoFi profile back, or its rules: " + Json(now).dump()); }
+        check(stateOf(song).at("track").at("band") == 5, "funk takes the rules of a LoFi profile");
+        // in every style, also where the style rolls synths of its own, and with the synths a style had rolled in the profile's song
+        song.act({ { "action", "setStyle" }, { "style", "synthwave" }, { "from", "play" } });
+        song.act({ { "action", "profileSelect" }, { "key", "session" } });
+        song.act({ { "action", "saveProfile" }, { "name", "S" }, { "folder", nullptr }, { "parts", Json::array({ "sound", "voices" }) }, { "id", "s" } });
+        const Voices synths = voicesOf(song);
+        check(std::ranges::any_of(synths, [](const auto& v) { return v.second.starts_with("modeld/"); }), "synthwave rolls no synth: the check says nothing");
+        for (const char* style : { "funk", "psych", "dreamy", "blues", "reggae", "synthwave", "ballad" }) for (const auto& [id, voices] : { std::pair("j", jazz), std::pair("s", synths) }) {
+            song.act({ { "action", "setStyle" }, { "style", style }, { "from", "play" } });
+            load(id);
+            const Json read = sanitizeParts(captureParts(stateOf(song), Json::array({ "sound", "voices" })));
+            check(read.at("skipped") == 0, std::string(style) + ": the song with the profile " + id + " is not read back as it was saved");
+            for (int v = 1; v <= 12; ++v) { next(song, v); check(voicesOf(song) == voices, std::string(style) + ", variant " + std::to_string(v) + " takes the instruments of the profile " + id + " back: " + Json(voicesOf(song)).dump()); }
+        }
         // the whole song: its instruments are the style's again
         load("all");
         fits(song, first(jazzy), "the profile of the whole song");
@@ -4574,7 +4586,7 @@ void lofiSessionChecks() {
             next(song, v);
             const Json state = stateOf(song);
             for (const Json& p : state.at("progressions")) if (const Json& code = p.at("code"); code.is_array() && code[0] > old) met[id].insert(mode + code[0].dump());
-            if (id == "lofi") { ++colours; const Json colour = state.at("chordColor"); jazzColour += colour == "jazz"; check(colour == "jazz" || colour == "jazz7", "LoFi rolls the colour " + colour.dump()); }
+            if (id == "lofi") { ++colours; const Json colour = state.at("chordColor"); jazzColour += colour == "jazz"; check(colour == "jazz" || colour == "sevenths", "LoFi rolls the colour " + colour.dump()); }
         }
     }
     check(met["lofi"].size() == 8, "LoFi rolls " + std::to_string(met["lofi"].size()) + " of its 8 progressions");

@@ -742,12 +742,10 @@ export default {
   'chordColor.power': 'Power chords',
   'chordColor.groove': 'Groove',
   'chordColor.blues': 'Blues',
-  'chordColor.jazz7': 'Jazz 7',
-  'chordColor.jazz7.hint': 'Sevenths as in jazz: major becomes maj7, minor m7, diminished m7b5, and the dominant sounds as a 7 (in minor the VII too).',
   'chordColor.jazz': 'Jazz',
   // what the colour makes of each basic kind of chord (music.json chordColors.table): the explanation in the select's list
   'chordColor.triads.hint': 'Plain triads: major stays major, minor stays minor, diminished stays diminished.',
-  'chordColor.sevenths.hint': 'Every chord gets a seventh: major becomes maj7, minor m7, diminished m7b5, and the dominant sounds as a 7.',
+  'chordColor.sevenths.hint': 'Every chord gets a seventh: major becomes maj7, minor m7, diminished m7b5, and the dominant sounds as a 7 (in minor the VII too).',
   'chordColor.extended.hint': 'Fuller chords: major becomes add9, minor m9, diminished dim7, and the dominant sounds as a 9.',
   'chordColor.power.hint': 'Only root and fifth, no third: major, minor and diminished all become a power chord.',
   'chordColor.groove.hint': 'Major stays a triad, minor becomes m7 and diminished m7b5; the dominant sounds as a 7, as in funk and groove.',

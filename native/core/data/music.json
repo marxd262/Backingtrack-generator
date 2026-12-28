@@ -2992,11 +2992,6 @@
         "min": "min7",
         "dim": "m7b5"
       },
-      "jazz7": {
-        "maj": "maj7",
-        "min": "min7",
-        "dim": "m7b5"
-      },
       "jazz": {
         "maj": "maj9",
         "min": "min9",
@@ -3008,7 +3003,6 @@
       "extended": "dom9",
       "blues": "dom7",
       "groove": "dom7",
-      "jazz7": "dom7",
       "jazz": "dom9"
     }
   },
@@ -3045,7 +3039,7 @@
       "chordColorAlt": "extended"
     },
     "lofi": {
-      "chordColor": "jazz7",
+      "chordColor": "sevenths",
       "chordColorAlt": "jazz"
     }
   },

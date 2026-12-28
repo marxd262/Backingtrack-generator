@@ -84,7 +84,7 @@ Anleitungen aus dem Netz nennen dieselben Akkorde: ii–V–I, I–vi–ii–V, 
 
 ## Akkorde
 
-- **Farbe:** „Jazz 7“ (maj7, m7, m7b5, 7), beim Bau dazugekommen: wie „Septakkorde“, nur klingt in Moll auch die VII. Stufe als 7 (G7 statt Gmaj7 in a-Moll). „Septakkorde“ selbst bleibt, weil eine geteilte Folgen-Nummer immer dieselben Akkorde baut. In jedem vierten Song die neue Farbe **„Jazz“**: maj9, m9, m7b5, 9.
+- **Farbe:** „Septakkorde“ (maj7, m7, m7b5, 7); in Moll klingt seit diesem Stil auch die VII. Stufe als 7 (G7 statt Gmaj7 in a-Moll), in allen Stilen. In jedem vierten Song die neue Farbe **„Jazz“**: maj9, m9, m7b5, 9.
 - **maj9 ist ein neuer Akkordtyp.** Heute macht „Erweitert“ aus Dur ein add9 ohne große Septime, der typische Klang fehlt also. Er erscheint auch in der Akkordauswahl.
 - **Neue Folgen**, nur für LoFi: in Dur ii–V–I–vi, I–vi–ii–V, vi–ii–V–I, IV–iii–ii–I, I–IV im Wechsel. In Moll i–iv im Wechsel, ii–V–i–i, iv–VII–III–VI. Dazu die vorhandenen dorischen Folgen (i–IV) und ii–V–I–I. Andere Stile würfeln wie bisher.
 - **Tonart und Skala** werden gewürfelt wie in jedem Stil. Eine Vorliebe für Moll und Dorisch, wie in den Schleifen, bekommt LoFi nicht: Das Würfeln kennt keine Gewichte je Stil.

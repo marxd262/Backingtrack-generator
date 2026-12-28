@@ -742,12 +742,10 @@ export default {
   'chordColor.power': 'Powerchords',
   'chordColor.groove': 'Groove',
   'chordColor.blues': 'Blues',
-  'chordColor.jazz7': 'Jazz 7',
-  'chordColor.jazz7.hint': 'Septakkorde wie im Jazz: Dur wird maj7, Moll wird m7, vermindert wird m7b5, und die Dominante klingt als 7 (in Moll auch die VII. Stufe).',
   'chordColor.jazz': 'Jazz',
   // was die Farbe aus jeder Grundart macht (music.json chordColors.table): die Erklärung in der Liste der Auswahl
   'chordColor.triads.hint': 'Einfache Dreiklänge: Dur bleibt Dur, Moll bleibt Moll, vermindert bleibt vermindert.',
-  'chordColor.sevenths.hint': 'Jeder Akkord bekommt eine Septime: Dur wird maj7, Moll wird m7, vermindert wird m7b5, und die Dominante klingt als 7.',
+  'chordColor.sevenths.hint': 'Jeder Akkord bekommt eine Septime: Dur wird maj7, Moll wird m7, vermindert wird m7b5, und die Dominante klingt als 7 (in Moll auch die VII. Stufe).',
   'chordColor.extended.hint': 'Weiter ausgebaute Akkorde: Dur wird add9, Moll wird m9, vermindert wird dim7, und die Dominante klingt als 9.',
   'chordColor.power.hint': 'Nur Grundton und Quinte, ohne Terz: Dur, Moll und vermindert werden alle zum Powerchord.',
   'chordColor.groove.hint': 'Dur bleibt ein Dreiklang, Moll wird m7 und vermindert m7b5; die Dominante klingt als 7, wie im Funk und Groove.',

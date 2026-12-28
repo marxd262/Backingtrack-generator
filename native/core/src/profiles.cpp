@@ -324,7 +324,8 @@ private:
             if (const Json* v = member(f, name)) { if (ok(*v)) out[name] = *v; else bad(); }
         };
         optional("scale", [](const Json& v) { return oneOf(v, scaleNames()); });
-        optional("chordColor", [](const Json& v) { return oneOf(v, chordColors()); });
+        optional("chordColor", [](const Json& v) { return v == "jazz7" || oneOf(v, chordColors()); });
+        if (out.contains("chordColor") && out.at("chordColor") == "jazz7") out["chordColor"] = "sevenths"; // a colour of 2026-12-28, the same chords
         optional("chordColorFromStyle", [](const Json& v) { return v.is_boolean(); });
         // the progressions' codes (the design's "Speicher."): one entry { code, roll, held } per progression, its code one of the part's key or null; kept in the full
         // form. `held` five booleans; an entry of version 3 has `chosen` instead: true holds the four places, and bars that are not those of its code hold the chords
@@ -884,9 +885,16 @@ Json applyParts(const Json& session, const Json& partsGiven) {
             // the synth the open song's style had rolled, or a choice by hand there, says nothing about a voice that comes from here (else the next variant gives back the
             // voice of that song); where the part "sound" names the layer's synth, its own flags hold
             const Json* synths = sound != nullptr ? member(*sound, "synths") : nullptr;
-            for (auto it = over.begin(); it != over.end(); ++it)
+            for (auto it = over.begin(); it != over.end(); ++it) {
                 if (s.contains("synths") && s.at("synths").contains(it.key()) && (synths == nullptr || member(*synths, it.key()) == nullptr))
                     for (const char* flag : { "auto", "before", "hand" }) s["synths"][it.key()].erase(flag);
+                // without the part "style" the instruments are the user's choice, as by hand: the open song's style rolls no synth over them until the next style
+                if (style == nullptr && oneOf(Json(it.key()), std::vector<std::string> { "bass", "chords", "pad", "lead" })) {
+                    Json& l = s["synths"][it.key()];
+                    l["hand"] = true;
+                    for (const char* flag : { "auto", "before" }) l.erase(flag);
+                }
+            }
         }
         if (has(*voices, "jobs")) {
             // a profile from before the bass' sequences, the chords' shapes or the pad's drones had none: it brings their default, not the song's choice (a saved profile holds complete jobs)

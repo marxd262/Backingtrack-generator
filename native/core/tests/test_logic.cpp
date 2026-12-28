@@ -1878,10 +1878,25 @@ int main(int argc, char** argv) {
             got += colorChord(Json { { "root", root }, { "quality", base } }, "jazz", key).at("quality").get<std::string>() + " ";
         wrong(got != "maj9 min9 maj9 dom9 m7b5 ", ("the colour jazz in C major: " + got).c_str());
         wrong(colorChord(Json { { "root", "C" }, { "quality", "maj9" } }, "sevenths", key).at("quality") != "maj7", "back to the colour sevenths");
-        // the chord on the VII of natural minor (G in A minor): its major seventh is not in the scale; in dorian it is
+        // every step of every mode: the seventh lies in the scale (on the VII of natural minor, G in A minor, that is the dominant's); the raised dominant of minor stands beside the scale
+        for (const char* mode : { "major", "minor", "dorian", "phrygian", "lydian", "mixolydian" }) {
+            const Json in { { "root", "A" }, { "mode", mode } }, steps = allowedChords(in);
+            std::set<int> scale;
+            const auto tones = [](const Json& c) { return chordTones(Chord { c.at("root").get<std::string>(), c.at("quality").get<std::string>() }, 3); };
+            for (size_t i = 0; i < 7; ++i) for (const int tone : tones(steps.at(i))) scale.insert(tone % 12);
+            for (const char* color : { "sevenths", "jazz" }) for (size_t i = 0; i < 7; ++i) {
+                const Json c = colorChord(steps.at(i), color, in);
+                wrong(!scale.contains(tones(c).at(3) % 12), ("the seventh of " + c.dump() + " in A " + mode + ", colour " + color).c_str());
+            }
+        }
         const auto onG = [](const char* color, const char* mode) { return colorChord(Json { { "root", "G" }, { "quality", "maj" } }, color, Json { { "root", "A" }, { "mode", mode } }).at("quality").get<std::string>(); };
-        wrong(onG("jazz7", "minor") != "dom7" || onG("jazz", "minor") != "dom9", "the VII of minor has a seventh outside the scale");
-        wrong(onG("sevenths", "minor") != "maj7" || onG("jazz7", "dorian") != "maj7" || onG("jazz", "dorian") != "maj9" || onG("extended", "minor") != "add9" || onG("groove", "minor") != "maj", "the VII elsewhere has changed");
+        wrong(onG("sevenths", "minor") != "dom7" || onG("jazz", "minor") != "dom9", "the VII of minor is no dominant");
+        wrong(onG("sevenths", "dorian") != "maj7" || onG("jazz", "dorian") != "maj9" || onG("extended", "minor") != "add9" || onG("groove", "minor") != "maj", "the VII elsewhere has changed");
+        // "Jazz 7" was for a day the colour with the right VII beside "sevenths": a stored song or profile that has it gets the sevenths
+        wrong(colorChord(Json { { "root", "C" }, { "quality", "maj" } }, "jazz7", key).at("quality") != "maj", "the colour jazz7 is still there");
+        const Json stored = sanitizeParts(Json::object({ { "harmony", Json::object({ { "key", Json::object({ { "root", "A" }, { "mode", "minor" } }) }, { "meter", Json::array({ 4, 4 }) }, { "chordColor", "jazz7" },
+            { "bars", Json::array({ Json::object({ { "chord", Json::object({ { "root", "A" }, { "quality", "min7" } }) }, { "beats", 4 } }) }) } }) } }));
+        wrong(stored.at("skipped") != 0 || stored.at("parts").value("harmony", Json::object()).value("chordColor", "") != "sevenths", ("a stored jazz7 is read as " + stored.dump()).c_str());
     } catch (const std::exception& e) { std::printf("FAIL: the maj9 check threw: %s\n", e.what()); ++styleWrong; }
     std::printf("style: %d of 36 checks wrong\n", styleWrong);
     // Shapes of the rhythm guitar (docs/superpowers/specs/2026-12-10-gitarren-stimmfuehrung-design.md): generated on D, G, B, e from rules, each
@@ -3845,6 +3860,7 @@ int main(int argc, char** argv) {
         }
         // The numbers of before the patterns that start elsewhere, as fixed bounds (not the lists' sizes, so the sum stays when the lists grow): one checksum over the chord names of every
         // combination (a refused one counts as a marker). It guards what a shared number builds; it is never pinned again to make a change pass: a difference means a shared number changed its bars.
+        // Pinned again once, on the user's decision of 2026-12-28: the colour "sevenths" gives the VII of natural minor its 7 (G7 in A minor), before it was a maj7.
         {
             btg::test::Fnv sum;
             int counted = 0;
@@ -3861,7 +3877,7 @@ int main(int argc, char** argv) {
                                         try { sum.str(names(bars({ p, l, e, s }, key, beats, color))); } catch (const std::exception&) { sum.str("refused"); }
                                     }
             }
-            if (counted != 86940 || sum.hex() != "4bd121b7ec5a956f") fail("what the numbers of before the patterns that start elsewhere build changed: sum " + sum.hex() + " over " + std::to_string(counted) + " combinations");
+            if (counted != 86940 || sum.hex() != "8d98a01b2cf766dc") fail("what the numbers of before the patterns that start elsewhere build changed: sum " + sum.hex() + " over " + std::to_string(counted) + " combinations");
         }
         // the code
         const auto normal = [&](const Json& code, const Json& key, const Json& want) { if (normalizeCode(code, key) != want) fail("normalizeCode(" + code.dump() + ") is " + normalizeCode(code, key).dump() + ", not " + want.dump()); };

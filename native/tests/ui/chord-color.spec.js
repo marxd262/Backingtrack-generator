@@ -43,7 +43,7 @@ const expected = async (page, key, seed, c) => {
 };
 
 test('sechs Farben in einer Auswahl, die Farbe des Stils steht am Anfang', async ({ page }) => {
-  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords', 'Blues', 'Groove', 'Jazz 7', 'Jazz']);
+  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Dreiklänge', 'Septakkorde', 'Erweiterungen', 'Powerchords', 'Blues', 'Groove', 'Jazz']);
   await answered(page);
   await expect(colorSelect(page)).toHaveValue(startColor(await seedOf(page)));
 });
@@ -111,12 +111,12 @@ test('von Hand Angefügtes bleibt über die Variante; dieselbe Farbe noch einmal
   await addChordByName(page, 'G');
   expect(await shown(page)).toEqual([...before, 'G']);
   await sendColor(page, 'sevenths');
-  expect(await shown(page)).toEqual([...before, 'Gmaj7']);
+  expect(await shown(page)).toEqual([...before, 'G7']);
   // eine bearbeitete Folge übersteht die andere Variante (die Variante würfelt nur eine unberührte Folge neu)
   const seed = await seedOf(page);
   await page.locator('#variant-next').click();
   expect(await seedOf(page)).not.toBe(seed);
-  expect(await shown(page)).toEqual([...before, 'Gmaj7']);
+  expect(await shown(page)).toEqual([...before, 'G7']);
 });
 
 test('während der Wiedergabe: Farbwahl startet neu im selben AudioContext', async ({ page }) => {
@@ -153,7 +153,7 @@ test('Tastatur und beide Sprachen ohne rohe Schlüssel', async ({ page }) => {
   await answered(page);
   await expect(colorSelect(page)).toHaveValue('power');
   await chooseLanguage(page, 'en');
-  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove', 'Jazz 7', 'Jazz']);
+  expect(await colorSelect(page).locator('option').allTextContents()).toEqual(['Triads', 'Sevenths', 'Extended', 'Power chords', 'Blues', 'Groove', 'Jazz']);
   await expect(page.locator('label[for="color-select"]')).toHaveText('Chord colour');
   for (const text of await page.locator('#chord-color option, #chord-color label').allTextContents()) {
     expect(RAW_KEY.test(text.trim()), text).toBe(false);
