@@ -253,6 +253,7 @@ bool ledChords(const Track& track);
 void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track);
 int noteToPc(const std::string& name);
 std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode); // pitch classes of diatonicChords(key)
+int riffTone(int root, const std::string& degree, const std::vector<int>& scale); // Metal's riff over `root` (MIDI): r, o an octave up, s1 to s6 so many tones of the scale up
 
 // The generator's own copies of tables that native/core/data/music.json holds too: the core's logic test compares them with it entry by entry.
 // ownMeter: beats and sub of a meter; ownChordBass: fifth and seventh the bass plays on a chord quality; ownTags: resolveTags on the given tags

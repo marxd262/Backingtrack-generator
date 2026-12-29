@@ -864,7 +864,7 @@ int main(int argc, char** argv) {
         CHECK(apart(once, static_cast<size_t>(4 * beat) + 2400, looped, static_cast<size_t>(4 * beat) + 2400) < 1e-5);
     }
     // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
-    // events of the chords in every bar, in each of the eleven styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
+    // events of the chords in every bar, in each of the thirteen styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
     // part may pause a layer for a bar: the preview does neither)
     {
         struct Nothing : btg::Storage {
@@ -872,7 +872,7 @@ int main(int argc, char** argv) {
             bool write(const std::string&, const std::string&) override { return true; }
         };
         const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-        CHECK(styles.size() == 12);
+        CHECK(styles.size() == 13);
         for (const auto& style : styles)
             for (const bool form : { true, false }) {
                 Nothing storage;

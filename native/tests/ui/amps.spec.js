@@ -233,6 +233,42 @@ test('NAM: ein A2-Modell zeigt den Schalter Qualität (Lite oder Full); Full geh
   await expect(page.locator('#amp-pop-chords .amp-quality')).toBeHidden();
 });
 
+test('Rhythmusgitarre: Einzeln oder Gedoppelt, nur bei einer Gitarre der Akkordspur; Pan stellt sich in die Mitte, Rückgängig nimmt es zurück', async ({ page }) => {
+  const row = page.locator('#amp-pop-chords .amp-double'), two = page.locator('input[name="amp-chords-double"][value="two"]'), one = page.locator('input[name="amp-chords-double"][value="one"]');
+  await expect(page.locator('#amp-pop-bass .amp-double, #amp-pop-lead .amp-double')).toHaveCount(0);
+  await open(page, 'chords');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('Rhythmusgitarre');
+  await expect(one).toBeChecked();
+  await row.locator('label').filter({ hasText: 'Gedoppelt' }).click();
+  await answered(page);
+  expect((await amps(page)).chords.double).toBe(true);
+  await expect(two).toBeChecked();
+  await expect(page.locator('#pan-chords')).toHaveValue('0');
+  expect(await page.locator('#amp-pop-chords').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  // mit der Tastatur zurück
+  await two.focus();
+  await page.keyboard.press('ArrowLeft');
+  await answered(page);
+  expect((await amps(page)).chords.double).toBeUndefined();
+  await expect(one).toBeChecked();
+  await expect(page.locator('#pan-chords')).toHaveValue('30');
+  await page.keyboard.press('Escape');
+  await page.locator('#undo').click();
+  await answered(page);
+  await expect(two).toBeChecked();
+  await expect(page.locator('#pan-chords')).toHaveValue('0');
+  // der Doppelklick auf Pan stellt die Mitte wieder her, nicht den Platz einer einzelnen Gitarre
+  await page.locator('#pan-chords').fill('50');
+  await answered(page);
+  await page.locator('.knob-cell', { has: page.locator('#pan-chords') }).locator('.knob').dblclick();
+  await answered(page);
+  await expect(page.locator('#pan-chords')).toHaveValue('0');
+  await choose(page, 'chords', 'sample/epiano');
+  await open(page, 'chords');
+  await expect(row).toBeHidden();
+});
+
 // TONE3000 (Tone3000.h): ein nachgebauter Server auf 127.0.0.1 (native/tools/t3k-mock.mjs) beantwortet die Auswahl sofort mit Tone 42
 test('TONE3000: beim ersten Mal die Partnerschaftsseite mit dem Logo, dann die Auswahl; das Modell kommt mit Titel, Art, Ersteller, Lizenz und T3K-Zeichen', async ({ app }) => {
   const { startMock } = await import('../../tools/t3k-mock.mjs');

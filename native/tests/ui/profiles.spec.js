@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade', 'LoFi'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade', 'LoFi', 'Metal'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -164,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 12 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 13 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
@@ -1162,6 +1162,7 @@ test('Ziehen mit der Maus: Griff nur an eigenen Einträgen; auf einen Ordner abl
   await acted(page, undo(page).click());
   expect(await stored(page)).toBe(before);
   // Namenskonflikt
+  await item(page, 'P').scrollIntoViewIfNeeded(); // die letzten Zeilen liegen unter dem Rand des Baums
   await mouseTo(page, grip(page, 'P'), item(page, 'Z'));
   await acted(page, page.mouse.up());
   await expect(message(page)).toHaveText('„P“ nach „Z“ verschoben, dort heißt es „P (2)“ (der Name war vergeben).');
@@ -1360,7 +1361,7 @@ test('Touch über Chromes echte Eingabe (CDP): langes Drücken und Ziehen legt a
   expect(await tree.evaluate((t) => t.scrollTop)).toBeGreaterThan(top0 + 100);
   // langes Drücken auf P, dann zu D1
   await page.setViewportSize({ width: 1280, height: 1500 });
-  await tree.evaluate((t) => { t.scrollTop = 0; });
+  await item(page, 'P').evaluate((r) => r.scrollIntoView({ block: 'center' })); // am Rand scrollte der Baum beim Ziehen mit
   const before = await stored(page);
   const a = await restingCenter(grip(page, 'P'));
   const d = await restingCenter(item(page, 'D1').locator('.tree-label'));

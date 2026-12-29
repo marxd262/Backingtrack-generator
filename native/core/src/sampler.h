@@ -236,6 +236,9 @@ struct VoiceState {
     int mono = -1;                        // the Model D synth: its slot in Tones::monos, -1 none yet
     uint64_t monoSerial = 0;              // that slot's serial when it was taken (a slot taken over since is not this state's)
     uint8_t turns[128][9] = {};           // the string voices' round robin by key and velocity step (string.js `turns`)
+    Rng twin { 2 };                       // a guitar played twice (doubledGuitar): the right one's draws, so that the left one's stay a single guitar's
+    double strikeAt = NAN;                // ... stream time of its last strike
+    int strikeLate[2] = {};               // ... and how many frames each of the two plays it late
 };
 
 // One layer's chosen voice: built on the control thread, immutable afterwards.
@@ -269,6 +272,8 @@ public:
 // organ builds its wave tables for (0: none yet, the organ is silent; the engine builds its voices again when prepare sets the rate).
 std::shared_ptr<const Voice> makeVoice(Engine::Layer layer, const std::string& key, std::shared_ptr<const Pack> pack, const Tuning& tuning, const Timbre& timbre,
                                        double sampleRate);
+// Whether the layer is a rhythm guitar played twice, one left and one right: a sampled guitar on the chords with the fine value amp/chords "double"
+bool doubledGuitar(Engine::Layer layer, const std::string& key, const Tuning& tuning);
 std::shared_ptr<Voice> classicVoice(const Timbre& timbre);                                            // voices/classic.cpp
 std::shared_ptr<Voice> epianoVoice(const Tuning& tuning, const Timbre& timbre);                      // voices/epiano.cpp
 std::shared_ptr<Voice> organVoice(const std::string& key, const Tuning& tuning, double sampleRate); // voices/organ.cpp

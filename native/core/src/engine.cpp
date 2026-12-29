@@ -69,16 +69,19 @@ struct Setup {
     // (-1: none), the gain into it and the tone in dB, the share of the amp beside the dry voice, the level after it (linear), and the scale
     // of its input: the layer's trim times MASTER, so that the amp hears the layer at the level it has in the mix, the level of the voices
     // the presets were fitted on (amp-input.mjs: btg_render's output); taken back after it
-    // `nam`: a NAM model in place of the preset, per generation (Impl::namRuns owns them; freed only in prepare, when nothing renders)
+    // `nam`: a NAM model in place of the preset, per generation (Impl::namRuns owns them; freed only in prepare, when nothing renders);
+    // `twin`: the right guitar's own runs of it, where the layer is played twice (`doubled`)
     struct Amp {
         int preset = -1;
         double gain = 0.0;
         detail::AmpEq eq;
         double mix = 1.0, out = 1.0, in = 1.0;
         detail::NamRun* nam[2] = {};
+        detail::NamRun* twin[2] = {};
         bool on() const { return preset >= 0 || nam[0] != nullptr; }
         bool operator==(const Amp&) const = default;
     } amp[Engine::layerCount];
+    bool doubled = false; // the chords are a guitar played twice, one left and one right (detail::doubledGuitar)
     detail::TapeParams tape;
     double masterGain = 0.6, styleGain = 1.0, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
@@ -153,6 +156,7 @@ struct Engine::Impl {
     unsigned starts = 0; // Transport::Block::starts of the last block
     double skipBefore = -INFINITY; // song beat of the last jump less a frame: events triggered before it do not play (but see render)
     float gainNow[layerCount] = {}, panNow[layerCount] = {}, masterNow = 1.0f;
+    float spreadNow[2] = { 1.0f, 1.0f }; // per channel, how far the two guitars of a doubled one stand apart (spreadTarget)
     // The layers with a distortion chain and a modulation chain behind it (src/core/layers.js 10 to 15: fx), their chains in two generations
     // (phase 5 ruling 5, applyFx): tones.gen[l] is the one a tone started now rings through (Tone::gen). Per generation: whether the chains
     // run in two channels, and the frames rendered since it last had an active tone (up to `drain`: see the chunk loop). The values the
@@ -169,7 +173,8 @@ struct Engine::Impl {
     // setup first needs them, on the control thread; prepare frees them, at a new rate). The audio side's buffers for a chunk of a NAM amp.
     // shortcut: a run is never freed while the rate stays (a model removed in the app keeps its runs, about 1 MB each); free unused ones in prepare when memory matters.
     std::map<uint64_t, std::shared_ptr<const detail::NamModel>> namModels;
-    std::map<std::tuple<int, uint64_t, bool>, std::array<std::unique_ptr<detail::NamRun>, 2>> namRuns; // layer, id, full size
+    using NamRuns = std::array<std::unique_ptr<detail::NamRun>, 4>; // both generations', then those of a doubled guitar's right side (built when it is first doubled)
+    std::map<std::tuple<int, uint64_t, bool>, NamRuns> namRuns; // layer, id, full size
     float namIn[CHUNK] = {}, namOut[CHUNK] = {};
     int namTail = 0; // frames a NAM amp rings after its input ends (its receptive field, about 0.13 s): its chain runs that much longer
     void meterAmpInput(int l, const float* x, int n) { // audio thread: plain loads and stores (only it writes), no lock
@@ -192,15 +197,19 @@ struct Engine::Impl {
     }
     void ampOut(const Setup::Amp& a, int g, int l, int bank, int channels, float* const io[2], float out[2][CHUNK], int count, int pos) {
         if (a.nam[g] != nullptr) {
-            if (networkIn) std::copy(networked[0], networked[0] + count, out[0]); // offline: no switch, one generation
-            else {
-                float* const mid = out[1]; // the right channel's buffer holds the middle until it is written
-                middle(io[0], io[1], channels, a.in, mid, count);
-                a.nam[g]->network(mid, out[0], count);
+            const int sides = a.twin[g] != nullptr && channels == 2 ? 2 : 1;
+            for (int side = 0; side < sides; ++side) {
+                detail::NamRun& run = side == 0 ? *a.nam[g] : *a.twin[g];
+                if (networkIn) std::copy(networked[side], networked[side] + count, out[side]); // offline: no switch, one generation
+                else {
+                    float heard[CHUNK];
+                    middle(io[side], io[1], sides == 2 ? 1 : channels, a.in, heard, count);
+                    run.network(heard, out[side], count);
+                }
+                run.finish(out[side], count);
+                for (int i = 0; i < count; ++i) out[side][i] = static_cast<float>(out[side][i] * a.out / a.in);
             }
-            a.nam[g]->finish(out[0], count);
-            for (int i = 0; i < count; ++i) out[0][i] = static_cast<float>(out[0][i] * a.out / a.in);
-            if (channels == 2) std::copy(out[0], out[0] + count, out[1]);
+            if (channels > sides) std::copy(out[0], out[0] + count, out[1]);
         } else if (a.preset >= 0) {
             for (int c = 0; c < channels; ++c) {
                 for (int i = 0; i < count; ++i) out[c][i] = static_cast<float>(io[c][i] * a.in);
@@ -218,21 +227,25 @@ struct Engine::Impl {
                 out[c][i] = static_cast<float>(a.mix * out[c][i] + (1.0 - a.mix) * ampLine[g][l][c][(pos + i - lag + 2 * AMP_LINE) % AMP_LINE]);
     }
     int drainOf(int g, int l) const { return drain + (ampApplied[g][l].nam[g] != nullptr ? namTail : 0); }
-    // Control thread, or one it waits for (each with another layer): the runs of the model `value` names (the tuning's "nam") for layer l, none when there is none (yet)
-    std::array<detail::NamRun*, 2> namFor(int l, double value, bool full) {
+    // Control thread, or one it waits for (each with another layer): the runs of the model `value` names (the tuning's "nam") for layer l, none when there is none (yet).
+    // twice: those of the right side too (NamRuns)
+    std::array<detail::NamRun*, 4> namFor(int l, double value, bool full, bool twice) {
         if (value < 0 || rate <= 0) return {};
         const uint64_t id = static_cast<uint64_t>(value);
         const auto model = namModels.find(id);
         if (model == namModels.end()) return {};
-        auto& runs = runsOf({ l, id, full });
-        if (!runs[0]) {
-            std::string error;
-            auto other = std::async(std::launch::async, [&] { std::string same; return detail::NamRun::make(model->second, rate, CHUNK, same, full, l == bass); });
-            runs[0] = detail::NamRun::make(model->second, rate, CHUNK, error, full, l == bass);
-            runs[1] = other.get();
-            if (!runs[0] || !runs[1]) { runs = {}; return {}; }
+        NamRuns& runs = runsOf({ l, id, full });
+        const size_t wanted = twice ? 4 : 2;
+        std::array<std::future<std::unique_ptr<detail::NamRun>>, 4> building;
+        for (size_t i = 0; i < wanted; ++i)
+            if (!runs[i]) building[i] = std::async(std::launch::async, [&] { std::string error; return detail::NamRun::make(model->second, rate, CHUNK, error, full, l == bass); });
+        std::array<detail::NamRun*, 4> out {};
+        for (size_t i = 0; i < wanted; ++i) {
+            if (building[i].valid()) runs[i] = building[i].get();
+            out[i] = runs[i].get();
         }
-        return { runs[0].get(), runs[1].get() };
+        if (std::find(out.begin(), out.begin() + static_cast<long>(wanted), nullptr) != out.begin() + static_cast<long>(wanted)) return {};
+        return out;
     }
     bool draft = false; // Engine::setDraft
     unsigned plays = ~0u, affects = ~0u; // Engine::setShare
@@ -246,7 +259,7 @@ struct Engine::Impl {
     const Setup* newest() const { return pendingSetup ? pendingSetup.get() : setup.get(); } // before render took it over
     void pass(const Stem& to, int l, int count) { to(static_cast<Layer>(l), buffers[tones.gen[l]][l][0], buffers[tones.gen[l]][l][1], count); }
     std::mutex runsLock; // of the map alone: its entries stay where they are
-    std::array<std::unique_ptr<detail::NamRun>, 2>& runsOf(const std::tuple<int, uint64_t, bool>& key) {
+    NamRuns& runsOf(const std::tuple<int, uint64_t, bool>& key) {
         const std::lock_guard<std::mutex> hold(runsLock);
         return namRuns[key];
     }
@@ -265,11 +278,11 @@ struct Engine::Impl {
         const double into = sd.trim.at(LAYER_NAMES[l]) * MASTER * std::pow(10.0, (voiceTrim != sd.ampInput.end() ? voiceTrim->second : 0.0) / 20.0); // the voice at the fit's level
         const double offset = std::clamp(value("gain", 0.0), -30.0, 30.0), mix = std::clamp(value("mix", 1.0), 0.0, 1.0);
         const detail::AmpEq eq { std::clamp(value("bass", 0.0), -15.0, 15.0), std::clamp(value("mid", 0.0), -15.0, 15.0), std::clamp(value("tone", 0.0), -15.0, 15.0) };
-        if (const auto runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5 && !draft); runs[0] != nullptr)
-            return { -1, offset, eq, mix, std::pow(10.0, runs[0]->makeupDb(voiceDb, offset, eq.treble) / 20.0), into, { runs[0], runs[1] } };
+        if (const auto runs = namFor(l, value("nam", -1.0), value("full", 0.0) > 0.5 && !draft, detail::doubledGuitar(static_cast<Layer>(l), voiceKey, withTuning)); runs[0] != nullptr)
+            return { -1, offset, eq, mix, std::pow(10.0, runs[0]->makeupDb(voiceDb, offset, eq.treble) / 20.0), into, { runs[0], runs[1] }, { runs[2], runs[3] } };
         if (at < 0 || at >= static_cast<double>(sd.amps.size())) return {};
         const detail::AmpEntry& e = sd.amps[static_cast<size_t>(at)];
-        return { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, detail::ampMakeupDb(e, voiceDb, offset) / 20.0), into };
+        return { static_cast<int>(at), e.gain + offset, eq, mix, std::pow(10.0, detail::ampMakeupDb(e, voiceDb, offset) / 20.0), into, {}, {} };
     }
     // Whether the layer's amp is a NAM model this engine has not built yet: that takes a while (its levels are measured, too), so buildSetup builds them side by side
     bool buildsNam(int l, const Tuning& withTuning) const {
@@ -373,6 +386,8 @@ struct Engine::Impl {
             made->roomSends[l] = detail::tunedValue("mix/room", LAYER_NAMES[l], withTuning);
             made->amp[l] = building[l].valid() ? building[l].get() : ampOf(l, voices[l].key, withTuning);
         }
+        made->doubled = detail::doubledGuitar(chords, voices[chords].key, withTuning);
+        if (made->doubled) made->pan[chords] = 0.0f; // the two stand left and right of the middle
         const detail::Timbre& t = withTimbre;
         const detail::MasterParams mix = detail::masterParams(t.master);
         // the style's level (music.json styles[].level, in dB, sent by the session as the fine value mix/style): on the whole sum with its rooms, in front of
@@ -449,6 +464,14 @@ struct Engine::Impl {
         const double place = std::isnan(p) ? (setup ? setup->pan[l] : 0.0f) : p;
         return static_cast<float>(std::clamp((setup ? setup->width : 1.0) * place, -1.0, 1.0));
     }
+    // Audio thread: how far the channel's guitar of a doubled one stands from the middle: all the way, nearer from the timbre's width 1 down,
+    // both in the middle at 0. The pan moves the pair: on its side the two close up, or the balance below would only take one of them away.
+    float spreadTarget(int c) const {
+        if (!setup || !setup->doubled) return 1.0f;
+        const float width = static_cast<float>(std::clamp(setup->width, 0.0, 1.0)), aside = (c == 0 ? -1.0f : 1.0f) * panTarget(chords);
+        return aside > 0 ? width * (1 - aside) / (1 + aside) : width;
+    }
+    void settlePlaces() { for (int l = 0; l < layerCount; ++l) panNow[l] = panTarget(l); for (int c = 0; c < 2; ++c) spreadNow[c] = spreadTarget(c); }
     // Audio thread: the compressors' parameters from the setup (they jump: the web ramps them 20 ms, design open point 9); their state stays.
     void setCompressors() {
         const Setup::Bus defaults {};
@@ -500,9 +523,9 @@ struct Engine::Impl {
     // are over); the other keeps the values it had when it was left. The modulation chain also follows the tempo (setTempo -> applyFx in
     // synth.js): a change of more than 1e-9 bpm gets a ramp of its rate. The chains run in two channels from a start whose voice feeds two
     // (Voice::stereo) or from a later block whose setup has such a voice (a setup that arrived while playing), until they are reset.
-    void applyFx(bool atStart, double tempo, int only = -1) { // only: that layer's chains, else every layer's
+    void applyFx(bool atStart, double tempo, unsigned layers = ~0u) { // layers: only these layers' chains
         for (const Layer l : FX_LAYERS) {
-            if (only >= 0 && l != only) continue;
+            if ((layers >> l & 1u) == 0) continue;
             const double v = setup->vibrato[l], c = setup->chorus[l];
             const bool twoChannels = setup->voice[l] && setup->voice[l]->stereo();
             int g = tones.gen[l];
@@ -562,7 +585,7 @@ struct Engine::Impl {
             ampLinePos[g][l] = 0;
             fade.left = fade.warm = 0;
         }
-        if (wanted.nam[g] != nullptr) wanted.nam[g]->set(wanted.gain, wanted.eq);
+        for (detail::NamRun* run : { wanted.nam[g], wanted.twin[g] }) if (run != nullptr) run->set(wanted.gain, wanted.eq);
         now = wanted;
     }
     // Audio thread: no generation of a layer chain that is built still has its last tones in its pipelines (the chunk loop says how that is decided).
@@ -582,36 +605,39 @@ struct Engine::Impl {
         a = VoiceState {};
     }
     // Audio thread: held notes end (their release begins; a synth tone falls over its voice's release), hits ring out, what has not begun never will
-    void letGo() {
+    void letGo(unsigned layers = ~0u) {
         for (Tone& t : tones.all) {
-            if (!t.active) continue;
+            if (!t.active || (layers >> t.layer & 1u) == 0) continue;
             if (t.delay > 0) t.active = false;
             else if (t.layer != drums && t.layer != percussion) t.toNoteEnd = 0;
         }
         for (SynthTone& t : tones.synth) {
-            if (!t.active) continue;
+            if (!t.active || (layers >> t.layer & 1u) == 0) continue;
             if (t.delay > 0) t.active = false;
             else if (t.layer != drums && t.layer != percussion) t.release(tones.sr);
         }
-        for (detail::MonoSlot& s : tones.monos) if (s.live) { s.synth.cancelPending(); s.synth.release(); }
+        for (detail::MonoSlot& s : tones.monos) if (s.live && (layers >> s.layer & 1u)) { s.synth.cancelPending(); s.synth.release(); }
     }
     // Audio thread: a song that came with its sound (setSong) while another one plays. What sounded rings out on its own chains (applyFx, atStart) while the
     // new song plays through its own from this block on, and its long notes that lie across the place begin here: no layer waits for its next note.
-    void joinSong(double place, double secondsPerBeat, double tempo) {
-        restart(true); // the voices' states of a play's start
+    // `layers`: those that begin anew, the others play on.
+    void joinSong(double place, double secondsPerBeat, double tempo, unsigned layers) {
+        restart(true, layers); // the voices' states of a play's start
         for (const Layer l : FX_LAYERS) { // two switches in quick succession: the generation to take still rings with the song before the last
+            if ((layers >> l & 1u) == 0) continue;
             const int g = 1 - tones.gen[l];
             for (Tone& t : tones.all) if (t.active && t.layer == l && t.gen == g) t.choke(0, 0.004, tones.sr);
             for (SynthTone& t : tones.synth) if (t.active && t.layer == l && t.gen == g) t.choke(0, 0.004, tones.sr);
             for (detail::MonoSlot& s : tones.monos) if (s.live && s.layer == l && s.gen == g) s.synth.choke();
         }
-        applyFx(true, tempo);
+        applyFx(true, tempo, layers);
+        applyFx(false, tempo, ~layers);
         constexpr double LONG = 0.5; // beats left: a shorter rest of a note is over before it is heard as one
         for (size_t i = 0; i < next; ++i) {
             const PlayEvent& e = song->events[i];
             const double left = e.beat + e.durBeats - place;
             const Voice* voice = setup ? setup->voice[e.layer].get() : nullptr;
-            if (e.hit || left < LONG || voice == nullptr) continue;
+            if (e.hit || left < LONG || voice == nullptr || (layers >> e.layer & 1u) == 0) continue;
             PlayEvent rest = e;
             rest.dur = e.dur * left / (e.durBeats - e.leadBeats);
             rest.durBeats = left;
@@ -620,9 +646,10 @@ struct Engine::Impl {
             voice->play(rest, 0, secondsPerBeat, states[e.layer], tones);
         }
     }
-    void restart(bool all) {
-        if (all) for (int l = 0; l < layerCount; ++l) giveUpAudition(l); // a start: the standing notes' slots ring out
+    void restart(bool all, unsigned layers = ~0u) {
         for (int l = 0; l < layerCount; ++l) {
+            if ((layers >> l & 1u) == 0) continue;
+            if (all) giveUpAudition(l); // a start: the standing notes' slots ring out
             const uint64_t serial = setup ? setup->serial[l] : 0;
             if (!all && states[l].serial == serial) continue;
             const Voice* voice = setup ? setup->voice[l].get() : nullptr;
@@ -662,15 +689,18 @@ int Engine::networkMemory(Layer layer) const {
     return setup != nullptr && setup->amp[layer].nam[0] != nullptr ? setup->amp[layer].nam[0]->memory() : 0;
 }
 
-void Engine::network(Layer layer, const float* left, const float* right, float* out, int frames) {
+void Engine::network(Layer layer, const float* left, const float* right, float* outLeft, float* outRight, int frames) {
     const auto& setup = *impl_->newest();
     const auto& amp = setup.amp[layer];
-    amp.nam[0]->set(amp.gain, amp.eq);
+    for (detail::NamRun* run : { amp.nam[0], amp.twin[0] }) if (run != nullptr) run->set(amp.gain, amp.eq);
     float mid[CHUNK];
     for (int done = 0; done < frames; done += CHUNK) {
         const int count = std::min(CHUNK, frames - done);
-        Impl::middle(left + done, right + done, setup.voice[layer]->stereo() ? 2 : 1, amp.in, mid, count);
-        amp.nam[0]->network(mid, out + done, count);
+        Impl::middle(left + done, right + done, amp.twin[0] == nullptr && setup.voice[layer]->stereo() ? 2 : 1, amp.in, mid, count);
+        amp.nam[0]->network(mid, outLeft + done, count);
+        if (amp.twin[0] == nullptr) { std::copy(outLeft + done, outLeft + done + count, outRight + done); continue; }
+        Impl::middle(right + done, right + done, 1, amp.in, mid, count);
+        amp.twin[0]->network(mid, outRight + done, count);
     }
 }
 
@@ -1020,10 +1050,8 @@ void Engine::prepare(double sampleRate) {
     for (detail::OrganChain& c : m.tones.chains) c.prepare(sampleRate); // allocates: the Leslie's delays; every chain given up
     for (detail::MonoSlot& s : m.tones.monos) { s.synth.prepare(sampleRate); s.live = false; } // allocates: the decimator
     m.restart(true);
-    for (int l = 0; l < layerCount; ++l) {
-        m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l];
-        m.panNow[l] = m.panTarget(l);
-    }
+    for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l];
+    m.settlePlaces();
     m.masterNow = m.master * m.master;
     m.echo.prepare(sampleRate); // allocates: the line's size depends on the rate
     m.echoAtOnce = true;
@@ -1070,7 +1098,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     // playNote's note, taken before the pending setup: a control call published before the note is seen with it (both atomics are sequentially
     // consistent), so the note never plays on the setup before the actions that came before it
     int asked = m.note.exchange(-1);
-    bool anew = false; // a setSong arrived
+    unsigned anew = 0; // the layers that begin anew: all of them with a setSong, the chords when their guitar is doubled or no longer
     if (m.hasPending) {
         const std::unique_lock<std::mutex> lock(m.swap, std::try_to_lock); // never waits: a busy lock means next block
         if (!lock.owns_lock() && asked >= 0) { // the setup waits for the next block: so does the note, unless a newer one replaced it
@@ -1080,7 +1108,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         }
         if (lock.owns_lock()) {
             // retired is empty here: every publish emptied it before it set pending, so nothing is freed on this thread
-            anew = std::exchange(m.pendingAnew, false);
+            anew = std::exchange(m.pendingAnew, false) ? ~0u : m.setup && m.pendingSetup && m.setup->doubled != m.pendingSetup->doubled ? 1u << chords : 0u;
             if (m.pendingSong) {
                 m.retiredSong = std::move(m.song);
                 m.song = std::move(m.pendingSong);
@@ -1093,9 +1121,9 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 m.restart(false);
                 // a layer whose voice goes on (only fine values changed) hands them to what its state holds: a Model D note goes on with them (a new song's
                 // sound is none for the notes of the old one)
-                if (!anew || !block.playing) for (int l = 0; l < layerCount; ++l) if (m.setup->voice[l]) m.setup->voice[l]->retune(m.states[l], m.tones);
+                for (int l = 0; l < layerCount; ++l) if (m.setup->voice[l] && ((anew >> l & 1u) == 0 || !block.playing)) m.setup->voice[l]->retune(m.states[l], m.tones);
                 if (first) { // the places, the gain, the shelf and the sends at once, not a sweep from the middle
-                    for (int l = 0; l < layerCount; ++l) m.panNow[l] = m.panTarget(l);
+                    m.settlePlaces();
                     m.settleSum();
                 } else {
                     if (m.setup->roomTone != m.roomToneSet) { // new coefficients, the state stays (the web ramps the tone: design open point 9)
@@ -1136,9 +1164,11 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         m.fxAtOnce = true;
         m.startPending = true;
     }
+    double joinAt = 0.0; // the song's place, for the layers that begin anew
     if (block.playing && length > 0 && !block.lead) {
         const bool jumped = m.wasPlaying && !m.startPending && std::fabs(block.beats - m.expected) > 1e-6;
-        if (jumped || anew) m.letGo();
+        if (jumped || anew) m.letGo(jumped ? ~0u : anew);
+        joinAt = std::fmod(block.beats, length);
         if (jumped || m.startPending || m.reseek) {
             // After a jump or a start, what lies less than a frame before the new place belongs to its first frame (a loop wraps up
             // to a frame after its start), and the cursor goes back to the earliest trigger whose note may still lie ahead (a glide
@@ -1171,8 +1201,12 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     const Voice* noteVoice = asked >= 0 && m.setup ? m.setup->voice[asked].get() : nullptr;
     if (block.playing && m.setup) {
         const double tempo = step > 0 ? step * sr * 60 : block.bpm > 0 ? block.bpm : m.bpm.load();
-        if (anew && !m.fxAtOnce && length > 0 && !block.lead) m.joinSong(m.skipBefore, secondsPerBeat, tempo);
-        else m.applyFx(m.fxAtOnce || anew, tempo);
+        const unsigned fresh = m.fxAtOnce ? ~0u : anew;
+        if (anew && !m.fxAtOnce && length > 0 && !block.lead) m.joinSong(joinAt, secondsPerBeat, tempo, anew);
+        else {
+            m.applyFx(true, tempo, fresh);
+            m.applyFx(false, tempo, ~fresh);
+        }
         m.fxAtOnce = false;
     } else if (noteVoice) {
         // shortcut: a standing note within about 60 ms of a stop resets its layer's chains and so cuts the stopped song's faded effect tail on that layer,
@@ -1180,16 +1214,14 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         // A Model D's note goes on in the last one's slot: while that sounds, its chains go on too and take what changed (the chorus' knob).
         const VoiceState& last = m.auditions[asked];
         const bool goesOn = last.mono >= 0 && last.serial == m.setup->serial[asked] && m.tones.monos[static_cast<size_t>(last.mono)].synth.busy();
-        m.applyFx(!goesOn, m.bpm.load(), asked);
+        m.applyFx(!goesOn, m.bpm.load(), 1u << asked);
     }
     // Stopped, the fade over, no tone left and the layer chains drained: the shelf and the compressors start empty, and the chain is skipped
     // until playing resumes. A note wakes it as a play does; the returns stay closed while it stands (dry, as the web's audition renders it).
     if (block.playing || noteVoice) {
         if (m.quiet) { // a new song's sound is there from its first frame, not gliding in from the last song's (every state it touches is empty)
-            for (int l = 0; l < layerCount; ++l) {
-                m.panNow[l] = m.panTarget(l);
-                m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l]; // a level set while quiet stands at once, as the web sets it at a start
-            }
+            m.settlePlaces();
+            for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l]; // a level set while quiet stands at once, as the web sets it at a start
             m.masterNow = m.master * m.master;
             m.settleSum();
             // a standing note's render quanta count from its own first frame, as a start's do. shortcut: only when it wakes the engine; a second standing
@@ -1348,7 +1380,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                     int& pos = m.ampLinePos[g][l];
                     for (int c = 0; c < channels; ++c)
                         for (int i = 0; i < count; ++i) m.ampLine[g][l][c][(pos + i) % Impl::AMP_LINE] = io[c][i];
-                    for (int i = 0; i < count; ++i) m.namIn[i] = static_cast<float>((channels == 2 ? 0.5f * (bl[i] + br[i]) : bl[i]) * m.ampApplied[g][l].in);
+                    for (int i = 0; i < count; ++i) m.namIn[i] = static_cast<float>((channels == 2 && !(l == chords && m.setup && m.setup->doubled) ? 0.5f * (bl[i] + br[i]) : bl[i]) * m.ampApplied[g][l].in); // of two guitars: the left one
                     m.meterAmpInput(l, m.namIn, count);
                     m.ampOut(m.ampApplied[g][l], g, l, m.ampBank[g][l], channels, io, m.ampNow, count, pos);
                     if (fade.left > 0) { // a switch while playing: the new one warms up silently (a NAM model's context), then fades in over the old one
@@ -1406,6 +1438,20 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                     out[i] = now = next;
                 }
             };
+            if (const float target[2] = { m.spreadTarget(0), m.spreadTarget(1) }; target[0] != 1.0f || target[1] != 1.0f || m.spreadNow[0] != 1.0f || m.spreadNow[1] != 1.0f) {
+                float spread[2][CHUNK];
+                for (int c = 0; c < 2; ++c) {
+                    follow(m.spreadNow[c], target[c], spread[c]);
+                    if (std::fabs(target[c] - m.spreadNow[c]) < 1e-4f) m.spreadNow[c] = target[c]; // all the way, so that a single guitar is not touched again
+                }
+                float* const left = m.buffers[m.tones.gen[chords]][chords][0];
+                float* const right = m.buffers[m.tones.gen[chords]][chords][1];
+                for (int i = 0; i < count; ++i) {
+                    const float mid = 0.5f * (left[i] + right[i]);
+                    left[i] = mid + spread[0][i] * (left[i] - mid);
+                    right[i] = mid + spread[1][i] * (right[i] - mid);
+                }
+            }
             for (int l = 0; l < layerCount; ++l) {
                 float gain[CHUNK], pan[CHUNK], send[CHUNK], x[CHUNK];
                 follow(m.gainNow[l], m.muted[l] ? 0.0f : m.fader[l] * m.fader[l], gain);

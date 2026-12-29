@@ -10,9 +10,9 @@ namespace detail {
 
 // How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
 // psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md),
-// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md); none: funk or blues by the rules 1.
+// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md), Metal (chug to thrash; plans/2026-12-28-metal.md); none: funk or blues by the rules 1.
 enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating,
-                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand, dusty, sleepy, jazzy };
+                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand, dusty, sleepy, jazzy, chug, groove, gallop, thrash };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -22,12 +22,14 @@ struct BandBar {
     std::vector<int> chords, chucks;         // strikes; the muted strokes between them (funk)
     bool boogie = false, turnaround = false; // blues
     BandWay way = BandWay::none;
-    std::vector<int> muted;                  // rock: the strikes of `chords` with the hand on the strings
+    std::vector<int> muted;                  // rock, Metal: the strikes of `chords` with the hand on the strings
     bool stopped = false;                    // rock: every strike of the guitar ends after an eighth
     std::vector<int> snare { 4, 12 };        // where the snare strikes
     std::vector<BassStep> low;               // country: the guitar's single low tones, "r" or "5"; not in `chords`, so that keys leave them out
-    std::vector<BassStep> line;              // funk and blues: the guitar's single tones by degree; then there are `chords` at the end of a phrase only
-    std::vector<int> strong;                 // reggae, country, the soft ways, funk and blues: the strikes of `chords` at the full level
+    std::vector<BassStep> line;              // funk and blues: the guitar's single tones by degree; then there are `chords` at the end of a phrase only. Metal: the riff, its strikes also
+                                             // in `chords` for the keys, its degrees r, o and s1 to s6 (so many tones of the scale above the chord's root)
+    std::vector<int> power;                  // Metal: the strikes of `line` with the fifth and the octave above them
+    std::vector<int> strong;                 // reggae, country, the soft ways, funk and blues, Metal: the strikes of `chords` at the full level
     std::vector<std::pair<int, int>> picks;  // the soft ways, the twelve-eight: the part is picked, a tone (0 to 3) on each of these steps; then there are no `chords`
     double level = 1;                        // funk and blues: how loud the strikes of `chords` are, so that a way of many strikes is no louder than one of few
     std::string cymbal;                      // with a way: what keeps the time, "hat", "hatHalf", "ride" or "crash" ...
@@ -40,12 +42,13 @@ struct BandBar {
     bool reggae() const { return way >= BandWay::onTheOne && way <= BandWay::steppers; }
     bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
     bool ballad() const { return way >= BandWay::plucked && way <= BandWay::grand; }
-    bool lofi() const { return way >= BandWay::dusty; }
+    bool lofi() const { return way >= BandWay::dusty && way <= BandWay::jazzy; }
+    bool metal() const { return way >= BandWay::chug; }
     bool soft() const { return (way >= BandWay::onward && way <= BandWay::floating) || ballad() || lofi(); } // psychedelic, dreamy, the ballad and LoFi: their chords ring
     bool funk() const { return way >= BandWay::syncopated && way <= BandWay::sparse; }
     bool blues() const { return way >= BandWay::shuffle && way <= BandWay::boogie; }
     bool synthwave() const { return way >= BandWay::cruising && way <= BandWay::machine; }
-    bool picksItself() const { return soft() || synthwave(); } // the plan, not the tag arpeggio, says which bars are picked
+    bool picksItself() const { return soft() || synthwave() || metal(); } // the plan, not the tag arpeggio, says which bars are picked
     bool accent(int step) const { return std::find(shared.begin(), shared.end(), step) != shared.end() || (hasWay() && end == "chords" && step >= 12); }
     bool stressed(int step) const { return way >= BandWay::onTheOne ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords
     // names a step of the figure for the draws that must be the same whenever the figure is played (Rng::fork)
@@ -71,6 +74,7 @@ bool playsBand(const Track& track, const std::vector<Bar>& bars);
 std::string planKey(const Json& track);
 BandWay synthwaveWay(uint32_t seed); // of a song with the rules 6: the session gives its bass the job and its synths the sounds of the way
 BandWay lofiWay(uint32_t seed); // the same with the rules 8: the session gives it the way's tempo and instruments
+BandWay metalWay(uint32_t seed); // the same with the rules 9
 const char* wayName(int band, uint32_t seed); // the way's key in `ways` of music.json; empty with other rules
 int cymbalPace(double bpm); // 0 eighths, 1 quarters in some songs of hard rock, 2 quarters: at most six strikes a second
 int sixteenthsAt(double bpm); // how many sixteenths a bar of funk's hi-hat may add to its eighths, up to 6: at most six strikes a second too

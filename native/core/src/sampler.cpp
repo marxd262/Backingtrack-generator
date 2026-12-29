@@ -367,6 +367,8 @@ const Pack::Zone* roundRobin(const Pack::Zone* const* best, int count, const Pac
     return last = pool[std::min(n - 1, static_cast<int>(rng.next() * n))];
 }
 
+constexpr double TWIN_CENTS = 3, TWIN_LATE = 0.012; // the second guitar of a doubled one: a hair sharper, and how late (s) one of the two may strike
+
 // sample.js, sampleVoice (line numbers of that file): bass, chords, pad, lead.
 class SampleNotes final : public Voice {
 public:
@@ -374,6 +376,9 @@ public:
     double filterHz = 20000.0, timeScale = 1.0; // the timbre's lowpass and time scale for this layer (makeVoice)
     bool plucked = false; // a struck or plucked instrument: a note begins at its sample's stroke (Pack::Sample::leadIn); pads and winds swell from the beginning
     bool guitar = false; // a sampled guitar of the chords (detail::guitarVariant): its strokes of many strings are softer
+    bool twice = false; // doubledGuitar: every tone once on the left, as a single guitar plays it, and once on the right
+
+    bool stereo() const override { return twice || Voice::stereo(); }
 
     void play(const PlayEvent& e, int delay, double secondsPerBeat, VoiceState& state, Tones& tones) const override {
         if (e.hit) return;
@@ -399,13 +404,17 @@ public:
         }
         // a barre shape strikes five or six strings where the close voicing had three: each softer, so the stroke stays as loud (strummed or not)
         if (guitar && e.strumCount > 3) strumGain *= 3.0 / e.strumCount;
-        double gain = tuned.level * strumGain, cents = 0.0, filter = filterHz;
+        double gain = tuned.level * strumGain, cents = 0.0, filter = filterHz, twinGain = gain, twinCents = TWIN_CENTS;
         bool oneShot = false;
         if (std::isfinite(tuned.velExp)) { // 79: always both draws, so the sequence stays the same
-            const double pitch = state.rng.next(), loud = state.rng.next();
-            cents = (2 * pitch - 1) * tuned.humanCents;
             const double v = clamp(e.vel, 1.0 / 127, 1);
-            gain *= (std::pow(v, tuned.velExp) / v) * std::pow(10.0, -((2 * loud - 1) * tuned.humanDb) / 20);
+            const auto human = [&](Rng& rng, double& g, double& c) {
+                const double pitch = rng.next(), loud = rng.next();
+                c += (2 * pitch - 1) * tuned.humanCents;
+                g *= (std::pow(v, tuned.velExp) / v) * std::pow(10.0, -((2 * loud - 1) * tuned.humanDb) / 20);
+            };
+            human(state.rng, gain, cents);
+            if (twice) human(state.twin, twinGain, twinCents);
             filter = std::min(filter, velocityBrightnessHz(e.vel, tuned.softHz));
             oneShot = tuned.oneShot >= 0.5;
         }
@@ -418,11 +427,32 @@ public:
             const int art = e.artName ? 1 + static_cast<int>(std::find(std::begin(ART_NAMES), std::end(ART_NAMES), e.artName) - std::begin(ART_NAMES)) : 0;
             zone = roundRobin(best, count, state.lastNoteZone[e.midi & 127][art], state.rng);
         }
-        tones.start({ .pack = pack.get(), .zone = zone, .sample = zone->sample, .key = e.midi, .dur = dur, .vel = e.vel, .gain = gain, .cents = cents,
+        Note note { .pack = pack.get(), .zone = zone, .sample = zone->sample, .key = e.midi, .dur = dur, .vel = e.vel, .gain = gain, .cents = cents,
                       .art = own ? Art::none : e.art, .artSemi = e.artSemi, .artTime = e.artTime, .artRate = e.artRate, .filter = filter,
                       .naturalDecay = std::isfinite(tuned.decay) ? tuned.decay : 0.0, .timeScale = timeScale, .lead = e.leadBeats * secondsPerBeat,
                       .eq = std::isfinite(tuned.midDb) ? &eq : nullptr, .oneShot = oneShot, .ring = e.ring, .skip = plucked ? pack->samples[zone->sample].leadIn : 0, .delay = delay + later, .layer = layer,
-                      .voice = state.serial });
+                      .voice = state.serial };
+        if (!twice) { tones.start(note); return; }
+        if (e.t != state.strikeAt) { // two hands never strike at once: one of them is late, for the whole strike
+            state.strikeAt = e.t;
+            const double x = 2 * state.twin.next() - 1;
+            for (const int side : { 0, 1 }) state.strikeLate[side] = (x < 0) == (side == 0) ? static_cast<int>(jsRound(std::fabs(x) * TWIN_LATE * tones.sr)) : 0;
+        }
+        note.delay = delay + later + state.strikeLate[0];
+        note.panRight = 0.0f;
+        tones.start(note);
+        if (pack->version == 2) { // the other recording, where the tone has two
+            const Pack::Zone* played = zone;
+            zone = roundRobin(best, count, played, state.twin);
+        }
+        note.zone = zone;
+        note.sample = zone->sample;
+        note.gain = twinGain;
+        note.cents = twinCents;
+        note.skip = plucked ? pack->samples[zone->sample].leadIn : 0;
+        note.delay = delay + later + state.strikeLate[1];
+        std::swap(note.panLeft, note.panRight);
+        tones.start(note);
     }
 };
 
@@ -511,6 +541,17 @@ public:
 
 } // namespace
 
+namespace {
+bool sampledGuitar(Engine::Layer layer, const std::string& key) { return layer == Engine::chords && key.rfind("chords/sample/", 0) == 0 && guitarVariant(key.substr(14)); }
+} // namespace
+
+bool doubledGuitar(Engine::Layer layer, const std::string& key, const Tuning& tuning) {
+    const auto amp = tuning.find("amp/chords");
+    if (!sampledGuitar(layer, key) || amp == tuning.end()) return false;
+    const auto twice = amp->second.find("double");
+    return twice != amp->second.end() && twice->second > 0.5;
+}
+
 std::shared_ptr<const Voice> makeVoice(Engine::Layer layer, const std::string& key, std::shared_ptr<const Pack> pack, const Tuning& tuning, const Timbre& timbre,
                                        double sampleRate) {
     const auto v = [&](const char* name) { return tunedValue(key, name, tuning); };
@@ -533,7 +574,8 @@ std::shared_ptr<const Voice> makeVoice(Engine::Layer layer, const std::string& k
     } else {
         auto notes = std::make_shared<SampleNotes>();
         notes->plucked = layer == Engine::bass || layer == Engine::chords || key == "lead/sample/guitar";
-        notes->guitar = layer == Engine::chords && key.rfind("chords/sample/", 0) == 0 && guitarVariant(key.substr(14));
+        notes->guitar = sampledGuitar(layer, key);
+        notes->twice = doubledGuitar(layer, key, tuning);
         notes->eq = { tuned.lowDb, tuned.midDb, tuned.midHz, tuned.highDb, tuned.highHz };
         // sample.js 46 to 75: the lowpass of the brightness knobs and the time scale of the length knobs; the lead has neither
         if (layer == Engine::bass) notes->filterHz = brightnessHz(timbre.bass.cutoff);

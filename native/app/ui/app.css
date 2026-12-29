@@ -1201,8 +1201,8 @@ select {
 .amp-t3k-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--ink-soft); }
 .amp-t3k-text p { margin: 0; overflow-wrap: anywhere; }
 .amp-t3k-text .amp-t3k-title { font-size: 14px; font-weight: 600; color: var(--ink); }
-.amp-quality { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.amp-quality[hidden] { display: none; }
+.amp-quality, .amp-double { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.amp-quality[hidden], .amp-double[hidden] { display: none; }
 /* der Manager der NAM-Sammlung (nam-manager.js; Skizze .superpowers/nam-manager-skizze): ein Dialog mit drei Reitern, die Bibliothek als Karten im Raster;
    Gitarren-Tags türkis, Bass-Tags pink (die beiden Akzente der App); scrollt senkrecht in sich */
 .nam-manager { width: min(68rem, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; border: 0; border-radius: 4px; color: var(--ink); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.45); overflow-y: auto; }

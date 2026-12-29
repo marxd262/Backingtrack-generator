@@ -26,6 +26,9 @@
 using Json = nlohmann::ordered_json;
 using namespace btg::detail;
 
+extern const unsigned char btg_music_json[]; // native/core/data/music.json, embedded by CMake
+extern const unsigned int btg_music_json_size;
+
 namespace {
 
 const int VARIANTS[] = { 17, 42, 77, 101, 150, 203 };
@@ -59,7 +62,7 @@ void formOf(Json& t, const std::vector<Json>& parts, double randomness = 0.5, do
 Json songOf(const std::string& style, int seed, double randomness = 0.5, double pauses = 0.4) {
     Json t = base;
     t["seed"] = seed;
-    t["band"] = style == "lofi" ? 8 : style == "ballad" ? 7 : style == "synthwave" ? 6 : isRock(style) ? 2 : std::find(NEWEST.begin(), NEWEST.end(), style) != NEWEST.end() ? 3 : std::find(SOFT.begin(), SOFT.end(), style) != SOFT.end() ? 4 : 1;
+    t["band"] = style == "metal" ? 9 : style == "lofi" ? 8 : style == "ballad" ? 7 : style == "synthwave" ? 6 : isRock(style) ? 2 : std::find(NEWEST.begin(), NEWEST.end(), style) != NEWEST.end() ? 3 : std::find(SOFT.begin(), SOFT.end(), style) != SOFT.end() ? 4 : 1;
     t["tags"] = styles.at(style).at("tags");
     t["bpm"] = styles.at(style).at("bpm");
     t["layers"] = { { "drums", true }, { "bass", true }, { "chords", true }, { "pad", true }, { "lead", false }, { "percussion", false } };
@@ -1912,9 +1915,12 @@ Json& withChords(Json& t, const std::vector<std::pair<const char*, const char*>>
 }
 const std::vector<std::pair<const char*, const char*>> MIXED { { "A", "min7" }, { "D", "dom9" }, { "G", "maj" }, { "Bb", "maj7" }, { "E", "sus4" }, { "F#", "m7b5" }, { "C", "maj6" }, { "Eb", "min" } },
                                                        POWER { { "E", "power" }, { "G", "power" }, { "A", "power" }, { "C", "power" } };
-std::set<int> classesAt(const Json& t, const Place& where, int step) {
+const Json& chordOf(const Json& t, const Place& where, int step) {
     const Json& entry = entryOf(t, where);
-    const Json& c = entry.contains("change") && step >= 4 * entry.at("change").at("at").get<int>() ? entry.at("change").at("chord") : entry.at("chord");
+    return entry.contains("change") && step >= 4 * entry.at("change").at("at").get<int>() ? entry.at("change").at("chord") : entry.at("chord");
+}
+std::set<int> classesAt(const Json& t, const Place& where, int step) {
+    const Json& c = chordOf(t, where, step);
     std::set<int> out;
     for (const int m : chordTones({ c.at("root"), c.at("quality") }, 3)) out.insert(m % 12);
     return out;
@@ -4576,7 +4582,7 @@ void lofiSessionChecks() {
         }
     }
     // the progressions: LoFi rolls its own, the others none of them; and its colours
-    const std::map<std::string, int> before { { "major", 17 }, { "minor", 24 } }; // how many there were: its own are the last of their lists, five and three
+    const std::map<std::string, std::pair<int, int>> before { { "major", { 17, 22 } }, { "minor", { 24, 27 } } }; // its own are the last ones but Metal's: from, up to
     std::map<std::string, std::set<std::string>> met;
     int jazzColour = 0, colours = 0;
     for (const auto& [id, parts] : styles) for (const auto& [mode, old] : before) {
@@ -4585,7 +4591,7 @@ void lofiSessionChecks() {
         for (int v = 1; v <= 300; ++v) {
             next(song, v);
             const Json state = stateOf(song);
-            for (const Json& p : state.at("progressions")) if (const Json& code = p.at("code"); code.is_array() && code[0] > old) met[id].insert(mode + code[0].dump());
+            for (const Json& p : state.at("progressions")) if (const Json& code = p.at("code"); code.is_array() && code[0] > old.first && code[0] <= old.second) met[id].insert(mode + code[0].dump());
             if (id == "lofi") { ++colours; const Json colour = state.at("chordColor"); jazzColour += colour == "jazz"; check(colour == "jazz" || colour == "sevenths", "LoFi rolls the colour " + colour.dump()); }
         }
     }
@@ -4594,11 +4600,470 @@ void lofiSessionChecks() {
     check(jazzColour > 0.18 * colours && jazzColour < 0.32 * colours, "the colour jazz in " + std::to_string(jazzColour) + " of " + std::to_string(colours) + " variants");
 }
 
+// ---------- Metal (docs/superpowers/plans/2026-12-28-metal.md) ----------
+const std::map<BandWay, double> METAL_WAYS { { BandWay::chug, 0.3 }, { BandWay::groove, 0.3 }, { BandWay::gallop, 0.2 }, { BandWay::thrash, 0.2 } };
+Json metalSong(int seed, double pauses = 0.4) { return songOf("metal", seed, 0.5, pauses); }
+std::vector<int> halfOf(const std::vector<int>& steps, int h) { std::vector<int> out; for (const int s : steps) if (s / 8 == h) out.push_back(s - 8 * h); return out; }
+std::vector<int> beatOf(const std::vector<int>& steps, int beat) { std::vector<int> out; for (const int s : steps) if (s / 4 == beat) out.push_back(s - 4 * beat); return out; }
+std::vector<int> minus(std::vector<int> list, const std::vector<int>& others) { std::erase_if(list, [&](int s) { return has(others, s); }); return list; }
+std::vector<int> accentsOf(const BandBar& b) { return minus(stepsOf(b.line), b.muted); }
+// the tone of a degree over a root, as a number of semitones from C, found here by itself
+int metalTone(const std::string& degree, int root, const std::vector<int>& scale) {
+    if (degree == "r" || degree == "o") return root + (degree == "o" ? 12 : 0);
+    int tone = root;
+    for (int n = degree[1] - '0'; n > 0; --n) do ++tone; while (std::find(scale.begin(), scale.end(), tone % 12) == scale.end());
+    return tone;
+}
+bool metalDegree(const std::string& d) { return d == "r" || d == "o" || (d.size() == 2 && d[0] == 's' && d[1] >= '1' && d[1] <= '6'); }
+
+void metalPlanChecks() {
+    using enum BandWay;
+    const auto wayWith = [&](const std::function<void(Json&)>& change) { Json t = metalSong(17); change(t); const BandPlan plan = planOf(t); return plan ? plan.bars[0].way : none; };
+    check(wayWith([](Json&) {}) >= chug, "no plan");
+    if (wayWith([](Json&) {}) < chug) return;
+    for (const auto& [category, tag] : { std::pair("mood", "dreamy"), std::pair("mood", "psychedelic"), std::pair("mood", "bright"), std::pair("rhythm", "funky"), std::pair("rhythm", "swing"), std::pair("rhythm", "straight"),
+             std::pair("drums", "halftime"), std::pair("drums", "driving"), std::pair("chordSound", "ringing"), std::pair("chordSound", "mellow"), std::pair("bassSound", "plucky"), std::pair("synths", "arpeggio") }) {
+        Json t = metalSong(17), u = t;
+        u["tags"][category] = Json::array({ tag });
+        check(planOf(t).bars == planOf(u).bars && planKey(t) == planKey(u), std::string("another plan with the tag ") + tag);
+    }
+    for (int band = 0; band <= 8; ++band) check(wayWith([&](Json& t) { if (band) t["band"] = band; else t.erase("band"); }) < chug, "its plan with the field at " + std::to_string(band));
+    for (const auto& [beats, unit] : { std::pair(3, 4), std::pair(6, 8) }) {
+        Json t = metalSong(17);
+        t["meter"] = { beats, unit };
+        for (Json& b : t["bars"]) b["beats"] = unit == 8 ? 2 : 3;
+        check(!planOf(t) && !btg::buildEvents(btg::normalizeTrack(t.dump())).empty(), "a plan in another meter, or nothing plays");
+    }
+    std::map<BandWay, int> count;
+    std::map<std::string, std::pair<double, int>> seen; // the sum, how many
+    const auto note = [&](const std::string& what, double x) { seen[what].first += x; ++seen[what].second; };
+    for (int seed = 1; seed <= 400; ++seed) {
+        Json t = metalSong(seed, 0);
+        t["complexity"] = seed % 3 / 2.0;
+        formOf(t, { part("verse", 4), part("chorus", 4), part("verse", 4), part("bridge", 4), part("chorus", 4) }, 0.5, 0);
+        withChords(t, { { "D", "power" }, { "D", "power" }, { "F", "power" }, { "C", "power" } });
+        const std::string name = "metal " + std::to_string(seed) + ": ";
+        const BandPlan plan = planOf(t);
+        const BandWay way = plan.bars[0].way;
+        ++count[way];
+        check(way == btg::detail::metalWay(static_cast<uint32_t>(seed)), name + "the session would think of another way");
+        const bool breakdown = plan.bars[12].cymbal == "crash" && plan.bars[12].snare == std::vector<int> { 8 } && way != groove;
+        if (way != groove) note("breakdown", breakdown);
+        bool all = true, strikes = true, kick = true, snare = true, cymbals = true, accents = true, bass = true, open = true, ends = true;
+        std::set<std::string> times;
+        int kicks = 0, met = 0;
+        for (size_t i = 0; i < plan.bars.size(); ++i) {
+            const BandBar& b = plan.bars[i];
+            const bool chorus = b.figure == 1, first = i % 4 == 0 && i > 0, last = i % 4 == 3 && i + 1 < plan.bars.size(), heavy = way == groove || (breakdown && b.figure == 2);
+            const std::vector<int> played = chorus ? b.chords : stepsOf(b.line), backbeat = heavy ? std::vector<int> { 8 } : std::vector<int> { 4, 12 };
+            all = all && b.way == way && b.picks.empty() && b.ghosts.empty() && b.low.empty() && b.chucks.empty() && b.open.empty() && !b.stopped && has(played, 0) && has(b.strong, 0);
+            ends = ends && (b.end.empty() || (b.end == "drums" && b.fillBeats == 2 && last)) && b.pause.empty();
+            snare = snare && b.snare == backbeat;
+            // the guitar's strikes, the bass on every one of them with the same degree
+            if (!chorus) {
+                strikes = strikes && b.chords == played;
+                if (heavy) {
+                    static const std::set<std::vector<int>> CELLS { { 0, 6 }, { 0, 3, 6 }, { 0, 4 }, { 0, 2, 4 }, { 0, 2, 4, 6 } };
+                    for (int h = 0; h < 2; ++h) strikes = strikes && CELLS.count(halfOf(played, h));
+                    if (!breakdown) { const bool even = played == EIGHTHS; strikes = strikes && even == (plan.bars[0].chords == EIGHTHS); if (i == 0) note("groove eighths", even); }
+                } else if (way == chug) {
+                    static const std::set<std::vector<int>> CELLS { { 0, 2, 4, 6 }, { 0, 2, 3, 4, 6 }, { 0, 4, 6 }, { 0, 3, 6 }, { 0, 2, 6 } };
+                    for (int h = 0; h < 2; ++h) strikes = strikes && CELLS.count(halfOf(played, h));
+                    strikes = strikes && played.size() >= 6 && played.size() <= 9 && !within(EIGHTHS, played);
+                } else if (way == gallop) {
+                    int opened = 0;
+                    for (int beat = 0; beat < 4; ++beat) {
+                        const std::vector<int> cell = beatOf(played, beat), marks = beatOf(accentsOf(b), beat);
+                        const bool isOpen = cell == std::vector<int> { 0, 2 };
+                        opened += isOpen;
+                        strikes = strikes && (isOpen ? beat > 0 && marks == cell : cell == std::vector<int> { 0, 2, 3 } && marks.empty());
+                    }
+                    strikes = strikes && (opened == 1 || opened == 2);
+                } else strikes = strikes && played == EIGHTHS;
+                bass = bass && b.bass.size() == b.line.size();
+                for (size_t k = 0; bass && k < b.line.size(); ++k) bass = b.bass[k].step == b.line[k].step && b.bass[k].degree == b.line[k].degree;
+                const std::vector<int> marks = accentsOf(b);
+                for (const BassStep& s : b.line) {
+                    accents = accents && metalDegree(s.degree) && (s.degree == "r") == has(b.muted, s.step) && has(b.strong, s.step) == (s.step == 0 || has(marks, s.step));
+                    const int next = [&] { for (const int x : played) if (x > s.step) return x; return 16; }();
+                    open = open && (has(b.muted, s.step) ? s.len < next - s.step : s.len == next - s.step);
+                }
+                accents = accents && !marks.empty() && !has(marks, 0) && 2 * marks.size() <= played.size() && within(b.power, played);
+                note("accents", static_cast<double>(marks.size()));
+                for (const int s : marks) note("power accents", has(b.power, s));
+                if (i == 0) note("power root", has(b.power, 0));
+            } else {
+                strikes = strikes && b.line.empty() && b.muted.empty() && b.power.empty() && played.size() >= 2 && played.size() <= 3 && within(played, { 0, 6, 8, 10, 14 });
+                for (const BassStep& s : b.bass) bass = bass && s.degree == "r";
+                bass = bass && stepsOf(b.bass) == (way == gallop ? std::vector<int> { 0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15 } : EIGHTHS);
+                note("chorus strikes", static_cast<double>(played.size()));
+            }
+            // the kick
+            const bool feet = b.kick.size() == 16;
+            if (feet) { kick = kick && way == thrash && chorus; }
+            else if (chorus) {
+                const std::vector<int> beside = minus(b.kick, played);
+                kick = kick && has(b.kick, 0) && within(minus(played, backbeat), b.kick) && !beside.empty() && beside.size() <= 2 && within(beside, stepsOf(b.bass)) && minus(b.kick, backbeat) == b.kick;
+            } else if (heavy) kick = kick && b.kick.size() == 3 && has(b.kick, 0) && !has(b.kick, 8) && within(b.kick, played);
+            else if (way == chug) kick = kick && has(b.kick, 0) && b.kick.size() == std::min<size_t>(6, minus(played, { 4, 12 }).size()) && within(b.kick, minus(played, { 4, 12 }));
+            else if (way == gallop) { const bool along = b.kick == minus(played, { 4, 12 }); kick = kick && (along || b.kick == std::vector<int> { 0, 2, 3, 8, 10, 11 }); if (i == 0) note("kick along", along); }
+            else kick = kick && b.kick == std::vector<int> { 0, 2, 6, 8, 10, 14 };
+            if (way == thrash && i == 4) note("feet", feet);
+            if (!feet) { kicks += static_cast<int>(b.kick.size()); met += static_cast<int>(b.kick.size() - minus(b.kick, played).size()); }
+            // what keeps the time
+            const std::vector<int> time = plus(b.cymbals, first ? std::vector<int> { 0 } : std::vector<int> {});
+            if (chorus || (breakdown && b.figure == 2)) cymbals = cymbals && b.cymbal == "crash" && time == QUARTERS;
+            else if (way == groove) { cymbals = cymbals && (b.cymbal == "hat" || b.cymbal == "crash") && time == QUARTERS; if (i == 0) note("groove crash", b.cymbal == "crash"); }
+            else cymbals = cymbals && b.cymbal == (way == chug ? "hatHalf" : "hat") && time == EIGHTHS;
+        }
+        check(all, name + "another way inside the song, something it does not play, or no strike on the one");
+        check(strikes, name + "the guitar plays another table");
+        check(bass, name + "the bass does not play the guitar's riff, or no pedal in the chorus");
+        check(accents, name + "an accent on the one, too many or none, an unknown degree, or the muted strikes are not those on the root");
+        check(open, name + "a muted strike rings, or an open one ends before the next");
+        check(kick, name + "the kick plays another table");
+        check(snare, name + "the snare plays another table");
+        check(cymbals, name + "another cymbal than its way's");
+        check(ends, name + "somebody else than the drums ends a phrase, or inside a part");
+        check(met >= 0.7 * kicks, name + "only " + std::to_string(met) + " of " + std::to_string(kicks) + " kicks on a strike of the guitar");
+        // the riff is one of two bars, the same in every verse
+        const auto same = [&](size_t a, size_t b) { return plan.bars[a].line == plan.bars[b].line && plan.bars[a].power == plan.bars[b].power && plan.bars[a].kick == plan.bars[b].kick; };
+        check(same(0, 8) && same(1, 9), name + "the verses have another riff");
+        check(halfOf(stepsOf(plan.bars[0].line), 0) == halfOf(stepsOf(plan.bars[1].line), 0), name + "the riff's second bar begins with other strikes");
+        note("second bar", !(plan.bars[0].line == plan.bars[1].line));
+    }
+    const auto share = [&](const char* what, double low, double high) { const double x = seen[what].first / seen[what].second; check(x > low && x < high, std::string(what) + ": " + std::to_string(x)); };
+    for (const auto& [way, part] : METAL_WAYS) check(std::abs(count[way] / 400.0 - part) <= 0.07, "way " + std::to_string(static_cast<int>(way)) + " in " + std::to_string(count[way]) + " of 400 variants");
+    share("accents", 2, 3.5);
+    share("power accents", 0.3, 0.6); // half of them, less those whose fifth is no tone of the scale
+    share("power root", 0.4, 0.6);
+    share("second bar", 0.8, 1.01);
+    share("breakdown", 0.25, 0.42);
+    share("groove eighths", 0.36, 0.64);
+    share("groove crash", 0.36, 0.64);
+    share("kick along", 0.34, 0.66);
+    share("feet", 0.2, 0.47);
+    share("chorus strikes", 2.3, 2.7);
+    // a denser part strikes more accents; a part that is asked to pick does; the bass leaves the first half of the intro to the guitar
+    for (int seed = 1; seed <= 30; ++seed) {
+        const auto marks = [&](double density) { Json u = metalSong(seed); u["form"]["sections"][1]["density"] = density; size_t n = 0; for (const BandBar& b : planOf(u).bars) n += accentsOf(b).size(); return n; };
+        const size_t few = marks(0), many = marks(1); // gallop's accents are its open beats, and a bar of few strikes has no place for another one
+        check(many >= few, "metal " + std::to_string(seed) + ": a denser part has fewer accents");
+        if (const BandWay way = metalWay(static_cast<uint32_t>(seed)); way == chug || way == thrash) note("denser", many > few);
+        const BandPlan plan = planOf(metalSong(seed));
+        check(plan.bars[0].bass.empty() && plan.bars[1].bass.empty() && !plan.bars[2].bass.empty() && !plan.bars[4].bass.empty(), "metal " + std::to_string(seed) + ": the bass does not begin in the middle of the intro");
+    }
+    share("denser", 0.8, 1.01);
+    Json t = metalSong(17);
+    t["form"]["sections"][1]["attack"] = "pick";
+    const BandPlan picked = planOf(t);
+    check(picked.bars[5].picks.size() == 8 && picked.bars[5].chords.empty() && picked.bars[5].line.empty() && picked.bars[17].picks.empty(), "a part that is to pick strikes, or the others pick");
+}
+
+// Every accent and every fifth over one is a tone of the scale: in all of them, in the twelve keys, on roots that are none of its tones too (the builder allows them).
+void metalScaleChecks() {
+    static const char* const NAMES[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    int accents = 0, powers = 0;
+    for (const char* mode : { "minor", "major", "dorian", "phrygian", "lydian", "mixolydian" }) for (const char* key : NAMES) for (int seed = 1; seed <= 12; ++seed) {
+        Json t = metalSong(seed, 0);
+        t["key"] = { { "root", key }, { "mode", mode } };
+        const int at = pc(key);
+        withChords(t, { { key, "power" }, { NAMES[(at + 1) % 12], "power" }, { NAMES[(at + 6) % 12], "power" }, { NAMES[(at + 11) % 12], "maj" } }, seed % 2 ? 0 : 2);
+        const std::vector<int> scale = modePcs(key, mode);
+        const auto in = [&](int tone) { return std::find(scale.begin(), scale.end(), tone % 12) != scale.end(); };
+        const auto places = placesOf(t);
+        const BandPlan plan = planOf(t);
+        bool tones = static_cast<bool>(plan), fifths = tones;
+        for (size_t i = 0; i < plan.bars.size(); ++i) for (const BassStep& s : plan.bars[i].line) {
+            const int root = pc(chordOf(t, places[i], s.step).at("root").get<std::string>()), tone = metalTone(s.degree, root, scale);
+            if (s.degree[0] == 's') { tones = tones && in(tone); ++accents; }
+            if (has(plan.bars[i].power, s.step)) { fifths = fifths && in(tone + 7); ++powers; }
+        }
+        const std::string name = std::string("metal ") + std::to_string(seed) + " in " + key + " " + mode + ": ";
+        check(tones, name + "an accent beside the scale");
+        check(fifths, name + "a fifth beside the scale");
+    }
+    check(accents > 10000 && powers > 10000, "hardly an accent or a fifth");
+}
+
+// A chord that starts inside the bar is struck there, open, with the kick, on its root.
+void metalHalfBarChecks() {
+    for (int seed = 1; seed <= 100; ++seed) for (const int at : { 1, 2, 3 }) {
+        Json t = metalSong(seed, 0);
+        withChords(t, { { "D", "power" }, { "F", "power" }, { "C", "power" }, { "G", "power" } }, at);
+        const int step = 4 * at;
+        bool open = true, kick = true, bass = true;
+        const BandPlan plan = planOf(t);
+        for (const BandBar& b : plan.bars) {
+            open = open && has(b.chords, step) && has(b.strong, step) && !has(b.muted, step);
+            if (b.figure != 1) open = open && std::any_of(b.line.begin(), b.line.end(), [&](const BassStep& s) { return s.step == step && s.degree == "r"; });
+            kick = kick && has(b.kick, step);
+            bass = bass && (b.bass.empty() || std::any_of(b.bass.begin(), b.bass.end(), [&](const BassStep& s) { return s.step == step && s.degree == "r"; }));
+        }
+        const std::string name = "metal " + std::to_string(seed) + ", a chord on beat " + std::to_string(at + 1) + ": ";
+        check(static_cast<bool>(plan) && open, name + "no open strike on its root");
+        check(kick, name + "no kick");
+        check(bass, name + "the bass does not play its root");
+    }
+}
+
+// By hand from 40 to 240: at most eleven strikes of the guitar and six of a cymbal a second, and planKey tells the session where the plan changes.
+void metalFastChecks() {
+    int thinned = 0;
+    for (int seed = 1; seed <= 40; ++seed) {
+        Json t = metalSong(seed, 0);
+        const std::string name = "metal " + std::to_string(seed) + ": ";
+        const auto at = [&](int bpm) { t["bpm"] = bpm; return std::pair(planOf(t).bars, planKey(t)); };
+        const auto closest = [](const std::vector<BandBar>& bars, const std::function<std::vector<int>(const BandBar&)>& of) {
+            int last = -100, gap = 100;
+            for (size_t i = 0; i < bars.size(); ++i) for (const int s : of(bars[i])) { const int here = 16 * static_cast<int>(i) + s; gap = std::min(gap, here - last); last = here; }
+            return gap;
+        };
+        auto before = at(40);
+        for (int bpm = 41; bpm <= 240; ++bpm) {
+            auto now = at(bpm);
+            const double sixteenth = 15.0 / bpm;
+            check(closest(now.first, [](const BandBar& b) { return b.chords; }) * sixteenth >= 1 / 11.01, name + "the guitar strikes too fast at " + std::to_string(bpm) + " bpm");
+            check(closest(now.first, [](const BandBar& b) { return b.cymbals; }) * sixteenth >= 1 / 6.01, name + "the cymbal strikes too fast at " + std::to_string(bpm) + " bpm");
+            check(now.first == before.first || now.second != before.second, name + "another plan from " + std::to_string(bpm) + " bpm on, and planKey does not see it");
+            check(now.second == before.second || bpm == 166 || bpm == 181 || bpm == 201, name + "new notes for nothing at " + std::to_string(bpm) + " bpm");
+            thinned += now.first != before.first;
+            before = std::move(now);
+        }
+    }
+    check(thinned >= 40, "hardly a song has strikes to leave out");
+}
+
+// What the players make of the plan, read from the played notes: the low register, one riff on guitar and bass, its muted and its open strikes, the chorus's chords, the keys.
+void metalPlayChecks() {
+    static const char* const NAMES[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const auto keyed = [&](int seed, const std::string& quality, int at) { // i, i, VI, VII of a minor key, another key every variant
+        Json t = metalSong(seed, 0);
+        const int root = seed % 12;
+        t["key"] = { { "root", NAMES[root] }, { "mode", seed % 5 ? "minor" : "phrygian" } };
+        const char* minor = quality == "power" ? "power" : "min", * major = quality == "power" ? "power" : "maj";
+        return withChords(t, { { NAMES[root], minor }, { NAMES[root], minor }, { NAMES[(root + 8) % 12], major }, { NAMES[(root + 10) % 12], seed % 5 ? major : minor } }, at);
+    };
+    int muted = 0, open = 0, whole = 0;
+    std::map<std::pair<std::string, KeyWay>, int> ways;
+    // four crashes a bar ring into each other: far below the one that starts a part, or they are most of the song's highs
+    std::vector<double> ridden;
+    for (int seed = 1; seed <= 20; ++seed) for (const btg::Event& e : eventsOf(keyed(seed, "power", 0))) if (e.layer == "drums" && e.name == "crash" && e.vel < 0.5) ridden.push_back(e.vel);
+    check(!ridden.empty() && middle(ridden) >= 0.05 && middle(ridden) <= 0.08, "the crash in quarters is at " + std::to_string(ridden.empty() ? -1 : middle(ridden)));
+    for (int seed = 1; seed <= 100; ++seed) for (const int at : { 0, 1, 2, 3 }) {
+        const Json t = keyed(seed, "power", at);
+        const std::string name = "metal " + std::to_string(seed) + (at ? ", a chord on beat " + std::to_string(at + 1) : "") + ": ";
+        const std::vector<int> scale = modePcs(t.at("key").at("root").get<std::string>(), t.at("key").at("mode").get<std::string>());
+        const BandPlan plan = planOf(t);
+        const auto places = placesOf(t);
+        const Events events = eventsOf(t);
+        const auto guitar = layerOf(events, "chords", places.size()), bass = layerOf(events, "bass", places.size());
+        const double beat = 60 / t.at("bpm").get<double>();
+        const auto rootAt = [&](size_t i, int s) { return pc(chordOf(t, places[i], s).at("root").get<std::string>()); };
+        bool riff = true, follows = true, chorus = true, pedal = true, hand = true, rings = true, down = true, alone = true;
+        int low = 127, lowBass = 127;
+        for (size_t i = 0; i + 1 < places.size(); ++i) { // the last bar ends the song
+            const BandBar& b = plan.bars[i];
+            const std::map<int, Strike> strikes = strikesOf(guitar[i]), tones = strikesOf(bass[i]);
+            for (const btg::Event& e : guitar[i]) { low = std::min(low, e.midi); down = down && e.strumUp == 0.0; }
+            for (const btg::Event& e : bass[i]) lowBass = std::min(lowBass, e.midi);
+            const bool silent = places[i].kind == "intro" && places[i].bar < places[i].bars / 2;
+            alone = alone && silent == bass[i].empty();
+            std::vector<int> played, basses;
+            for (const auto& [s, strike] : strikes) played.push_back(s);
+            for (const auto& [s, strike] : tones) basses.push_back(s);
+            const auto notesOf = [](const Strike& strike) { std::vector<int> out; for (const btg::Event& e : strike.tones) out.push_back(e.midi); std::sort(out.begin(), out.end()); return out; };
+            if (b.figure == 1) {
+                chorus = chorus && played == b.chords;
+                for (const auto& [s, strike] : strikes) { const int root = 36 + rootAt(i, s); chorus = chorus && notesOf(strike) == std::vector<int> { root, root + 7, root + 12 } && !strike.muted(); ++whole; }
+                for (const auto& [s, strike] : tones) pedal = pedal && notesOf(strike) == std::vector<int> { 24 + rootAt(i, s) };
+                pedal = pedal && basses == stepsOf(b.bass);
+                continue;
+            }
+            riff = riff && played == stepsOf(b.line);
+            follows = follows && (silent || basses == played);
+            for (size_t k = 0; riff && k < b.line.size(); ++k) {
+                const BassStep& s = b.line[k];
+                const Strike& strike = strikes.at(s.step);
+                const int tone = metalTone(s.degree, 36 + rootAt(i, s.step), scale);
+                riff = notesOf(strike) == (has(b.power, s.step) ? std::vector<int> { tone, tone + 7, tone + 12 } : std::vector<int> { tone });
+                for (const int m : notesOf(strike)) riff = riff && std::find(scale.begin(), scale.end(), m % 12) != scale.end();
+                if (!silent && follows) follows = notesOf(tones.at(s.step)) == std::vector<int> { tone - 12 };
+                const bool stops = s.degree == "r" && !(at && s.step == 4 * at);
+                (stops ? muted : open) += 1;
+                hand = hand && strike.muted() == stops;
+                const double next = k + 1 < b.line.size() ? *strikes.at(b.line[k + 1].step).tones[0].beat : 4;
+                rings = rings && (stops ? strike.end(beat) < next - 0.03 : strike.end(beat) > next - 0.1 && strike.end(beat) < next + 0.1);
+            }
+        }
+        check(low >= 36 && low <= 47 && lowBass == low - 12, name + "the guitar's lowest tone is " + std::to_string(low) + ", the bass's " + std::to_string(lowBass));
+        check(riff, name + "the guitar does not play the riff, or beside the scale");
+        check(follows, name + "the bass does not play the guitar's riff an octave below");
+        check(chorus, name + "the chorus has no whole power chords on the plan's strikes");
+        check(pedal, name + "the bass has no pedal on the root in the chorus");
+        check(hand, name + "the muted strikes are not those on the root");
+        check(rings, name + "a muted strike sounds up to the next one, or an open one does not");
+        check(down, name + "the guitar strikes upwards");
+        check(alone, name + "the guitar is not alone in the first half of the intro, or the bass is silent elsewhere");
+        if (at == 1 || at == 3) continue;
+
+        // without the drums guitar and bass play the same tones
+        const auto tonesOf = [&](const Events& all, const std::string& layer) { std::vector<std::vector<int>> out; for (const btg::Event& e : all) if (e.type == btg::Event::Type::note && e.layer == layer) out.push_back({ e.bar, stepOf(e), e.midi }); std::sort(out.begin(), out.end()); return out; };
+        Json quiet = t;
+        quiet["layers"]["drums"] = false;
+        const Events without = eventsOf(quiet);
+        check(tonesOf(without, "chords") == tonesOf(events, "chords") && tonesOf(without, "bass") == tonesOf(events, "bass"), name + "without the drums guitar or bass play other tones");
+
+        // triads sound in the chorus, the riff stays
+        const Json triads = keyed(seed, "triad", at);
+        const auto coloured = layerOf(triads, "chords");
+        bool third = true, same = true;
+        for (size_t i = 0; i + 1 < places.size(); ++i) {
+            const auto all = [](const std::vector<btg::Event>& bar) { return linesOf(bar, [](const btg::Event&) { return true; }); };
+            if (plan.bars[i].figure != 1) { same = same && all(coloured[i]) == all(guitar[i]); continue; }
+            std::set<int> classes;
+            for (const btg::Event& e : coloured[i]) if (stepOf(e) == 0) classes.insert(e.midi % 12);
+            third = third && classes.count((rootAt(i, 0) + (minorChord(chordOf(triads, places[i], 0).at("quality").get<std::string>()) ? 3 : 4)) % 12);
+        }
+        check(third, name + "no third of the triads in the chorus");
+        check(same, name + "with triads another riff");
+
+        // a progression previewed alone is struck as the chorus: each chord tells its colour on the one
+        Json preview = triads;
+        for (const char* layer : { "drums", "bass", "pad" }) preview["layers"][layer] = false;
+        bool tells = true;
+        const auto heard = layerOf(preview, "chords");
+        for (size_t i = 0; i + 1 < places.size(); ++i) {
+            std::set<int> classes;
+            for (const btg::Event& e : heard[i]) if (stepOf(e) == 0) classes.insert(e.midi % 12);
+            tells = tells && classes.size() == 3;
+        }
+        check(tells, name + "alone, a chord of the progression cannot be told");
+
+        // the keys leave the muted strikes out, the band beside them stays
+        for (const std::string instrument : { "epiano", "piano", "organ", "synth" }) {
+            Json u = t;
+            u["voices"]["chords"] = instrument == "piano" ? Json { { "id", "sample" }, { "variant", "cp80" } } : KEYS.at(instrument);
+            u["keys"] = 1;
+            const Events keys = eventsOf(u);
+            const KeyWay way = btg::keysOf(btg::normalizeTrack(u.dump())).way;
+            ++ways[{ instrument, way }];
+            const auto struck = layerOf(keys, "chords", places.size());
+            bool leaves = true, every = true;
+            for (size_t i = 0; i + 1 < places.size(); ++i) {
+                std::vector<int> steps;
+                for (const auto& [s, strike] : strikesOf(struck[i])) steps.push_back(s);
+                for (const int s : steps) leaves = leaves && (!has(plan.bars[i].muted, s) || way == KeyWay::lie);
+                if (way != KeyWay::lie) every = every && steps == minus(plan.bars[i].chords, plan.bars[i].muted);
+            }
+            check(leaves, name + instrument + " strikes where the guitar has its hand on the strings");
+            check(every, name + instrument + " leaves out an open strike");
+            for (const char* layer : { "chords", "bass", "drums", "pad" }) check(std::any_of(keys.begin(), keys.end(), [&](const btg::Event& e) { return e.layer == layer; }), name + instrument + ": " + layer + " is silent");
+            const auto band = [](const btg::Event& e) { return e.layer == "drums" || e.layer == "bass"; };
+            check(linesOf(keys, band) == linesOf(events, band), name + instrument + ": drums or bass play something else");
+        }
+    }
+    check(muted > 10000 && open > 5000 && whole > 1000, "hardly a muted, an open strike or a chord");
+    for (const char* instrument : { "epiano", "piano" }) check(ways[{ instrument, KeyWay::figure }] == 200, std::string(instrument) + " plays another way than the figure");
+    check(ways[{ "organ", KeyWay::lie }] == 200, "the organ does not lie");
+    const int lying = ways[{ "synth", KeyWay::lie }], figures = ways[{ "synth", KeyWay::figure }];
+    check(lying + figures == 200 && lying > 60 && figures > 60, "the synth lies in " + std::to_string(lying) + " of 200 songs, " + std::to_string(figures) + " figures");
+}
+
+// The style in the app: every way at its tempo, the guitar doubled until one says otherwise, its progressions on the low tone.
+void metalSessionChecks() {
+    using enum BandWay;
+    const auto stateOf = [](const Played& p) { return Json::parse(p.session.state()); };
+    const auto wayOf = [](int variant) { return metalWay(static_cast<uint32_t>(variant)); };
+    const auto first = [&](BandWay way) { int v = 1; while (wayOf(v) != way) ++v; return v; };
+    const auto tempo = [&](int variant) { return std::map<BandWay, int> { { chug, 136 }, { groove, 160 }, { gallop, 124 }, { thrash, 176 } }.at(wayOf(variant)); };
+    const auto doubled = [&](const Played& p) { return Json::parse(p.session.tuning()).value("amp/chords", Json::object()).value("double", 0.0) == 1; };
+    const auto next = [](Played& p, int variant) { p.act({ { "action", "newVariant" }, { "variant", variant } }); };
+    const auto style = [](Played& p, const char* id) { p.act({ { "action", "setStyle" }, { "style", id }, { "from", "play" } }); };
+    const auto fits = [&](const Played& p, int variant, const std::string& what) {
+        const Json state = stateOf(p), & t = state.at("track");
+        check(t.at("bpm") == tempo(variant), p.name + what + ": another tempo than its way's, " + t.at("bpm").dump());
+        check(doubled(p) && state.at("pan").at("chords") == 0, p.name + what + ": the guitar is not doubled, or not in the middle");
+        check(t.at("layers").at("pad") == false && t.at("layers").at("lead") == false, p.name + what + ": pad or lead play");
+        const BandPlan plan = btg::bandOf(p.session.track());
+        check(plan && plan.bars.front().way == wayOf(variant), p.name + what + ": another way");
+    };
+    for (const BandWay way : { chug, groove, gallop, thrash }) {
+        Played song("funk", first(way));
+        const Json before = stateOf(song);
+        style(song, "metal");
+        fits(song, first(way), "the style chosen");
+        style(song, "funk"); // the song and its sound as they were
+        const Json after = stateOf(song);
+        check(!doubled(song) && Json::diff(before.at("track"), after.at("track")).empty() && Json::diff(before.at("amps"), after.at("amps")).empty() && before.at("pan") == after.at("pan"),
+              song.name + "funk is another one after Metal: " + Json::diff(before, after).dump().substr(0, 300));
+    }
+    int power = 0;
+    std::set<BandWay> met;
+    Played song("metal", 1);
+    for (int v = 1; v <= 60; ++v) {
+        next(song, v);
+        fits(song, v, "variant " + std::to_string(v));
+        met.insert(wayOf(v));
+        power += stateOf(song).at("chordColor") == "power";
+    }
+    check(met.size() == 4 && power > 36 && power < 60, "a way never comes, or the colour power in " + std::to_string(power) + " of 60 variants");
+    // what is set by hand stays: the tempo, the single guitar, both guitars again after another style
+    song.act({ { "action", "setTempo" }, { "bpm", 144 }, { "from", "play" } });
+    song.act({ { "action", "setAmpDouble" }, { "layer", "chords" }, { "double", false } });
+    for (int v = 1; v <= 30; ++v) {
+        next(song, v);
+        check(stateOf(song).at("track").at("bpm") == 144 && !doubled(song), song.name + "variant " + std::to_string(v) + " takes the tempo or the single guitar chosen by hand back");
+    }
+    style(song, "funk");
+    check(!doubled(song), "funk with a doubled guitar");
+    style(song, "metal");
+    check(doubled(song), "back in Metal the guitar is single");
+    // keys and back: the notes as they were
+    const std::string notes = btg::eventsJson(btg::buildSong(song.session.track()).events);
+    const Json guitar = completeVoices(stateOf(song).at("track").at("voices")).at("chords");
+    song.act({ { "action", "setVoice" }, { "layer", "chords" }, { "id", "organ" }, { "variant", "jazz" } });
+    check(btg::eventsJson(btg::buildSong(song.session.track()).events) != notes, "an organ plays the guitar's notes");
+    song.act({ { "action", "setVoice" }, { "layer", "chords" }, { "id", guitar.at("id") }, { "variant", guitar.at("variant") } });
+    check(doubled(song) && btg::eventsJson(btg::buildSong(song.session.track()).events) == notes, "back on the guitar it plays other notes, or once");
+    // a profile of the whole song brings the style back into another one
+    song.act({ { "action", "saveProfile" }, { "name", "M" }, { "folder", nullptr }, { "parts", Json::array({ "tempo", "rhythm", "style", "sound", "voices", "variant" }) }, { "id", "m" } });
+    const Json saved = stateOf(song);
+    style(song, "country");
+    song.act({ { "action", "profileSelect" }, { "key", "m" } });
+    song.act({ { "action", "loadProfile" } });
+    check(stateOf(song).at("track").at("band") == 9 && doubled(song) && stateOf(song).at("track").at("bpm") == saved.at("track").at("bpm"), "a profile does not bring Metal back");
+    // the progressions: its own are the last of their lists; the low tone holds at least half of every one it rolls; the others roll none of its own
+    const std::map<std::string, std::pair<int, size_t>> own { { "minor", { 27, 3 } }, { "phrygian", { 6, 1 } } };
+    const Json lists = Json::parse(btg_music_json, btg_music_json + btg_music_json_size).at("progressions");
+    for (const auto& [id, parts] : styles) for (const auto& [mode, from] : own) {
+        Played p(id, 1);
+        p.act({ { "action", "setScale" }, { "scale", mode }, { "from", "play" } });
+        std::set<int> rolled;
+        int home = 0, all = 0;
+        for (int v = 1; v <= 300; ++v) {
+            next(p, v);
+            const Json state = stateOf(p);
+            for (const Json& q : state.at("progressions")) if (const Json& code = q.at("code"); code.is_array()) {
+                if (code[0] > from.first) rolled.insert(code[0].get<int>());
+                if (id != "metal") continue;
+                const Json& degrees = lists.at(mode).at(code[0].get<size_t>() - 1).at("degrees");
+                size_t low = 0;
+                for (const Json& d : degrees) low += d == 0;
+                check(2 * low >= degrees.size(), "Metal in " + mode + " rolls " + degrees.dump());
+            }
+            for (const Json& b : state.at("track").at("bars")) { home += b.at("chord").at("root") == state.at("track").at("key").at("root"); ++all; }
+        }
+        check(rolled.size() == (id == "metal" ? from.second : 0), id + " rolls " + std::to_string(rolled.size()) + " of Metal's progressions in " + mode);
+        if (id == "metal") check(home > 0.5 * all && home < 0.75 * all, "Metal in " + mode + " is on its low tone in " + std::to_string(home) + " of " + std::to_string(all) + " bars");
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) { std::printf("usage: btg_band_tests <track-funk.json> [--show <style> <variant> [epiano|organ|synth]]\n"); return 2; }
     std::ifstream file(argv[1], std::ios::binary);
     base = Json::parse(std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()));
-    for (const char* id : { "funk", "blues", "rock", "hardrock", "poppunk", "reggae", "country", "psych", "dreamy", "synthwave", "ballad", "lofi" }) {
+    for (const char* id : { "funk", "blues", "rock", "hardrock", "poppunk", "reggae", "country", "psych", "dreamy", "synthwave", "ballad", "lofi", "metal" }) {
         const Json parts = factoryParts(id);
         styles[id] = { { "tags", parts.at("style").at("tags") }, { "bpm", parts.at("tempo").at("bpm") }, { "voices", parts.at("voices").at("voices") } };
     }
@@ -4622,6 +5087,12 @@ int main(int argc, char** argv) {
     block("lofi half bar", lofiHalfBarChecks);
     block("lofi fast", lofiFastChecks);
     block("lofi session", lofiSessionChecks);
+    block("metal plan", metalPlanChecks);
+    block("metal scale", metalScaleChecks);
+    block("metal half bar", metalHalfBarChecks);
+    block("metal fast", metalFastChecks);
+    block("metal play", metalPlayChecks);
+    block("metal session", metalSessionChecks);
     block("plans and tempo", tempoChecks);
     block("band rhythm", rhythmChecks);
     block("rock rhythm", rockRhythmChecks);

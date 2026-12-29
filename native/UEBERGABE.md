@@ -13,7 +13,7 @@ Was vor dem 2026-12-04 geschah (Machbarkeitstest, Erkennungs-Runde, Generator-Po
 | Analyse einer Datei | `native/build/core/Release/btg_analyze.exe <audio> [out.json]` |
 | Trefferquoten | `node native/tools/analysis-score.mjs <Ordner> [...]` |
 | generierter Testsatz | `node native/tools/analysis-set.mjs` nach `native/build/analysis-set`: nur am Tag `web-final` (brauchte den Web-Generator); schon erzeugte Sätze bleiben benutzbar |
-| Klang gegen die eingefrorenen Werte | `node native/tools/sound-compare.mjs` (alle 227 Fälle, rund sechs Minuten; läuft auch am Ende von `native\run_tests.cmd`); annehmen, ansehen, erweitern: unten, „Eine gewollte Änderung annehmen“ |
+| Klang gegen die eingefrorenen Werte | `node native/tools/sound-compare.mjs` (alle 232 Fälle, rund sechs Minuten; läuft auch am Ende von `native\run_tests.cmd`); annehmen, ansehen, erweitern: unten, „Eine gewollte Änderung annehmen“ |
 | Unit-Tests (Pack-Werkzeuge, Bausteine der Seiten) | `npm test`; die Oberflächen-Tests gegen die App: `npm run test:app` |
 | Akkordanzeige aus Videos schneiden | `node native/tools/chord-frames.mjs` |
 | Oberfläche in der echten App prüfen | `node native/tools/ui-check.mjs [Variante]`, `node native/tools/track-page-check.mjs`, `node native/tools/track-check.mjs [track]` (ohne Track ein gerenderter Song). Diese Prüfungen und `shell-check.mjs`, `position-check.mjs`, `package-check.mjs` starten die App auf einem eigenen Windows-Desktop (`startApp` in `native/tools/app-window.mjs`, wie die Oberflächen-Tests): man sieht sie nicht, und sie nimmt einem nicht die Tastatur weg; ihre WebView2 erreicht keinen Rechner außer 127.0.0.1 und läuft ohne SmartScreen. `BTG_SHOW=1` zeigt sie wie früher. Sie lesen die Seiten aus `native/app/ui` (`BTG_UI_DIR`, von `startApp` gesetzt), nicht die Kopie neben dem Programm. |
@@ -1393,3 +1393,24 @@ Entwurf `docs/superpowers/specs/2026-12-28-lofi-design.md`, Plan `docs/superpowe
 **Nicht gezählt, sondern gewählt:** die Anteile der Spielarten, der Rhythmus der Akkorde, die Instrumente je Spielart, die Gewichte der Folgen, die Stärke von Band und Knistern. Der Nutzer hat sie beim Hören abgenommen.
 
 **Grenzen:** 3/4 und 6/8 spielen das allgemeine Muster. Kein eigenes staubiges Schlagzeug (Weg C im Entwurf).
+
+## Stil „Metal“ (2026-12-29, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-28-metal-design.md`, Plan `docs/superpowers/plans/2026-12-28-metal.md`. Abgenommen am 2026-12-29.
+
+- **Dreizehnter Stil mit vier Spielarten** (`planMetal` in `band_metal.cpp`, `band: 9`): `chug` (30 %, 136 BPM), `groove` (30 %, 160 BPM, halbes Gefühl), `gallop` (20 %, 124 BPM), `thrash` (20 %, 176 BPM).
+- **Ein Riff für Gitarre und Bass** (`BandBar::line`): die Schläge und ihre Stufen (`r` tiefer Grundton, `o` Oktave, `s1` bis `s6` Töne der Tonleiter), für beide dieselben, der Bass eine Oktave tiefer (`riffTone`, `RIFF_GUITAR`, `RIFF_BASS` in `generator.cpp`). Auf dem Grundton abgedämpft (`muted`), sonst offen. Der Refrain hat keinen Riff, dort klingen Powerchords aus.
+- **Die gedoppelte Gitarre liegt im Klang, nicht in den Noten:** Der Sampler spielt jeden Ton zweimal, links und rechts (andere Aufnahme, wo es eine gibt, sonst leicht verstimmt; bis 12 ms versetzt), und die Engine hat je Seite einen Verstärker (`doubledGuitar` in `sampler.cpp`, `engine.cpp`). Feld `amps.chords.double`, Aktion `setAmpDouble`, Schalter „Rhythmusgitarre“ im Amp-Fenster der Akkorde. Das geht in jedem Stil mit einer gesampelten Gitarre; nur Metal bringt es von sich aus mit (`double` in `music.json`). Beim Umschalten beginnen nur die Akkorde neu. Der Pan-Knopf schiebt beide Gitarren als Paar: Auf der Seite, zu der er zeigt, rücken sie zusammen (`spreadTarget` in `engine.cpp`).
+- **Tasten statt Gitarre** spielen nur die offenen Schläge (`Style::metal` in `keys.cpp`).
+- **Tempo von Hand:** über 165 BPM keine Sechzehntel der Gitarre, über 180 Becken in Vierteln, über 200 keine Sechzehntel der Bassdrum.
+- **Vier neue Folgen** (Moll 28 bis 30, Phrygisch 7), die von sich aus nur Metal würfelt. Gewichte und Bausteine folgen Hard Rock und der Regel für den Anfang von A und B.
+
+**Gemessen** (mit den NAM-Profilen des Nutzers, sechs Songs je Spielart): −14,3 bis −14,6 LUFS. Über 3 kHz höchstens 0,6 dB mehr als Hard Rock; mit den eingebauten Verstärkern liegt `groove` 1,5 dB darüber (Ziel war 1 dB). Die Höhen kamen vom Crash-Becken, das in Vierteln durchläuft, nicht von der Gitarre: Es spielt in Metal mit 0,07 statt 0,2. Rechenlast rund 6 % eines Kerns (Hard Rock 4,6 %), mit eingebauten Verstärkern 3 %. Ein Stilwechsel dauert so lange wie vorher, der nach Metal 11 ms, beim ersten Mal 50 ms. Zwölf alte Stile bitgleich zu `3ebe498`, 492 Songs mit gleichen Noten. Der Export ist Sample für Sample gleich einer einzelnen Engine.
+
+**Durchsicht** (unabhängig, ganzer Zweig): nichts Kritisches. Behoben ist der Pan-Knopf, der bei der gedoppelten Gitarre eine der beiden leiser stellte statt sie zu verschieben. Zurückgestellt:
+- Wer eine einfache Gitarre von Hand genau in die Mitte stellt, findet sie nach einem Ausflug zu Metal wieder am Standardplatz rechts (`shortcut` in `session.cpp`).
+- Ein Klangprofil, dessen Mixer die Gitarre am Standardplatz hält, schiebt eine Gitarre, die gedoppelt bleibt, etwas nach rechts.
+- Wird nur „gedoppelt“ umgeschaltet, rechnet das NAM-Netz der rechten Seite nicht parallel vor. Das Umschalten dauert dadurch länger, zu hören ist nichts.
+- Mit NAM kann der Speicher der Akkorde sich verdoppeln; die Zahl ist nicht gemessen.
+
+**Grenzen:** Der Plan gilt nur in 4/4, die anderen Taktarten spielen das allgemeine Muster. Die berechnete E-Gitarre wird nicht gedoppelt. Zwei Aufnahmen je Ton haben nur drei Gitarrenklänge. Kein tiefer gestimmtes Instrument: Der tiefste Ton des Riffs liegt je nach Tonart bei MIDI 36 bis 47.

@@ -133,7 +133,7 @@ void vary(Figure& f, bool funk, double share, Rng rng) {
 } // namespace
 
 const char* wayName(int band, uint32_t seed) {
-    const BandWay way = band == 6 ? synthwaveWay(seed) : band == 8 ? lofiWay(seed) : BandWay::none;
+    const BandWay way = band == 6 ? synthwaveWay(seed) : band == 8 ? lofiWay(seed) : band == 9 ? metalWay(seed) : BandWay::none;
     switch (way) {
     case BandWay::cruising: return "cruising";
     case BandWay::galloping: return "galloping";
@@ -141,6 +141,10 @@ const char* wayName(int band, uint32_t seed) {
     case BandWay::dusty: return "dusty";
     case BandWay::sleepy: return "sleepy";
     case BandWay::jazzy: return "jazzy";
+    case BandWay::chug: return "chug";
+    case BandWay::groove: return "groove";
+    case BandWay::gallop: return "gallop";
+    case BandWay::thrash: return "thrash";
     default: return "";
     }
 }
@@ -206,6 +210,7 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
     if (track.band == 6) { planSynth(plan, track, bars, sections, params, rng); return plan; }
     if (track.band == 7) { planBallad(plan, track, bars, sections, params, rng); return plan; }
     if (track.band == 8) { planLofi(plan, track, bars, sections, params, rng); return plan; }
+    if (track.band == 9) { planMetal(plan, track, bars, sections, params, rng); return plan; }
     if (!softMood(track).empty()) { planSoft(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "rock") { planRock(plan, track, bars, sections, params, rng); return plan; }
     if (profile == "reggae") { planReggae(plan, track, bars, sections, params, rng); return plan; }

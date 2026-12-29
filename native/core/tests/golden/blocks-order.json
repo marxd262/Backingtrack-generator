@@ -50,7 +50,10 @@
       { "name": "bIII-bVII-i-bVI", "sum": "630c1712" },
       { "name": "i-iv vamp", "sum": "73527046" },
       { "name": "ii-V-i-i", "sum": "0b2844b8" },
-      { "name": "iv-VII-III-VI", "sum": "fdb65283" }
+      { "name": "iv-VII-III-VI", "sum": "fdb65283" },
+      { "name": "i-i-i-bVII", "sum": "3400c8fd" },
+      { "name": "i-i-bVI-bVII", "sum": "c2e5e04e" },
+      { "name": "i-i-bIII-bVII", "sum": "314622ed" }
     ],
     "major": [
       { "name": "I-V-vi-IV", "sum": "cad9dcc1" },
@@ -93,7 +96,8 @@
       { "name": "i-bvii-bII-i", "sum": "1d26a121" },
       { "name": "i-i-bII-i", "sum": "49b540dc" },
       { "name": "bII-i-bII-i", "sum": "284586d0" },
-      { "name": "bIII-bII-i-i", "sum": "60a9b0ec" }
+      { "name": "bIII-bII-i-i", "sum": "60a9b0ec" },
+      { "name": "i-i-i-bII", "sum": "fd97d7fc" }
     ],
     "lydian": [
       { "name": "I-II-I-II", "sum": "ad4282ca" },

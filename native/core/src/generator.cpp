@@ -364,9 +364,9 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
     std::vector<Hit> hits;
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
     const bool way = plan && plan->hasWay();
-    static const std::map<std::string, double> CYMBALS { { "hat", 0.6 }, { "hatHalf", 0.5 }, { "ride", 0.55 }, { "crash", 0.2 } }; // on the beat; between the beats 0.7 of it
+    static const std::map<std::string, double> CYMBALS { { "hat", 0.6 }, { "hatHalf", 0.5 }, { "ride", 0.55 }, { "crash", 0.2 } }; // on the beat; between the beats 0.7 of it. Metal's crash rings through whole songs: softer, or it is most of their highs
     const bool funk = plan && plan->funk(), even = plan && plan->synthwave();
-    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : CYMBALS.at(name) * ((funk || even) && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
+    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : (plan->metal() && name == "crash" ? 0.07 : CYMBALS.at(name)) * ((funk || even) && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
         const double hat = way ? cymbal(s >= fillStart ? "hat" : plan->cymbal, s) : v.tier->hat[s % b.sub];
@@ -438,6 +438,7 @@ std::array<int, 2> colourTones(const std::string& quality) {
 }
 
 constexpr int BASS_MIN = 28, BASS_MAX = 52;
+constexpr int RIFF_GUITAR = 36, RIFF_BASS = 24; // Metal: the lowest C of the guitar, tuned down, and of the bass an octave below
 int lowestBass(const Params& params) { return BASS_MIN + static_cast<int>(jsRound((1 - params.bassLow) * 8)); }
 // A degree of the chord that sounds on the step (root, octave, third or else the fifth, fifth, sixth or in minor the seventh, seventh, colour tone), from the bass's lowest tone up.
 int bassMidi(const Bar& b, const std::string& d, int step, int lowest) {
@@ -471,9 +472,12 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         const int below = from(-1); // none under the lowest string
         return inRange(last.root) > nextRoot || below < BASS_MIN ? from(1) : below;
     };
+    const bool metal = plan && plan->metal();
+    const std::vector<int> riffScale = metal ? modePcs(track.keyRoot, track.keyMode) : std::vector<int> {};
     const auto degree = [&](const std::string& d, int step) {
         if (d == "w1" || d == "w2") return walk(d == "w1" ? 1 : 2);
         const Chord& c = chordAt(b, step);
+        if (metal) return riffTone(RIFF_BASS + noteToPc(c.root), d, riffScale);
         const int root = inRange(c.root);
         const int fifth = CHORD_BASS.at(c.quality).first;
         const std::optional<int> third = bassThird(c.quality);
@@ -496,7 +500,7 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
     }
     std::stable_sort(steps.begin(), steps.end(), [](const BassStep& x, const BassStep& y) { return x.step < y.step; });
     // a half-bar chord's root sounds where it starts, if the pattern has no tone there
-    if (b.changeStep >= 0 && b.changeStep < apStep && std::none_of(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step == b.changeStep; })) {
+    if (b.changeStep >= 0 && b.changeStep < apStep && !metal && std::none_of(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step == b.changeStep; })) {
         const auto after = std::find_if(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step > b.changeStep; });
         const int until = after != steps.end() ? after->step : b.steps;
         steps.insert(after, { b.changeStep, "r", static_cast<double>(until - b.changeStep) });
@@ -530,10 +534,11 @@ struct ChordPattern { // one of the two is set
 // their strokes in the realism study, the generator 32 to 45 %): on the one and where a half-bar chord starts mostly, else a part of it.
 // part: "high" two or three high strings (funk, country, reggae, ballad), "low" root and fifth (rock), "boogie" root and fifth on the beat,
 // root and sixth between (shuffle, slow blues; with the tag funky "high": its chords have no root to build on, chordVoicing), "chug" the root alone
-// (power chords: metal). drive: straight eighths (rock with the tag driving).
+// (power chords: hard rock). drive: straight eighths (rock with the tag driving).
 struct Comping { double full = 1.0; std::string part = "keys"; bool drive = false; }; // keys: every voice but a sampled guitar
 Comping compingOf(const Track& track) {
     if (!guitarChords(track)) return {};
+    if (track.band == 9) return { 1, "low", false }; // Metal
     if (track.band >= 6 || !softMood(track).empty()) return { 0.4, "high", false };
     const std::string profile = profileOf(track);
     const bool power = std::any_of(track.bars.begin(), track.bars.end(), [](const std::pair<Chord, int>& bar) { return bar.first.quality == "power"; });
@@ -633,7 +638,9 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     if (plan && !keys) {
         // the barre shape's root, or the fifth over it: a led shape may have its root on a high string
         for (const BassStep& s : plan->low) low[s.step] = { guitarChord(chordAt(b, s.step)).front() + (s.degree == "5" ? CHORD_BASS.at(chordAt(b, s.step).quality).first : 0), b.steps };
+        const std::vector<int> scale = plan->metal() ? modePcs(track.keyRoot, track.keyMode) : std::vector<int> {};
         for (const BassStep& s : plan->line) { // the blues riff an octave over the bass, funk's line in one place on the middle strings
+            if (plan->metal()) { line[s.step] = { riffTone(RIFF_GUITAR + noteToPc(chordAt(b, s.step).root), s.degree, scale), s.len }; continue; }
             const int midi = bassMidi(b, s.degree, s.step, lowestBass(params));
             line[s.step] = { plan->funk() ? 52 + (midi + 8) % 12 : midi + 12, s.len };
         }
@@ -644,10 +651,10 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
     Rng lone = rng.fork("fullness:" + std::to_string(b.index));
     const auto strike = [&](int s, const std::vector<int>& shape, double& vel) -> std::vector<int> {
         if (low.count(s)) return { low[s].first };
-        if (line.count(s)) return { line[s].first };
+        if (line.count(s)) { const int m = line[s].first; return has(plan->power, s) ? std::vector<int> { m, m + 7, m + 12 } : std::vector<int> { m }; }
         const bool damped = way && has(plan->muted, s);
-        // with a way the plan's accents are whole chords; from reggae on the ways say themselves which those are, the skank none (the keys' whole chords come from comp.full), the boogie its one
-        const bool one = skank ? false : way && plan->way >= BandWay::onTheOne && !plan->boogie ? plan->stressed(s) || s == b.changeStep : s == 0 || s == b.changeStep || (way && !plan->boogie && plan->accent(s));
+        // with a way the plan's accents are whole chords; from reggae on the ways say themselves which those are, the skank and Metal's chorus none (the keys' and Metal's whole chords come from comp.full), the boogie its one
+        const bool one = skank || (plan && plan->metal()) ? false : way && plan->way >= BandWay::onTheOne && !plan->boogie ? plan->stressed(s) || s == b.changeStep : s == 0 || s == b.changeStep || (way && !plan->boogie && plan->accent(s));
         const double styled = one ? (keys ? 1 : 0.85) : comp.full * (1 - left);
         if ((!keys && shape.size() < 3) || (own.next() < styled + (1 - styled) * right && !damped)) {
             if (!keys || own.next() >= right) return shape;
@@ -1032,6 +1039,13 @@ std::vector<int> modePcs(const std::string& keyRoot, const std::string& keyMode)
     return out;
 }
 
+int riffTone(int root, const std::string& degree, const std::vector<int>& scale) {
+    if (degree == "o") return root + 12;
+    int tone = root;
+    if (degree[0] == 's') for (int n = degree[1] - '0'; n > 0; --n) do ++tone; while (std::find(scale.begin(), scale.end(), tone % 12) == scale.end());
+    return tone;
+}
+
 double at(const Bar& b, int step, Rng& rng, double swing) {
     const double shift = stepShift(b, step, swing);
     // a tone's own spread, by the tempo: slow songs breathe with up to 20 ms times the looseness's tightness (6 ms by default; real players spread
@@ -1105,12 +1119,14 @@ bool ledChords(const Track& track) {
 }
 
 void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track) {
+    const bool low = track.band == 9 && guitarChords(track) && playsBand(track, bars); // Metal's power chords lie where its riff does
     const bool led = ledChords(track), withRoot = !track.tag("rhythm", "funky");
     std::vector<bool> plays(bars.size(), false);
     for (const Section& sec : sections)
         for (int i = sec.start; i < sec.start + sec.bars && i < static_cast<int>(bars.size()); ++i) plays[static_cast<size_t>(i)] = sec.plays("chords");
     std::optional<Shape> prev;
     const auto voice = [&](const Chord& chord) {
+        if (const int root = RIFF_GUITAR + noteToPc(chord.root); low && chord.quality == "power") return std::vector<int> { root, root + 7, root + 12 };
         if (!led) return chordVoicing(track, chord);
         prev = nextShape(prev ? *prev : startShape(chord), chord);
         return prev ? shapeTones(*prev, chord, withRoot) : chordVoicing(track, chord);

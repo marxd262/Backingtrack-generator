@@ -5,6 +5,7 @@
 // manchmal tiefer (`start` der Schicht), der Doppelklick führt dorthin zurück. So bleibt jedes Modul so hoch wie die
 // anderen. Gesperrt, solange die Stimme keine ist, auf der ein Amp spielt (tables().AMP_VOICES: Orgel, Synths). Die Wahl ist die Aktion setAmp
 // oder setAmpKnob; den Klang gibt die Hülle dem Player mit tuning() (amp/<Schicht>).
+// Bei den Akkorden steht hier auch der Schalter „Rhythmusgitarre“ (setAmpDouble): einmal, oder zweimal, links und rechts.
 // Dazu NAM-Profile (derived().nam): im Wähler unter den Presets, geladen mit „NAM-Datei laden …“, durch Ablegen einer .nam-Datei auf das Fenster
 // oder mit „Bei TONE3000 suchen“ (die Hülle öffnet die Auswahl von TONE3000 und schickt das Modell als Ereignis tone3000; beim ersten Mal vorher
 // die Partnerschaftsseite #t3k-splash), gewählt mit setAmpNam, entfernt mit removeNam. Ein A2-Modell spielt wahlweise in voller Größe
@@ -127,6 +128,27 @@ export function initAmps() {
       qualityInputs[size] = input;
     }
     quality.append(qualityTitle, qualitySwitch);
+    // die Rhythmusgitarre einmal oder zweimal, links und rechts: nur bei den Akkorden, sichtbar bei einer Gitarre (derived().usesJob.chords)
+    const double = layer === 'chords' ? el('div', { className: 'amp-double', hidden: true }) : null;
+    const doubleInputs = {};
+    if (double) {
+      const doubleTitle = el('span', { className: 'lbl', id: 'amp-chords-double-title' });
+      doubleTitle.dataset.i18n = 'amp.double';
+      const doubleSwitch = el('div', { className: 'tri-switch tri-two', role: 'radiogroup' });
+      doubleSwitch.setAttribute('aria-labelledby', doubleTitle.id);
+      doubleSwitch.dataset.i18nHint = 'hint.ampDouble';
+      for (const count of ['one', 'two']) {
+        const input = el('input', { type: 'radio', name: 'amp-chords-double', value: count });
+        const text = el('span');
+        text.dataset.i18n = `amp.double.${count}`;
+        const wrap = el('label');
+        wrap.append(input, text);
+        doubleSwitch.append(wrap);
+        input.addEventListener('change', () => send({ action: 'setAmpDouble', layer, double: count === 'two' }, input));
+        doubleInputs[count] = input;
+      }
+      double.append(doubleTitle, doubleSwitch);
+    }
     // NAM: Herkunft des gewählten Profils, Suchen bei TONE3000, Laden aus einer Datei, der Manager, Meldungen
     const nam = el('div', { className: 'amp-nam' });
     const about = el('p', { className: 'amp-nam-about' });
@@ -141,7 +163,7 @@ export function initAmps() {
     manage.addEventListener('click', () => { pop.hidePopover(); document.dispatchEvent(new CustomEvent('nam-manage')); }); // der Manager (nam-manager.js)
     const note = el('p', { className: 'amp-nam-note', role: 'status' });
     nam.append(about, autoMark, findButton, load, file, manage, note);
-    pop.append(title, label, select, card, knobs, quality, nam);
+    pop.append(title, label, select, card, knobs, quality, ...(double ? [double] : []), nam);
     // eine Datei in die Sammlung, oben ohne Gruppe; die Hülle wählt sie für die Schicht (eine mit gleichem Inhalt, die schon da ist, wird nur gewählt)
     const take = async (f) => {
       if (!f) return;
@@ -175,7 +197,7 @@ export function initAmps() {
       cells[knob] = { cell, input };
     }
     rows[layer] = { chip, chipMark, chipName, title, label, select, options, cells, namGroups, manage, about, autoMark, findButton, findMark, findText, load, note, error: null, waiting: false, namKey: '',
-      card, cardImage, cardTitle, cardGear, cardBy, cardLicense, cardLink, quality, qualityTitle, qualityInputs };
+      card, cardImage, cardTitle, cardGear, cardBy, cardLicense, cardLink, quality, qualityTitle, qualityInputs, double, doubleInputs };
   }
 
   // ein Knopf zeigt den Wert der Sitzung (0..1 als Prozent); solange eine Bewegung unbeantwortet ist, die Hand
@@ -268,6 +290,10 @@ export function initAmps() {
         const full = typeof amp?.full === 'boolean' ? amp.full : session.derived.namSettings?.quality === 'full';
         if (!holds(input)) setFlag(input, 'checked', (size === 'full') === full);
         setFlag(input, 'disabled', !plays);
+      }
+      if (r.double) {
+        setFlag(r.double, 'hidden', !session.derived.usesJob.chords);
+        for (const [count, input] of Object.entries(r.doubleInputs)) if (!holds(input)) setFlag(input, 'checked', (count === 'two') === (amp?.double === true));
       }
       setText(r.about, chosen ? (fromT3k ? t('amp.t3k.about') : t('amp.nam.about', { arch: chosen.arch || 'NAM' })) : '');
       r.about.hidden = !chosen;
