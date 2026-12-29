@@ -106,9 +106,9 @@ void chordRules(Env& env) {
         }
         const std::vector<int> written = bySteps.keys;
         // direction: funk down-up-up-up (2); else with sixteenths the beat and the "and" down, e and a up (1), with
-        // eighths the beat down, the "and" up (2); rock from 160 bpm downstrokes only (0)
+        // eighths the beat down, the "and" up (2); rock from 160 bpm and Metal downstrokes only (0)
         const bool odd = std::any_of(written.begin(), written.end(), [](int s) { return s % 2 != 0; });
-        const int mode = P.strumUp >= 0 ? P.strumUp : env.profile == "rock" && track.bpm >= 160 ? 0 : b.sub == 4 && odd ? 1 : 2;
+        const int mode = plan && plan->metal() ? 0 : P.strumUp >= 0 ? P.strumUp : env.profile == "rock" && track.bpm >= 160 ? 0 : b.sub == 4 && odd ? 1 : 2;
         const bool way = plan && plan->hasWay(), soft = plan && plan->soft();
         const auto listed = [](const std::vector<int>& list, int s) { return std::find(list.begin(), list.end(), s) != list.end(); };
         const auto modeAt = [&](int s) { return way && (plan->stressed(s) || listed(plan->muted, s) || !plan->line.empty()) ? 0 : mode; }; // the plan's accents, muted strokes and lines go down

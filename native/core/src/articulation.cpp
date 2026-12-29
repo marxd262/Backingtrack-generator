@@ -60,7 +60,7 @@ std::string profileOf(const Track& track) {
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
-    if (track.band >= 6) return track.band == 6 ? "rock" : "ballad"; // synthwave and the ballad, whatever their tags
+    if (track.band >= 6) return track.band == 6 || track.band == 9 ? "rock" : "ballad"; // synthwave, Metal, the ballad and LoFi, whatever their tags
     if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
     if (isNewBlues(track)) return "shuffle";
     // by the rules 3 country swings too, and one of its two sounds is enough

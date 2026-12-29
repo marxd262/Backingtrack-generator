@@ -382,7 +382,7 @@ private:
         if (const Json* v = member(f, "groove")) { if (v->is_null() || (v->is_string() && hasGroove(v->get_ref<const std::string&>()))) out["groove"] = *v; else bad(); }
         for (const char* name : { "complexity", "loose", "ornaments", "fullness" })
             if (const Json* v = member(f, name)) { if (v->is_null() || num01(*v)) out[name] = *v; else bad(); }
-        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6 || *v == 7 || *v == 8) out["band"] = *v; else bad(); }
+        if (const Json* v = member(f, "band")) { if (*v == 1 || *v == 2 || *v == 3 || *v == 4 || *v == 5 || *v == 6 || *v == 7 || *v == 8 || *v == 9) out["band"] = *v; else bad(); }
         if (const Json* v = member(f, "keys")) { if (*v == 1) out["keys"] = *v; else bad(); }
         if (const Json* v = member(f, "length")) { if (v->is_number() && trackOk("length", *v, "badLength")) out["length"] = *v; else bad(); }
     }
@@ -833,7 +833,7 @@ Json applyParts(const Json& session, const Json& partsGiven) {
         for (const char* k : { "band", "keys" }) { // saved without the band's plan or the keys' own ways: sounds as it did
             const Json* given = member(*r, k);
             if (style == nullptr && has(t, k) && (given == nullptr || *given < *member(t, k))) continue; // the song keeps its style: another style's or older rules would take its plan
-            if (style == nullptr && given != nullptr && *given >= 6) continue; // the bands from 6 on are synthwave, the ballad and LoFi themselves
+            if (style == nullptr && given != nullptr && *given >= 6) continue; // the bands from 6 on are synthwave, the ballad, LoFi and Metal themselves
             if (given != nullptr) t[k] = *given; else t.erase(k);
         }
         if (has(*r, "length")) t["length"] = *member(*r, "length");
@@ -1032,6 +1032,7 @@ Json styleAmps(const std::string& styleId, const Json& voices) {
             Json a = ampStart(layer);
             if ((piano && layer == "chords") || (doubleBass && layer == "bass")) a["preset"] = "off";
             else if (chosen != nullptr && oneOf(*chosen, choices)) a["preset"] = *chosen;
+            if (layer == "chords" && p.value("double", false)) a["double"] = true;
             out[layer] = std::move(a);
         }
     }
@@ -1050,6 +1051,7 @@ bool validAmps(const Json& amps) {
                 if (id.empty() || id.size() > 15 || !std::all_of(id.begin(), id.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
             } else if (f.key() == "namName") { if (!f.value().is_string() || f.value().get<std::string>().size() > NAM_NAME_LIMIT) return false; }
             else if (f.key() == "full") { if (!f.value().is_boolean()) return false; }
+            else if (f.key() == "double") { if (it.key() != "chords" || !f.value().is_boolean()) return false; } // the rhythm guitar played twice
             else if (f.key() == "auto") { if (!f.value().is_boolean()) return false; } // chosen by the style (the automatic choice)
             else if (f.key() == "start") { // where the profile's knobs started, if not in the middle (session.cpp putNam)
                 if (!f.value().is_object()) return false;
@@ -1152,10 +1154,11 @@ Json ampTuning(const Json& amps, bool fullByDefault) {
         const Json& preset = orNull(member(*a, "preset"));
         const auto at = std::find_if(all.begin(), all.end(), [&](const AmpEntry& e) { return preset.is_string() && e.id == preset.get<std::string>(); });
         const Json& nam = orNull(member(*a, "nam"));
+        if (member(*a, "double") != nullptr && a->at("double") == true) out["amp/" + layer]["double"] = 1; // with the amp off, too
         if (at == all.end() && !nam.is_string()) continue; // "off"
         const auto knob = [&](const char* name) { const Json& v = orNull(member(*a, name)); return v.is_number() ? v.get<double>() : 0.5; };
-        out["amp/" + layer] = Json::object({ { "preset", num(at == all.end() ? -1.0 : static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
-                                             { "tone", num((knob("tone") - 0.5) * 24) }, { "mix", num(layer == "bass" ? knob("mix") : 1.0) } });
+        out["amp/" + layer].update(Json::object({ { "preset", num(at == all.end() ? -1.0 : static_cast<double>(at - all.begin())) }, { "gain", num((knob("gain") - 0.5) * 48) },
+                                                  { "tone", num((knob("tone") - 0.5) * 24) }, { "mix", num(layer == "bass" ? knob("mix") : 1.0) } }));
         if (nam.is_string()) out["amp/" + layer]["nam"] = num(std::stod(nam.get<std::string>())); // the engine plays the model where it has it, else the preset
         for (const char* band : { "bass", "mid" }) if (member(*a, band) != nullptr) out["amp/" + layer][band] = num((knob(band) - 0.5) * 24); // missing: flat, as before the knobs
         const Json& full = orNull(member(*a, "full"));

@@ -96,8 +96,8 @@ public:
     // The network of a layer's amp (a NAM model), most of an amp's work, can be shared further: it forgets, so several engines can play it a stretch of the song
     // each, side by side. They hear their stretch and the networkMemory frames before it, in the blocks render gets, and give the very samples one would.
     int networkMemory(Layer layer) const; // of the song set; 0: no network on the layer, or one that must hear the song from its beginning
-    void network(Layer layer, const float* left, const float* right, float* out, int frames); // the layer's notes through it; no render on this engine
-    void setNetwork(Stem in);             // render takes the output of its layers' networks from here (into `left`), chunk by chunk, and runs none
+    void network(Layer layer, const float* left, const float* right, float* outLeft, float* outRight, int frames); // the layer's notes through it; no render on this engine
+    void setNetwork(Stem in);             // render takes the output of its layers' networks from here, chunk by chunk, and runs none
     // And the sum: with `out` render ends where the reverb and the room begin and hands on, chunk by chunk, the dry sum and what those two hear; with `in` it
     // begins behind them, with the dry sum and what they give. Before the first setSong, never while render runs. resound is one of the two, for a thread each,
     // also while render runs: over one play, from its first frame on, on an engine that has the song and its `in`, or that renders nothing.

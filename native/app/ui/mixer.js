@@ -47,7 +47,8 @@ export function initMixer() {
       caption.setAttribute('aria-hidden', 'true'); // der Knopf heißt "Pan <Schicht>" (aria-label)
       cell.append(pan, caption);
       ch.append(cell);
-      createKnob(pan, { origin: 'center', size: 's', resetValue: Math.round(DEFAULT_PAN[name] * 100) });
+      createKnob(pan, { origin: 'center', size: 's', // eine gedoppelte Gitarre steht um die Mitte
+        resetValue: () => (name === 'chords' && session.state.amps?.chords?.double && session.derived.usesJob.chords ? 0 : Math.round(DEFAULT_PAN[name] * 100)) });
       pan.addEventListener('input', () => {
         send({ action: 'setPan', layer: name, value: Number(pan.value) }, pan);
         showPan(name);

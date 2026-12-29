@@ -427,11 +427,12 @@ void sound (const juce::File& trackFile) {
     const auto track = juce::JSON::parse (trackFile);
     for (const char* layer : { "chords", "pad", "lead", "percussion" }) track["layers"].getDynamicObject()->setProperty (layer, true);
     track["voices"].getDynamicObject()->setProperty ("pad", juce::JSON::parse (R"({"id":"modeld","variant":"poly"})"));
+    track["voices"].getDynamicObject()->setProperty ("chords", juce::JSON::parse (R"({"id":"sample","variant":"guitar"})")); // doubled below: a network for each side
     const auto model = juce::File (BTG_NAM_EXAMPLES).getChildFile ("A2.nam").loadFileAsString().toStdString(); // its network is played in stretches
     const auto id = btg::Engine::namModelId (model);
     const auto text = juce::JSON::toString (track, true).toStdString();
     const WaveRenderer::Song song { text, R"({"master":{"tape":0.25,"crackle":0.35}})", // the knobs on the sum too
-                                    R"({"amp/bass":{"nam":)" + std::to_string (id) + "}}",
+                                    R"({"amp/bass":{"nam":)" + std::to_string (id) + R"(},"amp/chords":{"double":1,"nam":)" + std::to_string (id) + "}}",
                                     "{\"track\":" + text + R"(,"mix":{"master":0.7,"drums":0.8,"bass":0.8,"chords":0.7,"pad":0.6,"lead":0.7,"percussion":0.5},"pan":{"chords":0.3}})", { { id, model } } };
     const btg::Engine::PackSource packs = [] (const std::string& pack) { return btg::loadPackFiles (BTG_SAMPLES, pack); };
     constexpr double rate = 48000.0, tail = 1.0;

@@ -177,12 +177,22 @@ Json ofWay(const Json& wish, const Json& style, const Json& seed) {
     const Json* ways = wish.is_object() ? detail::member(wish, "ways") : nullptr;
     return ways == nullptr ? Json() : ways->value(detail::wayName(style.value("band", 0), static_cast<uint32_t>(numberOf(seed))), Json());
 }
+bool sampledGuitar(const Json& voices) { // on the chords
+    const Json chords = detail::completeVoices(voices).at("chords");
+    return chords.at("id") == "sample" && detail::guitarVariant(chords.at("variant").get<std::string>());
+}
+// Whether the chords' guitar plays twice, one left and one right (amps.chords.double)
+bool doubled(const Json& s) {
+    const Json* amps = detail::member(s, "amps");
+    const Json* chords = amps != nullptr ? detail::member(*amps, "chords") : nullptr;
+    return chords != nullptr && detail::orNull(detail::member(*chords, "double")) == true && sampledGuitar(s.at("track").at("voices"));
+}
 // The level of the song's style, or of the way of playing its variant rolls, in dB; null without one. A guitar on the chords adds `guitarLevel` (LoFi plays it softly).
 Json levelOf(const Json& s) {
     const Json& p = preset(s.at("style").get<std::string>());
-    const Json way = ofWay(p, p, s.at("track").at("seed")), chords = detail::completeVoices(s.at("track").at("voices")).at("chords");
+    const Json way = ofWay(p, p, s.at("track").at("seed"));
     const Json level = way.is_object() && way.contains("level") ? way.at("level") : detail::orNull(detail::member(p, "level"));
-    if (!p.contains("guitarLevel") || chords.at("id") != "sample" || !detail::guitarVariant(chords.at("variant").get<std::string>())) return level;
+    if (!p.contains("guitarLevel") || !sampledGuitar(s.at("track").at("voices"))) return level;
     return numberOf(level) + numberOf(p.at("guitarLevel"));
 }
 std::string pushedKey(const Json& s, const Json& settings) {
@@ -755,6 +765,7 @@ Json sanitizePan(const Json& raw) {
 void saveMix(Storage& storage, const Json& s) {
     Json stored = sanitizeMix(s.at("mix"));
     stored["pan"] = sanitizePan(s.at("pan"));
+    if (doubled(s) && stored["pan"]["chords"] == 0) stored["pan"]["chords"] = num(defaultPan("chords")); // the middle is the doubled guitar's own (settlePan)
     storage.write(detail::MIX_NAME, detail::stringify(stored)); // a failing write is ignored: without storage the mixer holds until the page is loaded again
 }
 
@@ -865,6 +876,15 @@ bool isListOf(const Json& list, const std::vector<std::string>& names) { return 
 
 // ---------- the handlers (app.js and the panels; session-reference.mjs at the tag web-final names their lines) ----------
 
+// A doubled guitar stands around the middle, a single one at the chords' own place: their pan goes along when one becomes the other, unless a hand moved it.
+// shortcut: a pan put to exactly the other one's place by hand goes along too, upgrade: a mark that the hand set it
+bool settlePan(const Json& before, Json& s) {
+    const bool was = doubled(before), is = doubled(s);
+    Json& pan = s["pan"]["chords"];
+    if (was == is || pan != (was ? Json(0) : num(defaultPan("chords")))) return false;
+    pan = is ? Json(0) : num(defaultPan("chords"));
+    return true;
+}
 // What a step writes, held until the whole action is done (Session::apply writes it then, in order): the functions of profiles.h write through a Storage
 struct Pending : Storage {
     std::vector<std::pair<std::string, std::string>> texts;
@@ -1684,6 +1704,10 @@ const std::map<std::string, Handler>& handlers() {
                              [](Step& x) { Json& l = x.s["amps"][x.a.at("layer").get<std::string>()]; if (x.a.at("full").is_null()) l.erase("full"); else l["full"] = x.a.at("full"); },
                              [](const Json& s, const Json& a) { const Json* amps = detail::member(s, "amps"); const Json* l = amps ? detail::member(*amps, a.at("layer").get<std::string>()) : nullptr;
                                  return l != nullptr && detail::orNull(detail::member(*l, "full")) == a.at("full"); } } },
+        // the rhythm guitar once, or twice, one left and one right: the field is there only while it is doubled
+        { "setAmpDouble", { [](const Json& s, const Json& a) { return field(a, "layer") == "chords" && field(a, "double").is_boolean() && sampledGuitar(s.at("track").at("voices")); },
+                            [](Step& x) { Json& l = x.s["amps"]["chords"]; if (x.a.at("double") == true) l["double"] = true; else l.erase("double"); },
+                            [](const Json& s, const Json& a) { return doubled(s) == a.at("double"); } } },
         { "setAmpKnob", { [](const Json& s, const Json& a) { const Json& layer = field(a, "layer"), & knob = field(a, "knob");
                               return oneOf(layer, detail::ampLayers()) && detail::playsAmp(s.at("track").at("voices"), layer.get<std::string>())
                                      && (oneOf(knob, std::vector<std::string> { "gain", "tone", "bass", "mid" }) || (knob == "mix" && layer == "bass")) && isInt(field(a, "value"), 0, 100); },
@@ -2634,6 +2658,7 @@ Session::Change Session::apply(const std::string& actionJson) {
         if (!c.restart && readsMore(s.at("track")) != readsMore(m.state.at("track"))) c.events = true;
         c.style = s.at("style") != m.state.at("style");
         step.renderOrgan();
+        if (settlePan(m.state, s)) c.mix = true;
         clampSelection(s);
         settleSelection(s, step.newTree ? *step.newTree : m.tree);
         // PROTOKOLL.md section 3a: after a profiles.json that could not be read, an action that would write it is refused and changes nothing (no text the session could not
@@ -2801,7 +2826,7 @@ std::string Session::derived() const {
         Json usesJob = Json::object(); // jobs-panel.js: per layer with jobs whether the choice shows; the chords' shapes only with a sampled guitar
         for (auto it = music().at("layers").begin(); it != music().at("layers").end(); ++it)
             if (!it.value().at("jobs").empty())
-                usesJob[it.key()] = it.key() != "chords" || (voices.at("chords").at("id") == "sample" && detail::guitarVariant(voices.at("chords").at("variant").get<std::string>()));
+                usesJob[it.key()] = it.key() != "chords" || sampledGuitar(voices);
         // JSON.stringify's text: its numbers as JavaScript writes them (a whole double as 1, not 1.0: the blocks, presetDrive, the knobs)
         Json progression = Json::array();
         for (const Json& b : t.at("bars")) progression.push_back(b.at("chord"));

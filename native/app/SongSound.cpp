@@ -263,14 +263,14 @@ SongSound::SongSound (const btg::Engine::PackSource& packs, const WaveRenderer::
                 start ([=, this] {
                     const auto own = sharing (0, 1u << l, nullptr);
                     auto &in = *apartFrom->in[static_cast<size_t> (n)], &out = *apartFrom->out[static_cast<size_t> (n)];
-                    float heard[2][block], played[block];
+                    float heard[2][block], played[2][block];
                     while (own->blocks.next()) {
                         const int index = own->blocks.index, frames = own->blocks.now.frames;
                         if (! apartFrom->hears (n, index)) continue;
                         in.take (heard[0], heard[1], frames);
-                        own->engine.network (static_cast<E::Layer> (l), heard[0], heard[1], played, frames);
+                        own->engine.network (static_cast<E::Layer> (l), heard[0], heard[1], played[0], played[1], frames);
                         if (! apartFrom->plays (n, index)) continue;
-                        out.put (played, played, frames);
+                        out.put (played[0], played[1], frames);
                         if (! apartFrom->plays (n, index + 1)) out.flush();
                     }
                     out.flush();

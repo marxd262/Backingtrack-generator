@@ -453,9 +453,10 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
   const { STYLE_PRESETS } = await fromSession(page, 'tables');
   await page.locator('#style-btn').click();
   const cards = page.locator('#style-cards .card');
-  await expect(cards).toHaveCount(STYLE_PRESETS.length);
+  await expect(cards).toHaveCount(13);
   expect(STYLE_PRESETS.find((p) => p.id === 'synthwave')).toMatchObject({ bpm: 104, slowest: 104, fastest: 132 }); // seine raue Spielart ist schneller
   expect(STYLE_PRESETS.find((p) => p.id === 'lofi')).toMatchObject({ bpm: 82, slowest: 70, fastest: 82 }); // die schläfrige und die jazzige sind langsamer
+  await expect(page.locator('#style-cards [data-style="metal"]')).toContainText('124–176 bpm');
   for (const { id, bpm, slowest, fastest } of STYLE_PRESETS) {
     const card = page.locator(`#style-cards [data-style="${id}"]`);
     await expect(card.locator('.card-name'), id).toHaveText(/\S/);
@@ -464,6 +465,28 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
     await expect(card.locator('.rhythm i'), id).toHaveCount(16);
     for (const part of ['.card-name', '.card-hint']) expect(RAW_KEY.test((await card.locator(part).textContent()).trim()), `${id} ${part}`).toBe(false);
   }
+});
+
+test('1280 × 800: die Stil-Karten scrollen nicht waagerecht, und die dreizehnte macht keine schmaler', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('#style-btn').click();
+  const narrowest = () => page.locator('#style-cards .card').evaluateAll((all) => Math.min(...all.map((el) => el.offsetWidth).filter(Boolean)));
+  const metal = page.locator('#style-cards [data-style="metal"]');
+  await expect(metal).toBeVisible();
+  const all = await narrowest();
+  expect(await page.evaluate(() => [document.documentElement, document.querySelector('#style-pop')].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
+  await metal.evaluate((el) => { el.style.display = 'none'; });
+  expect(all).toBeGreaterThanOrEqual(await narrowest());
+});
+
+test('Metal: der Schalter der Rhythmusgitarre steht auf „Gedoppelt“, und der Song spielt ohne Fehler', async ({ page }) => {
+  await page.locator('#style-btn').click();
+  await page.locator('#style-cards [data-style="metal"]').click();
+  await answered(page);
+  await expect(page.locator('#style-btn')).toHaveText('Metal');
+  await expect(page.locator('input[name="amp-chords-double"][value="two"]')).toBeChecked();
+  await go(page).click();
+  await expect(page.locator('#play-go')).toHaveText('Stopp');
 });
 
 test('jeder neue Stil: Auswahl setzt Tempo und Namen, Los startet ohne Fehler', async ({ page }) => {

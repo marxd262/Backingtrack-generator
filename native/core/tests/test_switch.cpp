@@ -61,7 +61,7 @@ struct Music { std::string track, sound = DRY, tuning = "{}"; std::vector<std::p
 struct Player {
     btg::Engine engine;
     btg::Transport transport;
-    std::vector<float> l = std::vector<float>(BLOCK), r = l;
+    std::vector<float> l = std::vector<float>(BLOCK), r = l, right; // right: the other channel of what run returned last
     Player() {
         engine.setPackSource(packs);
         engine.setLimiter(false);
@@ -72,12 +72,14 @@ struct Player {
     void set(const Music& m) { engine.setSong(m.track, m.sound, m.tuning, m.models); }
     std::vector<float> run(double seconds) {
         std::vector<float> out;
+        right.clear();
         for (int i = 0, n = static_cast<int>(std::lround(seconds * RATE / BLOCK)); i < n; ++i) {
             const auto block = transport.advance(BLOCK, RATE);
             counting = true;
             engine.render(l.data(), r.data(), block.frames, block);
             counting = false;
             out.insert(out.end(), l.begin(), l.begin() + block.frames);
+            right.insert(right.end(), r.begin(), r.begin() + block.frames);
         }
         return out;
     }
@@ -89,6 +91,159 @@ double rms(const std::vector<float>& x, double from, double to) {
     return std::sqrt(sum / static_cast<double>(b - a));
 }
 double db(double x) { return 20 * std::log10(x + 1e-12); }
+
+// The rhythm guitar played twice, one left and one right (the fine value amp/chords "double"; docs/superpowers/plans/2026-12-28-metal.md, task 1)
+struct Sides { std::vector<float> l, r; bool operator==(const Sides&) const = default; };
+// a pack of format 2 whose every tone has `takes` recordings, equally good: a click up, one down (`click`), or two sounds of the same level
+std::shared_ptr<const btg::Pack> takesOf(int takes, bool click) {
+    auto pack = std::make_shared<btg::Pack>();
+    pack->version = 2;
+    for (int t = 0; t < takes; ++t) {
+        pack->samples.push_back({ t * 22050, 22050, 22050.0, 1000, 21000 });
+        for (int i = 0; i < 22050; ++i) {
+            const double at = 2 * 3.14159265358979 * i / 200;
+            pack->audio.push_back(static_cast<float>(click ? (i < 22 ? (t ? -0.9 : 0.9) * std::sin(3.14159265358979 * i / 22) : 0.0) : t ? 0.24 * std::sin(at) + 0.18 * std::sin(2 * at) : 0.3 * std::sin(at)));
+        }
+        btg::Pack::Zone zone;
+        zone.sample = t;
+        zone.rootKey = 57;
+        zone.loop = !click;
+        zone.hold = 60;
+        zone.release = 0.2;
+        pack->zones.push_back(zone);
+    }
+    return pack;
+}
+void doubledChecks(const json& funk, const std::string& a2, uint64_t id) {
+    using E = btg::Engine;
+    const std::string nam = std::to_string(id);
+    const auto song = [&](const char* voice, const char* variant) { json t = funk; t["voices"]["chords"] = { { "id", voice }, { "variant", variant } }; return t.dump(); };
+    const auto only = [](Player& p, E::Layer layer) { for (int l = 0; l < E::layerCount; ++l) p.engine.setMuted(static_cast<E::Layer>(l), l != layer); };
+    const auto amps = [&](int twice, const std::string& amp, const char* more = "") {
+        return R"({"amp/chords":{)" + amp + (amp.empty() || twice < 0 ? "" : ",") + (twice < 0 ? "" : R"("double":)" + std::to_string(twice)) + "}" + more + "}";
+    };
+    const auto source = [](int takes, bool click) { return [=](const std::string& pack) { return pack.rfind("chords", 0) == 0 ? takesOf(takes, click) : packs(pack); }; };
+    // the chords alone from bar 5 on
+    const auto play = [&](const std::string& track, const std::string& tuning, double seconds, int takes = 2, bool click = false, const std::string& sound = DRY, float place = NAN, E::Layer layer = E::chords) {
+        Player p;
+        p.engine.setPackSource(source(takes, click));
+        only(p, layer);
+        p.engine.setPan(layer, place);
+        p.set({ track, sound, tuning, { { id, a2 } } });
+        p.run(0.1); // standing, so that the mixer is where it belongs from the first note on
+        p.transport.play(16, 100);
+        Sides out;
+        out.l = p.run(seconds);
+        out.r = std::move(p.right);
+        return out;
+    };
+    const std::string guitar = song("sample", "guitar"), preset = R"("preset":4)", model = R"("nam":)" + nam;
+
+    // off is the old sound, bit for bit; and nothing but a sampled guitar on the chords is doubled
+    for (const std::string& amp : { std::string(), preset, model }) CHECK(play(guitar, amps(0, amp), 3) == play(guitar, amps(-1, amp), 3));
+    for (const auto& [voice, variant] : { std::pair { "sample", "epiano" }, std::pair { "organ", "jazz" }, std::pair { "modeld", "poly" }, std::pair { "string", "electric" } })
+        CHECK(play(song(voice, variant), amps(1, preset), 2) == play(song(voice, variant), amps(-1, preset), 2));
+    CHECK(play(guitar, R"({"amp/bass":{"preset":4,"double":1}})", 2, 2, false, DRY, NAN, E::bass) == play(guitar, R"({"amp/bass":{"preset":4}})", 2, 2, false, DRY, NAN, E::bass));
+
+    // Each strike: the left one is today's, the right one the other recording, and one of the two up to 12 ms late. Every tone is a click, a strike's at once.
+    {
+        const char* const together = R"(,"chords/sample/guitar":{"strum":0})";
+        const double seconds = 60;
+        const Sides one = play(guitar, amps(-1, "", together), seconds, 2, true, DRY, 0), two = play(guitar, amps(1, "", together), seconds, 2, true, DRY, 0);
+        int strikes = 0, same = 0, other = 0, leftLate = 0, rightLate = 0, late = 0, both = 0;
+        const int window = 96, most = static_cast<int>(0.012 * RATE);
+        const auto onset = [&](const std::vector<float>& x, size_t from) { for (size_t i = from; i < from + static_cast<size_t>(most) + 8; ++i) if (std::fabs(x[i]) > 0.02) return static_cast<int>(i - from); return -1; };
+        for (size_t i = 1; i + 4800 < one.l.size(); ++i) {
+            if (std::fabs(one.l[i]) <= 0.02) continue;
+            const int l = onset(two.l, i), r = onset(two.r, i);
+            ++strikes;
+            if (l < 0 || r < 0) { i += 4800; continue; }
+            leftLate += l > 8; rightLate += r > 8; both += l > 8 && r > 8; // a softer click crosses the threshold a little later
+            late = std::max({ late, l, r });
+            double off = 0, dot = 0;
+            for (int k = -4; k < window; ++k) {
+                off = std::max(off, std::fabs(double(two.l[i + static_cast<size_t>(l + k)]) - one.l[i + static_cast<size_t>(k)]));
+                dot += double(two.r[i + static_cast<size_t>(r + k)]) * one.l[i + static_cast<size_t>(k)];
+            }
+            same += off < 1e-3;
+            other += dot < 0;
+            i += 4800; // 0.1 s: the click has rung out, the next sixteenth is still ahead
+        }
+        std::printf("doubled: %d strikes, the left one today's in %d, the right one the other take in %d, the left late in %d, the right in %d, both in %d, at most %.1f ms\n", strikes, same, other, leftLate, rightLate, both, 1000.0 * late / RATE);
+        CHECK(strikes >= 100 && same >= 0.95 * strikes && other >= 0.95 * strikes);
+        CHECK(leftLate >= 0.3 * strikes && rightLate >= 0.3 * strikes && both == 0 && late > 0.008 * RATE);
+    }
+
+    // two guitars, about equally loud, whether the tone has two recordings or one; the place of the chords is the middle then
+    for (const int takes : { 2, 1 })
+        for (const std::string& amp : { std::string(), preset, model }) {
+            const Sides x = play(guitar, amps(1, amp), 19.2, takes);
+            double lr = 0, ll = 0, rr = 0;
+            for (size_t i = 0; i < x.l.size(); ++i) { lr += double(x.l[i]) * x.r[i]; ll += double(x.l[i]) * x.l[i]; rr += double(x.r[i]) * x.r[i]; }
+            std::printf("doubled, %d takes, amp {%s}: alike %.2f, right against left %+.2f dB\n", takes, amp.c_str(), lr / std::sqrt(ll * rr), 10 * std::log10(rr / ll));
+            CHECK(ll > 0 && lr / std::sqrt(ll * rr) < 0.9 && std::fabs(10 * std::log10(rr / ll)) < 1);
+        }
+
+    // the panorama all the way in: both in the middle; the layer's place moves both; a single guitar's chorus is not folded
+    {
+        const std::string narrow = R"({"master":{"reverb":0,"echo":0,"roomWet":0,"width":0}})";
+        for (const std::string& amp : { std::string(), preset, model }) {
+            const Sides folded = play(guitar, amps(1, amp), 2, 2, false, narrow), middle = play(guitar, amps(1, amp), 2, 2, false, DRY);
+            std::printf("doubled, amp {%s}: folded %.4f and %.4f\n", amp.c_str(), rms(folded.l, 0, 2), rms(folded.r, 0, 2));
+            CHECK(rms(folded.l, 0, 2) > 0.005 && folded.l == folded.r);
+            // each guitar goes along, up to its side: at -1 both on the left, at 0.5 the left one in the middle and the right one where it was
+            const auto off = [&](float pan, double leftInL, double rightInL, double leftInR, double rightInR) {
+                const Sides x = play(guitar, amps(1, amp), 2, 2, false, DRY, pan);
+                double most = 0;
+                for (size_t i = 0; i < x.l.size(); ++i) most = std::max({ most, std::fabs(x.l[i] - leftInL * middle.l[i] - rightInL * middle.r[i]), std::fabs(x.r[i] - leftInR * middle.l[i] - rightInR * middle.r[i]) });
+                std::printf("doubled, pan %.1f: at most %.6f beside\n", pan, most);
+                return most;
+            };
+            CHECK(rms(middle.l, 0, 2) > 0.005 && rms(middle.r, 0, 2) > 0.005);
+            CHECK(off(-1, 1, 1, 0, 0) < 1e-5 && off(1, 0, 0, 1, 1) < 1e-5);
+            CHECK(off(0.5f, 0.5, 0, 0.5, 1) < 1e-5 && off(-0.5f, 1, 0.5, 0, 0.5) < 1e-5);
+        }
+        const Sides chorus = play(guitar, amps(-1, preset), 2, 2, false, R"({"master":{"reverb":0,"echo":0,"roomWet":0,"width":0},"chords":{"chorus":0.8}})");
+        CHECK(chorus.l != chorus.r);
+    }
+
+    // switched while a chord rings: no click, the other layers play on as if nothing had happened, and from the next start on it is the single guitar again
+    for (const std::string& amp : { std::string(), preset, model }) {
+        const auto run = [&](E::Layer layer, bool turned) {
+            Player p;
+            p.engine.setPackSource(source(1, false));
+            only(p, layer);
+            p.set({ guitar, DRY, amps(0, amp), { { id, a2 } } });
+            p.run(0.1);
+            p.transport.play(16, 100);
+            Sides out;
+            for (int i = 0; i < 6; ++i) {
+                if (i > 0) p.engine.setTuning(amps(turned ? i % 2 : 0, amp)); // the same calls in both
+                for (const float v : p.run(0.47)) out.l.push_back(v);
+                out.r.insert(out.r.end(), p.right.begin(), p.right.end());
+            }
+            p.engine.setTuning(amps(0, amp));
+            p.run(0.1);
+            p.transport.stop();
+            p.run(1);
+            p.transport.play(16, 100);
+            const auto again = p.run(1);
+            out.l.insert(out.l.end(), again.begin(), again.end());
+            out.r.insert(out.r.end(), p.right.begin(), p.right.end());
+            return out;
+        };
+        const Sides turned = run(E::chords, true), still = run(E::chords, false);
+        const size_t before = turned.l.size() - RATE;
+        const auto step = [&](const std::vector<float>& x) { double most = 0; for (size_t i = 1; i < before; ++i) most = std::max(most, std::fabs(double(x[i]) - x[i - 1])); return most; };
+        const double steps = std::max(step(turned.l), step(turned.r)), usual = std::max(step(still.l), step(still.r));
+        std::printf("doubled and back while it plays, amp {%s}: largest step %.4f, without %.4f\n", amp.c_str(), steps, usual);
+        CHECK(turned.l != still.l && steps < 1.5 * usual);
+        CHECK(std::equal(turned.l.begin() + static_cast<long>(before), turned.l.end(), still.l.begin() + static_cast<long>(before))
+              && std::equal(turned.r.begin() + static_cast<long>(before), turned.r.end(), still.r.begin() + static_cast<long>(before)));
+        CHECK(run(E::bass, true) == run(E::bass, false));
+    }
+    CHECK(heap == 0);
+}
 } // namespace
 
 int main(int, char** argv) {
@@ -104,6 +259,7 @@ int main(int, char** argv) {
     const Music full { funk.dump(), R"({"master":{"reverb":0,"echo":0,"roomWet":0},"chords":{"overdrive":0.4}})",
                        R"({"amp/bass":{"nam":)" + std::to_string(id) + R"(},"amp/chords":{"preset":4,"gain":3}})", { { id, a2 } } };
     const double beat = 60.0 / 100, bar = 4 * beat; // 100 bpm
+    doubledChecks(funk, a2, id);
 
     // from the first block on the new song sounds as one that began there: voices, NAM amp, preset and effects at once (the switch falls on a bar of the
     // song where nothing is held over; 128 frames are a render quantum)
@@ -231,12 +387,14 @@ int main(int, char** argv) {
 
     // a song's work shared by several engines (setShare, the export): the very samples of one engine alone, with an amp, an organ, a Model D, effects, the rooms
     // and the compressors, from two bars before the song's end into its tail
-    {
+    for (const bool twice : { false, true }) { // the network played apart: the bass's, a doubled guitar's
         using E = btg::Engine;
+        const E::Layer wide = twice ? E::chords : E::bass;
         json band = funk;
-        band["voices"]["chords"] = { { "id", "organ" }, { "variant", "jazz" } };
+        if (!twice) band["voices"]["chords"] = { { "id", "organ" }, { "variant", "jazz" } };
+        else band["voices"]["chords"] = { { "id", "sample" }, { "variant", "guitar" } };
         band["voices"]["pad"] = { { "id", "modeld" }, { "variant", "poly" } };
-        const Music music { band.dump(), R"({"chords":{"overdrive":0.4},"lead":{"chorus":0.5,"vibrato":0.3}})", full.tuning, full.models };
+        const Music music { band.dump(), R"({"chords":{"overdrive":0.4},"lead":{"chorus":0.5,"vibrato":0.3}})", twice ? R"({"amp/chords":{"double":1,"nam":)" + std::to_string(id) + "}}" : full.tuning, full.models };
         using Pipe = std::vector<float>[E::layerCount][2]; // what has gone in and not come out yet
         Pipe notes, finished;
         size_t moved = 0;
@@ -264,11 +422,14 @@ int main(int, char** argv) {
         onPad.engine.setShare(1u << E::pad, 1u << E::pad, fromNotes, into(finished)); // the Model D
         // the network of the bass's amp, played by two more: one until the middle, the other from there on, which heard something else long before
         Player early, late;
-        std::vector<float> networks;
-        onBass.engine.setNetwork([&](E::Layer l, float* left, float*, int frames) {
-            CHECK(l == E::bass && networks.size() >= static_cast<size_t>(frames));
-            std::copy(networks.begin(), networks.begin() + frames, left);
-            networks.erase(networks.begin(), networks.begin() + frames);
+        std::vector<float> networks[2];
+        (twice ? onChords : onBass).engine.setNetwork([&](E::Layer l, float* left, float* right, int frames) {
+            float* const to[2] = { left, right };
+            for (int c = 0; c < 2; ++c) {
+                CHECK(l == wide && networks[c].size() >= static_cast<size_t>(frames));
+                std::copy(networks[c].begin(), networks[c].begin() + frames, to[c]);
+                networks[c].erase(networks[c].begin(), networks[c].begin() + frames);
+            }
         });
         // the sum in two halves, the reverb and the room between them, which play before the second half's first block
         Player sends;
@@ -299,20 +460,21 @@ int main(int, char** argv) {
         std::vector<std::vector<float>> played(2);
         btg::Transport::Block block;
         const int blocks = static_cast<int>(2 * bar * RATE) / BLOCK, tail = RATE / BLOCK, middle = blocks / 2;
-        const int memory = early.engine.networkMemory(E::bass), warm = (memory + BLOCK - 1) / BLOCK;
+        const int memory = early.engine.networkMemory(wide), warm = (memory + BLOCK - 1) / BLOCK;
         CHECK(memory > 0 && warm < middle / 2);
-        CHECK(early.engine.networkMemory(E::chords) == 0); // a preset
+        if (!twice) CHECK(early.engine.networkMemory(E::chords) == 0); // a preset
         for (int i = 0; i < blocks + tail; ++i) {
             block = i < blocks ? alone.transport.advance(BLOCK, RATE) : btg::Transport::Block { true, block.beats + block.frames * block.beatsPerFrame, 0.0, BLOCK, block.starts };
             for (Player* p : players) {
                 p->engine.render(p->l.data(), p->r.data(), BLOCK, block);
                 if (p != &player) continue;
-                const float* const left = &notes[E::bass][0].back() + 1 - BLOCK;
-                const float* const right = &notes[E::bass][1].back() + 1 - BLOCK;
-                if (i < middle) early.engine.network(E::bass, left, right, early.l.data(), BLOCK);
-                if (i < 9 || i >= middle - warm) late.engine.network(E::bass, left, right, late.l.data(), BLOCK);
-                const auto& now = i < middle ? early.l : late.l;
-                networks.insert(networks.end(), now.begin(), now.end());
+                const float* const left = &notes[wide][0].back() + 1 - BLOCK;
+                const float* const right = &notes[wide][1].back() + 1 - BLOCK;
+                if (i < middle) early.engine.network(wide, left, right, early.l.data(), early.r.data(), BLOCK);
+                if (i < 9 || i >= middle - warm) late.engine.network(wide, left, right, late.l.data(), late.r.data(), BLOCK);
+                const Player& now = i < middle ? early : late;
+                networks[0].insert(networks[0].end(), now.l.begin(), now.l.end());
+                networks[1].insert(networks[1].end(), now.r.begin(), now.r.end());
             }
             for (const auto& [p, out] : { std::pair { &alone, &played[0] }, std::pair { &sum, &played[1] } })
                 for (const auto* side : { &p->l, &p->r }) out->insert(out->end(), side->begin(), side->end());
