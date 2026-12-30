@@ -53,7 +53,7 @@ test('beim Laden hat der Track eine Form: Summe gleich Länge, Vorlage Auto, Zie
   expect(await target(page).locator('option').evaluateAll((os) => os.map((o) => o.value))).toEqual(['24', '32', '48', '64', '96', '128', '192']);
   await expect(page.locator('#length-label')).toHaveText('Zielgröße');
   // Auto nennt die gewürfelte Vorlage dazu (Funk würfelt Jam)
-  expect(await template(page).locator('option').allTextContents()).toEqual(['Auto (Jam)', 'Jam', 'Pop', 'Build & Drop', 'Blues', 'Rock', 'Ohne Form']);
+  expect(await template(page).locator('option').allTextContents()).toEqual(['Auto (Jam)', 'Jam', 'Pop', 'Build & Drop', 'Blues', 'Rock', 'Jazz, A A B A', 'Ohne Form']);
 });
 
 test('Feld Ganzes Lied: links im Modul Form & Spuren, nach dem Griffbrett per Tastatur erreichbar; Knöpfe zeigen Prozentwerte', async ({ page }) => {
@@ -325,7 +325,7 @@ test('Sprachwechsel beschriftet Gruppe, Auswahl und Regler neu', async ({ page }
   await expect(page.locator('#form-song-title')).toHaveText('Whole song');
   await expect(page.locator('label[for="form-template"]')).toHaveText('Template');
   await expect(page.locator('#length-label')).toHaveText('Target size');
-  expect(await template(page).locator('option').allTextContents()).toEqual(['Auto (Jam)', 'Jam', 'Pop', 'Build & Drop', 'Blues', 'Rock', 'No form']);
+  expect(await template(page).locator('option').allTextContents()).toEqual(['Auto (Jam)', 'Jam', 'Pop', 'Build & Drop', 'Blues', 'Rock', 'Jazz, A A B A', 'No form']);
   await expect(target(page).locator('option').first()).toHaveText('24 bars');
   await expect(page.locator('label[for="form-randomness"]')).toHaveText('Randomness');
   await expect(page.locator('#form-structure-out')).toHaveText('60%');

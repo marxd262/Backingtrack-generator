@@ -126,13 +126,14 @@ std::string planKey(const Json& track) {
         return list != nullptr && std::find(list->begin(), list->end(), tag) != list->end();
     };
     const Json* layers = member(track, "layers");
-    const Json* drums = layers == nullptr ? nullptr : member(*layers, "drums");
+    const Json *drums = layers == nullptr ? nullptr : member(*layers, "drums"), *bass = layers == nullptr ? nullptr : member(*layers, "bass");
     const Json* bpm = member(track, "bpm");
     const bool hard = on("mood", "dark");
     const bool off = track.contains("drumsOff") || (drums != nullptr && !truthy(*drums));
     const double tempo = bpm != nullptr && bpm->is_number() ? bpm->get<double>() : 0;
     if (*band == 8) return tempo > 100 ? "plain" : ""; // LoFi reads no tag, and the tempo for its hi-hat only
     if (*band == 9) return tempo > 200 ? "feet" : tempo > 180 ? "quarters" : tempo > 165 ? "eighths" : ""; // so does Metal: for the guitar's sixteenths, the cymbal's eighths, the double bass drum's sixteenths
+    if (*band == 10) return (on("rhythm", "straight") ? "straight" : "swing" + std::to_string(swingStep(tempo))) + (tempo > 180 ? "quarters" : "") + (off && bass != nullptr && !truthy(*bass) ? "alone" : ""); // Jazz: its swing, the hi-hat of the bossa, the chords alone
     std::string key = std::string(hard ? "hard" : "rock") + std::to_string(cymbalPace(tempo)) + (hard && off ? "off" : "");
     const bool ringing = on("chordSound", "ringing"), plucky = on("bassSound", "plucky");
     if (*band >= 3 ? ringing || plucky : ringing && plucky && on("rhythm", "straight")) key += "sounds"; // what makes it country (profileOf), by the rules 2 without a plan

@@ -71,7 +71,10 @@ int main(int argc, char** argv) {
 
     const auto ofWay = [](const Json& s, const Json& p, const char* field) { // the style's, or that of the way its variant plays (synthwave, LoFi)
         const Json way = p.value("ways", Json::object()).value(btg::detail::wayName(p.value("band", 0), s.at("track").at("seed").get<uint32_t>()), Json::object());
-        return way.contains(field) ? way.at(field) : p.value(field, Json());
+        Json out = p.value(field, Json());
+        if (!way.contains(field)) return out;
+        if (out.is_object()) out.update(way.at(field)); else out = way.at(field); // a way names only the instruments that are not the style's
+        return out;
     };
     const auto spanOf = [&](const Json& s, const Json& p) { return ofWay(s, p, "tempo"); };
 
@@ -108,22 +111,22 @@ int main(int argc, char** argv) {
         check(seen.size() == many, std::to_string(seen.size()) + " of " + std::to_string(many) + " styles came");
         check(modes.size() > 3, "the modes do not change");
     }
-    { // LoFi: the instruments of the way too, in every way
+    for (const auto& [id, ways] : { std::pair<std::string, size_t>("lofi", 3), std::pair<std::string, size_t>("jazz", 4) }) { // the instruments of the way too, in every way
         Run r;
         Json without = Json::array();
-        for (const Json& p : styles) if (p.at("id") != "lofi" && p.at("id") != "funk") without.push_back(p.at("id"));
+        for (const Json& p : styles) if (p.at("id") != id && p.at("id") != "funk") without.push_back(p.at("id"));
         r.act({ { "action", "setRollOn" }, { "without", without } });
         std::set<std::string> kits;
         for (int i = 0; i < 40; ++i) {
             r.next(i);
             const Json now = r.state();
-            if (now.at("style") != "lofi") continue;
-            const Json p = preset("lofi"), &voices = now.at("track").at("voices"), wish = ofWay(now, p, "voices"), span = spanOf(now, p), bpm = now.at("track").at("bpm");
-            for (const char* layer : { "drums", "bass", "chords" }) check(voices.at(layer) == wish.at(layer), std::string("LoFi rolled with another ") + layer + " than its way's: " + voices.at(layer).dump());
-            check(bpm >= span.at(0) && bpm <= span.at(1), "LoFi at " + bpm.dump() + " bpm");
-            kits.insert(voices.at("drums").dump() + span.dump());
+            if (now.at("style") != id) continue;
+            const Json p = preset(id), &voices = now.at("track").at("voices"), wish = ofWay(now, p, "voices"), span = spanOf(now, p), bpm = now.at("track").at("bpm");
+            for (const char* layer : { "drums", "bass", "chords" }) check(voices.at(layer) == wish.at(layer), id + " rolled with another " + layer + " than its way's: " + voices.at(layer).dump());
+            check(bpm >= span.at(0) && bpm <= span.at(1), id + " at " + bpm.dump() + " bpm");
+            kits.insert(span.dump());
         }
-        check(kits.size() == 3, "not every way of LoFi came");
+        check(kits.size() == ways, "not every way of " + id + " came");
     }
     { // synthwave: the tempo of the way the variant plays; a new variant leaves the rolled one
         Run r;

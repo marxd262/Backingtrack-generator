@@ -9,7 +9,7 @@ namespace btg::detail {
 
 namespace {
 
-enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy, ballad, lofi, sleepy, metal, cruising, galloping, machine }; // rock: hard rock too, its keys have the same ways
+enum class Style { funk, blues, rock, popPunk, country, reggae, psych, dreamy, ballad, lofi, sleepy, metal, jazz, cruising, galloping, machine }; // rock: hard rock too, its keys have the same ways
 
 struct Register { int low, high; }; // MIDI
 const Register EPIANO { 48, 69 }, ORGAN { 65, 79 }, FULL_ORGAN { 53, 67 }, SYNTH { 57, 69 }, SKANK_SYNTH { 62, 76 }, PAD { 60, 72 }, PAD_OVER_SYNTH { 64, 76 };
@@ -38,6 +38,7 @@ Style styleOf(const Track& track, const BandBar& any) {
     if (any.funk() || any.blues()) return any.funk() ? Style::funk : Style::blues;
     if (any.synthwave()) return any.way == BandWay::cruising ? Style::cruising : any.way == BandWay::galloping ? Style::galloping : Style::machine;
     if (any.metal()) return Style::metal;
+    if (any.jazz()) return Style::jazz;
     if (any.ballad()) return Style::ballad;
     if (any.lofi()) return any.way == BandWay::sleepy ? Style::sleepy : Style::lofi;
     if (any.soft()) return any.way < BandWay::halfTime ? Style::psych : Style::dreamy;
@@ -55,14 +56,14 @@ std::vector<std::pair<KeyWay, double>> waysOf(const std::string& instrument, Sty
         case Style::dreamy: return { { W::hold, 0.5 }, { W::broken, 0.3 }, { W::figure, 0.2 } };
         case Style::ballad: return { { W::figure, 0.45 }, { W::through, 0.25 }, { W::broken, 0.2 }, { W::hold, 0.1 } };
         case Style::cruising: case Style::sleepy: return { { W::hold, 1 } };
-        case Style::galloping: case Style::machine: case Style::lofi: case Style::metal: return { { W::figure, 1 } };
+        case Style::galloping: case Style::machine: case Style::lofi: case Style::metal: case Style::jazz: return { { W::figure, 1 } };
         default: return { { W::figure, 0.6 }, { W::hold, 0.15 }, { W::through, 0.25 } };
     }
     if (instrument == "organ") switch (style) {
         case Style::funk: case Style::psych: return { { W::lie, 0.4 }, { W::stabs, 0.6 } };
         case Style::popPunk: case Style::ballad: return { { W::lie, 0.8 }, { W::stabs, 0.2 } };
         case Style::country: case Style::dreamy: return { { W::lie, 0.7 }, { W::stabs, 0.3 } };
-        case Style::cruising: case Style::lofi: case Style::sleepy: case Style::metal: return { { W::lie, 1 } };
+        case Style::cruising: case Style::lofi: case Style::sleepy: case Style::metal: case Style::jazz: return { { W::lie, 1 } };
         default: return { { W::lie, 0.6 }, { W::stabs, 0.4 } };
     }
     if (style == Style::funk) return { { W::riff, 0.6 }, { W::chords, 0.4 } };
@@ -70,7 +71,7 @@ std::vector<std::pair<KeyWay, double>> waysOf(const std::string& instrument, Sty
     if (style == Style::dreamy) return { { W::broken, 0.6 }, { W::lie, 0.4 } };
     if (style == Style::ballad) return { { W::broken, 0.4 }, { W::lie, 0.6 } };
     if (style == Style::metal) return { { W::figure, 0.5 }, { W::lie, 0.5 } };
-    if (style == Style::cruising || style == Style::lofi || style == Style::sleepy) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
+    if (style == Style::cruising || style == Style::lofi || style == Style::sleepy || style == Style::jazz) return { { W::lie, 1 } }; // where the arpeggio plays is the band's plan's to say
     if (style == Style::galloping) return { { W::figure, 1 } };
     if (style == Style::machine) return { { W::riff, 0.4 }, { W::figure, 0.6 } };
     return { { W::riff, 0.45 }, { W::broken, 0.55 } };
@@ -188,6 +189,18 @@ double longest(KeyWay way, bool strong, bool funk) { // steps; a strike ends whe
     }
 }
 
+// The place so many beats after a step of a bar with this shuffle, as playKeys turns places into times.
+double after(int step, double beats, double shuffle) {
+    Bar grid;
+    grid.sub = 4;
+    grid.stepSec = 1;
+    grid.shuffle = shuffle;
+    const auto on = [&](int s) { return s + stepShift(grid, s, 0); };
+    const double to = on(step) + 4 * beats;
+    while (on(step + 1) <= to) ++step;
+    return step + (to - on(step)) / (on(step + 1) - on(step));
+}
+
 // ---------- the tones ----------
 
 // a chord's pitch classes, first what tells most of it: the third (or what stands for it), an altered fifth, seventh or sixth, ninth, root, fifth
@@ -257,6 +270,31 @@ void strike(std::vector<KeyNote>& bar, int step, double until, const std::vector
     for (size_t k = 0; k < tones.size(); ++k) bar.push_back({ step, until, tones[k], level, static_cast<int>(k), static_cast<int>(tones.size()) });
 }
 
+// Jazz over a walking bass, counted in 76 songs of 18 pianists (C:/dev/song-study, results/jazz-piano.txt): beside the hand's three tones one on top that sings, a strike held where there is room
+// for it, and accents that rise and fall instead of jumping.
+struct Pianist {
+    int top = 0;
+    double accent = 0;
+    // The top tone of a strike: of the chord, over the hand; mostly beside the one before it.
+    int sing(const Voicing& chord, Rng& rng) {
+        std::vector<std::pair<int, double>> tones;
+        for (int m = std::max(63, chord.tones.back() + 3); m <= 77 || tones.empty(); ++m) if (has(chord.telling, m % 12)) {
+            const int far = std::abs(m - (top ? top : 70));
+            tones.emplace_back(m, (far == 0 ? 1.0 : far <= 2 ? 1.5 : far <= 5 ? 0.8 : far <= 8 ? 0.1 : 0.01) * (std::abs(m - 70) > 5 ? 0.6 : 1));
+        }
+        return top = weighted(rng, tones);
+    }
+    double strength(Rng& rng) { // 0.12 of the strength up or down, and 0.42 of it still in the next strike
+        accent = 0.42 * accent + 1.8 * (rng.next() + rng.next() + rng.next() - 1.5);
+        return 1 + 0.12 * accent;
+    }
+    static double beats(int step, double room, Rng& rng) { // how long it sounds, with so many steps to the next one
+        const bool on = step % 4 == 0 || step == 14; // ahead of the bar it stands for the one
+        const double x = rng.next();
+        return room >= 6 && x < (step == 0 ? 0.58 : step == 14 ? 0.5 : on ? 0.45 : 0.35) ? std::min(0.2 * room, 2.2) : on ? 0.5 : 0.35;
+    }
+};
+
 struct Lying { // the tones that sound on, by bar and place in it
     std::vector<std::pair<int, size_t>> open;
     std::vector<int> tones(const KeysPlan& plan) const { std::vector<int> out; for (const auto& [bar, k] : open) insert(out, plan.chords[static_cast<size_t>(bar)][k].midi); return out; }
@@ -279,7 +317,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
     plan.shapes.resize(bars.size());
     plan.instrument = instrumentOf(track);
     const Style style = styleOf(track, band.bars.front());
-    const bool plays = !plan.instrument.empty(), funk = style == Style::funk, synth = plan.instrument == "synth", skankSynth = synth && style == Style::reggae;
+    const bool plays = !plan.instrument.empty(), funk = style == Style::funk, jazz = style == Style::jazz, synth = plan.instrument == "synth", skankSynth = synth && style == Style::reggae;
     const bool alone = !track.layer("drums") && !track.layer("bass"); // the preview of a progression
     const double fullness = track.fullness.value_or(0.5);
     const Register& in = skankSynth ? SKANK_SYNTH : synth ? SYNTH : plan.instrument == "organ" ? (track.voice("chords").variant == "gospel" ? FULL_ORGAN : ORGAN) : EPIANO;
@@ -322,6 +360,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
         const bool stopAfter = n + 1 < sections.size() && sections[n + 1].resolved.transition == "stop"; // postProcess silences the last beats
         const bool intoChorus = n + 1 < sections.size() && sections[n + 1].kind == "chorus" && sec.kind != "chorus";
         std::vector<int> before, padBefore; // a part starts anew
+        Pianist pianist;
         Lying lying;
         for (int i = sec.start; i <= last; ++i) {
             const size_t at = static_cast<size_t>(i);
@@ -334,7 +373,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
             std::array<Voicing, 2> chords;
             for (size_t k = 0; k < 2; ++k) {
                 if (k == starts.size()) { chords[1] = chords[0]; break; }
-                chords[k].telling = firstOf(tellingOf(chordAt(b, starts[k]), funk), skankSynth ? 2 : 3);
+                chords[k].telling = firstOf(tellingOf(chordAt(b, starts[k]), funk || jazz), skankSynth ? 2 : 3);
                 before = chords[k].tones = nearest(chords[k].telling, in, before);
                 if (plays) plan.shapes[at][k] = before;
                 padBefore = nearest(padOf(chordAt(b, starts[k]), lies), synth ? PAD_OVER_SYNTH : PAD, padBefore);
@@ -365,7 +404,7 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
 
             std::vector<Stroke> strokes = f[static_cast<size_t>(out.half)].played(densityOf(track, sec, bar));
             const auto rests = [&](int from) { std::erase_if(strokes, [&](const Stroke& s) { return s.step >= from; }); };
-            const bool lofi = out.lofi() && way != KeyWay::broken, metal = out.metal() && way == KeyWay::figure, bands = lofi || metal || (synthwave && synth && way == KeyWay::figure); // the band's own figure
+            const bool lofi = out.lofi() && way != KeyWay::broken, metal = out.metal() && way == KeyWay::figure, comps = jazz && way == KeyWay::figure, bands = lofi || metal || comps || (synthwave && synth && way == KeyWay::figure); // the band's own figure
             if (bands) strokes.clear();
             if (bands || way == KeyWay::skank || way == KeyWay::bubble) for (const int s : out.chords) { if ((way != KeyWay::bubble || s % 4 == 2) && !has(out.muted, s)) strokes.push_back({ s, out.stressed(s) }); }
             else {
@@ -388,14 +427,25 @@ KeysPlan planKeys(const Track& track, const std::vector<Bar>& bars, const std::v
                 if (alone) strikeAt(0);
                 if (change >= 0) strikeAt(change) = { change, true };
             }
+            const bool freely = comps && compsFreely(out);
+            Rng touch = own.fork("touch:" + occurrence + ":" + std::to_string(bar));
             for (size_t k = 0; k < strokes.size(); ++k) {
                 const auto& [step, strong, rung] = strokes[k];
-                const double most = lofi || (metal && out.figure == 1) || (soft && way == KeyWay::broken) ? 16 : bands && out.stopped ? 1.5 : longest(way, strong, funk); // there a tone rings until the next one
-                const double next = k + 1 < strokes.size() ? strokes[k + 1].step : out.end == "stop" ? 12 : 16;
+                double most = comps ? after(step, jazzHold(out), band.shuffle) - step : lofi || (metal && out.figure == 1) || (soft && way == KeyWay::broken) ? 16 : bands && out.stopped ? 1.5 : longest(way, strong, funk); // there a tone rings until the next one
+                double next = k + 1 < strokes.size() ? strokes[k + 1].step : out.end == "stop" ? 12 : 16;
                 Voicing chord = chords[change >= 0 && step >= change];
+                if (comps && step < change) next = std::min<double>(next, change);
+                if (comps && out.push && step == 14) { // the next bar's chord, as that bar will strike it
+                    chord.telling = firstOf(tellingOf(bars[at + 1].chord, true), 3);
+                    chord.tones = nearest(chord.telling, in, before);
+                    next = 16 + pushEnd(band.bars[at + 1], bars[at + 1].changeStep);
+                }
+                if (freely) most = after(step, Pianist::beats(step, next - step, touch), band.shuffle) - step;
                 const bool whole = alone && way == KeyWay::riff && (step == 0 || step == change); // without the band the riff names each chord first
                 if (single && !whole) { chord.tones = { rungOf(chordAt(b, step), rung, plan.instrument, in, funk && way == KeyWay::riff) }; chord.telling = { chord.tones[0] % 12 }; }
-                strike(notes, step, std::min(step + most, next - (way == KeyWay::through ? 0.4 : 0)), withFullness(chord, picked ? 0.5 : fullness, strong, own.fork("tones:" + out.key(step))), whole ? 1 : strong ? loud : loud * BAND_SOFT);
+                std::vector<int> tones = withFullness(chord, picked ? 0.5 : fullness, strong, own.fork("tones:" + out.key(step)));
+                if (freely) insert(tones, pianist.sing(chord, touch));
+                strike(notes, step, std::min(step + most, next - (way == KeyWay::through ? 0.4 : 0)), tones, (whole ? 1 : strong ? loud : loud * BAND_SOFT) * (comps ? 0.7 * out.level : 1) * (freely ? pianist.strength(touch) : 1)); // comping lies under the bass
             }
             if (way == KeyWay::broken && plan.instrument == "epiano") for (KeyNote& note : notes) { // the pedal: until the chord ends or the tone comes again
                 note.until = change > note.step ? change : 16;

@@ -10,9 +10,9 @@ namespace detail {
 
 // How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
 // psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md),
-// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md), Metal (chug to thrash; plans/2026-12-28-metal.md); none: funk or blues by the rules 1.
+// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md), Metal (chug to thrash; plans/2026-12-28-metal.md), Jazz (jazzSwing to bossa; plans/2026-12-29-jazz.md); none: funk or blues by the rules 1.
 enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating,
-                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand, dusty, sleepy, jazzy, chug, groove, gallop, thrash };
+                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand, dusty, sleepy, jazzy, chug, groove, gallop, thrash, jazzSwing, bebop, jazzBallad, bossa };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -34,6 +34,9 @@ struct BandBar {
     double level = 1;                        // funk and blues: how loud the strikes of `chords` are, so that a way of many strikes is no louder than one of few
     std::string cymbal;                      // with a way: what keeps the time, "hat", "hatHalf", "ride" or "crash" ...
     std::vector<int> cymbals;                // ... and on which steps
+    std::vector<int> pedal;                  // Jazz: the hi-hat closed with the foot
+    bool push = false;                       // Jazz: the strike of `chords` on 14 is the next bar's chord already
+    std::vector<int> walk;                   // Jazz: the bass's tones (MIDI), one for each step of `bass`
     std::vector<int> open;                   // funk: those of `cymbals` the hi-hat is open on
     std::string end;                         // who ends the phrase here: "drums", "bass", "chords", "pause"; "stop": bass and chords rest from the last beat on; empty: nobody
     int fillBeats = 0;                       // with "drums": 1 inside a part, 2 at its end
@@ -43,12 +46,13 @@ struct BandBar {
     bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
     bool ballad() const { return way >= BandWay::plucked && way <= BandWay::grand; }
     bool lofi() const { return way >= BandWay::dusty && way <= BandWay::jazzy; }
-    bool metal() const { return way >= BandWay::chug; }
+    bool metal() const { return way >= BandWay::chug && way <= BandWay::thrash; }
+    bool jazz() const { return way >= BandWay::jazzSwing; }
     bool soft() const { return (way >= BandWay::onward && way <= BandWay::floating) || ballad() || lofi(); } // psychedelic, dreamy, the ballad and LoFi: their chords ring
     bool funk() const { return way >= BandWay::syncopated && way <= BandWay::sparse; }
     bool blues() const { return way >= BandWay::shuffle && way <= BandWay::boogie; }
     bool synthwave() const { return way >= BandWay::cruising && way <= BandWay::machine; }
-    bool picksItself() const { return soft() || synthwave() || metal(); } // the plan, not the tag arpeggio, says which bars are picked
+    bool picksItself() const { return soft() || synthwave() || metal() || jazz(); } // the plan, not the tag arpeggio, says which bars are picked
     bool accent(int step) const { return std::find(shared.begin(), shared.end(), step) != shared.end() || (hasWay() && end == "chords" && step >= 12); }
     bool stressed(int step) const { return way >= BandWay::onTheOne ? std::find(strong.begin(), strong.end(), step) != strong.end() : accent(step); } // a strike of the chords
     // names a step of the figure for the draws that must be the same whenever the figure is played (Rng::fork)
@@ -62,7 +66,8 @@ inline constexpr double BAND_SHUFFLE = 0.9; // a swung plan's Bar::shuffle: as t
 
 struct BandPlan { // one entry per bar of the song; empty: the song plays without a plan
     std::vector<BandBar> bars;
-    bool swung = false; // the eighths are a shuffle, whatever the tags say (country's honky-tonk)
+    bool swung = false; // the eighths are a shuffle of the strength `shuffle`, whatever the tags say (country's honky-tonk)
+    double shuffle = BAND_SHUFFLE; // Bar::shuffle; Jazz: by its tempo, 0 when it is straight
     std::optional<double> swing; // LoFi: in place of Params::swing, whatever the tags say
     explicit operator bool() const { return !bars.empty(); }
     const BandBar* at(int bar) const { return bars.empty() ? nullptr : &bars[static_cast<size_t>(bar)]; }
@@ -75,6 +80,12 @@ std::string planKey(const Json& track);
 BandWay synthwaveWay(uint32_t seed); // of a song with the rules 6: the session gives its bass the job and its synths the sounds of the way
 BandWay lofiWay(uint32_t seed); // the same with the rules 8: the session gives it the way's tempo and instruments
 BandWay metalWay(uint32_t seed); // the same with the rules 9
+BandWay jazzWay(uint32_t seed); // the same with the rules 10
+int swingStep(double bpm); // Jazz: from 165 bpm on the swing follows the tempo, in steps of 5
+double jazzHold(const BandBar& bar); // Jazz: how many beats a strike of the chords sounds at most; more than a bar: until the next one or the chord's end
+bool compsFreely(const BandBar& bar); // Jazz: chords in the gaps over a walking bass, where a pianist has a tone on top, holds some and accents some (keys.cpp); not the four quarters, not the last bar
+int pushEnd(const BandBar& next, int changeStep); // where in the bar after it (steps) a chord struck ahead of it ends at the latest: at the next strike, or at that bar's second chord
+double swingAt(double bpm); // where in the beat the short note lies: at 0.68, in a fast song about 115 ms before the next beat
 const char* wayName(int band, uint32_t seed); // the way's key in `ways` of music.json; empty with other rules
 int cymbalPace(double bpm); // 0 eighths, 1 quarters in some songs of hard rock, 2 quarters: at most six strikes a second
 int sixteenthsAt(double bpm); // how many sixteenths a bar of funk's hi-hat may add to its eighths, up to 6: at most six strikes a second too

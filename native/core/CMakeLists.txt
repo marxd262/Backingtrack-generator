@@ -78,6 +78,7 @@ add_library(btg_core STATIC
     src/band_ballad.cpp
     src/band_lofi.cpp
     src/band_metal.cpp
+    src/band_jazz.cpp
     src/band_funk_blues.cpp
     src/keys.cpp
     src/drone.cpp

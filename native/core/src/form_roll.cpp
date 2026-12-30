@@ -29,8 +29,9 @@ struct Slot {
     int repeatMin = 0, repeatMax = 0;
 };
 // `unit`: all parts have this length (blues), the sum is a multiple of it (0 = none). `jam`: guard rails 4 and 5 do not hold. `bridge`: the probability at the default structure.
+// `standard`: its cycle is a whole chorus of the tune (A A B A): it may end on a verse, and no stop breaks into it.
 struct Template {
-    bool jam = false;
+    bool jam = false, standard = false;
     double bridge = 0;
     int unit = 0;
     std::vector<Slot> head, cycle, tail;
@@ -71,6 +72,7 @@ const FormData& formData() {
         for (const auto& [id, t] : form.at("templates").items()) {
             Template tpl;
             tpl.jam = t.value("jam", false);
+            tpl.standard = t.value("standard", false);
             tpl.bridge = t.value("bridge", 0.0);
             tpl.unit = t.value("unit", 0);
             tpl.head = slotsOf(t.at("head"));
@@ -277,7 +279,8 @@ std::vector<Item> drawItems(const Template& tpl, const Ctx& ctx, Rng& rng) {
 struct Merged { std::vector<Item> items; int last; };
 
 // Gesperrte Teile an ihren Index setzen, die Ziehung füllt die Lücken davor, der Rest kommt dahinter.
-Merged mergeLocked(std::vector<Item> items, const std::map<int, Json>& locks, int unit) {
+// `standard`: ein gesperrter Teil nimmt den gezogenen an seiner Stelle ein, sonst rückte A A B A um einen Teil weiter.
+Merged mergeLocked(std::vector<Item> items, const std::map<int, Json>& locks, int unit, bool standard) {
     const int last = locks.empty() ? -1 : locks.rbegin()->first;
     if (last < 0) return { std::move(items), last };
     std::vector<Item> queue = std::move(items), merged;
@@ -290,6 +293,7 @@ Merged mergeLocked(std::vector<Item> items, const std::map<int, Json>& locks, in
             it.locked = true;
             it.sec = lock->second;
             merged.push_back(std::move(it));
+            if (standard && !queue.empty()) shift();
             continue;
         }
         // vor einem gesperrten Teil sind Intro (außer vorn) und Outro fehl am Platz
@@ -436,10 +440,10 @@ const std::string& typeAt(const std::vector<std::string>& s, long i) {
     static const std::string undefined;
     return i < 0 || i >= static_cast<long>(s.size()) ? undefined : s[static_cast<size_t>(i)];
 }
-bool singleBad(const std::vector<std::string>& s, long i) {
+bool singleBad(const std::vector<std::string>& s, long i, const Template& tpl) {
     const std::string& first = typeAt(s, 0);
     const std::string& here = typeAt(s, i);
-    return (i == 0 && !first.empty() && first != "intro" && first != "verse") || (i == static_cast<long>(s.size()) - 1 && !here.empty() && here != "outro" && here != "chorus");
+    return (i == 0 && !first.empty() && first != "intro" && first != "verse") || (i == static_cast<long>(s.size()) - 1 && !here.empty() && here != "outro" && here != "chorus" && !(tpl.standard && here == "verse"));
 }
 bool pairBad(const std::vector<std::string>& s, long i) {
     const std::string& a = typeAt(s, i);
@@ -450,26 +454,26 @@ bool tripleBad(const std::vector<std::string>& s, long i, bool jam) {
     const std::string& a = typeAt(s, i);
     return !jam && !a.empty() && a == typeAt(s, i + 1) && a == typeAt(s, i + 2);
 }
-bool windowBad(const std::vector<std::string>& s, long i, bool jam) {
-    return singleBad(s, i) || pairBad(s, i - 1) || pairBad(s, i) || tripleBad(s, i - 2, jam) || tripleBad(s, i - 1, jam) || tripleBad(s, i, jam);
+bool windowBad(const std::vector<std::string>& s, long i, const Template& tpl) {
+    return singleBad(s, i, tpl) || pairBad(s, i - 1) || pairBad(s, i) || tripleBad(s, i - 2, tpl.jam) || tripleBad(s, i - 1, tpl.jam) || tripleBad(s, i, tpl.jam);
 }
-int countViolations(const std::vector<std::string>& s, bool jam, double total) {
+int countViolations(const std::vector<std::string>& s, const Template& tpl, double total) {
     int n = 0;
-    for (long i = 0; i < static_cast<long>(s.size()); ++i) n += singleBad(s, i) + pairBad(s, i) + tripleBad(s, i, jam);
-    if (!jam && total >= MIN_CHORUS_LENGTH && !contains(s, "chorus")) n++;
+    for (long i = 0; i < static_cast<long>(s.size()); ++i) n += singleBad(s, i, tpl) + pairBad(s, i) + tripleBad(s, i, tpl.jam);
+    if (!tpl.jam && total >= MIN_CHORUS_LENGTH && !contains(s, "chorus")) n++;
     if (std::count(s.begin(), s.end(), "bridge") > 1) n++;
     return n;
 }
 
 // Typen der nicht gesperrten Teile so wählen, dass die Leitplanken halten (zuerst der gezogene Typ); false, wenn die Suche scheitert.
-bool assignTypes(std::vector<Item>& items, bool jam, double total) {
+bool assignTypes(std::vector<Item>& items, const Template& tpl, double total) {
     std::vector<std::string> seq(items.size());
     std::vector<size_t> free;
     for (size_t i = 0; i < items.size(); ++i) {
         if (items[i].locked) seq[i] = items[i].type;
         else free.push_back(i);
     }
-    const bool needChorus = !jam && total >= MIN_CHORUS_LENGTH;
+    const bool needChorus = !tpl.jam && total >= MIN_CHORUS_LENGTH;
     int nodes = 0;
     const std::function<bool(size_t)> rec = [&](size_t k) {
         if (k == free.size()) return !needChorus || contains(seq, "chorus");
@@ -481,7 +485,7 @@ bool assignTypes(std::vector<Item>& items, bool jam, double total) {
         for (const std::string& t : order) {
             if (items[i].bars < minBars(t) || items[i].bars > MAX_BARS || (t == "intro" && i > 0) || (t == "outro" && i + 1 < items.size())) continue;
             seq[i] = t;
-            if (!windowBad(seq, static_cast<long>(i), jam) && rec(k + 1)) return true;
+            if (!windowBad(seq, static_cast<long>(i), tpl) && rec(k + 1)) return true;
         }
         seq[i].clear();
         return false;
@@ -495,24 +499,24 @@ struct Attempt { std::vector<Json> sections; double score = 0; };
 
 Attempt attempt(const Template& tpl, const Ctx& ctx, const std::map<int, Json>& locks, Rng& rng) {
     const int unit = tpl.unit;
-    Merged merged = mergeLocked(drawItems(tpl, ctx, rng), locks, unit);
+    Merged merged = mergeLocked(drawItems(tpl, ctx, rng), locks, unit, tpl.standard);
     std::vector<Item>& items = merged.items;
     // ein offener Aufbau/Break am Ende hinter dem letzten gesperrten Teil entfällt, damit die Form auf Outro/Refrain endet
-    while (items.size() > 1 && static_cast<int>(items.size()) - 1 > merged.last && items.back().opt && items.back().type != "outro" && items.back().type != "chorus") items.pop_back();
+    while (!tpl.standard && items.size() > 1 && static_cast<int>(items.size()) - 1 > merged.last && items.back().opt && items.back().type != "outro" && items.back().type != "chorus") items.pop_back();
     fit(items, ctx.target, unit, merged.last, rng);
-    const bool ok = assignTypes(items, tpl.jam, sumBars(items));
+    const bool ok = assignTypes(items, tpl, sumBars(items));
     std::vector<Json> out;
     for (const Item& it : items) out.push_back(it.locked ? it.sec : Json::object({ { "type", it.type }, { "bars", it.bars } }));
     for (size_t i = 0; i < items.size(); ++i) { // Refrain nach Strophe/Intro beginnt manchmal mit einem Stopp
         if (items[i].locked) continue;
         const double roll = rng.next();
-        if (out[i].at("type") == "chorus" && i > 0 && contains(STOP_AFTER, out[i - 1].at("type").get<std::string>()) && roll < CHORUS_STOP_P * ctx.structure) out[i]["transition"] = "stop";
+        if (!tpl.standard && out[i].at("type") == "chorus" && i > 0 && contains(STOP_AFTER, out[i - 1].at("type").get<std::string>()) && roll < CHORUS_STOP_P * ctx.structure) out[i]["transition"] = "stop";
     }
     const int total = sumBars(items);
     std::vector<std::string> types;
     for (const Json& s : out) types.push_back(s.at("type").get<std::string>());
     const double lengthMiss = std::max(0.0, std::abs(ctx.target - total) - (unit ? unit / 2.0 : TOLERANCE));
-    return { std::move(out), countViolations(types, tpl.jam, total) * 1000 + lengthMiss + (ok ? 0 : 1) };
+    return { std::move(out), countViolations(types, tpl, total) * 1000 + lengthMiss + (ok ? 0 : 1) };
 }
 
 /**

@@ -303,7 +303,10 @@ double ramp(const double v[2], int bars, int i) { return bars > 1 ? v[0] + ((v[1
 
 std::vector<Section> buildFormArrangement(const Track& track) {
     std::vector<Resolved> resolved;
-    for (const Part& p : track.parts) resolved.push_back(resolveSection(p, track.dynamics));
+    for (const Part& p : track.parts) {
+        resolved.push_back(resolveSection(p, track.dynamics));
+        if (track.band == 10) resolved.back().crash = p.crash.value_or(false); // Jazz has one where it is asked for only; session.cpp shows the same
+    }
     std::vector<Section> out;
     int start = 0;
     for (size_t index = 0; index < track.parts.size(); ++index) {
@@ -365,8 +368,8 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
     const auto has = [](const std::vector<int>& list, int p) { return std::find(list.begin(), list.end(), p) != list.end(); };
     const bool way = plan && plan->hasWay();
     static const std::map<std::string, double> CYMBALS { { "hat", 0.6 }, { "hatHalf", 0.5 }, { "ride", 0.55 }, { "crash", 0.2 } }; // on the beat; between the beats 0.7 of it. Metal's crash rings through whole songs: softer, or it is most of their highs
-    const bool funk = plan && plan->funk(), even = plan && plan->synthwave();
-    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : (plan->metal() && name == "crash" ? 0.07 : CYMBALS.at(name)) * ((funk || even) && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
+    const bool funk = plan && plan->funk(), even = plan && plan->synthwave(), jazz = plan && plan->jazz(), bossa = jazz && plan->way == BandWay::bossa;
+    const auto cymbal = [&](const std::string& name, int step) { return !has(plan->cymbals, step) ? 0.0 : (plan->metal() && name == "crash" ? 0.07 : jazz && name == "ride" ? 0.82 : jazz && name == "hat" ? 0.45 : CYMBALS.at(name)) * ((funk || even) && step % 2 ? 0.5 : step % b.sub ? 0.7 : 1); };
     for (int s = 0; s < b.steps; ++s) {
         const int p = s % g.cycle;
         const double hat = way ? cymbal(s >= fillStart ? "hat" : plan->cymbal, s) : v.tier->hat[s % b.sub];
@@ -374,8 +377,11 @@ void playDrums(std::vector<Event>& events, const Bar& b, const DrumVoicing& v, R
             if (hat > 0) hits.push_back({ s, "hat", hat });
             continue;
         }
-        if (kicks.count(p)) hits.push_back({ s, "kick", plan && !plan->accent(p) ? BAND_SOFT : 1 });
-        if (has(snare, p)) hits.push_back({ s, "snare", 0.9 });
+        if (kicks.count(p)) hits.push_back({ s, "kick", jazz ? (plan->accent(p) ? 0.6 : 0.3) : plan && !plan->accent(p) ? BAND_SOFT : 1 });
+        if (jazz && has(plan->pedal, p)) hits.push_back({ s, "hatPedal", bossa ? 0.3 : 0.35 });
+        if (bossa && has(snare, p)) hits.push_back({ s, "sideStick", 0.55 });
+        else if (jazz && has(snare, p)) hits.push_back({ s, "snare", 0.55 - 0.2 * (snare.back() - p) / std::max(1, snare.back() - snare.front()) }); // the end of a part: rising
+        else if (has(snare, p)) hits.push_back({ s, "snare", 0.9 });
         else if (plan ? has(plan->ghosts, p) : has(v.tier->ghosts, p) && rng.next() < 0.6 * params.syncopation) hits.push_back({ s, "snare", 0.2 });
         if (hat > 0) hits.push_back(way && !has(plan->open, s) ? Hit { s, plan->cymbal, hat } : way || (v.openHat && p == g.openHatStep) ? Hit { s, "openHat", 0.5 } : Hit { s, "hat", hat });
     }
@@ -472,7 +478,7 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         const int below = from(-1); // none under the lowest string
         return inRange(last.root) > nextRoot || below < BASS_MIN ? from(1) : below;
     };
-    const bool metal = plan && plan->metal();
+    const bool metal = plan && plan->metal(), walks = plan && !plan->walk.empty(); // walks: the plan has the tones themselves
     const std::vector<int> riffScale = metal ? modePcs(track.keyRoot, track.keyMode) : std::vector<int> {};
     const auto degree = [&](const std::string& d, int step) {
         if (d == "w1" || d == "w2") return walk(d == "w1" ? 1 : 2);
@@ -500,7 +506,7 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
     }
     std::stable_sort(steps.begin(), steps.end(), [](const BassStep& x, const BassStep& y) { return x.step < y.step; });
     // a half-bar chord's root sounds where it starts, if the pattern has no tone there
-    if (b.changeStep >= 0 && b.changeStep < apStep && !metal && std::none_of(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step == b.changeStep; })) {
+    if (b.changeStep >= 0 && b.changeStep < apStep && !metal && !walks && std::none_of(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step == b.changeStep; })) {
         const auto after = std::find_if(steps.begin(), steps.end(), [&](const BassStep& s) { return s.step > b.changeStep; });
         const int until = after != steps.end() ? after->step : b.steps;
         steps.insert(after, { b.changeStep, "r", static_cast<double>(until - b.changeStep) });
@@ -516,9 +522,10 @@ void playBass(std::vector<Event>& events, const Bar& b, const BassPattern& patte
         e.layer = "bass";
         e.midi = degree(steps[k].degree, steps[k].step); // drawn always, so a half-bar chord leaves the song's other draws as they were
         if (steps[k].step == b.changeStep && (e.midi - inRange(b.second.root)) % 12 != 0) e.midi = inRange(b.second.root); // a chord starts on its root
+        if (walks) e.midi = plan->walk[k];
         e.vel = humanVel(0.95 * (plan && !plan->accent(steps[k].step) ? BAND_SOFT : 1), rng);
         // one voice: a note ends at the latest where the next one really starts
-        const double dur = std::min(steps[k].len * b.stepSec, (k + 1 < times.size() ? times[k + 1] : b.end) - times[k]);
+        const double way = (k + 1 < times.size() ? times[k + 1] : b.end) - times[k], dur = walks ? 0.93 * way : std::min(steps[k].len * b.stepSec, way);
         e.dur = r6(std::min(dur, b.end - e.t));
         events.push_back(e);
     }
@@ -557,7 +564,9 @@ ChordPattern chordsSection(const Params& params, Rng& rng, const Groove& g, cons
     return v;
 }
 
-void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track, const BandBar* plan, const KeysPlan& keysPlan) {
+// `next`, `then`: the bar after and its plan, for the chord Jazz strikes ahead of it; nullptr in the last bar
+void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v, Rng& rng, const Params& params, const Groove& g, const Track& track, const BandBar* plan, const KeysPlan& keysPlan, const Bar* next,
+                const BandBar* then) {
     // the tones of the chord that sounds at a step (a half-bar chord from its change on)
     const std::vector<int>& first = b.tones; // voiceChords
     const std::vector<int>& second = b.secondTones;
@@ -684,7 +693,8 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         if (plan) { own = rng.fork("comping:" + plan->key(s)); lone = rng.fork("fullness:" + plan->key(s)); } // a figure is the same tones, not only the same places
         double vel = humanVel(driven ? 0.6 : plan && !plan->stressed(s) && !low.count(s) ? 0.8 * BAND_SOFT : 0.8, draws); // a driven eighth between the pattern's strokes: softer, as a real rhythm guitar's
         if (plan && has(plan->chords, s)) vel = roundVel(vel * plan->level);
-        const std::vector<int> tones = strike(s, tonesAt(b, s), vel);
+        const bool ahead = plan && plan->push && s == 14 && next;
+        const std::vector<int> tones = strike(s, ahead ? next->tones : tonesAt(b, s), vel);
         double dur = s < b.changeStep ? std::max(0.0, std::min(len, b.start + b.changeStep * b.stepSec - t)) : len; // ends where a half-bar chord starts
         if (line.count(s)) dur = line[s].second * b.stepSec;
         else if (way && !plan->funk()) { // open chords ring until the next strike, muted and stopped ones for an eighth, the blues' for a beat; funk's are short as ever
@@ -693,13 +703,18 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
         }
         if (skank) dur = 0.5 * b.stepSec; // a skank is over at once
         if (plan) { // the plan's strokes are close: each ends where the next one starts
-            const auto next = std::upper_bound(planned.begin(), planned.end(), s);
-            if (next != planned.end()) dur = std::min(dur, b.start + *next * b.stepSec + stepShift(b, *next, params.swing) - t);
+            const auto after = std::upper_bound(planned.begin(), planned.end(), s);
+            if (after != planned.end()) dur = std::min(dur, b.start + *after * b.stepSec + stepShift(b, *after, params.swing) - t);
+        }
+        if (plan && plan->jazz()) {
+            if (const int until = ahead ? pushEnd(*then, next->changeStep) : 0; ahead) dur = next->start + until * next->stepSec + stepShift(*next, until % b.steps, params.swing) - t;
+            dur = std::min(dur, jazzHold(*plan) * b.sub * b.stepSec);
         }
         // strum: place and count of the tone in the stab, so that the voice can choose the direction of the stroke
         for (size_t i = 0; i < tones.size(); ++i) {
             Event e = tone(s, t, tones[i], vel, dur);
             e.strum = std::pair<int, int> { static_cast<int>(i), static_cast<int>(tones.size()) };
+            if (ahead) e.dur = r6(dur); // over the bar line
             events.push_back(e);
         }
     }
@@ -888,7 +903,8 @@ std::vector<Event> applyMicrotiming(std::vector<Event> out, const Track& track, 
     static const Offsets SWING { { "snare", 9 }, { "ghost", 5 }, { "hat", -2 }, { "openHat", -2 }, { "bass", -3 }, { "chords", 4 } };
     static const Offsets LOFI { { "snare", 7 }, { "ghost", 7 }, { "hat", 5 }, { "openHat", 5 }, { "bass", 2 }, { "chords", 5 } }; // everybody drags behind the kick
     static const std::map<std::string, std::string> DRUM_FALLBACK { { "sideStick", "snare" }, { "rimshot", "snare" }, { "ride", "hat" }, { "rideBell", "hat" }, { "hatHalf", "openHat" }, { "hatPedal", "hat" } };
-    const Offsets& offsets = track.band == 8 && playsBand(track, bars) ? LOFI : (!bars.empty() && bars[0].sub != 4) || track.tag("rhythm", "swing") ? SWING : track.tag("rhythm", "funky") ? FUNKY : STRAIGHT;
+    const bool band = playsBand(track, bars), jazz = track.band == 10 && band, even = jazz && (jazzWay(track.seed) == BandWay::bossa || track.tag("rhythm", "straight"));
+    const Offsets& offsets = track.band == 8 && band ? LOFI : jazz ? (even ? STRAIGHT : SWING) : (!bars.empty() && bars[0].sub != 4) || track.tag("rhythm", "swing") ? SWING : track.tag("rhythm", "funky") ? FUNKY : STRAIGHT;
     const double pi = 3.141592653589793;
     struct Drift { double ms, p1, p2, f1, f2; };
     std::map<std::string, Drift> drifts; // every layer draws, playing or not: the order is fixed
@@ -1107,8 +1123,8 @@ bool guitarChords(const Track& track) {
 std::vector<int> chordVoicing(const Track& track, const Chord& chord) {
     if (!guitarChords(track)) return chordTones(chord, 3);
     std::vector<int> shape = guitarChord(chord);
-    // funk's comping sits on the high strings (the real groove tracks: about F3 to A4)
-    if (track.tag("rhythm", "funky") && shape.size() > 4) shape.erase(shape.begin(), shape.end() - 4);
+    // funk's comping sits on the high strings (the real groove tracks: about F3 to A4), and Jazz leaves the low ones to the bass
+    if ((track.tag("rhythm", "funky") || track.band == 10) && shape.size() > 4) shape.erase(shape.begin(), shape.end() - 4);
     return shape;
 }
 
@@ -1120,7 +1136,7 @@ bool ledChords(const Track& track) {
 
 void voiceChords(std::vector<Bar>& bars, const std::vector<Section>& sections, const Track& track) {
     const bool low = track.band == 9 && guitarChords(track) && playsBand(track, bars); // Metal's power chords lie where its riff does
-    const bool led = ledChords(track), withRoot = !track.tag("rhythm", "funky");
+    const bool led = ledChords(track), withRoot = !track.tag("rhythm", "funky") && track.band != 10;
     std::vector<bool> plays(bars.size(), false);
     for (const Section& sec : sections)
         for (int i = sec.start; i < sec.start + sec.bars && i < static_cast<int>(bars.size()); ++i) plays[static_cast<size_t>(i)] = sec.plays("chords");
@@ -1218,7 +1234,7 @@ Song buildSong(const std::string& trackJson) {
     const double tight = loose < 0.5 ? 0.6 * loose : 0.3 + 1.4 * (loose - 0.5);
     // without a plan (3/4, 5/4) a new blues shuffles as it did with the tag swing
     const bool shuffles = setup.band ? setup.band.swung : isNewBlues(track) && !track.tag("rhythm", "straight");
-    for (Bar& b : bars) { b.jitterScale = tight; b.shuffle = shuffles ? BAND_SHUFFLE : params.shuffle; }
+    for (Bar& b : bars) { b.jitterScale = tight; b.shuffle = !shuffles ? params.shuffle : setup.band ? setup.band.shuffle : BAND_SHUFFLE; }
     voiceChords(bars, sections, track);
     const KeysPlan& keys = setup.keys;
     const bool ownKeys = !keys.instrument.empty();
@@ -1316,7 +1332,10 @@ Song buildSong(const std::string& trackJson) {
         [&](const Bar& b, const ChordPattern& v, Rng& rng, const Params& p, bool) {
             const BandBar* plan = setup.band.at(b.index);
             if (ownKeys && (plan->picksItself() ? !v.mix : !v.arp)) playKeys(events, bars, b.index, keys.chords[static_cast<size_t>(b.index)], keys.instrument == "organ", rng, p);
-            else playChords(events, b, v, rng, p, g, track, plan, keys);
+            else {
+                const bool last = b.index + 1 == static_cast<int>(bars.size());
+                playChords(events, b, v, rng, p, g, track, plan, keys, last ? nullptr : &b + 1, last ? nullptr : setup.band.at(b.index + 1));
+            }
         });
     run("pad",
         [](const Params&, Rng&, const Section&) { return 0; }, // the pad has no pattern to choose
