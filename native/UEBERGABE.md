@@ -1490,3 +1490,17 @@ Entwurf `docs/superpowers/specs/2026-12-30-eigene-songs-design.md`, Plan `docs/s
 **Tests:** neu `bar-chord.spec.js` und `track-tools.spec.js`, dazu Fälle in `test_logic.cpp` und `test_analysis.cpp` (`gain`). Die Seitentests laufen immer nur in einem Lauf zur Zeit: Zwei zugleich nehmen einander die Debug-Ports weg.
 
 **Geprüft** (2026-12-30): ctest 19 von 19, `npm test` 56, Klangvergleich 232 von 232, keine eingefrorenen Werte geändert, `track-check` und `track-page-check` ohne Befund. Seitentests am letzten Stand 705 von 708; die drei übrigen betreffen die TONE3000-Profile und liefen einzeln wiederholt in 8 von 9 Läufen grün. Der eine Ausfall war das Ziehen einer Karte auf einen Filter (`nam-manager.spec.js:111`), das schon am 2026-12-26 ab und zu scheiterte. Die Kerntests liefen vor den letzten Korrekturen; diese betreffen nur die Hülle und die Seite.
+
+## Maximiert unter einer Leiste am oberen Rand (2026-12-31, in `develop`)
+
+**Fehler:** Liegt am oberen oder linken Rand des Bildschirms eine Leiste (gemeldet mit Seelen UI, 32 Punkte oben), schob sich das maximierte Fenster unter sie. Die Titelzeile war halb verdeckt, die Leiste mit den Seitentasten ganz, und unten lag die Seite 32 Punkte außerhalb des Schirms.
+
+**Ursache:** JUCE rechnet den Inhalt eines maximierten Fensters ab dem Rand des Bildschirms (`rcMonitor`) statt ab der freien Fläche (`rcWork`): `WM_NCCALCSIZE` in `juce_Windowing_windows.cpp`, in 9.0.5 und noch in 9.0.8. Mit der Taskleiste unten ist beides gleich, deshalb fiel es nicht auf.
+
+**Behoben** in `StandaloneApp.cpp`: `freeArea` beantwortet diese Nachricht vor JUCE. Der Inhalt ist der Teil des Fensters, der auf der freien Fläche liegt. JUCE selbst bleibt unverändert.
+
+**Dazu gehört:** Die drei Fensterknöpfe werden jetzt angefordert, bevor das Fenster erscheint. Vorher tat es der Zeitgeber in `PluginEditor.cpp` danach, und JUCE legte das Windows-Fenster dafür bei jedem Start ein zweites Mal an. Das zweite hätte die Korrektur nicht. Wer später den Stil des Fensters ändert (`setResizable`, `setTitleBarButtonsRequired`, `setUsingNativeTitleBar`), muss `freeArea` danach neu setzen.
+
+**Test:** `settings.spec.js`, „liegt maximiert genau auf der Fläche …“. Den Fehler zeigt er nur auf einem Rechner, der oben oder links eine Leiste hat; auf anderen ist er immer grün. Einmal von Hand gemessen: beide Bildschirme, maximieren im Betrieb, minimieren und zurück, wieder normal.
+
+**Geprüft** (2026-12-31): Seitentests 709 von 711; die zwei übrigen warten auf das TONE3000-Fenster (`amps.spec.js:273`, `nam-shell.spec.js:61`), liefen in die Zeitgrenze und waren einzeln wiederholt in 10 von 10 Läufen grün. `ui-check` und `track-page-check` ohne Befund, nacheinander: Nebeneinander meldete `ui-check` zwei abgebrochene Bild-Anfragen. ctest und Klangvergleich liefen nicht, am Kern ist nichts geändert.

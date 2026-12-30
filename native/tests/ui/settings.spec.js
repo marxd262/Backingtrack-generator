@@ -47,6 +47,13 @@ test.describe('Das Fenster', () => {
     expect(readFileSync(join(app.folder, FILE), 'utf8')).toContain('name="windowState" val="fs 60 40 1130 720"');
   });
 
+  // shortcut: shows the fault (the content under a bar at the top of the screen) only on a computer that has such a bar, upgrade: when a test may move the screen's bars
+  test('liegt maximiert genau auf der Fläche, die der Bildschirm neben seinen Leisten frei lässt', async ({ app }) => {
+    await app.restart({ [FILE]: settings('fs 60 40 1130 720') });
+    const { content, free } = app.windowArea();
+    expect(content).toEqual(free);
+  });
+
   test('passt auf den Bildschirm, beim ersten Start und wenn es von einem größeren kommt', async ({ page, app }) => {
     const fits = async (p) => {
       const [w, h] = await size(p), screen = await p.evaluate(() => [window.screen.availWidth, window.screen.availHeight]);

@@ -722,15 +722,6 @@ private:
 
     // Engine -> UI: position, levels and measurements, 30 times a second; the UI interpolates the position in between.
     void timerCallback() override {
-        // The window of JUCE's standalone shell comes without a maximise button; ask for all three. Only once the
-        // window is up: asked for earlier (when the editor is put in), the window takes its size before the editor
-        // has one and opens tiny.
-        if (! hasWindowButtons) {
-            if (auto* window = dynamic_cast<juce::DocumentWindow*> (getTopLevelComponent()); window != nullptr && window->isShowing()) {
-                window->setTitleBarButtonsRequired (juce::DocumentWindow::allButtons, false);
-                hasWindowButtons = true;
-            }
-        }
         auto* state = new juce::DynamicObject();
         state->setProperty ("run", run);
         const bool ended = processor.songEnded(); // between two songs of "Weiterwürfeln": still playing for the page, the clock stands
@@ -858,7 +849,6 @@ private:
     int run = 0; // the seq of the page's last playSession: which start the engine's reports belong to
     int ticks = 0;
     juce::String error;
-    bool hasWindowButtons = false;
     // Diagnosis: BTG_POSITION_LOG=<file> in the environment makes the track page compare the position it shows
     // with the engine's twice a second and write the result there.
     const juce::String positionLog = juce::SystemStats::getEnvironmentVariable ("BTG_POSITION_LOG", {});
