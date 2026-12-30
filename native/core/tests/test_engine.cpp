@@ -333,6 +333,21 @@ static void leadInChecks() {
     }
 }
 
+// Every recorded bass, guitar and piano answers to the touch: struck softly it is quieter (CP80 and Wurlitzer were not until 2026-12-30: the importer missed an opcode).
+static void touchChecks() {
+    using btg::Engine;
+    const btg::detail::Timbre timbre;
+    for (const auto& [key, id] : btg::detail::soundData().packs) {
+        const Engine::Layer layer = key.rfind("bass/", 0) == 0 ? Engine::bass : Engine::chords;
+        if (layer == Engine::chords && key.rfind("chords/", 0) != 0) continue;
+        const auto pack = btg::loadPackFiles(BTG_SAMPLES, id);
+        const auto level = [&](double vel) { return 20 * std::log10(rmsOf(noteOf(layer, key.c_str(), pack, timbre, layer == Engine::bass ? 36 : 60, 1.0, rate / 2, "{}", vel), 0, rate / 2) + 1e-9); };
+        const double soft = level(0.3), middle = level(0.6), loud = level(0.9);
+        std::printf("touch: %-28s %6.1f dB softly, %6.1f dB, %6.1f dB hard\n", key.c_str(), soft, middle, loud);
+        CHECK(soft < loud - 6 && soft <= middle && middle <= loud);
+    }
+}
+
 // The largest difference between `late` and `x` delayed by a fixed number of frames (at most 300, the best one).
 static double delayedBy(const std::vector<float>& x, const std::vector<float>& late) {
     double best = INFINITY;
@@ -346,6 +361,7 @@ static double delayedBy(const std::vector<float>& x, const std::vector<float>& l
 
 int main(int argc, char** argv) {
     leadInChecks();
+    touchChecks();
     // The organ's waves (Task 20; organ.js waveFor, built at makeVoice for every key, rawWave keeping only the ranges a key's tone reads),
     // first, so that the cache is cold: every key 0 to 127 of the four presets reads at its wheels' frequency (as Oscillator::constant
     // computes it) the same pair of tables and the same crossfade as from a full build of its partials (customWave: every range), bit for

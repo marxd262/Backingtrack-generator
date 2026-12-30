@@ -4183,7 +4183,6 @@
       "level": 0.5,
       "guitarLevel": 1.5,
       "drumsLevel": 5,
-      "tuning": {"chords/sample/cp80": {"velExp": 2.6, "level": 0.95}, "chords/sample/wurli": {"velExp": 2.6, "level": 0.8}},
       "synth": {"pad": {"chance": 0.4, "presets": ["dark-pad", "warm-pad"]}},
       "bpm": 126,
       "tempo": [108, 160],
