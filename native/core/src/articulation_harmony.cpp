@@ -181,9 +181,9 @@ void chordRules(Env& env) {
             // choke: the last stab before a stop; reggae always (from 0.8), funk on the beats
             else if (art.empty() && ((c.stop && last) || (plan && plan->reggae()) || (P.choke > 0 && (P.choke >= 0.8 || onBeat) && !(way && listed(plan->muted, s)) && env.roll(c, "chords", "choke", s) < env.p(P.choke)))) art = "choke";
             else if (art.empty() && way && listed(plan->muted, s)) { if (env.rng.fork("mute:" + plan->key(s)).next() < env.factor) art = "palmMute"; } // all of them from the knob's middle on, below it fewer
-            else if (art.empty() && way && (plan->stopped || plan->end == "stop")) {} // a stop is no rest to ring into
+            else if (art.empty() && way && (plan->stopped || plan->end == "stop" || (plan->jazz() && jazzHold(*plan) < 4))) {} // a stop is no rest to ring into, and Jazz's strikes are short
             // letRing: by profile (ballad, slow blues), the last stab before a rest or the end, the accent on the one of the chorus (rock)
-            else if (art.empty() && (P.ring || (last && !playing.count(index + 1)) || (P.ringAccent && !c.verse && s == 0))) art = "letRing";
+            else if (art.empty() && (P.ring || (plan && plan->jazz()) || (last && !playing.count(index + 1)) || (P.ringAccent && !c.verse && s == 0))) art = "letRing";
             else if (art.empty() && muted) art = "palmMute";
             for (Event* e : stab) {
                 e->strumUp = modeAt(s);

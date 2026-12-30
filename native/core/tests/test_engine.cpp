@@ -864,7 +864,7 @@ int main(int argc, char** argv) {
         CHECK(apart(once, static_cast<size_t>(4 * beat) + 2400, looped, static_cast<size_t>(4 * beat) + 2400) < 1e-5);
     }
     // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
-    // events of the chords in every bar, in each of the thirteen styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
+    // events of the chords in every bar, in each of the fourteen styles, from a song with a form and without (a song without a form brings its layers in step by step, and a
     // part may pause a layer for a bar: the preview does neither)
     {
         struct Nothing : btg::Storage {
@@ -872,7 +872,7 @@ int main(int argc, char** argv) {
             bool write(const std::string&, const std::string&) override { return true; }
         };
         const nlohmann::json styles = nlohmann::json::parse(btg::Session::tables()).at("STYLE_PRESETS");
-        CHECK(styles.size() == 13);
+        CHECK(styles.size() == 14);
         for (const auto& style : styles)
             for (const bool form : { true, false }) {
                 Nothing storage;
@@ -1021,6 +1021,26 @@ int main(int argc, char** argv) {
         const double factor = std::pow(10.0, 12.0 / 20);
         double most = 0;
         for (size_t i = 0; i < plain.left.size(); ++i) most = std::max(most, std::abs(plain.left[i] * factor - high.left[i]));
+        { // `drums`: the drums alone louder, with their share of the rooms; every other layer to the bit
+            const auto part = [&](const char* tuning, bool drumsPlay) {
+                btg::Engine engine;
+                engine.setPackSource(source);
+                engine.setTuning(tuning);
+                engine.setTrack(track);
+                engine.setLimiter(false);
+                for (int l = 0; l < 6; ++l) engine.setMuted(static_cast<btg::Engine::Layer>(l), (l == btg::Engine::drums) != drumsPlay);
+                engine.prepare(rate);
+                btg::Transport t;
+                t.play(64.0, engine.bpm());
+                return render(engine, t, 5.0, 480);
+            };
+            const char* struck = R"({"mix/style":{"db":0,"drums":12}})";
+            const Result drums = part("{}", true), drumsUp = part(struck, true), others = part("{}", false), othersUp = part(struck, false);
+            double off = 0;
+            for (size_t i = 0; i < drums.left.size(); ++i) off = std::max(off, std::abs(drums.left[i] * factor - drumsUp.left[i]));
+            std::printf("the drums' level: largest difference to the factor %.3e\n", off);
+            CHECK(drums.rms > 0.001 && off < 1e-5 && others.rms > 0.001 && others.left == othersUp.left);
+        }
         std::printf("the style's level: largest difference to the factor %.3e; behind the limiter rms %.4f to %.4f\n", most, pressed.rms, pressedHigh.rms);
         CHECK(plain.rms > 0.001 && most < 1e-6);
         CHECK(pressedHigh.rms > pressed.rms && pressedHigh.rms < pressed.rms * factor * 0.9); // behind the limiter it would be the whole factor

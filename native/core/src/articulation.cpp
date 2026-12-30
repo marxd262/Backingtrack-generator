@@ -60,6 +60,7 @@ std::string profileOf(const Track& track) {
     if (groove == "shuffle") return "shuffle";
     if (groove == "latin") return "latin";
     if (groove == "ballad68" || groove == "waltz") return "ballad";
+    if (track.band == 10) return "jazz";
     if (track.band >= 6) return track.band == 6 || track.band == 9 ? "rock" : "ballad"; // synthwave, Metal, the ballad and LoFi, whatever their tags
     if (const std::string soft = softMood(track); !soft.empty()) return soft == "dreamy" ? "ballad" : "rock";
     if (isNewBlues(track)) return "shuffle";
@@ -89,6 +90,7 @@ BassProfile bassProfile(const std::string& p) {
     if (p == "ballad") return { "legato", 0, 0.1, 0, false };
     if (p == "reggae") return { "legato", 0, 0.15, 0, false };
     if (p == "latin") return { "legato", 0, 0, 0, false };
+    if (p == "jazz") return { "legato", 0, 0, 0.4, true };
     return { "", 0, 0.1, 0.4, false }; // country
 }
 BassBProfile bassBProfile(const std::string& p) {
@@ -152,6 +154,7 @@ void drumRules(Env& env) {
         }
         for (Event* e : hits) {
             if (e->name != "snare") continue;
+            if (plan && plan->jazz() && std::find(plan->snare.begin(), plan->snare.end(), env.stepOf(*e)) != plan->snare.end()) continue; // the end of a part rises, in a quiet one too
             if (e->vel < 0.3) { e->vel = roundVel(0.15 + 0.14 * env.roll(c, "drums", "ghost", env.stepOf(*e))); continue; } // ghost note
             if (*e->beat >= b.beats - env.fillBeats(index) || (c.roll && *e->beat >= b.beats / 2.0)) continue; // fill and roll stay on the snare
             const bool lofi = plan && plan->lofi();
@@ -161,7 +164,7 @@ void drumRules(Env& env) {
             else if (P.rimshot && !c.verse && !(plan && plan->synthwave()) && !lofi) e->name = "rimshot";
         }
         // chorus (only with a form): ride instead of the closed hi-hat, the foot closes it on 2 and 4
-        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad() || plan->lofi()))) {
+        if (c.kind == "chorus" && !hats.empty() && P.swap && !(plan && (plan->reggae() || plan->funk() || plan->ballad() || plan->lofi() || plan->jazz()))) {
             for (Event* e : hats) e->name = "ride";
             for (int beat = 1; beat < b.beats; beat += 2) add(b, beat * b.sub, "hatPedal", 0.35);
         }
@@ -309,7 +312,7 @@ void bassRules(Env& env) {
 
 // flam: a quiet grace hit of the same name 15 to 30 ms before, in the fill and rarely on the backbeat, never in the roll
 void drumRulesB(Env& env) {
-    if (env.band && (env.band.bars.front().synthwave() || env.band.bars.front().lofi())) return; // a machine has no second stick, and LoFi's part ends with two strokes at most
+    if (env.band && (env.band.bars.front().synthwave() || env.band.bars.front().lofi() || env.band.bars.front().jazz())) return; // a machine has no second stick, LoFi's part ends with two strokes at most, Jazz's with its own figure
     std::vector<Event*> hits;
     for (Event* e : env.out) if (isHit(*e, "drums")) hits.push_back(e);
     for (Event* e : hits) {

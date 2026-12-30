@@ -41,7 +41,7 @@ test.beforeEach(async ({ page, app: own }, testInfo) => {
   await openWindow(page);
 });
 
-const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade', 'LoFi', 'Metal'];
+const STYLES = ['Funk-Rock', 'Psychedelischer Indie', 'Träumerisch, langsam', 'Blues', 'Classic Rock', 'Hardrock', 'Reggae', 'Country', 'Pop-Punk', 'Synthwave', 'Ballade', 'LoFi', 'Metal', 'Jazz'];
 const tempo = (page) => page.locator('#tuning-tempo-out');
 const message = (page) => page.locator('#profile-message');
 const items = (page) => page.locator('#profile-tree [role="treeitem"]');
@@ -164,7 +164,7 @@ const touchPage = async (nodes, viewport) => {
   return { page, cdp };
 };
 
-test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 13 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
+test('Fenster zeigt den Baum: Aktuelle Sitzung (gewählt), Werksprofile mit 14 Stilen, Meine Profile; englisch übersetzt', async ({ page }) => {
   await expect(page.locator('#profile-tree')).toHaveAttribute('role', 'tree');
   await expect(items(page)).toHaveText(['Aktuelle Sitzung', 'Werksprofile', ...STYLES, 'Meine Profile']);
   await expect(item(page, 'Aktuelle Sitzung')).toHaveAttribute('aria-selected', 'true');
@@ -1224,6 +1224,7 @@ test('Ziehen auf ungültige Ziele (selbst, Nachfahren, eigener Ordner, Werksprof
 
 test('Maus: ein verlorenes Loslassen (Taste schon oben, etwa nach Fensterwechsel) beendet den Druck, statt beim Überfahren zu ziehen', async ({ page }) => {
   page = await seed(FIXTURE);
+  await item(page, 'P').scrollIntoViewIfNeeded(); // die letzten Zeilen liegen unter dem Rand des Baums
   const before = await stored(page);
   const at = await center(grip(page, 'P'));
   await pointer(page, 'pointerdown', at, { pointerType: 'mouse', buttons: 1 });
@@ -1286,6 +1287,7 @@ test('Touch: Bewegen vor 400 ms scrollt den Baum und zieht nie, auch nicht nach 
 
 test('Touch: 400 ms Halten ohne Bewegung, dann Ziehen legt auf einem Ordner ab (mit Vibrieren); Loslassen außerhalb und pointercancel brechen ab', async ({ page }) => {
   page = await seed(FIXTURE);
+  await item(page, 'P').scrollIntoViewIfNeeded(); // die letzten Zeilen liegen unter dem Rand des Baums
   await buzz(page);
   const before = await stored(page);
   // Loslassen außerhalb des Baums
@@ -1327,6 +1329,7 @@ test('Touch: 400 ms Halten ohne Bewegung, dann Ziehen legt auf einem Ordner ab (
 
 test('Touch: leichtes Zittern innerhalb von 8 px während des Haltens zieht trotzdem', async ({ page }) => {
   page = await seed(FIXTURE);
+  await item(page, 'P').scrollIntoViewIfNeeded(); // die letzten Zeilen liegen unter dem Rand des Baums
   const at = await center(grip(page, 'P'));
   await touch(page, 'pointerdown', at);
   for (const [dx, dy] of [[3, 2], [-4, 5], [6, -5], [-2, -7]]) { // alle innerhalb von 8 px um den Startpunkt

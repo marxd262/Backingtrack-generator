@@ -187,25 +187,35 @@ bool doubled(const Json& s) {
     const Json* chords = amps != nullptr ? detail::member(*amps, "chords") : nullptr;
     return chords != nullptr && detail::orNull(detail::member(*chords, "double")) == true && sampledGuitar(s.at("track").at("voices"));
 }
-// The level of the song's style, or of the way of playing its variant rolls, in dB; null without one. A guitar on the chords adds `guitarLevel` (LoFi plays it softly).
+// The levels of the song's style in dB, as mix/style takes them; null without one. `db`: the style's or that of the way of playing its variant rolls; a guitar on the chords adds
+// `guitarLevel` (LoFi plays it softly). `drums`: the drums alone, `drumsLevel` (Jazz strikes so softly that they would lie under the bass).
 Json levelOf(const Json& s) {
     const Json& p = preset(s.at("style").get<std::string>());
     const Json way = ofWay(p, p, s.at("track").at("seed"));
     const Json level = way.is_object() && way.contains("level") ? way.at("level") : detail::orNull(detail::member(p, "level"));
-    if (!p.contains("guitarLevel") || !sampledGuitar(s.at("track").at("voices"))) return level;
-    return numberOf(level) + numberOf(p.at("guitarLevel"));
+    if (level.is_null()) return level;
+    Json out = Json::object({ { "db", p.contains("guitarLevel") && sampledGuitar(s.at("track").at("voices")) ? Json(numberOf(level) + numberOf(p.at("guitarLevel"))) : level } });
+    if (p.contains("drumsLevel")) out["drums"] = p.at("drumsLevel");
+    return out;
+}
+// What the song's style brings to the fine values: its levels, and `tuning` of its own (Jazz: the touch of the sampled electric pianos, which sound equally loud however they are struck).
+Json styleTuning(const Json& s) {
+    Json out = detail::orNull(detail::member(preset(s.at("style").get<std::string>()), "tuning"));
+    if (out.is_null()) out = Json::object();
+    if (const Json level = levelOf(s); !level.is_null()) out["mix/style"] = level;
+    return out;
 }
 std::string pushedKey(const Json& s, const Json& settings) {
     return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "")
-        + synthTuning(s).dump() + levelOf(s).dump();
+        + synthTuning(s).dump() + styleTuning(s).dump();
 }
-Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
+Json tuningOf(const Json& s, const Json& tuned, const Json& settings, bool styled = true) {
     Json out = detail::organTuning(s.at("organ"));
     if (const Json* amps = detail::member(s, "amps")) {
         const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
-    if (const Json level = levelOf(s); !level.is_null()) out["mix/style"] = Json::object({ { "db", level } });
+    if (styled) out.update(styleTuning(s));
     const Json synth = synthTuning(s);
     for (auto it = synth.begin(); it != synth.end(); ++it) out[it.key()] = it.value();
     for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
@@ -2803,7 +2813,7 @@ std::string Session::derived() const {
                 const Json& part = sections[i];
                 const detail::Resolved r = detail::resolvePart(part, feel); // the inspector reads its transition and crash (form-strip.js 185, 196-197)
                 usesFullness = usesFullness || detail::strikes(r.attack, arp);
-                parts.push_back(Json::object({ { "transition", r.transition }, { "crash", r.crash }, { "attack", r.attack.empty() ? "auto" : r.attack }, { "levelValue", num(detail::levelValue(part, feel)) },
+                parts.push_back(Json::object({ { "transition", r.transition }, { "crash", t.value("band", Json()) == 10 ? part.value("crash", Json()) == true : r.crash }, { "attack", r.attack.empty() ? "auto" : r.attack }, { "levelValue", num(detail::levelValue(part, feel)) },
                                                { "densityValue", num(detail::densityValue(part, feel)) }, { "levelLabel", detail::levelLabel(part, feel) },
                                                { "densityLabel", detail::densityLabel(part, feel) }, { "limits", detail::limits(*f, Json(i)) },
                                                { "maxBars", num(std::min(formLimit("bars"), formLimit("length") - (total - numberOf(part.at("bars"))))) } })); // form-strip.js 85-86
@@ -3876,8 +3886,7 @@ Session::Probe Session::probe(const std::string& requestJson) const {
         const Memory& m = *memory_;
         // the synth's sample (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 8): the layer alone on the Model D with the session's values (or the
         // first preset of its kind), its tuning and its sound, so that a knob turned while it plays changes nothing but that value
-        Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
-        tuning.erase("mix/style"); // a sample sounds the same in every style
+        Json tuning = tuningOf(m.state, m.tuned, m.namSettings, false); // a sample sounds the same in every style
         if (const Json& synth = field(r, "synth"); !synth.is_null()) {
             if (!oneOf(synth, synthLayers())) return {};
             const std::string layer = synth.get<std::string>();

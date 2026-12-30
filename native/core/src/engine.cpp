@@ -83,6 +83,7 @@ struct Setup {
     } amp[Engine::layerCount];
     bool doubled = false; // the chords are a guitar played twice, one left and one right (detail::doubledGuitar)
     detail::TapeParams tape;
+    float drumsGain = 1.0f; // the style's, on the drums alone (mix/style, drums)
     double masterGain = 0.6, styleGain = 1.0, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
     std::shared_ptr<detail::Convolver> reverb, room;
@@ -393,9 +394,10 @@ struct Engine::Impl {
         // the style's level (music.json styles[].level, in dB, sent by the session as the fine value mix/style): on the whole sum with its rooms, in front of
         // the compressors, so that a loud style is squeezed less and a quiet one keeps its peaks under the limiter
         const auto style = withTuning.find("mix/style");
-        const double styleDb = style != withTuning.end() && style->second.count("db") ? std::clamp(style->second.at("db"), -12.0, 12.0) : 0.0;
+        const auto styleValue = [&](const char* name) { return style != withTuning.end() && style->second.count(name) ? std::clamp(style->second.at(name), -12.0, 12.0) : 0.0; };
         made->masterGain = MASTER * mix.level;
-        made->styleGain = std::pow(10.0, styleDb / 20);
+        made->styleGain = std::pow(10.0, styleValue("db") / 20);
+        made->drumsGain = static_cast<float>(std::pow(10.0, styleValue("drums") / 20));
         made->tape = detail::tapeParams(t.master);
         made->shelfDb = mix.shelfDb;
         made->shelfHz = mix.shelfFreq;
@@ -471,6 +473,7 @@ struct Engine::Impl {
         const float width = static_cast<float>(std::clamp(setup->width, 0.0, 1.0)), aside = (c == 0 ? -1.0f : 1.0f) * panTarget(chords);
         return aside > 0 ? width * (1 - aside) / (1 + aside) : width;
     }
+    float gainTarget(int l) const { return muted[l] ? 0.0f : fader[l] * fader[l] * (l == drums && setup ? setup->drumsGain : 1.0f); }
     void settlePlaces() { for (int l = 0; l < layerCount; ++l) panNow[l] = panTarget(l); for (int c = 0; c < 2; ++c) spreadNow[c] = spreadTarget(c); }
     // Audio thread: the compressors' parameters from the setup (they jump: the web ramps them 20 ms, design open point 9); their state stays.
     void setCompressors() {
@@ -1050,7 +1053,7 @@ void Engine::prepare(double sampleRate) {
     for (detail::OrganChain& c : m.tones.chains) c.prepare(sampleRate); // allocates: the Leslie's delays; every chain given up
     for (detail::MonoSlot& s : m.tones.monos) { s.synth.prepare(sampleRate); s.live = false; } // allocates: the decimator
     m.restart(true);
-    for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l];
+    for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.gainTarget(l);
     m.settlePlaces();
     m.masterNow = m.master * m.master;
     m.echo.prepare(sampleRate); // allocates: the line's size depends on the rate
@@ -1221,7 +1224,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
     if (block.playing || noteVoice) {
         if (m.quiet) { // a new song's sound is there from its first frame, not gliding in from the last song's (every state it touches is empty)
             m.settlePlaces();
-            for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.muted[l] ? 0.0f : m.fader[l] * m.fader[l]; // a level set while quiet stands at once, as the web sets it at a start
+            for (int l = 0; l < layerCount; ++l) m.gainNow[l] = m.gainTarget(l); // a level set while quiet stands at once, as the web sets it at a start
             m.masterNow = m.master * m.master;
             m.settleSum();
             // a standing note's render quanta count from its own first frame, as a start's do. shortcut: only when it wakes the engine; a second standing
@@ -1454,7 +1457,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             }
             for (int l = 0; l < layerCount; ++l) {
                 float gain[CHUNK], pan[CHUNK], send[CHUNK], x[CHUNK];
-                follow(m.gainNow[l], m.muted[l] ? 0.0f : m.fader[l] * m.fader[l], gain);
+                follow(m.gainNow[l], m.gainTarget(l), gain);
                 follow(m.panNow[l], m.panTarget(l), pan);
                 follow(m.roomSendsNow[l], s ? static_cast<float>(s->roomSends[l]) : 0.0f, send);
                 for (int i = 0; i < count; ++i) gain[i] *= m.trim[l];

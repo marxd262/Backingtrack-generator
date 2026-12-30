@@ -38,7 +38,7 @@ const RHYTHMS = {
   blues: '1000100110001001', rock: '1000001010100000', hardrock: '1010001010100010',
   reggae: '0000100000001000', country: '1000001010000010', poppunk: '1011101110111011',
   synthwave: '1010101010101111', ballad: '1000100011001000', lofi: '1000001000100000',
-  metal: '1011101110111010',
+  metal: '1011101110111010', jazz: '1000101010001010',
 };
 
 // --- was die Seite selbst hält: Sprache, Seite, Fokus/Einstellen (Sprache und Speicher des Layouts teilt sie mit der Seite für eigene Tracks) ---

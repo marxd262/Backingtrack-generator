@@ -53,7 +53,8 @@
       { "name": "iv-VII-III-VI", "sum": "fdb65283" },
       { "name": "i-i-i-bVII", "sum": "3400c8fd" },
       { "name": "i-i-bVI-bVII", "sum": "c2e5e04e" },
-      { "name": "i-i-bIII-bVII", "sum": "314622ed" }
+      { "name": "i-i-bIII-bVII", "sum": "314622ed" },
+      { "name": "iv-VII-III-VI-ii-V-i-i", "sum": "e236a1ed" }
     ],
     "major": [
       { "name": "I-V-vi-IV", "sum": "cad9dcc1" },
@@ -77,7 +78,10 @@
       { "name": "I-vi-ii-V", "sum": "c3b0f702" },
       { "name": "vi-ii-V-I", "sum": "f93f75e2" },
       { "name": "IV-iii-ii-I", "sum": "e639e333" },
-      { "name": "I-IV vamp", "sum": "e344e966" }
+      { "name": "I-IV vamp", "sum": "e344e966" },
+      { "name": "ii-V-I-I-iii-vi-ii-V", "sum": "a522cf2b" },
+      { "name": "I-IV-iii-vi-ii-V-I-I", "sum": "10299801" },
+      { "name": "I vi-ii V-iii vi-ii V", "sum": "954cbf1c" }
     ],
     "dorian": [
       { "name": "i-IV-i-VII", "sum": "adda0ba2" },

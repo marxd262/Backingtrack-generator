@@ -620,6 +620,7 @@ const presetPressed = {
   ballad: ['bass.calm', 'bassSound.round', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.roomy', 'padSound.swelling', 'synths.widePad'],
   lofi: ['bass.calm', 'bassSound.round', 'chordSound.mellow', 'development.withBreakouts', 'mood.dusty', 'padSound.swelling', 'synths.warm'],
   metal: ['bass.gritty', 'bassSound.fuzz', 'chordSound.biting', 'development.fullFromStart', 'drumSound.boomy', 'drums.driving', 'drums.heavy', 'mood.dark', 'rhythm.straight', 'synths.deepSynths'],
+  jazz: ['bassSound.round', 'chordSound.mellow', 'development.fullFromStart', 'synths.warm'],
   synthwave: ['bass.deepFat', 'bassSound.resonant', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.punchy', 'drumSound.roomy', 'drumSound.snappy', 'drums.driving', 'padSound.swelling', 'padSound.thick', 'rhythm.straight', 'synths.arpeggio', 'synths.widePad'],
 };
 

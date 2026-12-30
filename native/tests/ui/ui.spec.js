@@ -453,10 +453,11 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
   const { STYLE_PRESETS } = await fromSession(page, 'tables');
   await page.locator('#style-btn').click();
   const cards = page.locator('#style-cards .card');
-  await expect(cards).toHaveCount(13);
+  await expect(cards).toHaveCount(14);
   expect(STYLE_PRESETS.find((p) => p.id === 'synthwave')).toMatchObject({ bpm: 104, slowest: 104, fastest: 132 }); // seine raue Spielart ist schneller
   expect(STYLE_PRESETS.find((p) => p.id === 'lofi')).toMatchObject({ bpm: 82, slowest: 70, fastest: 82 }); // die schläfrige und die jazzige sind langsamer
   await expect(page.locator('#style-cards [data-style="metal"]')).toContainText('124–176 bpm');
+  await expect(page.locator('#style-cards [data-style="jazz"]')).toContainText('70–184 bpm');
   for (const { id, bpm, slowest, fastest } of STYLE_PRESETS) {
     const card = page.locator(`#style-cards [data-style="${id}"]`);
     await expect(card.locator('.card-name'), id).toHaveText(/\S/);
@@ -467,15 +468,15 @@ test('Stil-Karten: jeder Stil hat Name, Tempo, Hinweis und ein 16er-Rhythmusbild
   }
 });
 
-test('1280 × 800: die Stil-Karten scrollen nicht waagerecht, und die dreizehnte macht keine schmaler', async ({ page }) => {
+test('1280 × 800: die Stil-Karten scrollen nicht waagerecht, und die vierzehnte macht keine schmaler', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('#style-btn').click();
   const narrowest = () => page.locator('#style-cards .card').evaluateAll((all) => Math.min(...all.map((el) => el.offsetWidth).filter(Boolean)));
-  const metal = page.locator('#style-cards [data-style="metal"]');
-  await expect(metal).toBeVisible();
+  const jazz = page.locator('#style-cards [data-style="jazz"]');
+  await expect(jazz).toBeVisible();
   const all = await narrowest();
   expect(await page.evaluate(() => [document.documentElement, document.querySelector('#style-pop')].every((el) => el.scrollWidth <= el.clientWidth))).toBe(true);
-  await metal.evaluate((el) => { el.style.display = 'none'; });
+  await jazz.evaluate((el) => { el.style.display = 'none'; });
   expect(all).toBeGreaterThanOrEqual(await narrowest());
 });
 
@@ -486,6 +487,20 @@ test('Metal: der Schalter der Rhythmusgitarre steht auf „Gedoppelt“, und der
   await expect(page.locator('#style-btn')).toHaveText('Metal');
   await expect(page.locator('input[name="amp-chords-double"][value="two"]')).toBeChecked();
   await go(page).click();
+  await expect(page.locator('#play-go')).toHaveText('Stopp');
+});
+
+test('Jazz: die Form steht mit ihrem Namen in der Auswahl und läuft A A B A, und der Song spielt ohne Fehler', async ({ page }) => {
+  await page.locator('#style-btn').click();
+  await page.locator('#style-cards [data-style="jazz"]').click();
+  await answered(page);
+  await expect(page.locator('#style-btn')).toHaveText('Jazz');
+  await page.locator('#tune-btn').click();
+  await expect(page.locator('#form-template option[value="jazz"]')).toHaveText('Jazz, A A B A');
+  await expect(page.locator('#form-template option[value="auto"]')).toHaveText('Auto (Jazz, A A B A)');
+  const { track } = await fromSession(page, 'state');
+  expect(track.form.sections.slice(0, 4)).toMatchObject(['verse', 'verse', 'chorus', 'verse'].map((type) => ({ type, bars: 8 })));
+  await page.locator('#play-go').click();
   await expect(page.locator('#play-go')).toHaveText('Stopp');
 });
 

@@ -1414,3 +1414,34 @@ Entwurf `docs/superpowers/specs/2026-12-28-metal-design.md`, Plan `docs/superpow
 - Mit NAM kann der Speicher der Akkorde sich verdoppeln; die Zahl ist nicht gemessen.
 
 **Grenzen:** Der Plan gilt nur in 4/4, die anderen Taktarten spielen das allgemeine Muster. Die berechnete E-Gitarre wird nicht gedoppelt. Zwei Aufnahmen je Ton haben nur drei Gitarrenklänge. Kein tiefer gestimmtes Instrument: Der tiefste Ton des Riffs liegt je nach Tonart bei MIDI 36 bis 47.
+
+## Stil „Jazz“ (2026-12-30, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-29-jazz-design.md`, Plan `docs/superpowers/plans/2026-12-29-jazz.md`.
+
+**Erstes Hörurteil (Nutzer, 2026-12-29):** Das Jazz-Kit ist zu hallig und passt nicht in den Mix, das alte wirkt besser. Die Hi-Hat ist etwas zu laut. Im Bebop spielt das Klavier zufällig und ohne Gefühl. **Nach den Änderungen (2026-12-30): „klingt gut“**, abgenommen. Geändert:
+
+- **Jazz spielt das Standard-Kit.** Der Hall steckt in den Aufnahmen des Jazz-Kits: Seine Kick fällt erst nach 260 ms um 20 dB, die des Standard-Kits nach 90 ms. Auf Wunsch des Nutzers am 2026-12-29 ganz aus der App entfernt (Virtuosity Drums, `drums/sample/virtuosity`): Paket, Importrezept und die Teile von `import-sfz.mjs`, die nur dieses Kit brauchte.
+- **Hi-Hat leiser:** gestrichen 0,45 statt 0,6, getreten 0,35 statt 0,8. Im Jazz-Kit sprang sie zwischen leisen und mittleren Schlägen um 12 dB.
+- **Bebop hat ein Motiv** (`idea` in `planJazz`): eine Figur je Teilart, mit der jeder Teil beginnt und die in jedem zweiten Takt meist wiederkommt. Die Takte dazwischen antworten oder pausieren. Vorher war jeder Takt für sich gewürfelt.
+- **Die Hand des Pianisten** (`Pianist` in `keys.cpp`), für E-Pianos in Swing und Bebop: ein Ton über dem Griff, der sich auch bei stehendem Akkord bewegt, gehaltene Akkorde nur mit Platz danach, Betonungen in Bögen. Gezählt an 76 Songs von 18 Pianisten (`C:\dev\song-study`, `jazz_piano.py`). Ballade und Bossa behalten ihre drei Töne.
+- **CP80 und Wurlitzer reagieren in Jazz auf den Anschlag** (`tuning` des Stils in `music.json`). In allen anderen Stilen klingen sie bei jedem Anschlag gleich laut. Ursache ist der Import: `import-sfz.mjs` liest `amp_veltrack_oncc` nicht, das die Bibliothek ab Werk auf 100 % stellt. Dort nicht behoben, weil es das abgenommene Dreamy verändert.
+
+- **Vierzehnter Stil mit vier Spielarten** (`planJazz` in `band_jazz.cpp`, `band: 10`): `swing` (40 %, 126 BPM, Jazz-Gitarre), `bebop` (20 %, 184 BPM, CP80), `ballad` (20 %, 70 BPM, Rhodes), `bossa` (20 %, 130 BPM, Jazz-Gitarre, gerade Achtel). Gezählt an 188 Songs und 26 Aufnahmen von Schlagzeugern (`C:\dev\song-study`: `jazz_extract.py`, `jazz_band.py`, `jazz_more.py`, `jazz_groove.py`).
+- **Der laufende Bass** steht als fertige Töne im Plan, nicht als Stufen (`BandBar::walk`): Jeder Ton hängt am vorigen und am ersten Ton des nächsten Takts, in den der letzte hineinführt. Umfang E1 bis C3.
+- **Der Swing hängt am Tempo** (`swingAt`): Bis 165 BPM liegt die kurze Note auf 0,68 des Schlags. Darüber bleibt sie rund 115 ms lang und rückt damit nach vorn, in Stufen von 5 BPM; nur an einer Stufe baut die Sitzung die Noten neu.
+- **Vorgezogene Akkorde** (`BandBar::push`): Ein Schlag auf „4 und“ trägt schon den Akkord des nächsten Takts und klingt über den Taktstrich.
+- **Form „Jazz, A A B A“** (`standard` in `form_roll.cpp`): Achttakter, die einzige Form, die auf einer Strophe enden darf. Kein Stopp vor B, keine Crash an den Teilen; die Taste „Crash“ geht wie immer.
+- **`drumsLevel` in `music.json`** (nur Jazz, 5 dB) macht das Schlagzeug lauter, egal welches Kit spielt. Die Engine wendet es auf die Schicht an (`mix/style`, `drums` in PROTOKOLL.md). Die Band schlägt so weich an wie echte Jazz-Schlagzeuger, dadurch lag das Schlagzeug 10 dB unter dem Bass. In allen anderen Stilen liegen beide gleichauf.
+- **Vier neue Folgen** (Moll 31, Dur 23 bis 25), die von sich aus nur Jazz würfelt.
+- **Übergang und Crash gelten nur, wo sie von Hand gesetzt sind.** „Fill“ heißt in Jazz: Die Snare schließt den Teil davor mit ihrer kurzen Figur ab, in jeder Spielart. „keiner“ lässt sie weg. Ist nichts gesetzt, kommt sie bei der Hälfte der Teile, nicht in Bossa und Ballade. Das Teil-Fenster zeigt auch dann „Fill“ (die Vorgabe des Teiltyps, wie in jedem Stil); wer ihn sicher will, wählt erst „keiner“ und dann „Fill“.
+
+**Anders als in den anderen Stilen:** Ein Jazz-Song in Dur beginnt nur in 46 %, in Moll in 25 % der Fälle auf dem Grundakkord (sonst 70 bis 80 %), weil ii–V–I vorn das größte Gewicht hat. Die Form ist bei jedem Würfeln dieselbe.
+
+**Aus der Durchsicht behoben:** Ein eigenes Profil und „Weiterspielen“ verloren nach einem Neustart die Band (`profiles.cpp` kannte Plan 10 nicht; der Block „restart“ prüft das jetzt für jeden Stil). Der Bass spielte über Akkorden wie Abm7 die falsche Terz. Ein gesperrter Teil verschob A A B A. Das Synthie-Schlagzeug bekam `drumsLevel` nicht. „Fill“ von Hand tat nichts.
+
+**Gemessen** (mit den NAM-Profilen des Nutzers, sechs Songs je Spielart): −14,9 bis −15,2 LUFS; mit den eingebauten Verstärkern vor dem Hörurteil −15,3 bis −16,8. Über 3 kHz 5 bis 8 dB weniger als Rock. Rechenlast höchstens 4 % eines Kerns (Metal 6 %). Stilwechsel von Funk nach Jazz 14 ms, beim ersten Mal 131 ms (Metal 17 und 147 ms). Dreizehn alte Stile bitgleich zu `e8d2515`, 533 Songs mit gleichen Noten. Der Export ist Sample für Sample gleich einer einzelnen Engine.
+
+**Nicht gezählt, sondern gewählt:** die Anteile der Spielarten, Bossa insgesamt (nur 10 Songs von 3 Künstlern, dazu Anleitungen) und der Pegel des Schlagzeugs (keine echte Jazz-Aufnahme zum Vergleich).
+
+**Grenzen:** Der Plan gilt nur in 4/4. Moderner Jazz ist in den gezählten Songs kaum dabei. Das CP80 ist außer in Jazz rund 4 dB lauter als der Bass und wird durch weicheres Anschlagen nur dunkler. Rund jeder zehnte gewürfelte Teil lässt die Dominante aus; das macht der allgemeine Umbau der Folgen in jedem Stil. In Bossa und Ballade wechselt das Schlagzeug im Teil B nicht (`band_jazz.cpp`). PROTOKOLL.md nennt bei `setTempo` die Stufen nicht, an denen LoFi, Metal und Jazz ihre Noten neu bauen (Jazz bei 166 bis 196 in Schritten von 5 BPM, bei „straight“ nur 181).
