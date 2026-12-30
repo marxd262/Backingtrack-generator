@@ -64,3 +64,22 @@ export const seek = async (page, beats) => {
   await page.evaluate((b) => window.__JUCE__.backend.emitEvent('btg', { type: 'seek', beats: b }), beats);
   await expect.poll(() => page.evaluate(() => document.getElementById('time').textContent)).toMatch(new RegExp(`^0:${String(Math.floor(beats)).padStart(2, '0')} /`));
 };
+// what the chord window needs, per bar of the last view (Corrections::chords)
+export const marks = (page) => page.evaluate(() => { const c = window.got.corrections.findLast((m) => m.json); return c ? JSON.parse(c.chords) : null; });
+// In the open chord window: the part (0 the whole bar, 1, 2 its halves), then the chord's root and kind; `name` also 'N.C.' or '=' (as detected)
+export async function pickChord(page, name, part = 0) {
+  const pick = (group, value) => page.locator(`#bar-form label:has(input[name="${group}"][value="${value}"])`).click();
+  if (part) await pick('part', part);
+  const [, root, kind] = /^([A-G][#b]?)(.*)$/.exec(name) ?? [];
+  if (!root) { await pick('kind', name); return; }
+  await page.locator('#bar-form label:has(input[name="root"])').getByText(root, { exact: true }).click();
+  await pick('kind', kind);
+}
+// a chord into the bar at the playhead, through the window; back once the core answered
+export async function enterChord(page, name, { part = 0, others = false } = {}) {
+  await page.locator('#bar-chord').click();
+  await pickChord(page, name, part);
+  if (others) await page.locator('#bar-others').check();
+  await page.locator('#bar-take').click();
+  await answered(page);
+}

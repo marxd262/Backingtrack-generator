@@ -3139,6 +3139,14 @@ std::vector<std::string> pieces(const std::string& text) { // text.split(' ')
     }
 }
 size_t rootOf(const std::string& chord) { return chord.empty() || chord[0] < 'A' || chord[0] > 'G' ? 0 : chord.size() > 1 && (chord[1] == '#' || chord[1] == 'b') ? 2 : 1; } // the length of its root's name
+// A chord as entered in a bar: one name for the whole bar, or two, one for each half. "N.C." is no chord, "=" as the analysis reads it (also over a chord entered before the "one"
+// was moved), "." nothing entered here (only beside another name). A text of three names or more, which no version wrote, is one name.
+constexpr const char* AS_DETECTED = "=";
+constexpr const char* NOTHING_ENTERED = ".";
+std::string nameOfHalf(const std::string& entered, bool second) {
+    std::vector<std::string> names = pieces(entered);
+    return names.size() == 2 ? std::move(names[second ? 1 : 0]) : entered;
+}
 // track.js 66 (plain): each name of a label by its root and minor third only ("Gm7 C" is "Gm C", "Cmaj7" is "C"); a name without a root stays as it is
 std::string plain(const std::string& label) {
     const std::vector<std::string> names = pieces(label);
@@ -3317,7 +3325,7 @@ bool validView(const Json& r) {
     return isWhole(per) && per.get<double>() >= 1 && field(a, "meter").is_string() && field(r, "seconds").is_number() && isWhole(field(r, "shift"));
 }
 
-struct Beat { double t; std::string chord; double from; }; // one of a bar's byBeat
+struct Beat { double t; std::string chord; double from; bool hand = false; }; // one of a bar's byBeat; hand: the user entered its chord
 struct Bar { size_t first; double start, end; std::vector<Beat> byBeat; Key main; std::string label; };
 struct ChangeAt { double t; std::string chord; };
 struct Derived { std::vector<double> beats; std::vector<Bar> bars; std::vector<ChangeAt> changes; std::vector<Part> sections; std::vector<std::string> names; };
@@ -3335,10 +3343,11 @@ std::vector<double> barStarts(const Counted& grid, double per, double moved) {
     return starts;
 }
 
-// The chords entered before the "one" or the tempo was moved (`earlier`: { shift, tempo?, edits } each, the newest last): the name for a beat as counted in `fix`, null
-// for none. A chord moves with its bar, to the nearest place where the bars as they are now begin; places are in beats of the analysis (of the first beat's parity at half
+// The chords entered before the "one" or the tempo was moved (`earlier`: { shift, tempo?, edits } each, the newest last): the name for a beat as counted in `fix`, none
+// where nothing was entered. A chord moves with its bar, to the nearest place where the bars as they are now begin; places are in beats of the analysis (of the first beat's parity at half
 // the tempo), so the counts at half and at double meet. Asked is the middle of the bar (of each of the bars one at half the tempo holds): where a dropped beat makes the
-// bars uneven, a chord fills whole bars all the same.
+// bars uneven, a chord fills whole bars all the same. Of a bar with a chord for each half, the half is the beat's place in its bar; where the bar was longer than those now, the
+// half that middle lies in.
 struct Entered { double shift, bar; std::vector<std::pair<double, const Json*>> bars; }; // per layer: the shift and a bar's length, and each bar's start with its chord
 struct Placed { double beat, first; }; // the beats of the analysis per beat as counted, and the one the count begins with
 Placed placedOf(const Json& a, const Json& fix) {
@@ -3380,24 +3389,32 @@ Derived derive(const Json& a, double length, const Json& fix) {
     const std::vector<double> starts = barStarts(grid, per, fix.at("shift").get<double>());
     const std::vector<Entered> earlier = enteredBefore(a, fix);
     const Placed placed = placedOf(a, fix);
-    const auto enteredAt = [&](size_t j, size_t first, size_t stop) -> const Json* { // for a beat of the bar from `first` to `stop`
-        for (const Entered& e : earlier) {
+    // the chord entered for a beat of the bar from `first` to `stop`, whose own entry is `edit`; none: the analysis's
+    const auto enteredAt = [&](size_t j, size_t first, size_t stop, const Json* edit) -> std::optional<std::string> {
+        std::string name = edit == nullptr ? NOTHING_ENTERED : nameOfHalf(edit->get<std::string>(), 2 * (j - first) >= stop - first);
+        for (size_t l = 0; name == NOTHING_ENTERED && l < earlier.size(); ++l) {
+            const Entered& e = earlier[l];
+            if (e.bars.empty()) continue;
             const double moved = std::remainder(fix.at("shift").get<double>() * placed.beat - e.shift, std::min(per * placed.beat, e.bar));
-            const double part = static_cast<double>(stop - first) / std::max(1.0, per * placed.beat / e.bar);
-            const double middle = static_cast<double>(first) + (std::floor(static_cast<double>(j - first) / part) + 0.5) * part;
+            const double ratio = per * placed.beat / e.bar, part = static_cast<double>(stop - first) / std::max(1.0, ratio);
+            const double nth = std::floor(static_cast<double>(j - first) / part), middle = static_cast<double>(first) + (nth + 0.5) * part;
             const double t = placed.first + middle * placed.beat - moved;
-            const Json* name = e.bars.empty() ? nullptr : e.bars.front().second; // of the last bar that began; before the first one the first's
-            for (const auto& [start, chord] : e.bars) if (start <= t) name = chord;
-            if (name != nullptr) return name;
+            size_t bar = 0; // the last bar that began; before the first one the first
+            for (size_t b = 0; b < e.bars.size(); ++b) if (e.bars[b].first <= t) bar = b;
+            const auto& [start, chord] = e.bars[bar];
+            if (chord == nullptr) continue;
+            const double length = bar + 1 < e.bars.size() ? e.bars[bar + 1].first - start : e.bar;
+            name = nameOfHalf(chord->get<std::string>(), ratio < 1 ? t >= start + length / 2 : 2 * (static_cast<double>(j - first) - nth * part) >= part);
         }
-        return nullptr;
+        if (name == NOTHING_ENTERED || name == AS_DETECTED) return std::nullopt;
+        return name;
     };
     for (size_t k = 0; k < starts.size(); ++k) {
         const size_t i = static_cast<size_t>(starts[k]), stop = k + 1 < starts.size() ? static_cast<size_t>(starts[k + 1]) : n;
         const Json* edit = detail::member(edits, std::to_string(i));
         Bar bar { i, beats[i], stop < n ? beats[stop] : length, {}, {}, {} };
         for (size_t j = i; j < stop; ++j) {
-            if (const Json* name = edit != nullptr ? edit : enteredAt(j, i, stop); name != nullptr) { bar.byBeat.push_back({ beats[j], name->get<std::string>(), beats[j] }); continue; }
+            if (std::optional<std::string> name = enteredAt(j, i, stop, edit)) { bar.byBeat.push_back({ beats[j], std::move(*name), beats[j], true }); continue; }
             const Json& c = at(beats[j]);
             bar.byBeat.push_back({ beats[j], c.at("chord").get<std::string>(), c.at("t").get<double>() });
         }
@@ -3436,71 +3453,77 @@ Derived derive(const Json& a, double length, const Json& fix) {
 }
 
 // PROTOKOLL.md section 4c: what native/app/ui/track.js derived (derive above) and read of it at the playhead (draw, 423-445) and in the lane, line by line on the request;
-// session-reference.mjs trackView (at the tag web-final) held the page's lines. On the request as read: trackView, and Corrections for the song it holds
-std::string viewOf(const Json& r) {
-    try {
-        if (!validView(r)) return "";
-        const Json& a = r.at("analysis");
-        const Derived d = derive(a, r.at("seconds").get<double>(), r); // the request's shift, tempo, edits and earlier are the page's fix
-        const std::vector<double>& beats = d.beats;
-        const std::vector<Bar>& bars = d.bars;
-        const std::vector<Part>& sections = d.sections;
-        const std::string& meter = a.at("meter").get_ref<const std::string&>();
-        const size_t n = beats.size();
-        // the answer: what draw() read (423-445) and the lane drew (237-262)
-        Json grid_ = Json::array();
-        for (const double t : beats) grid_.push_back(t);
-        Json tempos = Json::array(); // 433-434: the tempo at the playhead from the beats around it, by the number of beats up to the playhead; none with fewer than ten
-        if (n > 9) {
-            const bool eighths = meter.size() >= 2 && meter.compare(meter.size() - 2, 2, "/8") == 0;
-            for (size_t up = 0; up <= n; ++up) {
-                const long long here = std::max(4LL, std::min(static_cast<long long>(n) - 5, static_cast<long long>(up) - 1));
-                const Json bpm(detail::jsRound(60.0 * 8 / (beats[static_cast<size_t>(here + 4)] - beats[static_cast<size_t>(here - 4)]) / (eighths ? 3 : 1)));
-                tempos.push_back(detail::jsStringOf(&bpm) + " bpm \xC2\xB7 " + meter);
-            }
+// session-reference.mjs trackView (at the tag web-final) held the page's lines. On the analysis and what derive gives for it: trackView, and Corrections for the song it holds
+std::string viewText(const Json& a, const Derived& d) {
+    const std::vector<double>& beats = d.beats;
+    const std::vector<Bar>& bars = d.bars;
+    const std::vector<Part>& sections = d.sections;
+    const std::string& meter = a.at("meter").get_ref<const std::string&>();
+    const size_t n = beats.size();
+    // the answer: what draw() read (423-445) and the lane drew (237-262)
+    Json grid_ = Json::array();
+    for (const double t : beats) grid_.push_back(t);
+    Json tempos = Json::array(); // 433-434: the tempo at the playhead from the beats around it, by the number of beats up to the playhead; none with fewer than ten
+    if (n > 9) {
+        const bool eighths = meter.size() >= 2 && meter.compare(meter.size() - 2, 2, "/8") == 0;
+        for (size_t up = 0; up <= n; ++up) {
+            const long long here = std::max(4LL, std::min(static_cast<long long>(n) - 5, static_cast<long long>(up) - 1));
+            const Json bpm(detail::jsRound(60.0 * 8 / (beats[static_cast<size_t>(here + 4)] - beats[static_cast<size_t>(here - 4)]) / (eighths ? 3 : 1)));
+            tempos.push_back(detail::jsStringOf(&bpm) + " bpm \xC2\xB7 " + meter);
         }
-        Json barsOut = Json::array(); // per bar its part (436), its place in the part's pattern (445) and the turn (444)
-        for (size_t k = 0; k < bars.size(); ++k) {
-            size_t part = 0;
-            while (part < sections.size() && !(k >= sections[part].first && k < sections[part].first + sections[part].bars)) ++part;
-            const Part& s = sections.at(part); // findSections covers every bar
-            Json times = Json::array();
-            for (const Beat& b : bars[k].byBeat) times.push_back(b.t);
-            barsOut.push_back(Json::object({ { "first", bars[k].first }, { "start", bars[k].start }, { "end", bars[k].end }, { "beats", std::move(times) }, { "label", bars[k].label },
-                                             { "part", part }, { "place", (k - s.first) % s.pattern.size() }, { "turn", (k - s.first) / s.pattern.size() + 1 } }));
-        }
-        Json changesOut = Json::array(); // 428: the beats up to a change
-        for (const ChangeAt& c : d.changes)
-            changesOut.push_back(Json::object({ { "t", c.t }, { "chord", c.chord }, { "beats", std::count_if(beats.begin(), beats.end(), [&](double b) { return b <= c.t + 0.01; }) } }));
-        Json partsOut = Json::array(); // the lane (257-262), the chords sent to chordDisplays (442), 444-445: a part that does not repeat shows no pattern
+    }
+    Json barsOut = Json::array(); // per bar its part (436), its place in the part's pattern (445) and the turn (444)
+    for (size_t k = 0; k < bars.size(); ++k) {
+        size_t part = 0;
+        while (part < sections.size() && !(k >= sections[part].first && k < sections[part].first + sections[part].bars)) ++part;
+        const Part& s = sections.at(part); // findSections covers every bar
+        Json times = Json::array();
+        for (const Beat& b : bars[k].byBeat) times.push_back(b.t);
+        barsOut.push_back(Json::object({ { "first", bars[k].first }, { "start", bars[k].start }, { "end", bars[k].end }, { "beats", std::move(times) }, { "label", bars[k].label },
+                                         { "part", part }, { "place", (k - s.first) % s.pattern.size() }, { "turn", (k - s.first) / s.pattern.size() + 1 } }));
+    }
+    Json changesOut = Json::array(); // 428: the beats up to a change
+    for (const ChangeAt& c : d.changes)
+        changesOut.push_back(Json::object({ { "t", c.t }, { "chord", c.chord }, { "beats", std::count_if(beats.begin(), beats.end(), [&](double b) { return b <= c.t + 0.01; }) } }));
+    Json partsOut = Json::array(); // the lane (257-262), the chords sent to chordDisplays (442), 444-445: a part that does not repeat shows no pattern
+    for (const Part& s : sections) {
+        Json used = Json::array();
+        if (s.repeats >= 2) for (const std::string& p : s.pattern) for (const std::string& c : pieces(p)) if (std::find(used.begin(), used.end(), c) == used.end()) used.push_back(c);
+        partsOut.push_back(Json::object({ { "start", bars[s.first].start }, { "end", bars[s.first + s.bars - 1].end }, { "name", s.name },
+                                          { "pattern", s.repeats >= 2 ? Json(s.pattern) : Json() }, { "repeats", s.repeats }, { "used", std::move(used) } }));
+    }
+    Json legend = Json::array(); // 162-169: per pattern the text's pieces, the count and the places
+    for (const std::string& name : d.names) {
+        const Part* first = nullptr;
+        size_t count = 0;
+        Json places = Json::array();
         for (const Part& s : sections) {
-            Json used = Json::array();
-            if (s.repeats >= 2) for (const std::string& p : s.pattern) for (const std::string& c : pieces(p)) if (std::find(used.begin(), used.end(), c) == used.end()) used.push_back(c);
-            partsOut.push_back(Json::object({ { "start", bars[s.first].start }, { "end", bars[s.first + s.bars - 1].end }, { "name", s.name },
-                                              { "pattern", s.repeats >= 2 ? Json(s.pattern) : Json() }, { "repeats", s.repeats }, { "used", std::move(used) } }));
+            if (s.name != name) continue;
+            if (first == nullptr) first = &s;
+            count += s.repeats;
+            places.push_back(bars[s.first].start);
         }
-        Json legend = Json::array(); // 162-169: per pattern the text's pieces, the count and the places
-        for (const std::string& name : d.names) {
-            const Part* first = nullptr;
-            size_t count = 0;
-            Json places = Json::array();
-            for (const Part& s : sections) {
-                if (s.name != name) continue;
-                if (first == nullptr) first = &s;
-                count += s.repeats;
-                places.push_back(bars[s.first].start);
-            }
-            legend.push_back(Json::object({ { "name", name }, { "pattern", first->pattern }, { "count", count }, { "places", std::move(places) } }));
-        }
-        return detail::stringify(Json::object({ { "beats", std::move(grid_) }, { "tempo", std::move(tempos) }, { "bars", std::move(barsOut) }, { "changes", std::move(changesOut) },
-                                                { "sections", std::move(partsOut) }, { "legend", std::move(legend) } }));
-    } catch (...) { return ""; }
+        legend.push_back(Json::object({ { "name", name }, { "pattern", first->pattern }, { "count", count }, { "places", std::move(places) } }));
+    }
+    return detail::stringify(Json::object({ { "beats", std::move(grid_) }, { "tempo", std::move(tempos) }, { "bars", std::move(barsOut) }, { "changes", std::move(changesOut) },
+                                            { "sections", std::move(partsOut) }, { "legend", std::move(legend) } }));
+}
+
+std::optional<Derived> derivedOf(const Json& r) { // none for a request that is not valid, and where the page threw
+    try {
+        if (!validView(r)) return std::nullopt;
+        return derive(r.at("analysis"), r.at("seconds").get<double>(), r); // the request's shift, tempo, edits and earlier are the page's fix
+    } catch (...) { return std::nullopt; }
 }
 
 } // namespace
 
 std::string trackView(const std::string& requestJson) {
-    try { return viewOf(detail::parsedText(requestJson)); } catch (...) { return ""; }
+    try {
+        const Json r = detail::parsedText(requestJson);
+        const std::optional<Derived> d = derivedOf(r);
+        return d ? viewText(r.at("analysis"), *d) : "";
+    } catch (...) { return ""; }
 }
 
 // ---------- the corrections of the page for the user's own songs (PROTOKOLL.md section 4d): native/app/ui/track.js at a689249, as session-reference.mjs corrections (at the tag web-final) copied it ----------
@@ -3619,6 +3642,68 @@ LoadedTracks loadTracks(const Stored& stored) {
     return out;
 }
 
+// A chord entered in a bar, or in one half of it (1, 2; 0: the whole bar): the other half keeps what it has. Stored in the shortest form: two equal halves are a whole bar,
+// and as detected is nothing entered where no earlier layer could hold another chord
+void enter(Json& fix, const Bar& bar, int half, std::string name) {
+    Json& edits = fix["edits"];
+    const std::string key = std::to_string(bar.first);
+    if (name == AS_DETECTED && !fix.contains("earlier")) name = NOTHING_ENTERED;
+    std::string first = name, second = name;
+    if (half != 0) {
+        const Json* was = detail::member(edits, key);
+        const std::vector<std::string> names = was != nullptr ? pieces(was->get<std::string>()) : std::vector<std::string> { NOTHING_ENTERED };
+        (half == 1 ? second : first) = names.size() > 2 ? NOTHING_ENTERED : half == 1 ? names.back() : names.front();
+    }
+    if (first == second && first == NOTHING_ENTERED) edits.erase(key);
+    else edits[key] = first == second ? first : first + " " + second;
+}
+bool halves(const Bar& bar) { return bar.byBeat.size() >= 4 && bar.byBeat.size() % 2 == 0; } // whether it can hold a chord for each half
+// its beats, or those of one half (1, 2)
+std::pair<size_t, size_t> beatsOf(const Bar& bar, int half) { const size_t n = bar.byBeat.size(); return { half == 2 ? n / 2 : 0, half == 1 ? n / 2 : n }; }
+bool byHand(const Bar& bar, int half) {
+    const auto [from, to] = beatsOf(bar, half);
+    return std::any_of(bar.byBeat.begin() + static_cast<std::ptrdiff_t>(from), bar.byBeat.begin() + static_cast<std::ptrdiff_t>(to), [](const Beat& b) { return b.hand; });
+}
+using Names = std::vector<std::string>; // a bar's chords: of the whole bar and, where it can be halved, of each half
+std::vector<Names> namesOf(const Derived& d) {
+    std::vector<Names> out;
+    for (const Bar& bar : d.bars) {
+        Names names { bar.label };
+        for (int half = 1; half <= 2 && halves(bar); ++half) {
+            const auto [from, to] = beatsOf(bar, half);
+            std::string name;
+            for (size_t b = from; b < to; ++b) if (b == from || bar.byBeat[b].chord != bar.byBeat[b - 1].chord) name += (b > from ? " " : "") + bar.byBeat[b].chord;
+            names.push_back(std::move(name));
+        }
+        out.push_back(std::move(names));
+    }
+    return out;
+}
+// The other rounds of the part that bar `k` lies in: their bars at its place in the pattern where the same stands, in the whole bar or in the same half
+std::vector<size_t> otherRounds(const Derived& d, const std::vector<Names>& names, size_t k, size_t half) {
+    std::vector<size_t> out;
+    if (half >= names[k].size()) return out;
+    const Part* part = nullptr;
+    for (const Part& p : d.sections) if (p.first <= k) part = &p; // they cover every bar
+    for (size_t b = part->first + (k - part->first) % part->pattern.size(); b < part->first + part->bars; b += part->pattern.size())
+        if (b != k && half < names[b].size() && names[b][half] == names[k][half]) out.push_back(b);
+    return out;
+}
+// PROTOKOLL.md section 4d, chords(): `d` as the corrections have it, `read` without the chords entered (the same bars)
+std::string windowText(const Derived& d, const Derived& read) {
+    const std::vector<Names> now = namesOf(d), found = namesOf(read);
+    Json out = Json::array();
+    for (size_t k = 0; k < d.bars.size(); ++k) {
+        Json hand = Json::array(), others = Json::array();
+        for (size_t half = 0; half < now[k].size(); ++half) {
+            hand.push_back(byHand(d.bars[k], static_cast<int>(half)));
+            others.push_back(otherRounds(d, now, k, half).size());
+        }
+        out.push_back(Json::object({ { "now", now[k] }, { "read", found[k] }, { "hand", std::move(hand) }, { "others", std::move(others) } }));
+    }
+    return detail::stringify(out);
+}
+
 } // namespace
 
 struct Corrections::Memory {
@@ -3635,6 +3720,7 @@ struct Corrections::Memory {
     bool notStored = false; // the corrections shown are not all in tracks.json: a write failed, or tracks.json could not be read
     Json legacy;          // what the take-over did, until the next change
     std::string view;     // what view() gives
+    std::string chords = "[]"; // what chords() gives
 
     const Json& keyInForce() const { const Json* k = detail::member(fix, "key"); return k != nullptr ? *k : field(analysis, "key"); }
     Json scaleInForce() const { // track.js 319: fix.scale ?? a.scale; with a key of another mode chosen that mode's first scale, as the analysis gives one per mode
@@ -3644,13 +3730,19 @@ struct Corrections::Memory {
             for (const auto& [scale, of] : music().at("scaleModes").items()) if (of == mode) return scale;
         return field(analysis, "scale");
     }
-    // A chord's name with its root as the key in force spells it: the analysis names the twelve roots one way (chordName), the wheel the key's, and the view compares names
+    // A chord's name (or the two of a bar's halves) with its root as the key in force spells it: the analysis names the twelve roots one way (chordName), the wheel the key's,
+    // and the view compares names
     Json spelled(const Json& chord) const {
         const Json& key = keyInForce();
-        const size_t root = chord.is_string() ? rootOf(chord.get_ref<const std::string&>()) : 0;
-        if (root == 0 || !detail::isValidKeyValue(key)) return chord;
-        const std::string& read = chord.get_ref<const std::string&>();
-        return detail::spelledNames(key)[detail::noteToPcOf(read.substr(0, root))] + read.substr(root);
+        if (!chord.is_string() || !detail::isValidKeyValue(key)) return chord;
+        const std::vector<std::string> names = pieces(chord.get_ref<const std::string&>());
+        std::string out;
+        for (size_t k = 0; k < names.size(); ++k) {
+            const size_t root = rootOf(names[k]);
+            if (k > 0) out += ' ';
+            out += root == 0 ? names[k] : detail::spelledNames(key)[detail::noteToPcOf(names[k].substr(0, root))] + names[k].substr(root);
+        }
+        return out;
     }
     Json request() const { // track.js 87: the request derive() sent, its chords' names in the key's spelling
         Json r = Json::object({ { "analysis", analysis }, { "seconds", seconds }, { "shift", fix.at("shift") } });
@@ -3671,10 +3763,15 @@ struct Corrections::Memory {
     void rebuild() {
         const Json head = Json::object({ { "fix", loaded ? fix : Json() }, { "scale", loaded ? scaleInForce() : Json() }, { "barChords", loaded ? barChords() : Json() },
                                          { "storage", Json::object({ { "tracks", problem }, { "version", version }, { "notStored", notStored } }) }, { "legacy", legacy } });
-        const std::string shown = loaded ? viewOf(request()) : "";
+        Json r = loaded ? request() : Json();
+        const std::optional<Derived> d = derivedOf(r);
         std::string text = detail::stringify(head);
         text.pop_back(); // its closing brace: trackView's text goes in as it is
-        view = text + ",\"view\":" + (shown.empty() ? std::string("null") : shown) + "}";
+        view = text + ",\"view\":" + (d ? viewText(r.at("analysis"), *d) : std::string("null")) + "}";
+        r["edits"] = Json::object();
+        r.erase("earlier");
+        const std::optional<Derived> read = d ? derivedOf(r) : std::nullopt;
+        chords = read ? windowText(*d, *read) : "[]";
     }
     // the song's corrections into tracks.json (track.js 104 wrote them at every change); never over a text that could not be read, a damaged or newer one kept first
     void store(Storage& storage) {
@@ -3781,13 +3878,24 @@ bool Corrections::apply(const std::string& actionJson) {
         if (action == "enterChord") { // 107-113: the bar of the place last sought (the action's `at`), from the bars the view shows
             const Json& at = field(a, "at");
             const Json& chord = field(a, "chord");
-            if (!at.is_number() || !isChordName(chord)) return false;
+            const Json* part = detail::member(a, "half");
+            const Json* others = detail::member(a, "others");
+            if (!at.is_number() || !isChordName(chord) || chord == NOTHING_ENTERED) return false;
+            if (part != nullptr && !(part->is_number() && (*part == 1 || *part == 2))) return false;
+            if (others != nullptr && !others->is_boolean()) return false;
+            const int half = part != nullptr ? part->get<int>() : 0;
+            const std::string& name = chord.get_ref<const std::string&>();
+            if (half != 0 && (name.empty() || name.find(' ') != std::string::npos)) return false;
             const Json r = m.request();
             if (!validView(r)) return false;
             const Derived d = derive(r.at("analysis"), m.seconds, r); // throws where trackView gives nothing (an analysis without chords): no bars shown, nothing entered
             if (d.bars.empty()) return false; // 110
-            const auto bar = std::find_if(d.bars.begin(), d.bars.end(), [&](const Bar& b) { return at.get<double>() < b.end; }); // 109
-            fix["edits"][std::to_string((bar != d.bars.end() ? *bar : d.bars.back()).first)] = chord;
+            const auto found = std::find_if(d.bars.begin(), d.bars.end(), [&](const Bar& b) { return at.get<double>() < b.end; }); // 109
+            const size_t bar = std::min(static_cast<size_t>(found - d.bars.begin()), d.bars.size() - 1);
+            if ((half != 0 && !halves(d.bars[bar])) || (name == AS_DETECTED && !byHand(d.bars[bar], half))) return false;
+            std::vector<size_t> into { bar };
+            if (others != nullptr && *others == true) for (const size_t b : otherRounds(d, namesOf(d), bar, static_cast<size_t>(half))) into.push_back(b);
+            for (const size_t b : into) if (name != AS_DETECTED || byHand(d.bars[b], half)) enter(fix, d.bars[b], half, name);
         } else if (action == "oneBack" || action == "oneOn") { // 253-254: the bars move, and the entered chords with them
             moveBars(fix, num(fix.at("shift").get<double>() + (action == "oneOn" ? 1 : -1)), nullptr);
         } else if (action == "tempoHalf" || action == "tempoDouble") { // 256-257: the "one" is as found again
@@ -3821,6 +3929,7 @@ bool Corrections::apply(const std::string& actionJson) {
 }
 
 std::string Corrections::view() const { try { return memory_->view; } catch (...) { return ""; } }
+std::string Corrections::chords() const { try { return memory_->chords; } catch (...) { return "[]"; } }
 
 std::string Corrections::displays(const std::string& requestJson) const {
     try {

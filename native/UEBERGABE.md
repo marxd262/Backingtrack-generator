@@ -1455,3 +1455,38 @@ Entwurf `docs/superpowers/specs/2026-12-29-jazz-design.md`, Plan `docs/superpowe
 **Gemessen** (drei Songs je Stil, mit seinen NAM-Profilen, Akkordspur gegen vorher): CP80 in Jazz 0,0 dB, in Dreamy +0,1, in Funk +0,5, in Blues +1,2; Wurlitzer −1,3 bis +0,9. Zwischen leise (0,3) und kräftig (0,9) liegen jetzt 12 bis 13 dB, beim Rhodes 9,5. Hörurteil des Nutzers (vier Paare, 2026-12-30): „klingt gut“.
 
 **Nebengeräusche geprüft (2026-12-30): nicht hörbar, nichts geändert.** Die Kurzform `amplitude_ccN` von Karoryfer liest der Importer nicht. Ab Werk wirkt sie nur auf die Loslass-Samples von `chords-green` und `chords-black` (`cc27=31`, also 24 % oder −12,3 dB); die Rückkopplung fällt über `locc29` weg, die Bässe betrifft sie nicht. Der Kern spielt aber keine Loslass-Samples: `pickZones` (`sampler.cpp`), der einzige Weg zu den Zonen, überspringt sie, und auch die Web-Version hatte sie nie eingeschaltet. Wer sie einmal abspielen will, muss vorher `amplitude_ccN` lesen und diese beiden Packs neu schreiben, sonst sind sie dort 12 dB zu laut.
+
+## Eigene Songs richtigstellen (2026-12-30, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-30-eigene-songs-design.md`, Plan `docs/superpowers/plans/2026-12-30-eigene-songs.md`. Vertrag: PROTOKOLL.md Abschnitte 4c, 4d, 5b und 7.
+
+1. **Akkordfenster** (`bar-chord.js`): Grundton, 18 Arten, ganzer Takt oder eine Hälfte, „kein Akkord“, „wie erkannt“, auf Wunsch auch in den anderen Durchgängen. Es geht auf mit der Taste „Takt 34: Db“, einem Doppelklick in der Akkordzeile oder F2 und bleibt bei seinem Takt, auch wenn der Song weiterläuft. Ein Strich unter einem Akkord der Spur heißt: von Hand gesetzt.
+2. **Stimmung:** ein Feld neben dem Tempo, 440 Hz und die Abweichung in Cent. Gemessen wurde sie schon immer, nur nie gezeigt.
+3. **Eigene Lautstärke** (`fileVolume`, `btg.fileVolume` im Browser-Speicher): Song und Einzähler hängen nicht mehr an „Gesamt“. Beim ersten Mal beginnt der Regler dort, wo „Gesamt“ steht.
+4. **Wiederholen:** „Durchgang“, „Teil“, „Aus“. Ziehen in der Spur geht weiter wie vorher. Verschieben sich danach die Takte, wiederholt die leuchtende Taste den Durchgang oder Teil, der jetzt dort steht (`loopAgain` in `track.js`).
+5. Ein Sprung holt die Stelle ins Bild, auch im Stand.
+
+**Schreibweise einer Korrektur** (`edits` in `tracks.json`, weiter Version 1): ein Stück gilt für den ganzen Takt, zwei Stücke mit Leerzeichen für die 1. und 2. Hälfte. `N.C.` heißt kein Akkord, `=` wie erkannt, `.` hier ist nichts eingetragen (nur neben einem anderen Stück). „Wie erkannt“ nimmt den Eintrag weg. Als `=` steht es nur in der Datei, wenn darunter ein Akkord liegt, der vor einer Verschiebung der Eins oder des Tempos eingetragen wurde (`earlier`).
+
+**Warum Hälften reichen** (gemessen an 96 gespeicherten Analysen, 10 974 Takte): 36 % der Takte haben etwas anderes als einen einzelnen Dur- oder Mollakkord, das ließ sich vorher nicht eintragen. 10 % haben zwei Akkorde, keiner mehr, der Wechsel liegt in 99,8 % in der Taktmitte. 7 der 96 Songs liegen 10 Cent oder mehr neben 440 Hz.
+
+**Anders als im Entwurf oder darin offen:**
+
+- Bei „kein Akkord“ zeigt das Griffbrett den nächsten Akkord weiter schwach an, wie bei jedem Akkord.
+- Ein letzter Takt, den das Songende abschneidet und der einen eigenen Teil bildet, wird nicht für sich wiederholt; es gilt der Teil davor.
+- Die Kopfzeile bleibt bei 1536 px nur einzeilig, weil auch die Auswahlen kleiner sind (14 px) und ein langer Dateiname nach zwei Zeilen endet (ganz im Erklärtext). Bei 1280 px sind es zwei Zeilen wie vorher.
+- Die Pfeiltasten in der Spur zählen am Songende vom letzten Takt. Vorher sprangen sie auf Takt 1.
+
+**Grenzen:** höchstens zwei Akkorde je Takt, und Hälften nur bei gerader Schlagzahl ab vier. Die Stimmung kennt nur den Abstand zum nächsten Halbton: Ein Song, der einen ganzen Halbton tiefer steht, zeigt 440 Hz und die tiefere Tonart. Dass der Einzähler dem Regler folgt, steht im Code (dieselbe Zahl) und ist nicht gemessen.
+
+**Ältere Apps:** Ein Bau vom 2026-12-18 lädt eine Datei mit den neuen Einträgen und zeigt `N.C.`, `=` und zwei Akkorde als Text; die übrigen Korrekturen gelten. Wer dort die Eins verschiebt, verliert die eingetragenen Akkorde. Das tat dieser Stand schon immer (behoben am 2026-12-23).
+
+**Nebenbei:** `track-page-check.mjs` schlug seit `bb79804` fehl, weil die Hülle lange Texte an `emitEvent` vorbei schickt. Das Werkzeug hält sie jetzt an der richtigen Stelle auf.
+
+**Aus der Durchsicht** (frischer Prüfer: nichts Kritisches, sechs Kleinigkeiten). Behoben: Ein Doppelklick auf eine Art ohne gewählten Grundton schloss das Fenster, ohne etwas zu setzen. Vorleseprogramme hörten den Hinweis zu den Hälften in jedem Takt. „Durchgang“ leuchtete nach „Takt 1 später“ weiter, wiederholte aber die alte Stelle. Offen: Ein Akkordname mit Anführungszeichen in einer beschädigten `tracks.json` lässt das Fenster für diesen Takt nicht aufgehen (`radio()` in `bar-chord.js`), und F2 steht nirgends auf der Seite.
+
+**Erst der volle Testlauf fand den schwersten Fehler:** Die App stürzte beim „Weiterwürfeln“ ab, sobald der nächste Song begann. `Done` in `PluginEditor.cpp` hatte statt der Versionsnummer einen Block mit Texten bekommen, und eine stehen gebliebene `0` wurde zum Text aus einem leeren Zeiger. Der Compiler warnt davor nicht. Wer die Felder von `Done` ändert, sucht alle Stellen, die es mit `{ … }` füllen.
+
+**Tests:** neu `bar-chord.spec.js` und `track-tools.spec.js`, dazu Fälle in `test_logic.cpp` und `test_analysis.cpp` (`gain`). Die Seitentests laufen immer nur in einem Lauf zur Zeit: Zwei zugleich nehmen einander die Debug-Ports weg.
+
+**Geprüft** (2026-12-30): ctest 19 von 19, `npm test` 56, Klangvergleich 232 von 232, keine eingefrorenen Werte geändert, `track-check` und `track-page-check` ohne Befund. Seitentests am letzten Stand 705 von 708; die drei übrigen betreffen die TONE3000-Profile und liefen einzeln wiederholt in 8 von 9 Läufen grün. Der eine Ausfall war das Ziehen einer Karte auf einen Filter (`nam-manager.spec.js:111`), das schon am 2026-12-26 ab und zu scheiterte. Die Kerntests liefen vor den letzten Korrekturen; diese betreffen nur die Hülle und die Seite.

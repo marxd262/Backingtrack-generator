@@ -11,11 +11,11 @@
 // part's pattern with its place, the legend and the lane's parts are what the core's view of the corrections (Task TC-2; the answer to trackView
 // before) says (the count, the tempo, the turn and the place as the page computed them before); so after the corrections, which lie in the app's tracks.json;
 // and in the free part of a song of two places.
-// Two quick inputs count as two: the play key and Space, ArrowRight twice, a pattern's key twice, ArrowRight and a chord in the bar select (it goes
+// Two quick inputs count as two: the play key and Space, ArrowRight twice, a pattern's key twice, ArrowRight and a chord in the bar's window (it goes
 // into the bar sought). The events forced into the other order: a view before the lists (tables) keeps its scale and throws nothing; a click on the
 // wheel before any answer throws nothing, an answer that was lost is asked for again on pageshow, and a view that was lost comes with the answer
 // to the sync of pageshow. The pages share the language: the one opposite to the system's, chosen on the generator's page as the
-// app's strip chooses it, shows here; the system's, chosen here, shows on the generator's page after "Zum Generator", which leads there. Task 34c:
+// app's strip chooses it, shows here; the system's, chosen here, shows on the generator's page after the strip's first button, which leads there. Task 34c:
 // the track plays and the browser goes back to the generator's page by itself: the track stops, and the strip's first button leads to the own songs'
 // page again. No error in the page's console. Writes .superpowers/native-screens/track-page-check.json and prints it.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -66,9 +66,10 @@ function record() {
   const emit = backend.emitEvent.bind(backend);
   backend.emitEvent = (name, data) => { window.sent.push({ ...data, at: performance.now() }); emit(name, data); };
   window.bridge = (type, data = {}) => emit('btg', { type, ...data });
-  const fromShell = backend.emitByBackend.bind(backend);
+  // where both of the shell's ways end: emitByBackend, and the long texts (tables), which go to the listeners at once
+  const fromShell = backend.listeners.emitEvent.bind(backend.listeners);
   let held = [];
-  backend.emitByBackend = (event, payload) => (event === sessionStorage.getItem('btg.hold') ? held.push([event, payload]) : fromShell(event, payload));
+  backend.listeners.emitEvent = (event, payload) => (event === sessionStorage.getItem('btg.hold') ? held.push([event, payload]) : fromShell(event, payload));
   window.release = () => { sessionStorage.removeItem('btg.hold'); for (const [event, payload] of held) fromShell(event, payload); held = []; };
   window.drop = () => { sessionStorage.removeItem('btg.hold'); const n = held.length; held = []; return n; };
 }
@@ -199,7 +200,7 @@ try {
   result.languages = { system, chosen, opened: await page.evaluate(() => ({ lang: document.documentElement.lang, title: document.title, open: document.getElementById('open').textContent })) };
   if (JSON.stringify(result.languages.opened) !== JSON.stringify({ lang: chosen, title: TEXT[chosen]['track.title'], open: TEXT[chosen]['track.open'] }))
     problems.push(`the language chosen on the generator's page does not show here: ${JSON.stringify(result.languages)}`);
-  // the system's language chosen here, as the strip does: the comparisons below read it, and the generator's page shows it after "Zum Generator"
+  // the system's language chosen here, as the strip does: the comparisons below read it, and the generator's page shows it after the strip's first button
   await page.evaluate((l) => window.__JUCE__.backend.emitByBackend('language', JSON.stringify(l)), system);
   await sleep(300);
 
@@ -314,16 +315,14 @@ try {
     return window.sent.slice(from).filter((s) => s.type === 'seek').map((s) => s.beats);
   });
   await sleep(300);
-  // ... and a seek and an entry at once (ArrowRight in the lane, then a chord in the bar select, in one task): the chord goes into the bar sought, not
+  // ... and a seek and an entry at once (ArrowRight in the lane, then a chord in the bar's window, in one task): the chord goes into the bar sought, not
   // into the one the engine reported last (the page's last wish, of the keys above, has given way after a second)
   await sleep(1100);
   await seek(0);
   const firsts = (await lastView(page)).view.bars.slice(0, 2).map((b) => b.first);
   await page.evaluate(() => {
-    const select = document.getElementById('edit');
     document.getElementById('lane').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    select.value = select.options[1].value;
-    select.dispatchEvent(new Event('change'));
+    for (const control of ['#bar-chord', '#bar-form [name="root"][value="6"]', '#bar-form [name="kind"][value="m"]', '#bar-take']) document.querySelector(control).click();
   });
   await corrected(page);
   result.quick.edit = { firsts, edited: Object.keys((await lastView(page)).fix.edits).map(Number) }; // the core's corrections: the bar it found at the place sent
@@ -332,7 +331,7 @@ try {
   await corrected(page);
   await sleep(300);
   if (JSON.stringify(result.quick.edit.edited) !== JSON.stringify([result.quick.edit.firsts[1]]))
-    problems.push(`ArrowRight and at once a chord in the bar select: the chord went into the bars starting at beat ${JSON.stringify(result.quick.edit.edited)}, not into the second bar (${result.quick.edit.firsts[1]})`);
+    problems.push(`ArrowRight and at once a chord in the bar's window: the chord went into the bars starting at beat ${JSON.stringify(result.quick.edit.edited)}, not into the second bar (${result.quick.edit.firsts[1]})`);
   if (!(result.quick.late.length === 2 && result.quick.late[1] > result.quick.late[0])) problems.push(`ArrowRight twice at once near a bar's end, a late report between, sought ${JSON.stringify(result.quick.late)}, not two bars on`);
   if (JSON.stringify(result.quick.play) !== '["playFile","stop"]') problems.push(`the play key and then Space at once sent ${JSON.stringify(result.quick.play)}, not a start and a stop`);
   if (!(result.quick.arrows.length === 2 && result.quick.arrows[1] > result.quick.arrows[0])) problems.push(`ArrowRight twice at once sought ${JSON.stringify(result.quick.arrows)}, not two bars on`);
@@ -456,12 +455,12 @@ try {
   await page.waitForURL(/\/app\/track\.html$/, { timeout: 15000 });
   await ready();
 
-  // "Zum Generator" leads to the generator's page, drawn (from the session: its variant; its title is written by the page) in the language chosen here
-  await Promise.all([page.waitForURL(/\/app\/index\.html$/, { timeout: 15000 }), page.locator('#generator').click()]);
+  // the strip's first button leads to the generator's page, drawn (from the session: its variant; its title is written by the page) in the language chosen here
+  await Promise.all([page.waitForURL(/\/app\/index\.html$/, { timeout: 15000 }), stripButton(run.app, 'Generator')]);
   await page.waitForFunction(() => document.getElementById('variant')?.value, null, { timeout: 15000 });
   result.languages.back = await page.evaluate(() => ({ path: location.pathname, lang: document.documentElement.lang, title: document.title }));
   if (JSON.stringify(result.languages.back) !== JSON.stringify({ path: '/app/index.html', lang: system, title: { de, en }[system]['ui.title'] }))
-    problems.push(`"Zum Generator" or the language chosen on the own songs' page: ${JSON.stringify(result.languages.back)}`);
+    problems.push(`the strip's button or the language chosen on the own songs' page: ${JSON.stringify(result.languages.back)}`);
 } catch (error) {
   problems.push(`the check stopped: ${error.message.split('\n')[0]}`);
 } finally {

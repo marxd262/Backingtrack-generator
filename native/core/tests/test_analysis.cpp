@@ -334,7 +334,7 @@ int main() {
     CHECK(std::abs(cycles - 440) <= 6);
     CHECK(std::fabs(half.beats() - (1.0 + 3 * 0.75)) < 1e-6);
 
-    // No click where the sound changes: at a loop's wrap, a jump, another speed, another clip and a stop the old place fades out while the new one
+    // No click where the sound changes: at a loop's wrap, a jump, another speed, another clip, another volume and a stop the old place fades out while the new one
     // fades in. A sine of 220 Hz at 0.8 moves at most 0.023 from one frame to the next; two that fade over each other stay below 0.06.
     const auto sine = [&](double hz, double level) {
         auto c = std::make_shared<btg::AudioClip>();
@@ -345,7 +345,7 @@ int main() {
     };
     const auto a220 = sine(220, 0.8), b220 = sine(220, 0.8);
     for (const double bpm : { 60.0, 45.0 }) {
-        for (const char* what : { "loop", "jump", "speed", "clip", "stop" }) {
+        for (const char* what : { "loop", "jump", "speed", "clip", "gain", "stop" }) {
             const std::string kind = what;
             btg::FilePlayer p;
             p.prepare(48000.0);
@@ -360,6 +360,7 @@ int main() {
                 if (k == 101 && kind == "jump") t.seek(3.0013);
                 if (k == 101 && kind == "speed") t.setTempo(bpm == 60.0 ? 45.0 : 60.0);
                 if (k == 101 && kind == "clip") { p.setClip(b220); t.seek(0.5007); }
+                if (k == 101 && kind == "gain") p.setGain(0.25f);
                 if (k == 101 && kind == "stop") t.stop();
                 for (int done = 0; done < 480;) {
                     const auto piece = t.advance(480 - done, 48000.0);
@@ -371,8 +372,9 @@ int main() {
             }
             std::printf("%s at %.0f %%: the greatest step from frame to frame %.3f, the quietest 10 ms %.2f\n", what, bpm / 0.6, most, quietest);
             CHECK(most < 0.06f);
-            CHECK(kind == "stop" || quietest > 0.2); // no hole either (the sine has 0.57)
-            CHECK(kind == "stop" ? end == 0.0 : std::sqrt(end / 38400) > 0.5);
+            CHECK(kind == "stop" || quietest > (kind == "gain" ? 0.12 : 0.2)); // no hole either (the sine has 0.57)
+            const double level = std::sqrt(end / 38400); // the sine has 0.57, at a quarter of the volume 0.14
+            CHECK(kind == "stop" ? end == 0.0 : kind == "gain" ? std::fabs(level - 0.1414) < 0.003 : level > 0.5);
         }
     }
 

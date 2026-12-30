@@ -116,6 +116,8 @@ public:
     void load(const std::string& name, double seconds, const std::string& analysisJson);
     bool apply(const std::string& actionJson);  // true: the corrections changed (or the take-over ran), view() is new; an action that is not valid changes nothing
     std::string view() const;                   // what the page draws from: the corrections, the scale in force, the storage, the take-over, trackView's answer
+    // what the page's window for a bar's chord needs, per bar of view(): the chords that stand there, those read, what is entered by hand, how many other rounds hold the same
+    std::string chords() const;
     // chordDisplays with the request's scale the one in force (the corrected one, else the analysis's) and its key the corrected one, if any; without a song the request as it is
     std::string displays(const std::string& requestJson) const;
 

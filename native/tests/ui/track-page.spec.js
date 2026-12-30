@@ -1,4 +1,4 @@
-// The own songs' page beside the corrections (those: corrections.spec.js): the chord of a bar chosen while the song plays, where a song starts, stops
+// The own songs' page beside the corrections (those: corrections.spec.js) and the chord window (bar-chord.spec.js): the names of its roots, where a song starts, stops
 // and is found again, the space key, the loop, the wheel, and what the page says while a file loads and when that fails.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,78 +13,26 @@ const de = TEXT.de;
 const loadFile = (page, path) => page.evaluate((p) => window.__JUCE__.backend.emitEvent('btg', { type: 'loadFile', path: p }), path);
 const loaded = (page) => page.waitForFunction(() => window.engine && !window.engine.file.loading, null, { polling: 50, timeout: 60_000 });
 const playing = (page, is = true) => page.waitForFunction((on) => window.engine?.playing === on, is, { polling: 30, timeout: 20_000 });
-const options = (page) => page.locator('#edit option').evaluateAll((all) => all.map((o) => o.value));
 const time = (page) => page.locator('#time').textContent();
 // while the file loads, the page names it in the line with the progress and in the head
 const namedWhileLoading = (page, name) => page.waitForFunction((n) => window.engine?.file.loading && document.getElementById('loading-text').textContent.startsWith(`${n}: `) && document.getElementById('title').textContent === n, name, { polling: 20, timeout: 20_000 });
 const goTo = (page, file) => page.goto(new URL(`/app/${file}`, page.url()).href);
 
-test('Der Akkord im Takt: die Namen folgen der Tonart, ein anderer Akkord des Takts steht als eigener Eintrag da, und der Takt bleibt der, bei dem man die Auswahl öffnet', async ({ app, page }) => {
-  const a = song(app, 'a', 16);
+test('Die Grundtöne des Akkordfensters stehen in der Schreibweise der Tonart, auch nachdem man sie wechselt', async ({ app, page }) => {
   await trackPage(page);
-  await load(page, a);
-  const edit = page.locator('#edit'), label = page.locator('label[for="edit"]');
-
-  // the 24 names in the key's spelling
-  await page.locator('#key-root').selectOption('Eb');
-  await answered(page);
-  await page.locator('#key-mode').selectOption('major');
-  await answered(page);
-  await expect.poll(async () => (await options(page)).filter((name) => name.length === 2 && /[#b]$/.test(name)).sort()).toEqual(['Ab', 'Bb', 'Db', 'Eb', 'Gb']);
-  await page.locator('#key-root').selectOption('E');
-  await answered(page);
-  await expect.poll(async () => (await options(page)).filter((name) => name.length === 2 && /[#b]$/.test(name)).sort()).toEqual(['A#', 'C#', 'D#', 'F#', 'G#']);
-
-  // a bar whose chord is none of the list (a seventh, two chords): the select shows it, as its first entry, and every name of the list is a choice
-  const third = (await view(page)).view.bars[2];
-  await seek(page, third.start + 0.2);
-  await page.evaluate(() => {
-    const c = window.got.corrections.findLast((m) => m.json), seen = JSON.parse(c.json);
-    seen.view.bars[2].label = 'Gm7 C';
-    window.__JUCE__.backend.emitByBackend('corrections', JSON.stringify({ json: JSON.stringify(seen), version: c.version }));
-  });
-  await expect(edit).toHaveValue('Gm7 C');
-  expect((await options(page))[0]).toBe('Gm7 C');
-  expect(await options(page)).toHaveLength(25);
-  await edit.selectOption('G');
-  await answered(page);
-  expect((await view(page)).view.bars[2].label).toBe('G');
-  await expect(edit).toHaveValue('G');
-  await expect.poll(() => options(page)).toHaveLength(24);
-
-  // opened while the song plays: the bar of that moment is meant, named in the label, until the choice
-  const bars = (await view(page)).view.bars;
-  await expect(label).toHaveText(de['track.edit']);
-  await seek(page, bars[4].start + 0.1);
-  await page.locator('#play').click();
-  await playing(page);
-  await edit.dispatchEvent('pointerdown');
-  await expect(label).toHaveText('Akkord in Takt 5');
-  await expect(page.locator('#position')).toHaveText(/^Takt 6/, { timeout: 10_000 });
-  await expect(edit).toHaveValue(bars[4].label);
-  const other = bars[4].label === 'D#m' ? 'A#m' : 'D#m';
-  await edit.selectOption(other);
-  await answered(page);
-  let now = (await view(page)).view.bars.map((b) => b.label);
-  expect(now).toEqual(bars.map((b, i) => (i === 4 ? other : b.label)));
-  await expect(label).toHaveText(de['track.edit']);
-  await expect.poll(async () => (await edit.inputValue()) === now[Number((await page.locator('#position').textContent()).match(/\d+/)[0]) - 1]).toBe(true);
-
-  // by the keyboard: two steps through the list are one bar's, until the select is left
-  await seek(page, bars[8].start + 0.1);
-  await playing(page);
-  await edit.focus();
-  await page.keyboard.press('ArrowDown');
-  await expect(label).toHaveText('Akkord in Takt 9');
-  await expect(page.locator('#position')).toHaveText(/^Takt 10/, { timeout: 10_000 });
-  await page.keyboard.press('ArrowDown');
-  await answered(page);
-  const names = (await view(page)).barChords, after = (await view(page)).view.bars.map((b) => b.label);
-  expect(names.includes(after[8])).toBe(true);
-  expect(after[8]).not.toBe(now[8]);
-  expect(after.filter((_, i) => i !== 8)).toEqual(now.filter((_, i) => i !== 8));
-  await page.keyboard.press('Tab');
-  await expect(label).toHaveText(de['track.edit']);
+  await load(page, song(app, 'a', 16));
+  const spelled = async (root, mode) => {
+    await page.locator('#key-root').selectOption(root);
+    await answered(page);
+    await page.locator('#key-mode').selectOption(mode);
+    await answered(page);
+    await page.locator('#bar-chord').click();
+    const names = await page.locator('#bar-form label:has(input[name="root"])').allTextContents();
+    await page.keyboard.press('Escape');
+    return names;
+  };
+  expect(await spelled('Eb', 'major')).toEqual(['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']);
+  expect(await spelled('E', 'major')).toEqual(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']);
 });
 
 test('Wo ein Song beginnt und endet: am Ende stoppt er, ein neuer beginnt bei 0:00 und steht, und nach dem Generator ist die Stelle wieder da', async ({ app, page }) => {
@@ -160,19 +108,6 @@ test('Die Leertaste startet und stoppt auch nach einem Mausklick auf eine Taste 
   await page.keyboard.press('Space');
   await expect.poll(width).toBeGreaterThan(zoomed);
   expect(await page.evaluate(() => window.engine.playing)).toBe(false);
-});
-
-test('Nach einem Akkord mit der Maus startet die Leertaste, und die Auswahl geht wieder mit der Abspielstelle mit', async ({ app, page }) => {
-  await trackPage(page);
-  await load(page, song(app, 'a', 12));
-  const edit = page.locator('#edit');
-  await edit.focus(); // it keeps the focus after a choice
-  await edit.dispatchEvent('pointerdown');
-  await edit.selectOption((await edit.inputValue()) === 'Dm' ? 'Em' : 'Dm');
-  await answered(page);
-  await page.keyboard.press('Space');
-  await playing(page);
-  await expect(page.locator('#edit-label')).toHaveText(de['track.edit']);
 });
 
 test('Die Schleife: ein verwackelter Klick springt und behält sie, ein Sprung hinter ihr Ende löst sie sichtbar', async ({ app, page }) => {

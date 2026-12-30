@@ -5,7 +5,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, chooseLanguage } from './fixture.js';
-import { song, trackPage, answered, view, parts, partsOf, load, seek } from './track-helpers.js';
+import { song, trackPage, answered, view, parts, partsOf, load, seek, enterChord } from './track-helpers.js';
 import de from '../../app/ui/i18n/de.js';
 import en from '../../app/ui/i18n/en.js';
 import TEXT from '../../app/ui/track-text.js';
@@ -16,7 +16,7 @@ test.describe.configure({ timeout: 120_000 }); // a song rendered and analysed, 
 // "Korrekturen verwerfen" asks first
 const discard = async (page) => { await page.locator('#reset').click(); await page.locator('#reset-yes').click(); await answered(page); };
 const stored = (app) => JSON.parse(readFileSync(join(app.folder, 'tracks.json'), 'utf8'));
-const pageKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('btg.')).sort());
+const pageKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('btg.') && k !== 'btg.fileVolume').sort()); // that one the page writes at every load
 const message = (page) => page.locator('#track-storage');
 const EMPTY = '{"format":"backingtrack-tracks","version":1,"tracks":[]}';
 
@@ -53,8 +53,7 @@ test('Jede Eingabe ändert, was die Seite zeigt, wie bisher; die Korrekturen hä
   await expect.poll(tempo).toBe(before.tempo);
 
   // a chord in the bar at the playhead: the page shows it there
-  await page.locator('#edit').selectOption('F#m');
-  await answered(page);
+  await enterChord(page, 'F#m');
   await expect(page.locator('#chord')).toHaveText('F#m');
   expect(Object.values((await view(page)).fix.edits)).toEqual(['F#m']);
 
@@ -69,6 +68,16 @@ test('Jede Eingabe ändert, was die Seite zeigt, wie bisher; die Korrekturen hä
 
   // nothing of it in the page's storage
   expect((await pageKeys(page)).filter((k) => k.startsWith('btg.track.'))).toEqual([]);
+
+  // every view comes with what the chord window needs, one entry per bar; an input that changed nothing brings neither
+  const pairs = () => page.evaluate(() => window.got.corrections.map((m) => [m.json && (JSON.parse(m.json).view?.bars.length ?? 0), m.chords && JSON.parse(m.chords).length]));
+  const seen = await pairs();
+  expect(seen.length).toBeGreaterThan(8);
+  for (const [bars, chords] of seen) expect(chords).toBe(bars);
+  await page.goto(new URL('/app/track.html', page.url()).href);
+  await expect.poll(async () => (await pairs()).at(-1)).toEqual(seen.findLast(([bars]) => bars));
+  await page.evaluate(() => window.__JUCE__.backend.emitEvent('btg', { type: 'fix', seq: 999, json: '{"action":"enterChord","at":1,"chord":"."}' }));
+  await expect.poll(() => page.evaluate(() => { const m = window.got.corrections.find((c) => c.seq === 999); return m && [m.json, m.chords]; })).toEqual(['', '']);
 });
 
 test('Die Korrekturen stehen in tracks.json und sind nach einem Neustart der App wieder da, zwei Tracks getrennt', async ({ app, page }) => {
@@ -208,19 +217,19 @@ test('Zwei schnelle Eingaben sind zwei: zweimal „Eins später“, zwei Leitern
   // a chord entered, then the "one" moved: the chord moves with its bar; the other way round it stays in the moved bars
   await discard(page);
   const both = (ids) => page.evaluate((list) => {
-    const select = document.getElementById('edit');
     for (const id of list) {
-      if (id !== 'edit') { document.getElementById(id).click(); continue; }
-      select.value = 'F#m';
-      select.dispatchEvent(new Event('change'));
+      document.getElementById(id).click();
+      if (id !== 'bar-chord') continue;
+      for (const [group, value] of [['root', 6], ['kind', 'm']]) document.querySelector(`#bar-form [name="${group}"][value="${value}"]`).click();
+      document.getElementById('bar-take').click();
     }
   }, ids);
-  await both(['edit', 'one-on']);
+  await both(['bar-chord', 'one-on']);
   await answered(page);
   const moved = await view(page), [at] = Object.keys(moved.fix.earlier[0].edits);
   expect(moved.fix).toEqual({ shift: 1, edits: {}, earlier: [{ shift: 0, edits: { [at]: 'F#m' } }] });
   expect(moved.view.bars.filter((b) => b.label === 'F#m').map((b) => b.first)).toEqual([Number(at) + 1]);
-  await both(['one-on', 'edit']);
+  await both(['one-on', 'bar-chord']);
   await answered(page);
   const v = await view(page);
   expect(v.fix.shift).toBe(2);
@@ -239,7 +248,7 @@ test('„Korrekturen verwerfen“ fragt erst: abgebrochen bleibt alles, ohne Kor
   await answered(page);
   await reset.click();
   await expect(ask).toBeHidden();
-  await page.locator('#edit').selectOption('F#m');
+  await enterChord(page, 'F#m');
   await answered(page);
   const { fix } = await view(page);
   await reset.dblclick();
