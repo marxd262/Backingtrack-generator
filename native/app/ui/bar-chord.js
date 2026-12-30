@@ -25,7 +25,7 @@ const WINDOW = `<form id="bar-form">
 export function createBarChord(pop, { tr, enter }) {
   pop.innerHTML = WINDOW;
   const form = pop.querySelector('form'), get = (selector) => form.querySelector(selector);
-  const radio = (name, value) => get(`[name="${name}"][value="${value}"]`), chosen = (name) => get(`[name="${name}"]:checked`)?.value;
+  const radio = (name, value) => get(`[name="${name}"][value="${CSS.escape(value)}"]`), chosen = (name) => get(`[name="${name}"]:checked`)?.value;
   const text = (input, words) => { input.parentElement.querySelector('span').textContent = words; };
   const others = get('#bar-others'), take = get('#bar-take');
   let bar = null; // what open() got

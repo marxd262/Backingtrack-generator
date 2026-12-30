@@ -64,9 +64,9 @@ export default {
     'track.reset': 'Korrekturen verwerfen',
     'track.resetAsk': 'Alle Korrekturen dieses Tracks verwerfen?',
     'track.resetYes': 'Verwerfen',
-    'track.hint': 'Mausrad: scrollen, mit Strg zoomen. Klick: springen. Doppelklick auf einen Akkord: ändern. Ziehen: Schleife setzen.',
+    'track.hint': 'Mausrad: scrollen, mit Strg zoomen. Klick: springen. Doppelklick auf einen Akkord oder F2: ändern. Ziehen: Schleife setzen.',
     'track.sectionsLabel': 'Muster des Tracks: Klick springt zum nächsten Vorkommen',
-    'track.laneLabel': 'Spur des Tracks mit Akkorden. Pfeiltasten springen taktweise.',
+    'track.laneLabel': 'Spur des Tracks mit Akkorden. Pfeiltasten springen taktweise, F2 ändert den Akkord.',
   },
   en: {
     'track.title': 'Own track',
@@ -131,8 +131,8 @@ export default {
     'track.reset': 'Discard corrections',
     'track.resetAsk': 'Discard all corrections of this track?',
     'track.resetYes': 'Discard',
-    'track.hint': 'Mouse wheel: scroll, with Ctrl zoom. Click: jump. Double click on a chord: change it. Drag: set a loop.',
+    'track.hint': 'Mouse wheel: scroll, with Ctrl zoom. Click: jump. Double click on a chord or F2: change it. Drag: set a loop.',
     'track.sectionsLabel': 'Patterns of the track: a click jumps to the next place one plays',
-    'track.laneLabel': 'Timeline of the track with its chords. The arrow keys jump by bars.',
+    'track.laneLabel': 'Timeline of the track with its chords. The arrow keys jump by bars, F2 changes the chord.',
   },
 };

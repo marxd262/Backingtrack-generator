@@ -1483,7 +1483,7 @@ Entwurf `docs/superpowers/specs/2026-12-30-eigene-songs-design.md`, Plan `docs/s
 
 **Nebenbei:** `track-page-check.mjs` schlug seit `bb79804` fehl, weil die Hülle lange Texte an `emitEvent` vorbei schickt. Das Werkzeug hält sie jetzt an der richtigen Stelle auf.
 
-**Aus der Durchsicht** (frischer Prüfer: nichts Kritisches, sechs Kleinigkeiten). Behoben: Ein Doppelklick auf eine Art ohne gewählten Grundton schloss das Fenster, ohne etwas zu setzen. Vorleseprogramme hörten den Hinweis zu den Hälften in jedem Takt. „Durchgang“ leuchtete nach „Takt 1 später“ weiter, wiederholte aber die alte Stelle. Offen: Ein Akkordname mit Anführungszeichen in einer beschädigten `tracks.json` lässt das Fenster für diesen Takt nicht aufgehen (`radio()` in `bar-chord.js`), und F2 steht nirgends auf der Seite.
+**Aus der Durchsicht** (frischer Prüfer: nichts Kritisches, sechs Kleinigkeiten). Behoben: Ein Doppelklick auf eine Art ohne gewählten Grundton schloss das Fenster, ohne etwas zu setzen. Vorleseprogramme hörten den Hinweis zu den Hälften in jedem Takt. „Durchgang“ leuchtete nach „Takt 1 später“ weiter, wiederholte aber die alte Stelle. Danach behoben: Ein Akkordname mit Anführungszeichen in einer beschädigten `tracks.json` ließ das Fenster für diesen Takt nicht aufgehen, und F2 stand nirgends auf der Seite.
 
 **Erst der volle Testlauf fand den schwersten Fehler:** Die App stürzte beim „Weiterwürfeln“ ab, sobald der nächste Song begann. `Done` in `PluginEditor.cpp` hatte statt der Versionsnummer einen Block mit Texten bekommen, und eine stehen gebliebene `0` wurde zum Text aus einem leeren Zeiger. Der Compiler warnt davor nicht. Wer die Felder von `Done` ändert, sucht alle Stellen, die es mit `{ … }` füllen.
 
