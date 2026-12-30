@@ -244,7 +244,9 @@ try {
   await page.evaluate(() => window.bridge('seek', { beats: 200 }));
   await sleep(400);
   const chordBefore = await text('chord');
-  await page.locator('#edit').selectOption('F#m');
+  await page.locator('#bar-chord').click(); // the window for a bar's chord: root 6 (F#), minor
+  for (const chosen of ['[name="root"][value="6"]', '[name="kind"][value="m"]']) await page.locator(`#bar-form label:has(${chosen})`).click();
+  await page.locator('#bar-take').click();
   await page.evaluate(() => window.settledFix()).catch((e) => problems.push(`a chord entered: ${e.message.split('\n')[0]}`)); // the core has answered (and written tracks.json)
   await sleep(300);
   // the app's tracks.json holds it (Task TC-2: the core's corrections; the page's localStorage before), the page's storage nothing

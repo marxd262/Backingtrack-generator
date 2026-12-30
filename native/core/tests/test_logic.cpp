@@ -8057,6 +8057,162 @@ int main(int argc, char** argv) {
             moved = after("oneBack");
             check(moved.at("3") == "Am F" && moved.at("7") == "E" && moved.at("10").get<std::string>().find('E') == std::string::npos, "moved back after a dropped beat: " + moved.dump());
         }
+        // half bars, no chord ("N.C.") and as detected ("="): entered, stored in the shortest form, moved with their bars and back
+        const auto enterIn = [&](btg::Corrections& c, double at, const std::string& chord, const json& half = json(), const json& others = json()) {
+            json fields { { "at", at }, { "chord", chord } };
+            if (!half.is_null()) fields["half"] = half;
+            if (!others.is_null()) fields["others"] = others;
+            return c.apply(act("enterChord", fields));
+        };
+        const auto editsOf = [&](const btg::Corrections& c) { return shown(c).at("fix").at("edits"); };
+        {
+            SequenceStorage st;
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            const auto after = [&](const char* name) { c.apply(act(name)); return labels(c); };
+            const json plain = labels(c);
+            check(enterIn(c, 3, "E", 2) && labels(c).at("4") == "F E" && editsOf(c) == json { { "4", ". E" } }, "the second half: " + shown(c).at("fix").dump());
+            const json withHalf = labels(c), halfFix = shown(c).at("fix");
+            { btg::Corrections again(st); again.load("a.mp3", 16.4, A); check(again.view() == c.view(), "a half read back: " + again.view().substr(0, 300)); }
+            json moved = after("oneOn");
+            check(moved.at("5") == "F E" && moved.at("1") == "Am F", "a half, the \"one\" moved on: " + moved.dump());
+            check(after("oneBack") == withHalf && shown(c).at("fix") == halfFix, "a half, the \"one\" moved on and back: " + shown(c).at("fix").dump());
+            moved = after("tempoHalf");
+            check(moved.at("0") == "Am F E", "a half, counted at half: " + moved.dump());
+            check(after("tempoDouble") == withHalf, "a half, counted at half and back: " + labels(c).dump());
+            moved = after("tempoDouble");
+            check(moved.at("4") == "Am" && moved.at("8") == "F" && moved.at("12") == "E" && moved.at("16") == "C", "a half, counted at double: " + moved.dump());
+            check(after("tempoHalf") == withHalf, "a half, counted at double and back: " + labels(c).dump());
+            check(enterIn(c, 3, "Am", 1) && labels(c).at("4") == "Am E" && editsOf(c) == json { { "4", "Am E" } }, "both halves: " + shown(c).at("fix").dump());
+            check(enterIn(c, 3, "E", 1) && editsOf(c) == json { { "4", "E" } }, "two equal halves are a whole bar: " + shown(c).at("fix").dump());
+            check(enterIn(c, 3, "C7", 1) && editsOf(c) == json { { "4", "C7 E" } }, "a half of a bar entered whole: " + shown(c).at("fix").dump());
+
+            c.apply(act("reset"));
+            check(enterIn(c, 3, "N.C.") && labels(c).at("4") == "N.C." && after("oneOn").at("5") == "N.C.", "no chord: " + labels(c).dump());
+            c.apply(act("reset"));
+            enterIn(c, 3, "E");
+            check(enterIn(c, 3, "=") && shown(c).at("fix") == none && labels(c) == plain, "as detected, with nothing below: " + shown(c).at("fix").dump());
+            st.log = json::array();
+            check(!enterIn(c, 3, "=") && st.log.empty(), "as detected where nothing was entered");
+            enterIn(c, 3, "E", 2);
+            check(!enterIn(c, 3, "=", 1) && enterIn(c, 3, "=", 2) && shown(c).at("fix") == none, "one half as detected: " + shown(c).at("fix").dump());
+
+            // over chords entered before the "one" was moved
+            enterIn(c, 3, "E");
+            const json withE = labels(c);
+            after("oneOn");
+            check(enterIn(c, 3.2, "=") && labels(c).at("5") == "F C" && editsOf(c) == json { { "5", "=" } }, "as detected over an earlier chord: " + shown(c).at("fix").dump());
+            check(!enterIn(c, 3.2, "="), "as detected twice");
+            check(after("oneBack") == plain, "as detected over an earlier chord, moved back: " + labels(c).dump());
+            c.apply(act("reset"));
+            enterIn(c, 3, "E");
+            after("oneOn");
+            check(enterIn(c, 3.2, "B", 1) && labels(c).at("5") == "B E" && editsOf(c) == json { { "5", "B ." } }, "a half over an earlier chord: " + shown(c).at("fix").dump());
+            check(enterIn(c, 3.2, "=", 2) && labels(c).at("5") == "B F C" && editsOf(c) == json { { "5", "B =" } }, "a half as detected over an earlier chord: " + labels(c).dump());
+            check(enterIn(c, 3.2, "=", 1) && editsOf(c) == json { { "5", "=" } }, "both halves as detected: " + shown(c).at("fix").dump());
+            c.apply(act("reset"));
+            after("tempoHalf");
+            enterIn(c, 0.6, "E", 2); // counted at half the second half is the second bar as found, at double its third and fourth
+            check(labels(c).at("0") == "Am E" && after("tempoDouble") == withE, "a half counted at half, as found: " + labels(c).dump());
+            moved = after("tempoDouble");
+            check(moved.at("4") == "Am" && moved.at("8") == "E" && moved.at("12") == "E" && moved.at("16") == "C", "a half counted at half, at double: " + moved.dump());
+            c.apply(act("reset"));
+
+            // the spelling follows the key, stored is what was entered
+            enterIn(c, 3, "Db", 1);
+            enterIn(c, 3, "Gb", 2);
+            c.apply(act("setKey", { { "key", { { "root", "E" }, { "mode", "major" } } } }));
+            check(labels(c).at("4") == "C# F#" && editsOf(c) == json { { "4", "Db Gb" } }, "two halves in the key's spelling: " + labels(c).dump());
+            c.apply(act("reset"));
+
+            // refused: nothing changes, nothing is written
+            st.log = json::array();
+            bool refused = !enterIn(c, 3, "C Am", 1) && !enterIn(c, 3, "", 1) && !enterIn(c, 3, ".") && !enterIn(c, 3, ".", 1);
+            for (const json& half : { json(0), json(3), json(1.5), json("1"), json(true) }) refused = refused && !enterIn(c, 3, "C", half);
+            check(refused && st.log.empty() && labels(c) == plain, "a half that is none: " + st.log.dump());
+            after("oneOn"); // a bar of one beat in front, one of three at the end
+            st.log = json::array();
+            check(!enterIn(c, 0.6, "C", 1) && !enterIn(c, 16.2, "C", 2) && st.log.empty(), "a half of a short bar: " + shown(c).at("fix").dump());
+            check(enterIn(c, 0.6, "Dm") && enterIn(c, 16.2, "Em") && labels(c).at("0") == "Dm" && labels(c).at("29") == "Em", "short bars entered whole: " + labels(c).dump());
+
+            // every kind on every root, as the key spells it
+            c.apply(act("reset"));
+            bool every = true;
+            const json roots = shown(c).at("barChords");
+            for (int root = 0; root < 12; ++root)
+                for (const char* kind : { "", "m", "7", "m7", "maj7", "sus4", "sus2", "5", "6", "m6", "add9", "9", "m9", "maj9", "dim", "dim7", "m7b5", "aug" }) {
+                    const std::string name = roots.at(root).get<std::string>() + kind;
+                    enterIn(c, 3, name);
+                    const json seen = json::parse(c.displays(json { { "key", { { "root", "A" }, { "mode", "minor" } } }, { "chords", { name } }, { "current", name }, { "next", nullptr } }.dump()));
+                    const bool ok = labels(c).at("4") == name && seen.at("name") == name && !seen.at("notes").is_null();
+                    if (!ok) std::printf("tracks: %s: %s\n", name.c_str(), seen.at("name").dump().c_str());
+                    every = every && ok;
+                }
+            check(every, "every kind on every root");
+            const json key { { "root", "A" }, { "mode", "minor" } };
+            check(btg::chordDisplays(json { { "key", key }, { "scale", "minorPentatonic" }, { "chords", { "Am", "N.C." } }, { "current", "N.C." }, { "next", "Am" } }.dump())
+                      == btg::chordDisplays(json { { "key", key }, { "scale", "minorPentatonic" }, { "chords", { "Am" } }, { "current", nullptr }, { "next", "Am" } }.dump()), "no chord on the displays");
+        }
+        for (const auto& [per, halves] : { std::pair { 3, false }, { 5, false }, { 6, true }, { 12, true } }) { // which meters have halves
+            SequenceStorage st;
+            btg::Corrections c(st);
+            json other = json::parse(A);
+            other["beatsPerBar"] = per;
+            other["meter"] = std::to_string(per) + (per > 5 ? "/8" : "/4");
+            other["bars"] = json::array();
+            for (int b = 0; b < 32; b += per) other["bars"].push_back(b);
+            c.load("a.mp3", 16.4, other.dump());
+            const std::string what = "halves in bars of " + std::to_string(per) + ": ";
+            check(enterIn(c, 0.6, "E", 2) == halves && st.log.empty() == !halves, what + shown(c).at("fix").dump());
+            if (halves) check(labels(c).at("0") == (per == 6 ? "Am E" : "Am F E"), what + labels(c).dump());
+        }
+        const auto forWindow = [](const btg::Corrections& c) { return json::parse(c.chords()); }; // what the chord window needs, per bar
+        {   // per bar and per half: what stands, what was read, what is entered by hand, how many other rounds of the part hold the same there; a chord entered in all of them
+            const std::string P = song({ "Am", "F", "C", "G", "Am", "Dm", "C", "G", "Am", "F", "C", "G", "Am", "F", "C", "G" });
+            SequenceStorage st;
+            btg::Corrections c(st);
+            check(c.chords() == "[]", "the chord window without a song: " + c.chords());
+            c.load("p.mp3", 32.4, P);
+            const json plain = labels(c), found = forWindow(c);
+            const auto entry = [](const json& now, const json& read, const json& hand, const json& others) { return json { { "now", now }, { "read", read }, { "hand", hand }, { "others", others } }; };
+            check(found.size() == 16 && found.at(1) == entry({ "F", "F", "F" }, { "F", "F", "F" }, { false, false, false }, { 2, 2, 2 }) && found.at(5).at("others") == json { 0, 0, 0 },
+                  "the chord window: " + found.dump().substr(0, 400));
+            check(enterIn(c, 3, "Fm7", json(), true), "a chord in every round");
+            json now = labels(c);
+            check(now.at("4") == "Fm7" && now.at("36") == "Fm7" && now.at("52") == "Fm7" && now.at("20") == "Dm" && editsOf(c).size() == 3, "a chord in every round: " + editsOf(c).dump());
+            check(forWindow(c).at(9) == entry({ "Fm7", "Fm7", "Fm7" }, { "F", "F", "F" }, { true, true, true }, { 2, 2, 2 }), "the chord window, entered: " + forWindow(c).at(9).dump());
+            check(enterIn(c, 3, "=", json(), true) && shown(c).at("fix") == none && labels(c) == plain, "as detected in every round: " + shown(c).at("fix").dump());
+            check(enterIn(c, 3, "C7", 2, true) && editsOf(c) == json { { "4", ". C7" }, { "36", ". C7" }, { "52", ". C7" } }, "a half in every round: " + editsOf(c).dump());
+            check(forWindow(c).at(1) == entry({ "F C7", "F", "C7" }, { "F", "F", "F" }, { true, false, true }, { 2, 2, 2 }), "the chord window, a half: " + forWindow(c).at(1).dump());
+            check(enterIn(c, 3, "Dm") && forWindow(c).at(5).at("others") == json { 1, 1, 1 } && enterIn(c, 20, "Bb", json(), false) && labels(c).at("4") == "Dm", "one bar of several: " + editsOf(c).dump());
+            c.apply(act("reset"));
+            enterIn(c, 3, "Dm"); // the third round's bar holds the analysis's Dm: as detected goes only where a chord was entered
+            check(enterIn(c, 3, "=", json(), true) && shown(c).at("fix") == none, "as detected goes where a chord was entered: " + shown(c).at("fix").dump());
+            st.log = json::array();
+            check(!enterIn(c, 3, "C", json(), 1) && !enterIn(c, 3, "C", json(), "yes") && st.log.empty(), "others that is no truth value");
+            c.apply(act("setKey", { { "key", { { "root", "F" }, { "mode", "major" } } } }));
+            enterIn(c, 3, "A#");
+            check(forWindow(c).at(1).at("now") == json { "Bb", "Bb", "Bb" }, "the chord window in the key's spelling: " + forWindow(c).at(1).dump());
+            c.apply(act("reset"));
+            c.apply(act("oneOn")); // a bar of one beat in front: no halves
+            check(forWindow(c).at(0) == entry({ "Am" }, { "Am" }, { false }, { 0 }) && forWindow(c).at(1).at("read") == json { "Am F", "Am", "Am F" }, "the chord window, a short bar: " + c.chords().substr(0, 300));
+            c.load("b.mp3", 16.4, song({ "Am", "F", "C", "G", "Dm", "E", "B", "Bb" })); // nothing repeats
+            bool free = true;
+            for (const json& bar : forWindow(c)) free = free && bar.at("others") == json { 0, 0, 0 };
+            check(free, "the chord window in a part without a pattern: " + c.chords().substr(0, 300));
+            json silent = json::parse(P);
+            silent["chords"] = json::array();
+            c.load("c.mp3", 32.4, silent.dump());
+            check(c.chords() == "[]", "the chord window, an analysis without chords: " + c.chords());
+        }
+        {   // a text of three names (no version wrote one) is one name, as before
+            SequenceStorage st;
+            st.files["tracks.json"] = text(R"({"name":"a.mp3","seconds":16,"fix":{"shift":0,"edits":{"4":"C Am Dm","8":"Gm7 C"}}})");
+            btg::Corrections c(st);
+            c.load("a.mp3", 16.4, A);
+            check(labels(c).at("4") == "C Am Dm" && labels(c).at("8") == "Gm7 C" && shown(c).at("view").at("bars").at(1).at("beats").size() == 4, "texts of an older version: " + labels(c).dump());
+            check(enterIn(c, 3, "E", 1) && editsOf(c).at("4") == "E .", "a half over three names: " + shown(c).at("fix").dump());
+        }
         for (const char* bad : { "5", "[5]", R"([{"shift":0.5,"edits":{"4":"E"}}])", R"([{"shift":0,"tempo":3,"edits":{"4":"E"}}])", R"([{"shift":0,"edits":{"x":"E"}}])", R"([{"shift":0,"edits":{"4":5}}])" }) {
             SequenceStorage st;
             st.files["tracks.json"] = text((std::string(R"({"name":"a.mp3","seconds":16,"fix":{"shift":1,"edits":{},"earlier":)") + bad + "}}").c_str());

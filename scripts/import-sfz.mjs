@@ -253,6 +253,7 @@ export function defaultRegions({ control, regions }, sfzDir) {
     // phase=invert: umgepoltes Mikrofon (Snare unten), sonst löschen sich die Mikrofone in der Summe teilweise aus
     let gain = 10 ** (Number(r.volume ?? 0) / 20) * (Number(r.amplitude ?? 100) / 100) * (r.phase === 'invert' ? -1 : 1), pan = Number(r.pan ?? 0), track = Number(r.amp_veltrack ?? 100);
     for (const [k, v] of Object.entries(r)) {
+      // shortcut: the short form amplitude_ccN is not read (release samples of chords-green and chords-black come out 12 dB too loud), read it once the app plays release samples
       const m = /^(amplitude|volume|pan|amp_veltrack)_oncc(\d+)$/.exec(k);
       if (!m) continue;
       const x = CURVES[Number(r[`${m[1]}_curvecc${m[2]}`] ?? 0)]?.(ccOf(m[2])) ?? ccOf(m[2]);

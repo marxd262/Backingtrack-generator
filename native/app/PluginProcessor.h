@@ -79,6 +79,7 @@ public:
     void leavePage (bool fromTrack, bool toTrack);
     std::atomic<float> trackProgress { 0.0f }; // 0..1 while loading, 1 when done
     std::atomic<bool> trackLoading { false }, playsFile { false };
+    std::atomic<float> fileVolume { 1.0f }; // 0..1, the own songs' slider; the mixer's "Gesamt" is the generator's song's
     btg::FilePlayer filePlayer;
 
     // Measurement: call when a control arrives; reactionMs is the time until the audio thread next ran, i.e. used it.
@@ -133,9 +134,9 @@ public:
     std::atomic<int> previewing { 0 };
 
     // The corrections of the user's own songs (btg::Corrections, PROTOKOLL.md sections 4d and 7), under sessionLock. version: the track the view belongs to
-    // (TrackState.version, given to the corrections before the page can see its analysis; 0: none yet).
-    struct Corrected { std::string view; int version = 0; };
-    // Loader thread, in order with the queued messages: an input of the page. view empty: nothing changed, the action was not valid, or it was sent for
+    // (TrackState.version, given to the corrections before the page can see its analysis; 0: none yet). chords: what the page's chord window needs (Corrections::chords).
+    struct Corrected { std::string view, chords; int version = 0; };
+    // Loader thread, in order with the queued messages: an input of the page. view and chords empty: nothing changed, the action was not valid, or it was sent for
     // another track (`version`) than the one given.
     Corrected correct (const std::string& actionJson, std::optional<int> version);
     Corrected correctionsNow() const;                                  // any thread: the view as it stands

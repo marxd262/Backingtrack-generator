@@ -1099,14 +1099,14 @@ select {
 /* Die Liste zum Anfügen eines Akkords (chord-guide.js): dunkel wie die Displays, an ihrer Taste verankert (chord-guide.js setzt left und top), scrollt nur senkrecht;
    der Fuß mit der Folge und den Tasten bleibt stehen. Die vier Farben der Gruppen stehen als Variablen: kommt an --lcd-ink, führt weiter --lcd-ink-2, Spannung Pink (für
    Schrift auf dem dunklen Grund mit Weiß aufgehellt), von außerhalb --led-off mit gestricheltem Balken. Keine Gruppe ist nur an der Farbe zu erkennen: ihr Wort steht dabei. */
-#add-pop {
-  --g-home: var(--lcd-ink); --g-move: var(--lcd-ink-2); --g-tension: color-mix(in srgb, var(--pink) 72%, white); --g-outside: var(--led-off);
+#add-pop { --g-home: var(--lcd-ink); --g-move: var(--lcd-ink-2); --g-tension: color-mix(in srgb, var(--pink) 72%, white); --g-outside: var(--led-off); }
+:is(#add-pop, #bar-pop) {
   --soft: color-mix(in srgb, var(--lcd-ink) 70%, var(--lcd)); --line: color-mix(in srgb, var(--lcd-ink) 30%, var(--lcd));
   position: fixed; inset: auto; margin: 0; width: min(25rem, calc(100vw - 32px)); max-height: calc(100dvh - 24px); overflow: hidden auto; overscroll-behavior: contain;
   padding: 8px; border: 0; border-radius: 4px; background: var(--lcd); color: var(--lcd-ink); scrollbar-color: var(--lcd-ink) transparent;
   box-shadow: inset 0 0 0 2px var(--black), 0 6px 24px rgba(0, 0, 0, 0.3);
 }
-#add-pop :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+:is(#add-pop, #bar-pop) :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .guide-title { margin: 2px 4px 0; font-size: 13px; font-weight: 500; }
 .guide-remove { flex: none; }
@@ -1159,6 +1159,20 @@ select {
 #add-pop .tri-switch label:has(input:checked) { color: var(--lcd-ink); }
 #add-pop .tri-switch::before { box-shadow: 0 0 0 1px var(--line); }
 #add-pop .tri-switch label:has(input:focus-visible) { outline-color: currentColor; }
+
+/* Das Fenster für den Akkord eines Takts (Seite für eigene Tracks, bar-chord.js): Fläche und Tasten der Liste darüber, jede Taste eine Radio-Eingabe; es steht über der
+   Taste oder der Stelle der Spur, für die es aufging, sonst darunter. */
+#bar-pop { width: min(46rem, calc(100vw - 32px)); margin: 8px 16px; padding: 12px; position-area: block-start span-all; position-try-fallbacks: flip-block; }
+.bar-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 3px; }
+.bar-line { margin: 10px 4px; font-size: 13px; color: var(--soft); }
+.bar-check { display: flex; align-items: center; gap: 8px; min-height: var(--target); margin-block: 0; cursor: pointer; }
+.bar-check input { width: 18px; height: 18px; accent-color: var(--teal); }
+.bar-line[hidden] { display: none; }
+.bar-actions { justify-content: flex-end; }
+#bar-pop .chip { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0 9px; font-family: var(--mono); cursor: pointer; }
+#bar-pop .chip:has(input:checked) { background: var(--pink); color: var(--on-accent); }
+#bar-pop .chip:has(input:focus-visible) { outline: 3px solid var(--lcd-ink-2); outline-offset: 2px; }
+#bar-pop .chip:has(input:disabled) { opacity: 0.4; cursor: default; }
 
 /* Export als MP3 oder MP4 (export-dialog.js): ein kleiner Dialog wie die Popover, die Einstellungen in zwei Spalten, die Infozeile als Display */
 .export {

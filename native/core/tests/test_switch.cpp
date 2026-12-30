@@ -25,7 +25,7 @@ using json = nlohmann::json;
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); ++failures; } } while (0)
 
-static bool counting = false; // while render runs: the audio thread neither allocates nor frees
+static thread_local bool counting = false; // while render runs: the audio thread neither allocates nor frees (per thread: libc++ ends a std::async thread, with two frees, after its result is there)
 static long heap = 0;
 void* operator new(std::size_t size) { if (counting) ++heap; if (void* p = std::malloc(size)) return p; throw std::bad_alloc(); }
 void operator delete(void* p) noexcept { if (counting) ++heap; std::free(p); }

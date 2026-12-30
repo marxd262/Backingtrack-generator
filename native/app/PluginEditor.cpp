@@ -74,8 +74,8 @@ const juce::StringArray queued { "stop", "seek", "cursor", "loop", "playFile", "
                                  "chordDisplays", "chordGuide", "preview", "namList", "namAdd", "namRename", "namMove", "namDelete", "namGroupAdd", "namFolderSet", "probe" };
 
 // status: btg::Engine::voiceStatus after the engine got a track or voices (and for `sync`); lanes: the session's new lanes (for `sync` the last); text: an export's file,
-// the displays' answer, or the corrections' view (with `version`, the track it belongs to)
-struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; int version = 0; };
+// or the displays' answer; corrected: the corrections' view with the track it belongs to
+struct Done { juce::String failed, status; std::optional<BackingtrackProcessor::Lanes> lanes; std::string text; BackingtrackProcessor::Corrected corrected; };
 using Answered = std::function<void (const BackingtrackProcessor::Answer&)>; // the session's answer, to the page at once
 
 // Loader thread: what a queued message does.
@@ -106,15 +106,9 @@ Done control (BackingtrackProcessor& p, const juce::var& message, const Answered
             answered (p.answerNow());
             done.lanes = p.lanesNow();
             done.status = p.engine.voiceStatus();
-            if (message["page"].toString() == "track") {
-                const auto c = p.correctionsNow();
-                done.text = c.view;
-                done.version = c.version;
-            }
+            if (message["page"].toString() == "track") done.corrected = p.correctionsNow();
         } else if (type == "fix") { // an input of the own songs' page; `version` (none for the take-over): the track it was sent for
-            const auto c = p.correct (message["json"].toString().toStdString(), message.hasProperty ("version") ? std::optional<int> ((int) message["version"]) : std::nullopt);
-            done.text = c.view;
-            done.version = c.version;
+            done.corrected = p.correct (message["json"].toString().toStdString(), message.hasProperty ("version") ? std::optional<int> ((int) message["version"]) : std::nullopt);
         } else if (type == "chordDisplays") done.text = p.displaysNow (message["json"].toString().toStdString());
         else if (type.startsWith ("nam")) done.text = p.namCommand (message, answered); // the NAM collection: its answer is the event namLibrary
         else if (type == "export" || type == "saveFile") done.text = p.exportNow (message["key"].toString().toStdString(), message["name"].toString().toStdString());
@@ -369,6 +363,8 @@ private:
             english = message["lang"].toString() == "en";
             language.setSelectedId (english ? 2 : 1, juce::dontSendNotification);
             shows (shown);
+        } else if (type == "fileVolume") { // at once: the hand on the slider hears it
+            if (const auto& v = message["volume"]; v.isDouble() || v.isInt() || v.isInt64()) processor.fileVolume = juce::jlimit (0.0f, 1.0f, (float) v);
         } else if (type == "exportAv") exportAv (message);
         else if (type == "exportAvCancel") {
             if (exporter != nullptr) exporter->cancel();
@@ -451,12 +447,13 @@ private:
         if (! a.profiles.empty()) emitText ("profiles", a.profiles);
         if (nextRoll.isNotEmpty() && ! following) askNext(); // the song or the mode's settings may be others now
     }
-    // the corrections' view of the track `version` (PROTOKOLL.md section 7); `seq`: of the input it answers, `json` empty when that changed nothing
-    void emitCorrections (const std::string& view, int version, const juce::var& seq) {
+    // the corrections' view of the track `version` (PROTOKOLL.md section 7); `seq`: of the input it answers, `json` and `chords` empty when that changed nothing
+    void emitCorrections (const BackingtrackProcessor::Corrected& c, const juce::var& seq) {
         auto* corrected = new juce::DynamicObject();
         if (! seq.isVoid()) corrected->setProperty ("seq", seq);
-        corrected->setProperty ("version", version);
-        corrected->setProperty ("json", utf8 (view));
+        corrected->setProperty ("version", c.version);
+        corrected->setProperty ("json", utf8 (c.view));
+        corrected->setProperty ("chords", utf8 (c.chords));
         emit ("corrections", juce::var (corrected));
     }
     void emitLanes (const BackingtrackProcessor::Lanes& lanes) {
@@ -475,13 +472,13 @@ private:
             browser.emitEventIfBrowserIsVisible ("voices", juce::JSON::parse (r.status));
             sentPosition.clear();
             sentWave = -1; // the waveform as it stands, at the next tick
-            if (! r.text.empty()) emitCorrections (r.text, r.version, {}); // the own songs' page: its view as it stands
+            if (! r.corrected.view.empty()) emitCorrections (r.corrected, {}); // the own songs' page: its view as it stands
             // the generator's page loaded anew: the export that runs, or an end the user has not seen
             if (shown == Page::generator && ! exportSaid.isVoid()) emit ("exportAv", exportSaid);
             return;
         }
         if (type == "fix") {
-            emitCorrections (r.text, r.version, message["seq"]);
+            emitCorrections (r.corrected, message["seq"]);
             return;
         }
         if (type == "chordDisplays" || type == "chordGuide") {
@@ -683,7 +680,7 @@ private:
                 const auto f = p.rollNext (roll, [editor] (const BackingtrackProcessor::Answer& a) {
                     juce::MessageManager::callAsync ([editor, a] { if (editor != nullptr) editor->answer (a, {}); });
                 });
-                done = { f.failed, f.status, f.lanes, {}, 0 };
+                done = { f.failed, f.status, f.lanes };
             } catch (const std::exception& e) { done.failed = e.what(); }
             juce::MessageManager::callAsync ([editor, done] {
                 if (editor == nullptr) return;
@@ -749,6 +746,7 @@ private:
         auto* peaks = new juce::DynamicObject();
         for (int l = 0; l < layerNames.size(); ++l) peaks->setProperty (juce::Identifier (layerNames[l]), processor.engine.takePeak (l));
         peaks->setProperty ("master", processor.engine.takePeak (btg::Engine::layerCount));
+        peaks->setProperty ("file", processor.filePlayer.takePeak());
         state->setProperty ("peaks", juce::var (peaks));
         state->setProperty ("error", error);
         state->setProperty ("reactionMs", processor.reactionMs.load());
@@ -822,8 +820,7 @@ private:
             result->setProperty ("video", track.video.isNotEmpty());
             result->setProperty ("version", track.version);
             browser.emitEventIfBrowserIsVisible ("analysis", juce::var (result));
-            const auto given = processor.correctionsNow(); // given before the track was published: this song's view (or a newer song's, whose analysis the next tick sends)
-            emitCorrections (given.view, given.version, {});
+            emitCorrections (processor.correctionsNow(), {}); // given before the track was published: this song's view (or a newer song's, whose analysis the next tick sends)
         }
         if (track.version != sentTrack || (wasLoading && ! loading)) sendRecent(); // a page that opened, a song loaded, a file that could not be
         wasLoading = loading;

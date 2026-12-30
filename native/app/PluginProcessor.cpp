@@ -568,13 +568,14 @@ std::string BackingtrackProcessor::tunablesNow() const {
 
 BackingtrackProcessor::Corrected BackingtrackProcessor::correct (const std::string& action, std::optional<int> version) {
     const juce::ScopedLock lock (sessionLock);
-    if (version && *version != givenTrack) return { {}, givenTrack }; // sent for the track before: not this one's
-    return { corrections.apply (action) ? corrections.view() : std::string(), givenTrack };
+    if (version && *version != givenTrack) return { {}, {}, givenTrack }; // sent for the track before: not this one's
+    if (! corrections.apply (action)) return { {}, {}, givenTrack };
+    return { corrections.view(), corrections.chords(), givenTrack };
 }
 
 BackingtrackProcessor::Corrected BackingtrackProcessor::correctionsNow() const {
     const juce::ScopedLock lock (sessionLock);
-    return { corrections.view(), givenTrack };
+    return { corrections.view(), corrections.chords(), givenTrack };
 }
 
 std::string BackingtrackProcessor::displaysNow (const std::string& request) const {
@@ -621,7 +622,8 @@ void BackingtrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
     const bool file = playsFile;
     engine.setMaster (master->load());
-    filePlayer.setGain (master->load() * master->load());
+    const float ofFile = fileVolume.load(), volume = file ? ofFile : master->load(); // the count-in is as loud as what it counts in
+    filePlayer.setGain (ofFile * ofFile);
     // a loop end inside the block cuts it: the transport hands out the block in pieces
     for (int done = 0; done < frames;) {
         auto block = transport.advance (frames - done, getSampleRate());
@@ -631,7 +633,7 @@ void BackingtrackProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             block.playing = block.playing && ! block.lead; // the lead of an own song is silence, not its first sample held
             filePlayer.render (left, right, block.frames, block);
         } else engine.render (left, right, block.frames, block);
-        if (block.lead) btg::addClicks (left, right, block, { countClicks, countEvery, countLast }, getSampleRate(), 0.6f * master->load() * master->load());
+        if (block.lead) btg::addClicks (left, right, block, { countClicks, countEvery, countLast }, getSampleRate(), 0.6f * volume * volume);
         done += block.frames;
     }
     // the output is the engine's again: what the file player played fades out (5 ms), not cut
