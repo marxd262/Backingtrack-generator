@@ -1425,7 +1425,7 @@ Entwurf `docs/superpowers/specs/2026-12-29-jazz-design.md`, Plan `docs/superpowe
 - **Hi-Hat leiser:** gestrichen 0,45 statt 0,6, getreten 0,35 statt 0,8. Im Jazz-Kit sprang sie zwischen leisen und mittleren Schlägen um 12 dB.
 - **Bebop hat ein Motiv** (`idea` in `planJazz`): eine Figur je Teilart, mit der jeder Teil beginnt und die in jedem zweiten Takt meist wiederkommt. Die Takte dazwischen antworten oder pausieren. Vorher war jeder Takt für sich gewürfelt.
 - **Die Hand des Pianisten** (`Pianist` in `keys.cpp`), für E-Pianos in Swing und Bebop: ein Ton über dem Griff, der sich auch bei stehendem Akkord bewegt, gehaltene Akkorde nur mit Platz danach, Betonungen in Bögen. Gezählt an 76 Songs von 18 Pianisten (`C:\dev\song-study`, `jazz_piano.py`). Ballade und Bossa behalten ihre drei Töne.
-- **CP80 und Wurlitzer reagieren in Jazz auf den Anschlag** (`tuning` des Stils in `music.json`). In allen anderen Stilen klingen sie bei jedem Anschlag gleich laut. Ursache ist der Import: `import-sfz.mjs` liest `amp_veltrack_oncc` nicht, das die Bibliothek ab Werk auf 100 % stellt. Dort nicht behoben, weil es das abgenommene Dreamy verändert.
+- **CP80 und Wurlitzer reagieren auf den Anschlag**, seit 2026-12-30 in jedem Stil: siehe „CP80 und Wurlitzer mit Anschlag“.
 
 - **Vierzehnter Stil mit vier Spielarten** (`planJazz` in `band_jazz.cpp`, `band: 10`): `swing` (40 %, 126 BPM, Jazz-Gitarre), `bebop` (20 %, 184 BPM, CP80), `ballad` (20 %, 70 BPM, Rhodes), `bossa` (20 %, 130 BPM, Jazz-Gitarre, gerade Achtel). Gezählt an 188 Songs und 26 Aufnahmen von Schlagzeugern (`C:\dev\song-study`: `jazz_extract.py`, `jazz_band.py`, `jazz_more.py`, `jazz_groove.py`).
 - **Der laufende Bass** steht als fertige Töne im Plan, nicht als Stufen (`BandBar::walk`): Jeder Ton hängt am vorigen und am ersten Ton des nächsten Takts, in den der letzte hineinführt. Umfang E1 bis C3.
@@ -1444,4 +1444,14 @@ Entwurf `docs/superpowers/specs/2026-12-29-jazz-design.md`, Plan `docs/superpowe
 
 **Nicht gezählt, sondern gewählt:** die Anteile der Spielarten, Bossa insgesamt (nur 10 Songs von 3 Künstlern, dazu Anleitungen) und der Pegel des Schlagzeugs (keine echte Jazz-Aufnahme zum Vergleich).
 
-**Grenzen:** Der Plan gilt nur in 4/4. Moderner Jazz ist in den gezählten Songs kaum dabei. Das CP80 ist außer in Jazz rund 4 dB lauter als der Bass und wird durch weicheres Anschlagen nur dunkler. Rund jeder zehnte gewürfelte Teil lässt die Dominante aus; das macht der allgemeine Umbau der Folgen in jedem Stil. In Bossa und Ballade wechselt das Schlagzeug im Teil B nicht (`band_jazz.cpp`). PROTOKOLL.md nennt bei `setTempo` die Stufen nicht, an denen LoFi, Metal und Jazz ihre Noten neu bauen (Jazz bei 166 bis 196 in Schritten von 5 BPM, bei „straight“ nur 181).
+**Grenzen:** Der Plan gilt nur in 4/4. Moderner Jazz ist in den gezählten Songs kaum dabei. Rund jeder zehnte gewürfelte Teil lässt die Dominante aus; das macht der allgemeine Umbau der Folgen in jedem Stil. In Bossa und Ballade wechselt das Schlagzeug im Teil B nicht (`band_jazz.cpp`). PROTOKOLL.md nennt bei `setTempo` die Stufen nicht, an denen LoFi, Metal und Jazz ihre Noten neu bauen (Jazz bei 166 bis 196 in Schritten von 5 BPM, bei „straight“ nur 181).
+
+## CP80 und Wurlitzer mit Anschlag (2026-12-30, per Squash in `develop`)
+
+**Fehler:** Beide Klaviere klangen bei jedem Anschlag gleich laut, der Wurlitzer kräftig gespielt sogar 2,7 dB leiser als leise. Die Bibliothek stellt `amp_veltrack=0` und dazu `amp_veltrack_oncc99=100` mit `set_hdcc99=1`, also ab Werk volle Dynamik. `import-sfz.mjs` las den Zusatz nicht. Von den Bibliotheken der App nutzt ihn nur diese.
+
+**Behoben:** Der Importer rechnet `amp_veltrack_oncc` mit. Beide Packs sind neu geschrieben: dieselben Aufnahmen (FLAC byte-gleich), nur `velGain` ist neu. Dazu neue Vorgaben in `sound.json`: `velExp` 0,6, `level` 0,9 (CP80) und 0,85 (Wurlitzer), Pegel am Amp (`amps.level`) neu gemessen. Das ist der Anschlag, den der Nutzer in Jazz abgenommen hat. Das Feld `tuning` eines Stils, das nur Jazz dafür hatte, ist wieder weg.
+
+**Gemessen** (drei Songs je Stil, mit seinen NAM-Profilen, Akkordspur gegen vorher): CP80 in Jazz 0,0 dB, in Dreamy +0,1, in Funk +0,5, in Blues +1,2; Wurlitzer −1,3 bis +0,9. Zwischen leise (0,3) und kräftig (0,9) liegen jetzt 12 bis 13 dB, beim Rhodes 9,5. Hörurteil des Nutzers (vier Paare, 2026-12-30): „klingt gut“.
+
+**Nebenbei gesehen, nicht angefasst:** Die Bässe und Gitarren von Karoryfer schreiben für Greifgeräusche und Rückkopplung die Kurzform `amplitude_ccN`. Auch die liest der Importer nicht. Ob man das hört, ist nicht geprüft.

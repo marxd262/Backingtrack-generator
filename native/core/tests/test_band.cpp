@@ -5717,15 +5717,6 @@ void jazzSessionChecks() {
         const Json tuning = Json::parse(p.session.tuning());
         check(tuning.at("mix/style").value("drums", 0.0) == (std::string(id) == "jazz" ? 5 : 0) && !tuning.contains("drums/sample/brushes"), std::string(id) + " with " + kit.dump() + ": " + tuning.dump());
     }
-    // the sampled electric pianos sound equally loud however they are struck; Jazz plays them with a touch. Set by hand it stays, a sample to listen to and the other styles have none
-    for (const char* piano : { "chords/sample/cp80", "chords/sample/wurli" }) for (const char* id : { "jazz", "dreamy" }) {
-        Played p(id, 1);
-        const auto touch = [&] { return Json::parse(p.session.tuning()).value(piano, Json::object()).value("velExp", 1.0); };
-        check((touch() > 2) == (std::string(id) == "jazz"), std::string(id) + ": the touch of " + piano + " is " + std::to_string(touch()));
-        check(!Json::parse(p.session.probe(R"({"synth":"bass"})").tuning).contains(piano), std::string(id) + ": a sample sounds with the style's touch");
-        p.act({ { "action", "setTunable" }, { "key", piano }, { "name", "velExp" }, { "value", 1.5 } });
-        check(touch() == 1.5, std::string(id) + ": the touch set by hand is " + std::to_string(touch()));
-    }
     std::set<BandWay> met;
     int second = 0;
     Played song("jazz", 1);

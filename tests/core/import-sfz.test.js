@@ -61,6 +61,13 @@ test('velAmp: Kurvenpunkte linear (Karoryfer: Stufe 0-40 erreicht 1 bei 40), son
   assert.equal(velAmp({ amp_veltrack: '0' }, 10), 1);
 });
 
+test('defaultRegions: amp_veltrack über einen Controller (Greg Sullivans E-Pianos: 0 und dazu 100 % über CC99, der ab Werk voll steht)', () => {
+  const softly = (control, opcodes) => velAmp(regionsOf({ 'Stereo/main.sfz': `<control> ${control} <region> key=60 sample=a.wav ${opcodes}` })[0], 63.5);
+  assert.ok(Math.abs(softly('set_hdcc99=1', 'amp_veltrack=0 amp_veltrack_oncc99=100') - 0.25) < 1e-9);
+  assert.equal(softly('set_hdcc99=0', 'amp_veltrack=0 amp_veltrack_oncc99=100'), 1);
+  assert.ok(Math.abs(softly('set_hdcc99=1', 'amp_veltrack_oncc99=-50') - 0.625) < 1e-9); // ohne Angabe 100, davon 50 ab
+});
+
 test('binRanges und selectZones: Stufen zusammenfassen, Round-Robins aus dem lautesten Bereich der Stufe, nötigenfalls aus dem nächstleiseren', () => {
   assert.deepEqual(binRanges([[1, 25], [26, 50], [51, 76], [77, 101], [102, 127]], 3).map((b) => b.length), [2, 1, 2]);
   const r = (lovel, hivel, rr, sample) => ({ lovel, hivel, rr, sample });
@@ -91,6 +98,8 @@ test('Packs im Format 2, die eine Stimme spielt: in native/assets/samples, unter
     meta.samples.forEach((s, i) => assert.equal(s.offset, i ? meta.samples[i - 1].offset + meta.samples[i - 1].frames : 0, `${id}: Sample ${i}`));
     for (const z of meta.zones) for (const k of [z.sample, z.room].filter((x) => x !== undefined)) assert.ok(Number.isInteger(k) && k < meta.samples.length, `${id}: Zone`);
     assert.ok(existsSync(new URL(`LICENSE-${id}.md`, dir)), `${id}: Lizenz`);
+    // Töne: leise angeschlagen leiser als kräftig (CP80 und Wurlitzer klangen bis 2026-12-30 bei jedem Anschlag gleich laut)
+    if (!spec.hits) assert.ok(Math.min(...meta.zones.map((z) => z.velGain[0])) < 0.1 && Math.max(...meta.zones.map((z) => z.velGain[1])) === 1, `${id}: Anschlag`);
   }
 });
 

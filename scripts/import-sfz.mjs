@@ -224,7 +224,7 @@ const KNOWN = new Set(['sample', 'key', 'lokey', 'hikey', 'pitch_keycenter', 'pi
   'rt_decay', 'volume', 'amplitude', 'pan', 'tune', 'transpose', 'ampeg_attack', 'ampeg_release', 'group', 'off_by', 'off_time', 'loop_mode', 'loop_start', 'loop_end',
   'offset', 'end', 'amp_veltrack', 'sw_last', 'sw_default', 'default_path', 'note_offset', 'octave_offset', 'phase']);
 // Ausgewertet, aber nicht in KNOWN: Controller-Bedingungen und -Modulation, Anschlagkurve. Ohne Wirkung auf den Standard-Mix: Namen, Stimmenzahl
-const IGNORED_SILENTLY = /_label$|^label_cc|^set_(hd)?cc|polyphony$|^(lo|hi)cc\d+$|^on_(lo|hi)cc\d+$|^(amplitude|volume|pan)_(on)?(cc|curvecc)\d+$|^amp_velcurve_\d+$/;
+const IGNORED_SILENTLY = /_label$|^label_cc|^set_(hd)?cc|polyphony$|^(lo|hi)cc\d+$|^on_(lo|hi)cc\d+$|^(amplitude|volume|pan|amp_veltrack)_(on)?(cc|curvecc)\d+$|^amp_velcurve_\d+$/;
 
 /**
  * Regionen, die im Standardzustand klingen, mit ausgewerteten Werten: Tasten, Anschlag, Round-Robin (seq_position oder lorand), Trigger
@@ -251,21 +251,22 @@ export function defaultRegions({ control, regions }, sfzDir) {
     if (r.sw_last !== undefined && (r.sw_default === undefined || keyNumber(r.sw_last) !== keyNumber(r.sw_default))) active = false;
     if (!active) continue;
     // phase=invert: umgepoltes Mikrofon (Snare unten), sonst löschen sich die Mikrofone in der Summe teilweise aus
-    let gain = 10 ** (Number(r.volume ?? 0) / 20) * (Number(r.amplitude ?? 100) / 100) * (r.phase === 'invert' ? -1 : 1), pan = Number(r.pan ?? 0);
+    let gain = 10 ** (Number(r.volume ?? 0) / 20) * (Number(r.amplitude ?? 100) / 100) * (r.phase === 'invert' ? -1 : 1), pan = Number(r.pan ?? 0), track = Number(r.amp_veltrack ?? 100);
     for (const [k, v] of Object.entries(r)) {
-      const m = /^(amplitude|volume|pan)_oncc(\d+)$/.exec(k);
+      const m = /^(amplitude|volume|pan|amp_veltrack)_oncc(\d+)$/.exec(k);
       if (!m) continue;
       const x = CURVES[Number(r[`${m[1]}_curvecc${m[2]}`] ?? 0)]?.(ccOf(m[2])) ?? ccOf(m[2]);
       if (m[1] === 'amplitude') gain *= (x * Number(v)) / 100;
       else if (m[1] === 'volume') gain *= 10 ** ((x * Number(v)) / 20);
-      else pan += x * Number(v);
+      else if (m[1] === 'pan') pan += x * Number(v);
+      else track += x * Number(v);
     }
     const key = keyNumber(r.key);
     const lokey = (keyNumber(r.lokey) ?? key ?? 0) + offset, hikey = (keyNumber(r.hikey) ?? key ?? 127) + offset;
     const center = (keyNumber(r.pitch_keycenter) ?? key ?? 60) + offset - Number(r.transpose ?? 0);
     const silent = r.sample.startsWith('*'), path = silent ? r.sample : resolve(sfzDir, `${control.default_path ?? ''}${r.sample}`.replace(/\\/g, '/'));
     out.push({
-      ...r, path, silent, trigger: trigger.startsWith('release') ? 'release' : 'attack', lokey, hikey, center, gain, pan: Math.max(-100, Math.min(100, pan)),
+      ...r, path, silent, trigger: trigger.startsWith('release') ? 'release' : 'attack', lokey, hikey, center, gain, amp_veltrack: track, pan: Math.max(-100, Math.min(100, pan)),
       lovel: Number(r.lovel ?? 0), hivel: Number(r.hivel ?? 127), rr: Number(r.seq_position ?? r.lorand ?? 0),
     });
   }
