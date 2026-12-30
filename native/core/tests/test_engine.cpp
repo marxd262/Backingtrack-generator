@@ -45,7 +45,7 @@ static int failures = 0;
 // Ruling 14: the allocations and frees of the program counted while `counting` is on (the render calls of the check "no allocation in
 // render" below): the plain forms are replaced, the array and nothrow forms reach them by the standard's defaults; the aligned forms
 // (std::align_val_t) are not counted (nothing in render allocates over-aligned). One thread: the tests render on the calling thread.
-static bool counting = false;
+static thread_local bool counting = false; // per thread, as in test_switch.cpp
 static long allocations = 0, frees = 0;
 static size_t allocated = 0; // bytes asked for while counting
 // The checks that a control call which runs out of memory changes nothing: every allocation of BIG bytes or more is counted (bigSeen); while
