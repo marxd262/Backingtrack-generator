@@ -617,7 +617,7 @@ const presetPressed = {
   reggae: ['bass.calm', 'bass.deepFat', 'bassSound.round', 'bassSound.sub', 'chordSound.biting', 'development.fullFromStart', 'drumSound.roomy', 'drums.halftime', 'drums.loose', 'rhythm.syncopated', 'synths.warm'],
   country: ['bass.bouncy', 'bassSound.plucky', 'chordSound.ringing', 'development.fullFromStart', 'drumSound.crisp', 'drums.dry', 'mood.bright', 'padSound.airy'],
   poppunk: ['bass.bouncy', 'bassSound.plucky', 'chordSound.biting', 'development.fullFromStart', 'drumSound.crisp', 'drumSound.snappy', 'drums.driving', 'drums.heavy', 'mood.bright', 'padSound.thick', 'rhythm.straight'],
-  ballad: ['bass.calm', 'bassSound.round', 'chordSound.chorused', 'development.buildsSlowly', 'drumSound.roomy', 'padSound.swelling', 'synths.widePad'],
+  ballad: ['bass.calm', 'bassSound.round', 'chordSound.reverberant', 'chordSound.ringing', 'development.buildsSlowly', 'drumSound.roomy', 'padSound.swelling', 'synths.widePad'],
   lofi: ['bass.calm', 'bassSound.round', 'chordSound.mellow', 'development.withBreakouts', 'mood.dusty', 'padSound.swelling', 'synths.warm'],
   metal: ['bass.gritty', 'bassSound.fuzz', 'chordSound.biting', 'development.fullFromStart', 'drumSound.boomy', 'drums.driving', 'drums.heavy', 'mood.dark', 'rhythm.straight', 'synths.deepSynths'],
   jazz: ['bassSound.round', 'chordSound.mellow', 'development.fullFromStart', 'synths.warm'],
@@ -636,7 +636,7 @@ test('Schlagworte: die vier Klang-Gruppen stehen in beiden Sprachen übersetzt i
     for (const [id, label] of Object.entries(labels[lang])) {
       const group = page.locator('#tags-pop').getByRole('group', { name: label, exact: true });
       await expect(group, `${lang} ${id}`).toBeVisible();
-      await expect(group.getByRole('button')).toHaveCount(5);
+      await expect(group.getByRole('button')).toHaveCount(id === 'chordSound' ? 6 : 5);
       for (const button of await group.getByRole('button').all()) expect(await button.textContent(), `${lang} ${id}`).toMatch(/\S/);
     }
     expect(await rawKeysIn(page), lang).toEqual([]);

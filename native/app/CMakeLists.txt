@@ -127,6 +127,18 @@ target_link_libraries(btg_export_tests
         juce::juce_recommended_warning_flags)
 add_test(NAME export COMMAND btg_export_tests ${CMAKE_CURRENT_SOURCE_DIR}/ui/assets/fonts ${CMAKE_SOURCE_DIR}/core/tests/track-funk.json)
 
+# The device the sound follows (DefaultDevice.h), on made-up devices.
+juce_add_console_app(btg_device_tests PRODUCT_NAME "btg_device_tests")
+target_sources(btg_device_tests PRIVATE DefaultDeviceTests.cpp)
+target_compile_definitions(btg_device_tests PRIVATE JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0)
+target_link_libraries(btg_device_tests
+    PRIVATE
+        juce::juce_audio_devices
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+add_test(NAME device COMMAND btg_device_tests)
+
 # The app's pages (native/app/ui) load nothing from outside their folder (native/tools/ui-imports.mjs).
 if(NODE)
     add_test(NAME ui_imports COMMAND ${NODE} ${CMAKE_SOURCE_DIR}/tools/ui-imports.mjs)

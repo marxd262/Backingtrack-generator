@@ -318,6 +318,37 @@ test('Nichts zu ändern: ohne Lied und ohne Takte ist die Taste gesperrt und F2 
   await expect(pop(page)).toBeHidden();
 });
 
+test('Ein Name, den das Fenster nicht kennt, auch mit Anführungszeichen (eine beschädigte tracks.json): es geht auf, und ein richtiger Akkord lässt sich setzen', async ({ app, page }) => {
+  await trackPage(page);
+  await load(page, song(app, 'a', 16));
+  await seek(page, middle((await bars(page))[2]));
+  const { fix } = await view(page), first = (await bars(page))[2].first;
+  await page.evaluate(([edits, version]) => {
+    const c = window.got.corrections.findLast((m) => m.json), chords = JSON.parse(c.chords);
+    chords[2].now[0] = edits;
+    window.__JUCE__.backend.emitByBackend('corrections', JSON.stringify({ ...c, chords: JSON.stringify(chords), version }));
+  }, ['C"]<img src=x>', await page.evaluate(() => window.got.analysis.at(-1).version)]);
+  expect(fix.edits).toEqual({});
+  await key(page).click();
+  await expect(pop(page)).toBeVisible();
+  expect(await chosen(page)).toEqual({ part: '0', name: null });
+  await expect(take(page)).toBeDisabled();
+  await pickChord(page, 'Cm');
+  await take(page).click();
+  await answered(page);
+  expect((await view(page)).fix.edits).toEqual({ [first]: 'Cm' });
+});
+
+test('F2 steht auf der Seite: im Hinweis neben der Spur und in ihrem Namen für Vorleseprogramme', async ({ app, page }) => {
+  await trackPage(page);
+  await load(page, song(app, 'a', 16));
+  for (const lang of ['de', 'en']) {
+    await chooseLanguage(page, lang);
+    await expect(page.locator('.lane-tools')).toContainText('F2');
+    await expect(page.locator('#lane')).toHaveAccessibleName(/F2/);
+  }
+});
+
 test('Ein Takt mit ungerader Schlagzahl hat keine Hälften, und das Fenster sagt, warum; ein ganzer Akkord geht', async ({ app, page }) => {
   await trackPage(page);
   await load(page, song(app, 'a', 16));

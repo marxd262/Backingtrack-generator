@@ -10,9 +10,9 @@ namespace detail {
 
 // How a song is played: rock, hard rock and pop-punk (docs/superpowers/specs/2026-12-24-band-rock-design.md), reggae and country (2026-12-24-band-reggae-country-design.md),
 // psychedelic (onward, circling, pulsing) and dreamy (2026-12-24-band-keys-design.md, 7 and 8), funk (syncopated to sparse) and blues (2026-12-25-band-funk-blues-spielarten-design.md),
-// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (plucked, strummed, grand; plans/2026-12-26-ballad.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md), Metal (chug to thrash; plans/2026-12-28-metal.md), Jazz (jazzSwing to bossa; plans/2026-12-29-jazz.md); none: funk or blues by the rules 1.
+// synthwave (cruising, galloping, machine; plans/2026-12-26-synthwave.md), ballad (laid to grand; plans/2026-12-26-ballad.md, 2026-12-31-hall-je-instrument.md), LoFi (dusty, sleepy, jazzy; plans/2026-12-28-lofi.md), Metal (chug to thrash; plans/2026-12-28-metal.md), Jazz (jazzSwing to bossa; plans/2026-12-29-jazz.md); none: funk or blues by the rules 1.
 enum class BandWay { none, straight, driving, figure, stops, riff, hardDriving, popRiff, punk, four, onTheOne, oneDrop, steppers, honkyTonk, countryRock, withKick, boomChick, train, onward, circling, pulsing, halfTime, calmBeat, floating,
-                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, plucked, strummed, grand, dusty, sleepy, jazzy, chug, groove, gallop, thrash, jazzSwing, bebop, jazzBallad, bossa };
+                      syncopated, busy, discoFunk, sparse, shuffle, walking, twelve, bluesRiff, boogie, cruising, galloping, machine, laid, plucked, strummed, grand, dusty, sleepy, jazzy, chug, groove, gallop, thrash, jazzSwing, bebop, jazzBallad, bossa };
 
 struct BandBar {
     int figure = 0;                          // 0 verse (also intro, outro, build), 1 chorus, 2 bridge (also break)
@@ -30,7 +30,7 @@ struct BandBar {
                                              // in `chords` for the keys, its degrees r, o and s1 to s6 (so many tones of the scale above the chord's root)
     std::vector<int> power;                  // Metal: the strikes of `line` with the fifth and the octave above them
     std::vector<int> strong;                 // reggae, country, the soft ways, funk and blues, Metal: the strikes of `chords` at the full level
-    std::vector<std::pair<int, int>> picks;  // the soft ways, the twelve-eight: the part is picked, a tone (0 to 3) on each of these steps; then there are no `chords`
+    std::vector<std::pair<int, int>> picks;  // the soft ways, the twelve-eight: the part is picked, a tone (0 to 3) on each of these steps (a laid chord has two on one); then there are no `chords`
     double level = 1;                        // funk and blues: how loud the strikes of `chords` are, so that a way of many strikes is no louder than one of few
     std::string cymbal;                      // with a way: what keeps the time, "hat", "hatHalf", "ride" or "crash" ...
     std::vector<int> cymbals;                // ... and on which steps
@@ -44,7 +44,7 @@ struct BandBar {
     bool hasWay() const { return way != BandWay::none; }
     bool reggae() const { return way >= BandWay::onTheOne && way <= BandWay::steppers; }
     bool country() const { return way >= BandWay::honkyTonk && way <= BandWay::train; }
-    bool ballad() const { return way >= BandWay::plucked && way <= BandWay::grand; }
+    bool ballad() const { return way >= BandWay::laid && way <= BandWay::grand; }
     bool lofi() const { return way >= BandWay::dusty && way <= BandWay::jazzy; }
     bool metal() const { return way >= BandWay::chug && way <= BandWay::thrash; }
     bool jazz() const { return way >= BandWay::jazzSwing; }

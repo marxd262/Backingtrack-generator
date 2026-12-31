@@ -687,6 +687,22 @@ int main(int argc, char** argv) {
         const double perChannel = (energy(reverb[0], 0.0, 2.0) + energy(reverb[1], 0.0, 2.0)) / 2;
         CHECK(std::fabs(10 * std::log10(perChannel / (std::pow(10.0, -5.8) * 44100.0 * 44100.0 * 2.0 / sr))) < 0.01);
     }
+    // A style's own hall (mix/hall, docs/superpowers/plans/2026-12-31-hall-je-instrument.md, Task 3): the usual one to the bit, a longer one as loud at its start, a dark one
+    // without its highs
+    {
+        using btg::detail::hallNoise;
+        CHECK(hallNoise(2, 3, 0, 48000) == btg::detail::normalizedNoise("reverb", 2, 3, 48000));
+        const auto usual = hallNoise(2, 3, 0, 48000), open = hallNoise(4, 1.7, 0, 48000), dark = hallNoise(4, 1.7, 2500, 48000);
+        CHECK(open.size() == 2 && open[0].size() == 4 * 48000 && dark[1].size() == 4 * 48000);
+        CHECK(std::fabs(open[0][0] - usual[0][0]) < 1e-6);
+        const auto highs = [](const std::vector<float>& x) {
+            btg::detail::Biquad first = btg::detail::highpass(5000, 1, 48000), second = first;
+            double power = 0;
+            for (const float v : x) { const double y = second.process(first.process(v)); power += y * y; }
+            return 10 * std::log10(power);
+        };
+        CHECK(highs(open[0]) - highs(dark[0]) > 12);
+    }
     // echo.h: at 20 bpm the echo comes 2.25 s late (synth.js echoTime: 60 / bpm * 0.75) and fits its 3 s line, also at 96 kHz; with
     // feedback 0.5 it comes again after twice the time and the browser's 128 frames in the loop (inside the 10 ms looked at), nothing
     // between; a longer time stops at 3 s (createDelay(3)); a new time glides
@@ -878,6 +894,127 @@ int main(int argc, char** argv) {
         CHECK(apart(once, 4800, second, 4800) < 1e-5);
         CHECK(apart(once, 0, looped, static_cast<size_t>(4 * beat)) > 1e-3);
         CHECK(apart(once, static_cast<size_t>(4 * beat) + 2400, looped, static_cast<size_t>(4 * beat) + 2400) < 1e-5);
+    }
+    // Every instrument's own share in the reverb and the echo (docs/superpowers/plans/2026-12-31-hall-je-instrument.md, Task 1): the defaults are what a song had before
+    // there were knobs, and a knob changes its own instrument's share alone, by the level it says
+    {
+        nlohmann::json song = nlohmann::json::parse(track);
+        for (const char* layer : { "drums", "bass", "chords", "pad", "lead", "percussion" }) {
+            song["layers"][layer] = true;
+            song["voices"][layer] = { { "id", "synth" }, { "variant", "classic" } };
+        }
+        using E = btg::Engine;
+        constexpr unsigned ALL = (1u << E::layerCount) - 1;
+        const auto played = [&](const nlohmann::json& sound, unsigned heard, double seconds = 2.0, bool limiter = false, double silentFrom = 1e9) {
+            E e;
+            e.setLimiter(limiter); // off: the sum is linear, so that a difference of two songs is what the knob adds
+            for (int l = 0; l < E::layerCount; ++l) e.setMuted(static_cast<E::Layer>(l), (heard >> l & 1u) == 0); // before prepare, else its first tones are heard fading out
+            e.prepare(rate);
+            e.setSound(sound.dump());
+            e.setTrack(song.dump());
+            btg::Transport t;
+            t.play(0.0, e.bpm());
+            Result r = render(e, t, std::min(seconds, silentFrom), 480);
+            if (seconds > silentFrom) {
+                for (int l = 0; l < E::layerCount; ++l) e.setMuted(static_cast<E::Layer>(l), true);
+                const Result rest = render(e, t, seconds - silentFrom, 480);
+                r.left.insert(r.left.end(), rest.left.begin(), rest.left.end());
+                r.right.insert(r.right.end(), rest.right.begin(), rest.right.end());
+                r.peak = std::max(r.peak, rest.peak);
+                r.finite = r.finite && rest.finite;
+            }
+            return r;
+        };
+        const auto same = [](const Result& a, const Result& b) { return a.left == b.left && a.right == b.right; };
+        const auto between = [](const Result& a, const Result& b) { // rms of the difference
+            std::vector<float> d(a.left.size());
+            for (size_t i = 0; i < d.size(); ++i) d[i] = a.left[i] - b.left[i];
+            return rmsOf(d, 0, d.size());
+        };
+        const auto db = [](double a, double b) { return 20 * std::log10(a / b); };
+        const nlohmann::json half { { "reverb", 0.5 }, { "echo", 0.5 } }, defaults { { "bass", { { "reverb", 0.5 }, { "echo", 0 } } }, { "chords", half }, { "pad", half }, { "lead", half } };
+        const nlohmann::json turned { { "bass", { { "reverb", 0.9 }, { "echo", 0.7 } } }, { "chords", { { "reverb", 0 }, { "echo", 1 } } }, { "pad", { { "reverb", 1 }, { "echo", 0 } } }, { "lead", { { "reverb", 0.7 }, { "echo", 0.8 } } } };
+        const Result plain = played(nlohmann::json::object(), ALL);
+        CHECK(plain.rms > 0.01);
+        CHECK(same(plain, played(defaults, ALL)));
+        CHECK(!same(plain, played(turned, ALL)));
+        const unsigned beaten = 1u << E::drums | 1u << E::percussion;
+        CHECK(same(played(nlohmann::json::object(), beaten), played(turned, beaten)));
+
+        const auto wet = [&](double knob) { // the chords' reverb alone (without the echo, whose tones go into the reverb, too)
+            const auto with = [&](double master) { return played({ { "chords", { { "reverb", knob } } }, { "master", { { "reverb", master }, { "echo", 0 } } } }, 1u << E::chords); };
+            return between(with(0.5), with(0));
+        };
+        const double usual = wet(0.5);
+        CHECK(std::abs(db(wet(1), usual) - 24.08) < 0.3);
+        CHECK(db(wet(0), usual) < -60);
+        const auto echo = [&](double knob) { return played({ { "chords", { { "echo", knob } } } }, 1u << E::chords); };
+        const Result none = echo(0);
+        CHECK(std::abs(db(between(echo(1), none), between(echo(0.5), none)) - 12.04) < 0.3);
+        CHECK(!same(played({ { "bass", { { "echo", 0.5 } } } }, 1u << E::bass), played(nlohmann::json::object(), 1u << E::bass)));
+
+        const nlohmann::json one { { "reverb", 1 }, { "echo", 1 } };
+        const Result full = played({ { "bass", one }, { "chords", one }, { "pad", one }, { "lead", one }, { "drums", { { "room", 1 } } }, { "master", one } }, ALL, 12, true, 6);
+        CHECK(full.finite);
+        CHECK(full.peak <= 1.0);
+        CHECK(rmsOf(full.left, 11 * rate, 12 * rate) < 0.5 * rmsOf(full.left, 7 * rate, 8 * rate)); // the echo dies away
+        if (full.peak > 1.0) std::printf("   every reverb and echo knob at 100 %%: peak %.3f\n", full.peak);
+    }
+    // A style's own hall, taken while playing (Task 3 of the same plan): the old hall's sound fades out in 50 ms instead of breaking off, also when three halls follow each
+    // other before the audio thread takes one, and nothing of it comes back with the next one
+    {
+        nlohmann::json song = nlohmann::json::parse(track);
+        for (const char* layer : { "drums", "bass", "chords", "pad", "lead", "percussion" }) song["layers"][layer] = std::string(layer) == "chords";
+        song["voices"]["chords"] = { { "id", "synth" }, { "variant", "classic" } };
+        const char* hall = R"({"mix/hall":{"seconds":4,"decay":1.7,"tone":2500}})";
+        btg::Engine e;
+        e.setLimiter(false);
+        e.setTuning(hall);
+        e.prepare(rate);
+        e.setSound(R"({"chords":{"reverb":1,"echo":0},"master":{"reverb":1,"echo":0,"roomWet":0}})");
+        e.setTrack(song.dump());
+        btg::Transport t;
+        t.play(0.0, e.bpm());
+        const Result before = render(e, t, 3, 480);
+        const auto step = [](const std::vector<float>& x, size_t from, size_t to) {
+            double most = 0;
+            for (size_t i = std::max<size_t>(from, 1); i < to; ++i) most = std::max(most, static_cast<double>(std::fabs(x[i] - x[i - 1])));
+            return most;
+        };
+        const auto joins = [&](const Result& a, const Result& b) { // the change is no larger step than the sound's own
+            std::vector<float> x(a.left.end() - rate, a.left.end());
+            x.insert(x.end(), b.left.begin(), b.left.begin() + rate / 10);
+            const double own = step(x, 0, rate), at = step(x, rate - rate / 20, x.size());
+            std::printf("another hall while playing: largest step %.2e around the change, %.2e in the second before\n", at, own);
+            return own > 1e-4 && at < 1.5 * own;
+        };
+        e.setTuning("{}");
+        const Result usual = render(e, t, 1.5, 480);
+        CHECK(joins(before, usual));
+        for (const char* next : { hall, "{}", hall }) e.setTuning(next);
+        const Result again = render(e, t, 1.5, 480);
+        CHECK(joins(usual, again) && again.finite);
+        CHECK(!(before.left == usual.left));
+        // the chords stop, and the hall changes 0.3 s later while it still rings: once it has faded, there is nothing
+        e.setMuted(btg::Engine::chords, true);
+        const Result ringing = render(e, t, 0.3, 480);
+        e.setTuning("{}");
+        const Result gone = render(e, t, 1, 480);
+        CHECK(rmsOf(ringing.left, rate / 5, 3 * rate / 10) > 1e-4);
+        CHECK(rmsOf(gone.left, rate / 5, rate) < 3.2e-5); // -90 dB
+        // and a hall the engine already knows does not bring its old sound back
+        e.setTuning(hall);
+        CHECK(rmsOf(render(e, t, 1, 480).left, rate / 5, rate) < 3.2e-5);
+    }
+    // The sampled guitar's fine value decay at 0: the string's own end, no fade on top of it
+    {
+        const auto ring = [](const char* tuning) {
+            const std::vector<float> x = noteOf(btg::Engine::chords, "chords/sample/guitar", stereoTone(), btg::detail::Timbre {}, 60, 4.0, 3 * rate, tuning);
+            return 20 * std::log10(rmsOf(x, 2 * rate, 2 * rate + rate / 10));
+        };
+        const double freely = ring(R"({"chords/sample/guitar":{"decay":0,"oneShot":0}})"), faded = ring(R"({"chords/sample/guitar":{"decay":3,"oneShot":0}})");
+        std::printf("the guitar 2 s after its stroke: %.1f dB by itself, %.1f dB with the decay of 3 s\n", freely, faded);
+        CHECK(freely - faded > 15);
     }
     // "Akkorde" over more than eight bars (design section 4, "Prüfung"): the preview of a progression of twelve bars with the word buildsSlowly and the chords alone has
     // events of the chords in every bar, in each of the fourteen styles, from a song with a form and without (a song without a form brings its layers in step by step, and a

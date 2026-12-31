@@ -193,6 +193,31 @@ test('Startfehler auf der Spielseite: Meldung dort sichtbar', async ({ page }) =
   await expect(page.locator('#message')).toHaveText('Die Wiedergabe konnte nicht starten.');
 });
 
+test('ohne Audiogerät sagen es alle Seiten, bis eines da ist', async ({ page }) => {
+  const none = 'Kein Ton: Die App hat kein Audiogerät. Schließe Kopfhörer oder Lautsprecher an oder wähle oben im Fenster unter „Options“ eines.';
+  // was die Engine meldet, sagt der Test
+  const engineSays = (fields) => page.evaluate((f) => {
+    const backend = window.__JUCE__.backend;
+    if (!window.__told) {
+      window.__told = backend.emitByBackend.bind(backend);
+      backend.emitByBackend = (name, m) => { if (name !== 'engine') window.__told(name, m); };
+    }
+    window.__told('engine', JSON.stringify({ playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, file: {}, ...f }));
+  }, fields);
+  for (const [url, id] of [['index.html', '#message'], ['audition.html', '#play-message'], ['track.html', '#track-device']]) {
+    await page.evaluate((u) => { location.href = u; }, url);
+    await page.waitForURL(`**/${url}`);
+    const message = page.locator(id);
+    await answered(page);
+    await expect(message).toHaveText('');
+    await engineSays({});
+    await expect(message, url).toHaveText(none);
+    await expect(message, url).toBeVisible();
+    await engineSays({ device: 'Kopfhörer' });
+    await expect(message, url).toHaveText('');
+  }
+});
+
 test('leere Meldung in der Kopfzeile: gerendert, aber ohne Platz (360 px, dort bricht sie in eine eigene Zeile)', async ({ page }) => {
   await failStarts(page);
   await page.setViewportSize({ width: 360, height: 740 });

@@ -30,7 +30,6 @@ struct SoundData {
     std::map<std::string, std::map<std::string, int>> hitKeys;    // "drums", "percussion", "drums/sample/rimshot" -> hit name -> key
     std::map<std::string, double> trim;                           // layerAudio: layer -> trim
     std::set<std::string> roomLayers;                             // layerAudio: the layers with room: true (their sum goes into the reverb)
-    std::set<std::string> echoLayers;                             // layerAudio: the layers with echo: true (chords, pad, lead: their trim output feeds the echo)
     std::map<std::string, double> kitPan;                        // synth.js KIT_PAN: hit name -> place in the kit (a hit not named stays in the middle)
     std::map<std::string, std::map<std::string, std::set<std::string>>> uses; // core/voices.js: layer -> voice id -> the timbre knobs it uses
     std::vector<AmpEntry> amps;                                    // the amp presets, in their order (the tuning's amp/<layer> preset is the place here)

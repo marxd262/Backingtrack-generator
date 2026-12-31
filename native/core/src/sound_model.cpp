@@ -36,14 +36,16 @@ void forEachField(Timbre& t, const std::function<void(const char* group, const c
     f("drums", "snareSnap", t.drums.snareSnap); f("drums", "hatBright", t.drums.hatBright); f("drums", "hatLength", t.drums.hatLength); f("drums", "room", t.drums.room);
     f("bass", "sub", t.bass.sub); f("bass", "fuzz", t.bass.fuzz); f("bass", "overdrive", t.bass.overdrive); f("bass", "distortion", t.bass.distortion);
     f("bass", "pluck", t.bass.pluck); f("bass", "cutoff", t.bass.cutoff); f("bass", "resonance", t.bass.resonance); f("bass", "roundness", t.bass.roundness);
-    f("bass", "vibrato", t.bass.vibrato); f("bass", "chorus", t.bass.chorus);
+    f("bass", "vibrato", t.bass.vibrato); f("bass", "chorus", t.bass.chorus); f("bass", "reverb", t.bass.reverb); f("bass", "echo", t.bass.echo);
     f("chords", "brightness", t.chords.brightness); f("chords", "length", t.chords.length); f("chords", "vibrato", t.chords.vibrato); f("chords", "chorus", t.chords.chorus);
     f("chords", "tremolo", t.chords.tremolo); f("chords", "fuzz", t.chords.fuzz); f("chords", "overdrive", t.chords.overdrive); f("chords", "distortion", t.chords.distortion);
+    f("chords", "reverb", t.chords.reverb); f("chords", "echo", t.chords.echo);
     f("pad", "attack", t.pad.attack); f("pad", "cutoff", t.pad.cutoff); f("pad", "lfoSpeed", t.pad.lfoSpeed); f("pad", "lfoDepth", t.pad.lfoDepth);
     f("pad", "shimmer", t.pad.shimmer); f("pad", "thickness", t.pad.thickness); f("pad", "fuzz", t.pad.fuzz); f("pad", "overdrive", t.pad.overdrive);
     f("pad", "distortion", t.pad.distortion); f("pad", "vibrato", t.pad.vibrato); f("pad", "chorus", t.pad.chorus);
+    f("pad", "reverb", t.pad.reverb); f("pad", "echo", t.pad.echo);
     f("lead", "fuzz", t.lead.fuzz); f("lead", "overdrive", t.lead.overdrive); f("lead", "distortion", t.lead.distortion); f("lead", "vibrato", t.lead.vibrato);
-    f("lead", "chorus", t.lead.chorus);
+    f("lead", "chorus", t.lead.chorus); f("lead", "reverb", t.lead.reverb); f("lead", "echo", t.lead.echo);
     f("master", "brightness", t.master.brightness); f("master", "echo", t.master.echo); f("master", "reverb", t.master.reverb); f("master", "width", t.master.width);
     f("master", "roomSize", t.master.roomSize); f("master", "roomWet", t.master.roomWet);
     f("master", "tape", t.master.tape); f("master", "crackle", t.master.crackle);
@@ -149,6 +151,8 @@ PadParams padParams(const PadTimbre& t) {
     p.shimmerMix = shimmerMix;
     return p;
 }
+
+Sends sendsOf(double reverb, double echo) { return { lin(reverb, 0, 1, 16), lin(echo, 0, 1, 4) }; }
 
 MasterParams masterParams(const MasterTimbre& t) {
     const double shelfDb = lin(t.brightness, -15, 0, 9);

@@ -17,6 +17,9 @@ std::vector<std::vector<float>> noiseBuffer(Rng rng, double seconds, int channel
 double normalizationScale(const std::vector<std::vector<float>>& response, double sampleRate);
 // What synth.js gives its convolver, as the node holds it: noiseBuffer(Rng(1).fork(label), seconds, 2, decay) times its normalisation.
 std::vector<std::vector<float>> normalizedNoise(const std::string& label, double seconds, double decay, double sampleRate);
+// The engine's hall: the reverb's noise over `seconds`, at the level of the usual hall (2 s, decay 3: normalizedNoise("reverb", 2, 3) to the bit), so that a longer one is no
+// louder at its start; `toneHz` > 0: two one-pole lowpasses take its highs.
+std::vector<std::vector<float>> hallNoise(double seconds, double decay, double toneHz, double sampleRate);
 
 // The Fourier transform of two real signals at once (one as the real, one as the imaginary part), in float, n a power of two from 4 on: Stockham's order,
 // so that every loop runs over neighbouring values.

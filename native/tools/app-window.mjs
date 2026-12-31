@@ -160,6 +160,30 @@ if ("$name" -notlike 'Chrome*') { exit 4 }`);
   return ran.status === 0;
 }
 
+/** Where the content of the app's window lies on the screen, and what the screen it lies on leaves free of bars (the taskbar and others):
+ *  { content, free }, each [left, top, right, bottom] in the screen's pixels. */
+export function windowArea(app) {
+  const ran = onAppDesktop(app, `Add-Type -Namespace Btg -Name Area -MemberDefinition @"
+[StructLayout(LayoutKind.Sequential)] public struct Rect { public int l, t, r, b; public override string ToString() { return "[" + l + "," + t + "," + r + "," + b + "]"; } }
+[StructLayout(LayoutKind.Sequential)] public struct Monitor { public int size; public Rect all, free; public int flags; }
+[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr context);
+[DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr h, out Rect r);
+[DllImport("user32.dll")] public static extern int MapWindowPoints(System.IntPtr from, System.IntPtr to, ref Rect r, uint points);
+[DllImport("user32.dll")] public static extern System.IntPtr MonitorFromWindow(System.IntPtr h, uint how);
+[DllImport("user32.dll")] public static extern bool GetMonitorInfo(System.IntPtr monitor, ref Monitor m);
+public static string Of(System.IntPtr h) {
+  SetThreadDpiAwarenessContext((System.IntPtr)(-4));
+  Rect r; GetClientRect(h, out r); MapWindowPoints(h, System.IntPtr.Zero, ref r, 2);
+  var m = new Monitor(); m.size = Marshal.SizeOf(m); GetMonitorInfo(MonitorFromWindow(h, 2), ref m);
+  return r + " " + m.free;
+}
+"@
+Write-Output ([Btg.Area]::Of($window))`);
+  const found = /(\[.*\]) (\[.*\])/.exec(ran.stdout);
+  if (ran.status !== 0 || !found) throw new Error(`the place of the app's window could not be read: ${FAILED[ran.status] ?? `exit code ${ran.status}`} ${ran.why}`.trim());
+  return { content: JSON.parse(found[1]), free: JSON.parse(found[2]) };
+}
+
 /** Presses the button `index` (from 0, as the app names them) of the message box the app shows, Windows' own; waits up to 5 s for the box. */
 export function answerBox(app, index) {
   const FIRST_ID = 0x100; // JUCE's id of a box's first button (juce_NativeMessageBox_windows.cpp, buttonIdOffset); 1126: TDM_CLICK_BUTTON

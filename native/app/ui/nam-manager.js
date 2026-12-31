@@ -176,20 +176,40 @@ export function initNamManager() {
   reveal.addEventListener('click', () => post('namFolderReveal')); // keine Antwort namLibrary: nicht über namAsk
   // Ziel-Gruppe: „+ Neue Gruppe …“ fragt den Namen auf der Seite
   target.addEventListener('change', () => { if (target.value === '__new') { editing = { kind: 'group', from: 'add' }; render(); } });
-  const targetGroup = () => (target.value === '__new' ? '' : target.value);
-  t3k.addEventListener('click', () => findOnTone3000({ group: targetGroup() }));
+  // ein Name, der noch im Feld steht, gilt auch ohne Enter: die Gruppe, die es schon gibt, oder eine neue. null: sie ließ sich nicht anlegen (`error`)
+  const targetGroup = async () => {
+    const name = target.value === '__new' ? editing?.text?.trim() : null;
+    if (!name) return target.value === '__new' ? '' : target.value;
+    const there = namLibrary.groups.find((g) => g.toLowerCase() === name.toLowerCase());
+    if (!there) return (await newGroup(name, 'add')) ?? null;
+    editing = null;
+    wantTarget = there;
+    render();
+    return there;
+  };
+  t3k.addEventListener('click', async () => {
+    const into = await targetGroup();
+    if (into !== null) findOnTone3000({ group: into });
+  });
   const addFiles = async (list) => {
+    if (!list.length) return;
+    const into = await targetGroup();
+    if (into === null) return;
+    const names = [], why = new Set(); // was nicht ging
     for (const f of list) {
-      const into = targetGroup();
-      const answer = await add({ text: await f.text(), name: f.name.replace(/\.nam$/i, '').slice(0, 200) || 'NAM', group: into });
+      const answer = /\.nam$/i.test(f.name)
+        ? await add({ text: await f.text().catch(() => ''), name: f.name.replace(/\.nam$/i, '').slice(0, 200) || 'NAM', group: into })
+        : { error: 'notModel' };
       if (answer.added) added.unshift({ name: answer.added.name, group: into, id: answer.added.id, existed: answer.added.existed });
+      else { names.push(f.name); why.add(answer.error ?? 'failed'); }
     }
+    if (names.length) error = { names: names.join(', '), why: [...why] };
     render();
   };
   file.addEventListener('change', () => { const list = [...file.files]; file.value = ''; addFiles(list); });
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files].filter((f) => /\.nam$/i.test(f.name))); });
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]); });
   // das Ergebnis einer Suche aus dem Manager (ohne Schicht): in die Ziel-Gruppe, mit Herkunft und den Tags des Tones
   const recommended = () => session.tables?.NAM_RECOMMENDED ?? [];
   on('tone3000', async (r) => {
@@ -225,13 +245,15 @@ export function initNamManager() {
   const newGroup = async (name, from) => {
     const before = new Set(namLibrary.groups);
     const answer = await ask('namGroupAdd', { name });
+    let made;
     if (!answer.error) {
       // die Hülle ersetzt Zeichen, die ein Ordner nicht haben kann; neu sind auch die Gruppen einer Sammlung, die gerade erst gelesen ist
-      const made = namLibrary.groups.includes(name) ? name : namLibrary.groups.find((g) => !before.has(g)) ?? name;
+      made = namLibrary.groups.includes(name) ? name : namLibrary.groups.find((g) => !before.has(g)) ?? name;
       if (from === 'add') wantTarget = made;
       else group = made;
     }
     render();
+    return made;
   };
 
   const tagLabel = (tag) => t(`nam.tag.${tag}`);
@@ -534,7 +556,8 @@ export function initNamManager() {
     setText(autoLabel, t('nam.autoLabel'));
     setText(autoText, t('nam.auto'));
     setText(autoHint, t('nam.autoHint'));
-    setText(note, !error ? (unread ? t(`ui.storage.nam.${unread}`) : '') : error === 'noModel' || error === 'network' ? t(`amp.t3k.${error}`) : t(`nam.error.${error}`));
+    const said = (e) => (e === 'noModel' || e === 'network' ? t(`amp.t3k.${e}`) : t(`nam.error.${e}`));
+    setText(note, !error ? (unread ? t(`ui.storage.nam.${unread}`) : '') : error.names ? [t('nam.notAdded', { names: error.names }), ...error.why.map(said)].join(' ') : said(error));
     if (current === 'lib') renderLibrary();
     if (current === 'rec') renderRecommended();
     if (current === 'add') renderAdd();

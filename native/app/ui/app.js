@@ -266,11 +266,16 @@ $('variant-random').addEventListener('click', () => send({ action: 'newVariant',
 $('variant-prev').addEventListener('click', () => send({ action: 'stepVariant', dir: -1 }));
 $('variant-next').addEventListener('click', () => send({ action: 'stepVariant', dir: 1 }));
 
-// Eingabe übernehmen (Enter oder Verlassen); Ungültiges ignorieren, beim Verlassen zeigt das Feld wieder die Variante
+// Eingabe übernehmen (Enter oder Verlassen); eine ungültige Zahl sagt, was erlaubt ist, bis man wieder tippt oder die Variante wechselt; beim Verlassen
+// zeigt das Feld wieder die Variante
+let refusedAt = 0; // die Variante, bei der das Feld eine Zahl nicht nahm
 $('variant').addEventListener('change', (e) => {
-  const n = Number(e.target.value);
-  if (e.target.value !== '' && Number.isInteger(n) && n >= 1 && n <= 9999) send({ action: 'enterVariant', variant: n });
+  const n = Number(e.target.value), good = Number.isInteger(n) && n >= 1 && n <= 9999;
+  if (good) send({ action: 'enterVariant', variant: n });
+  else if (e.target.value !== '' && session.state) refusedAt = session.state.track.seed;
+  render();
 });
+$('variant').addEventListener('input', () => { if (refusedAt) { refusedAt = 0; render(); } });
 $('variant').addEventListener('blur', (e) => { if (session.state) e.target.value = String(session.state.track.seed); });
 
 for (const b of document.querySelectorAll('[data-lang]')) b.addEventListener('click', () => setLang(b.dataset.lang));
@@ -419,7 +424,8 @@ function render() {
   const bar = place ? positionLabel(position.bar, loopBars) : '';
   // the audition's fine values act on this song too and stand over the knobs here (PROTOKOLL.md section 3): said while one is changed
   const tuned = derived.tunables.flatMap((table) => table.values).filter((v) => v.changed).length;
-  const message = [...[...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : [])].map((e) => t(`err.${e.code}`, e.params)),
+  const message = [...[...(errorsHidden ? [] : errors), ...(startFailed ? [{ code: 'playFailed', params: {} }] : []),
+    ...(session.engine.device ? [] : [{ code: 'noDevice', params: {} }])].map((e) => t(`err.${e.code}`, e.params)),
     ...(tuned ? [t('ui.tunablesInForce', { n: tuned })] : [])].join(' ');
   // die Meldung der Sitzung (state().notice) auch dort, wo ein Würfel oder die Zahl liegt, während der Baustein „Folge“ nicht zu sehen ist: auf der Startseite
   // und in der Kopfleiste im Fokus; im Zustand Einstellen sagt sie der Baustein allein (progression-editor.js). Kommt dieselbe wieder (state().refusals zählt
@@ -432,6 +438,7 @@ function render() {
   said.notice = notice;
   said.refusals = state.refusals;
   const told = [message, said.again ? '' : notice].filter(Boolean).join(' ');
+  if (refusedAt !== track.seed) refusedAt = 0;
   const loadingPacks = starting && !playing() && built.loading();
   for (const id of ['go', 'play-go']) {
     setText($(id), t(playing() ? 'ui.stop' : loadingPacks ? 'voice.status.loading' : 'ui.go'));
@@ -439,7 +446,7 @@ function render() {
     $(id).classList.toggle('playing', playing());
   }
   for (const [id, text] of [['now-chord', now], ['position', bar], ['play-position', bar], ['play-part', partLabel(position.part)],
-    ['message', told], ['play-message', layout.mode === 'setup' ? message : told], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
+    ['message', [told, refusedAt ? t('ui.variantRange') : ''].filter(Boolean).join(' ')], ['play-message', layout.mode === 'setup' ? message : told], ['play-variant', t('ui.variantShown', { n: track.seed })]]) {
     setText($(id), text);
   }
   // Schlag-LED, nur bei laufender Wiedergabe (der klingende und der nächste Akkord stehen im Display, now-display.js)

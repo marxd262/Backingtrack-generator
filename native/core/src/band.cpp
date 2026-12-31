@@ -212,7 +212,7 @@ BandPlan planBand(const Track& track, const std::vector<Bar>& bars, const std::v
     plan.bars.resize(bars.size());
     const std::string profile = profileOf(track);
     if (track.band == 6) { planSynth(plan, track, bars, sections, params, rng); return plan; }
-    if (track.band == 7) { planBallad(plan, track, bars, sections, params, rng); return plan; }
+    if (track.band == 7 || track.band == 11) { planBallad(plan, track, bars, sections, params, rng); return plan; }
     if (track.band == 8) { planLofi(plan, track, bars, sections, params, rng); return plan; }
     if (track.band == 9) { planMetal(plan, track, bars, sections, params, rng); return plan; }
     if (track.band == 10) { planJazz(plan, track, bars, sections, params, rng); return plan; }

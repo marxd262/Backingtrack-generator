@@ -9,7 +9,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect, answered, chooseLanguage, fromSession, settled } from './fixture.js';
-import { openSetup } from './style-helpers.js';
+import { openSetup, openTags } from './style-helpers.js';
 import { contexts, countContexts, lastSent, record } from './count-helpers.js';
 import { core } from './core.js';
 import { SYMBOLS, barName } from './chord-helpers.js';
@@ -525,6 +525,46 @@ test('Pegelanzeige: leuchtet bei laufender Wiedergabe je Kanal und am Gesamtkana
   expect(await meterLevel(page, 'bass')).toBe(0); // gemessen wird hinter Fader und Stumm
   await playGo(page).click();
   for (const name of ['drums', 'master']) await expect.poll(() => meterLevel(page, name), { message: name, timeout: BAR_TIMEOUT }).toBe(0);
+});
+
+test('Hall und Echo je Instrument: zwei Knöpfe im Kanal von Bass, Akkorden, Pad und Lead; Rückgängig und Zurücksetzen gelten auch für sie', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await openPlayPage(page);
+  await showMixer(page);
+  const knob = (name) => page.locator('#mod-mixer').getByRole('slider', { name, exact: true });
+  for (const [layer, echo] of [['Bass', '0'], ['Akkorde', '50'], ['Pad', '50'], ['Lead', '50']]) {
+    await expect(knob(`Hall ${layer}`)).toHaveValue('50');
+    await expect(knob(`Echo ${layer}`)).toHaveValue(echo);
+  }
+  await expect(page.locator('#mod-mixer').getByRole('slider', { name: /^(Hall|Echo) / })).toHaveCount(8); // Schlagzeug und Percussion haben den Raum, Gesamt den Gesamtklang
+  // Hall und Echo stehen neben dem Pan: die Stummtasten bleiben auf einer Höhe, das Modul scrollt nicht in sich, und nichts ragt hinaus
+  const tops = await page.locator('#mixer .mute-key').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(tops).toHaveLength(6);
+  expect(new Set(tops).size).toBe(1);
+  expect(await page.locator('#mixer .mix-ch').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).length)).toBe(0);
+  expect(await page.locator('#mod-mixer').evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
+  expect(await noScrollX(page)).toBe(true);
+
+  const chords = async () => (await fromSession(page, 'derived')).timbre.chords.reverb;
+  await knob('Hall Akkorde').fill('80');
+  await answered(page);
+  expect(await chords()).toBeCloseTo(0.8);
+  await page.locator('#undo').click();
+  await answered(page);
+  expect(await chords()).toBeCloseTo(0.5);
+  await expect(knob('Hall Akkorde')).toHaveValue('50');
+  await knob('Echo Akkorde').fill('20');
+  await answered(page);
+  await page.locator('.instrument[data-layer="chords"] .timbre-reset').click();
+  await answered(page);
+  await expect(knob('Echo Akkorde')).toHaveValue('50');
+  // das Schlagwort „hallig“ dreht den Hall der Akkorde auf
+  await openTags(page);
+  await page.getByRole('button', { name: 'hallig', exact: true }).click();
+  await answered(page);
+  await expect(knob('Hall Akkorde')).toHaveValue('73');
+  await chooseLanguage(page, 'en');
+  await expect(knob('Reverb Chords')).toHaveValue('73');
 });
 
 test('Modul Gesamtklang: eigenes Modul neben dem Mixer mit dem Schalter Alle Samples und den acht Gesamt-Knöpfen', async ({ page }) => {

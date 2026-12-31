@@ -55,6 +55,9 @@ struct Tone3000::Window final : public juce::DocumentWindow {
             }
             return true;
         }
+        // A page left while it loads (the picker, for a tone asked for) counts as an error: JUCE would open a page of its own for it, which cancels the
+        // tone's. For a real error WebView2 shows its own.
+        bool pageLoadHadNetworkError (const juce::String&) override { return false; }
         void newWindowAttemptingToLoad (const juce::String& url) override {
             if (url.startsWith (base())) goToURL (url);
             else if (url.startsWithIgnoreCase ("https://")) juce::URL (url).launchInDefaultBrowser();

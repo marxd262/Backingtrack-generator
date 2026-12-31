@@ -102,7 +102,7 @@ juce::String AvExport::exportSong() {
     // the sound goes to its encoder while it is made
     auto writer = MediaWriter::open (s.video ? soundAlone.getFile() : beside.getFile(), MediaWriter::Audio { rate, s.video ? 192 : s.audioKbps, s.video }, std::nullopt, error);
     if (writer == nullptr) return error;
-    auto sound = std::make_unique<SongSound> (packs, job.song, rate, tailSeconds);
+    auto sound = std::make_unique<SongSound> (packs, job.song, rate, SongSound::tailSeconds (job.song.tuning));
 
     // the song once and its tail, as 16-bit stereo, with the loudest sample of each of the waveform's columns
     const double bpm = sound->bpm(), length = sound->lengthBeats();

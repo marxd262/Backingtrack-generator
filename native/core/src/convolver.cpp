@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <numbers>
 #include <stdexcept>
 
 namespace btg::detail {
@@ -94,6 +95,22 @@ std::vector<std::vector<float>> normalizedNoise(const std::string& label, double
     const double scale = normalizationScale(response, sampleRate);
     for (std::vector<float>& channel : response)
         for (float& x : channel) x = static_cast<float>(x * scale);
+    return response;
+}
+
+std::vector<std::vector<float>> hallNoise(double seconds, double decay, double toneHz, double sampleRate) {
+    const auto noise = [&](double length, double fall) { return noiseBuffer(Rng(1).fork("reverb"), length, 2, fall, sampleRate); };
+    std::vector<std::vector<float>> response = noise(seconds, decay);
+    const double scale = normalizationScale(seconds == 2 && decay == 3 ? response : noise(2, 3), sampleRate);
+    const double keep = toneHz > 0 ? std::exp(-2 * std::numbers::pi * toneHz / sampleRate) : 0;
+    for (std::vector<float>& channel : response) {
+        double first = 0, second = 0;
+        for (float& x : channel) {
+            first = x * scale + keep * (first - x * scale);
+            second = first + keep * (second - first);
+            x = static_cast<float>(second);
+        }
+    }
     return response;
 }
 

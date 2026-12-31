@@ -422,6 +422,13 @@ void drawnOn (const juce::File& fonts) {
     }
 }
 
+// The tail is as long as the song's hall rings, but never shorter than the usual hall
+void tail() {
+    expect (SongSound::tailSeconds (R"({"mix/hall":{"seconds":4,"decay":1.7}})") == 4.0, "a hall of 4 s rings out");
+    for (const char* usual : { "{}", R"({"mix/hall":{"seconds":0.5}})", R"({"mix/hall":{"tone":2500}})", "" })
+        expect (SongSound::tailSeconds (usual) == 2.0, juce::String ("a tail of 2 s with the tuning ") + usual);
+}
+
 // The export's sound on its threads (SongSound.h): the samples one engine alone renders, to the bit; it ends when it is let go of, and says what failed
 void sound (const juce::File& trackFile) {
     const auto track = juce::JSON::parse (trackFile);
@@ -431,7 +438,7 @@ void sound (const juce::File& trackFile) {
     const auto model = juce::File (BTG_NAM_EXAMPLES).getChildFile ("A2.nam").loadFileAsString().toStdString(); // its network is played in stretches
     const auto id = btg::Engine::namModelId (model);
     const auto text = juce::JSON::toString (track, true).toStdString();
-    const WaveRenderer::Song song { text, R"({"master":{"tape":0.25,"crackle":0.35}})", // the knobs on the sum too
+    const WaveRenderer::Song song { text, R"({"master":{"tape":0.25,"crackle":0.35,"echo":0.4},"bass":{"echo":0.4},"chords":{"reverb":0.8,"echo":0.7},"pad":{"reverb":0.1}})", // the knobs on the sum too, and every instrument's own share in the reverb and the echo
                                     R"({"amp/bass":{"nam":)" + std::to_string (id) + R"(},"amp/chords":{"double":1,"nam":)" + std::to_string (id) + "}}",
                                     "{\"track\":" + text + R"(,"mix":{"master":0.7,"drums":0.8,"bass":0.8,"chords":0.7,"pad":0.6,"lead":0.7,"percussion":0.5},"pan":{"chords":0.3}})", { { id, model } } };
     const btg::Engine::PackSource packs = [] (const std::string& pack) { return btg::loadPackFiles (BTG_SAMPLES, pack); };
@@ -492,6 +499,7 @@ int main (int argc, char** argv) {
     writer (folder.getFile());
     frame (fonts);
     drawnOn (fonts);
+    tail();
     sound (juce::File (juce::String (argc > 2 ? argv[2] : "")));
     folder.getFile().deleteRecursively();
     std::printf ("%s\n", failures == 0 ? "export: all passed" : "export: failures");

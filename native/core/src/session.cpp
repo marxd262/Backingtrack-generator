@@ -198,20 +198,32 @@ Json levelOf(const Json& s) {
     if (p.contains("drumsLevel")) out["drums"] = p.at("drumsLevel");
     return out;
 }
+// Fine values the song's style brings (music.json styles[].fine: the ballad's warm, freely ringing guitar and its long hall), key -> name -> value
+Json fineOf(const Json& s) { return preset(s.at("style").get<std::string>()).value("fine", Json::object()); }
+// ... and what a fine value is without the user's: the style's (`fine`, which outlives the answer), else its table's
+const Json& usualValue(const Json& fine, const std::string& key, const std::string& name, const Json& spec) {
+    const Json* table = detail::member(fine, key);
+    const Json* own = table != nullptr ? detail::member(*table, name) : nullptr;
+    return own != nullptr ? *own : spec.at("value");
+}
+void layOver(Json& tuning, const Json& values) {
+    for (auto key = values.begin(); key != values.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) tuning[key.key()][name.key()] = name.value();
+}
 std::string pushedKey(const Json& s, const Json& settings) {
     return detail::organTuning(s.at("organ")).dump() + (detail::member(s, "amps") != nullptr ? detail::ampTuning(s.at("amps"), fullByDefault(settings)).dump() : "")
-        + synthTuning(s).dump() + levelOf(s).dump();
+        + synthTuning(s).dump() + levelOf(s).dump() + fineOf(s).dump();
 }
-Json tuningOf(const Json& s, const Json& tuned, const Json& settings) {
+Json tuningOf(const Json& s, const Json& tuned, const Json& settings, bool styled = true) { // not `styled`: without the style's level and fine values
     Json out = detail::organTuning(s.at("organ"));
     if (const Json* amps = detail::member(s, "amps")) {
         const Json ampValues = detail::ampTuning(*amps, fullByDefault(settings));
         for (auto it = ampValues.begin(); it != ampValues.end(); ++it) out[it.key()] = it.value();
     }
-    if (const Json level = levelOf(s); !level.is_null()) out["mix/style"] = level;
+    if (const Json level = levelOf(s); styled && !level.is_null()) out["mix/style"] = level;
     const Json synth = synthTuning(s);
     for (auto it = synth.begin(); it != synth.end(); ++it) out[it.key()] = it.value();
-    for (auto key = tuned.begin(); key != tuned.end(); ++key) for (auto name = key.value().begin(); name != key.value().end(); ++name) out[key.key()][name.key()] = name.value();
+    if (styled) layOver(out, fineOf(s));
+    layOver(out, tuned);
     return out;
 }
 
@@ -1124,12 +1136,16 @@ struct Step {
         for (const char* layer : { "chords", "bass" }) {
             if (!s.at("amps").contains(layer)) continue;
             Json& l = s["amps"][layer];
-            if (was.at(layer).at("preset") == now.at(layer).at("preset") || !styleChose(l, was.at(layer).at("preset"))) continue;
-            putNam(layer, nullptr, nullptr);
-            l.erase("auto");
-            l["preset"] = now.at(layer).at("preset");
-            pickAmps(false, layer);
-            c.sound = true;
+            const bool same = was.at(layer).at("preset") == now.at(layer).at("preset");
+            if ((same && detail::playsAmp(before, layer)) || !styleChose(l, was.at(layer).at("preset"))) continue;
+            const Json held = l;
+            if (!same) {
+                putNam(layer, nullptr, nullptr);
+                l.erase("auto");
+                l["preset"] = now.at(layer).at("preset");
+            }
+            pickAmps(same, layer); // the same preset behind a voice without an amp: no profile was chosen for it yet
+            if (l != held) c.sound = true;
         }
     }
     // A layer's profile (null: none, its preset plays). The drive and the treble go to where they start with it, unless a hand moved them: they still stand
@@ -2834,8 +2850,8 @@ std::string Session::derived() const {
         Json progression = Json::array();
         for (const Json& b : t.at("bars")) progression.push_back(b.at("chord"));
         // render-harness.html 175-198 (renderTuning): the table of the voice chosen per layer, where it has one, then the mix tables; per value its spec, the value in
-        // force (tunedValue on tuning()) and whether the audition holds a value of it other than the table's
-        const Json& tuned = memory_->tuned;
+        // force (tunedValue on tuning()) and whether the audition holds a value of it other than the usual one
+        const Json &tuned = memory_->tuned, fine = fineOf(s);
         const detail::Tuning force = detail::parseTuning(dump(tuningOf(s, tuned, memory_->namSettings)));
         std::vector<std::string> keys;
         for (const std::string& layer : voiceLayers()) keys.push_back(layer + "/" + voices.at(layer).at("id").get<std::string>() + "/" + voices.at(layer).at("variant").get<std::string>());
@@ -2848,8 +2864,9 @@ std::string Session::derived() const {
             for (auto it = table->begin(); it != table->end(); ++it) {
                 const Json& spec = it.value();
                 const Json* held = tuned.contains(key) ? detail::member(tuned.at(key), it.key()) : nullptr;
-                values.push_back(Json::object({ { "name", it.key() }, { "min", spec.at("min") }, { "max", spec.at("max") }, { "step", spec.at("step") }, { "value", spec.at("value") },
-                                                { "now", num(detail::tunedValue(key, it.key(), force)) }, { "changed", held != nullptr && numberOf(*held) != numberOf(spec.at("value")) } }));
+                const Json& usual = usualValue(fine, key, it.key(), spec);
+                values.push_back(Json::object({ { "name", it.key() }, { "min", spec.at("min") }, { "max", spec.at("max") }, { "step", spec.at("step") }, { "value", usual },
+                                                { "now", num(detail::tunedValue(key, it.key(), force)) }, { "changed", held != nullptr && numberOf(*held) != numberOf(usual) } }));
             }
             tunables.push_back(Json::object({ { "key", key }, { "values", std::move(values) } }));
         }
@@ -3988,8 +4005,7 @@ Session::Probe Session::probe(const std::string& requestJson) const {
         const Memory& m = *memory_;
         // the synth's sample (docs/superpowers/plans/2026-12-20-synth-model-d.md, Task 8): the layer alone on the Model D with the session's values (or the
         // first preset of its kind), its tuning and its sound, so that a knob turned while it plays changes nothing but that value
-        Json tuning = tuningOf(m.state, m.tuned, m.namSettings);
-        tuning.erase("mix/style"); // a sample sounds the same in every style
+        Json tuning = tuningOf(m.state, m.tuned, m.namSettings, false); // a sample sounds the same in every style
         if (const Json& synth = field(r, "synth"); !synth.is_null()) {
             if (!oneOf(synth, synthLayers())) return {};
             const std::string layer = synth.get<std::string>();
@@ -4059,13 +4075,13 @@ std::string Session::namWithTone(const std::string& toneId) const {
 
 std::string Session::tunablesFile() const {
     try {
-        const Json& tuned = memory_->tuned;
+        const Json &tuned = memory_->tuned, fine = fineOf(memory_->state);
         Json out = Json::object();
         for (auto key = tunableTables().begin(); key != tunableTables().end(); ++key) {
             if (!tuned.contains(key.key())) continue;
             for (auto name = key.value().begin(); name != key.value().end(); ++name) {
                 const Json* held = detail::member(tuned.at(key.key()), name.key());
-                if (held == nullptr || numberOf(*held) == numberOf(name.value().at("value"))) continue;
+                if (held == nullptr || numberOf(*held) == numberOf(usualValue(fine, key.key(), name.key(), name.value()))) continue;
                 Json spec = name.value();
                 spec["value"] = *held;
                 out[key.key()][name.key()] = std::move(spec);

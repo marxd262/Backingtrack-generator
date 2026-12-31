@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "SongSound.h"
 
 #include <btg/analysis.h>
 #ifdef BTG_BEAT_MODEL
@@ -268,6 +269,7 @@ BackingtrackProcessor::Followed BackingtrackProcessor::act (std::string action, 
             const auto song = btg::songOf (t.track);
             lanes.json = btg::eventsJson (song->events);
             for (const int beats : song->barBeats) lanes.beats += beats;
+            lanes.tail = SongSound::tailSeconds (t.tuning);
         } catch (const std::exception& e) { if (f.failed.isEmpty()) f.failed = e.what(); }
         f.lanes = lanes;
         const juce::ScopedLock lock (sessionLock);

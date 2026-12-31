@@ -163,7 +163,7 @@ function render() {
   setText($('go'), t(playing() ? 'ui.stop' : loading ? 'voice.status.loading' : 'ui.go'));
   setAttr($('go'), 'aria-busy', String(loading));
   $('go').classList.toggle('playing', playing());
-  setText($('play-message'), startFailed ? t('err.playFailed') : '');
+  setText($('play-message'), [startFailed ? t('err.playFailed') : '', session.engine.device ? '' : t('err.noDevice')].filter(Boolean).join(' '));
   setText($('tools-message'), said ? t(said.key, said.params) : '');
 
   built.renderVoices();

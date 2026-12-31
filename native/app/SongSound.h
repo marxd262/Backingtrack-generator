@@ -18,6 +18,9 @@ class SongSound {
 public:
     static constexpr int block = 512; // the most frames one read() gives
 
+    // How long the reverb rings on after the last bar with this tuning (Session::tuning): as long as the song's hall is, at least the usual 2 s
+    static double tailSeconds (const std::string& tuning);
+
     // Throws std::exception where a voice cannot be built: its what() is "<layer>: <reason>". So does read(), for the threads.
     SongSound (const btg::Engine::PackSource& packs, const WaveRenderer::Song& song, double rate, double tailSeconds);
     ~SongSound();

@@ -623,7 +623,10 @@ void playChords(std::vector<Event>& events, const Bar& b, const ChordPattern& v,
             events.push_back(tone(s, t, notes[static_cast<size_t>(which)], vel, dur));
         };
         if (broken) for (size_t k = 0; k < plan->picks.size(); ++k) {
-            const int s = plan->picks[k].first, until = k + 1 < plan->picks.size() ? plan->picks[k + 1].first : b.steps;
+            const int s = plan->picks[k].first;
+            const auto later = std::find_if(plan->picks.begin(), plan->picks.end(), [s](const auto& p) { return p.first > s; }); // the next step: two tones may share one
+            // laid tones hold to their chord's end: before a stop chordRules lets nothing ring
+            const int until = plan->way == BandWay::laid ? (s < b.changeStep ? b.changeStep : b.steps) : later != plan->picks.end() ? later->first : b.steps;
             pick(s, plan->picks[k].second, (until - s) * b.stepSec + stepShift(b, until, params.swing) - stepShift(b, s, params.swing));
         }
         else for (int s = 0; s < b.steps; s += g.arpStep) pick(s, (*v.arp)[static_cast<size_t>(s / g.arpStep) % v.arp->size()], g.arpStep * b.stepSec);

@@ -228,7 +228,7 @@
         "value": 2.17
       },
       "decay": {
-        "min": 0.2,
+        "min": 0,
         "max": 10,
         "step": 0.1,
         "value": 3
@@ -2930,16 +2930,13 @@
       "trim": 0.24
     },
     "chords": {
-      "trim": 1,
-      "echo": true
+      "trim": 1
     },
     "pad": {
-      "trim": 0.8,
-      "echo": true
+      "trim": 0.8
     },
     "lead": {
-      "trim": 0.5,
-      "echo": true
+      "trim": 0.5
     },
     "percussion": {
       "trim": 0.33,

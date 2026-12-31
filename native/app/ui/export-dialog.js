@@ -8,7 +8,6 @@ import { $, setText, setAttr, pressed } from './dom.js';
 // die Bitrate des Videos je Auflösung in Mbit/s, anderthalbfach bei 60 Bildern; der Ton als AAC 192 kbit/s. Feste Datenrate: wie AvExport.cpp sie
 // setzt; nach Qualität: was der Encoder bei den Bildern des Exports im Mittel braucht (gemessen am Standardsong, 3:52)
 const VIDEO_MBIT = { rate: { 720: 3, 1080: 6, 1440: 10, 2160: 20 }, quality: { 720: 0.7, 1080: 1.2, 1440: 1.7, 2160: 2.6 } };
-const TAIL_S = 2; // der Ausklang nach dem letzten Takt (AvExport.h)
 const OVER = ['saved', 'cancelled', 'failed'];
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -20,7 +19,7 @@ export function initExportDialog() {
 
   const seconds = () => {
     const lanes = session.lanes;
-    return lanes && lanes.bpm > 0 ? (lanes.beats * 60) / lanes.bpm + TAIL_S : 0;
+    return lanes && lanes.bpm > 0 ? (lanes.beats * 60) / lanes.bpm + lanes.tail : 0; // tail: der Ausklang nach dem letzten Takt
   };
   // session.exporting: { phase, progress, error } des laufenden Exports, oder des letzten, bis man das Ergebnis gesehen hat; null: keiner
   const running = () => session.exporting !== null && !OVER.includes(session.exporting.phase);

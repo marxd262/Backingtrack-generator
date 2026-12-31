@@ -996,7 +996,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 
 - Bei Emphasis über 8 könnte jeder Anschlag leise ticken (`kick_` in `startPoly`); kein Werk-Preset geht über 4,5.
 - Kein eigener Test für Sprung und Schleifenende mit mehreren Tönen in der Engine, und keiner dafür, dass nach dem Rückwechsel der Amp wieder da ist.
-- Älter als dieser Zweig: Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, bringt die alte Stimme des Profils mit (`profiles.cpp`, `auto`/`before`). In Dreamy spielt eine von Hand gewählte Gitarre nach E-Piano und Synth bis zur nächsten Variante durch den eingebauten Amp statt durch das NAM-Profil (`session.cpp`, `bringKeys`).
+- Beide Fehler, die hier standen, sind behoben: das Profil nur mit dem Teil „Klang“ (`3656f72`, 2026-12-26) und die Gitarre nach E-Piano und Synth in Dreamy (2026-12-31, Abschnitt „Reste vom 31. Dezember“).
 
 ## Drohne im Pad (2026-12-26, in `develop`)
 
@@ -1366,7 +1366,7 @@ Der Nutzer fand den Export von Videos langsam. Sein Ziel für den Rock-Song von 
 
 **Geprüft** (2026-12-27, `7b8eda3`): ctest 19 von 19, npm 55 von 55, Klang 227 von 227. Oberfläche in zwei vollen Läufen 681 und 680 von 682, die drei Ausfälle sind verschieden und einzeln grün: `form-panel.spec.js:210` (die Seite zeichnete nicht mehr, 9 von 9), `amps.spec.js:171` (die Verbindung zum WebView riss ab, kein Absturz im Protokoll von Windows, 60 von 60) und `nam-shell.spec.js:61`. Der Kern übersetzt mit Clang für Linux auf x86-64 und ARM. Der geänderte Klang-Code lief 264 Songs lang unter dem Speicherprüfer von MSVC (elf Stile, krumme Blockgrößen, Wechsel im Spiel) ohne Fund.
 
-**Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Die Ursache ist nicht gesucht.
+**Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Behoben am 2026-12-31 (Abschnitt „Reste vom 31. Dezember“).
 
 ## Stil „LoFi“ (2026-12-28, per Squash in `develop`)
 
@@ -1483,10 +1483,65 @@ Entwurf `docs/superpowers/specs/2026-12-30-eigene-songs-design.md`, Plan `docs/s
 
 **Nebenbei:** `track-page-check.mjs` schlug seit `bb79804` fehl, weil die Hülle lange Texte an `emitEvent` vorbei schickt. Das Werkzeug hält sie jetzt an der richtigen Stelle auf.
 
-**Aus der Durchsicht** (frischer Prüfer: nichts Kritisches, sechs Kleinigkeiten). Behoben: Ein Doppelklick auf eine Art ohne gewählten Grundton schloss das Fenster, ohne etwas zu setzen. Vorleseprogramme hörten den Hinweis zu den Hälften in jedem Takt. „Durchgang“ leuchtete nach „Takt 1 später“ weiter, wiederholte aber die alte Stelle. Offen: Ein Akkordname mit Anführungszeichen in einer beschädigten `tracks.json` lässt das Fenster für diesen Takt nicht aufgehen (`radio()` in `bar-chord.js`), und F2 steht nirgends auf der Seite.
+**Aus der Durchsicht** (frischer Prüfer: nichts Kritisches, sechs Kleinigkeiten). Behoben: Ein Doppelklick auf eine Art ohne gewählten Grundton schloss das Fenster, ohne etwas zu setzen. Vorleseprogramme hörten den Hinweis zu den Hälften in jedem Takt. „Durchgang“ leuchtete nach „Takt 1 später“ weiter, wiederholte aber die alte Stelle. Danach behoben: Ein Akkordname mit Anführungszeichen in einer beschädigten `tracks.json` ließ das Fenster für diesen Takt nicht aufgehen, und F2 stand nirgends auf der Seite.
 
 **Erst der volle Testlauf fand den schwersten Fehler:** Die App stürzte beim „Weiterwürfeln“ ab, sobald der nächste Song begann. `Done` in `PluginEditor.cpp` hatte statt der Versionsnummer einen Block mit Texten bekommen, und eine stehen gebliebene `0` wurde zum Text aus einem leeren Zeiger. Der Compiler warnt davor nicht. Wer die Felder von `Done` ändert, sucht alle Stellen, die es mit `{ … }` füllen.
 
 **Tests:** neu `bar-chord.spec.js` und `track-tools.spec.js`, dazu Fälle in `test_logic.cpp` und `test_analysis.cpp` (`gain`). Die Seitentests laufen immer nur in einem Lauf zur Zeit: Zwei zugleich nehmen einander die Debug-Ports weg.
 
 **Geprüft** (2026-12-30): ctest 19 von 19, `npm test` 56, Klangvergleich 232 von 232, keine eingefrorenen Werte geändert, `track-check` und `track-page-check` ohne Befund. Seitentests am letzten Stand 705 von 708; die drei übrigen betreffen die TONE3000-Profile und liefen einzeln wiederholt in 8 von 9 Läufen grün. Der eine Ausfall war das Ziehen einer Karte auf einen Filter (`nam-manager.spec.js:111`), das schon am 2026-12-26 ab und zu scheiterte. Die Kerntests liefen vor den letzten Korrekturen; diese betreffen nur die Hülle und die Seite.
+
+## Maximiert unter einer Leiste am oberen Rand (2026-12-31, in `develop`)
+
+**Fehler:** Liegt am oberen oder linken Rand des Bildschirms eine Leiste (gemeldet mit Seelen UI, 32 Punkte oben), schob sich das maximierte Fenster unter sie. Die Titelzeile war halb verdeckt, die Leiste mit den Seitentasten ganz, und unten lag die Seite 32 Punkte außerhalb des Schirms.
+
+**Ursache:** JUCE rechnet den Inhalt eines maximierten Fensters ab dem Rand des Bildschirms (`rcMonitor`) statt ab der freien Fläche (`rcWork`): `WM_NCCALCSIZE` in `juce_Windowing_windows.cpp`, in 9.0.5 und noch in 9.0.8. Mit der Taskleiste unten ist beides gleich, deshalb fiel es nicht auf.
+
+**Behoben** in `StandaloneApp.cpp`: `freeArea` beantwortet diese Nachricht vor JUCE. Der Inhalt ist der Teil des Fensters, der auf der freien Fläche liegt. JUCE selbst bleibt unverändert.
+
+**Dazu gehört:** Die drei Fensterknöpfe werden jetzt angefordert, bevor das Fenster erscheint. Vorher tat es der Zeitgeber in `PluginEditor.cpp` danach, und JUCE legte das Windows-Fenster dafür bei jedem Start ein zweites Mal an. Das zweite hätte die Korrektur nicht. Wer später den Stil des Fensters ändert (`setResizable`, `setTitleBarButtonsRequired`, `setUsingNativeTitleBar`), muss `freeArea` danach neu setzen.
+
+**Test:** `settings.spec.js`, „liegt maximiert genau auf der Fläche …“. Den Fehler zeigt er nur auf einem Rechner, der oben oder links eine Leiste hat; auf anderen ist er immer grün. Einmal von Hand gemessen: beide Bildschirme, maximieren im Betrieb, minimieren und zurück, wieder normal.
+
+**Geprüft** (2026-12-31): Seitentests 709 von 711; die zwei übrigen warten auf das TONE3000-Fenster (`amps.spec.js:273`, `nam-shell.spec.js:61`), liefen in die Zeitgrenze und waren einzeln wiederholt in 10 von 10 Läufen grün. `ui-check` und `track-page-check` ohne Befund, nacheinander: Nebeneinander meldete `ui-check` zwei abgebrochene Bild-Anfragen. ctest und Klangvergleich liefen nicht, am Kern ist nichts geändert.
+
+## Hall und Echo je Instrument, ruhige Ballade (2026-12-31, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-31-hall-je-instrument-design.md`, Plan `docs/superpowers/plans/2026-12-31-hall-je-instrument.md`. Vertrag: PROTOKOLL.md bei `mix/style` und bei `track`. Anlass: Eine erzeugte Ballade klang gegen echte Backing-Tracks mechanisch, ihre Gitarre beißend.
+
+1. **Hall und Echo je Instrument:** Bass, Akkorde, Pad und Lead haben im Mischpult links und rechts vom Panorama je einen Regler. Es sind acht neue Klangfelder (`bass.reverb` … `lead.echo`, `sound_model.cpp`). Profile, Rückgängig und Zurücksetzen gehen deshalb von selbst. 50 % ist der Anteil von vorher, 100 % das 16-Fache im Hall (+24 dB) und das 4-Fache im Echo, der Bass hat 0 % Echo. Es bleibt bei einem Hall und einem Echo für den Song; ihre Gesamtregler gelten weiter. Schlagzeug und Percussion behalten ihren Raumregler.
+2. **Neuer Akkordklang „hallig“** (`reverberant`): Hall der Akkorde auf 73 %.
+3. **Feinwerte je Stil** (`fine` in `music.json`), darunter der Hall selbst (`mix/hall`: Länge, Abfall, Höhengrenze). Nur die Ballade nutzt sie: 4 s langer Hall mit weichen Höhen (sonst 2 s), Gitarre mit sanfterem Höhenregal, langsamerem Anschlag und ohne künstliches Ausblenden (`decay` 0).
+4. **Spielart „gelegt“** der Ballade (`BandWay::laid`, 40 % der Varianten): Die Gitarre legt die Töne eines Akkords von unten nach oben in die erste Hälfte des Takts und lässt sie stehen, in der Strophe wie im Refrain. Vor einem Stopp halten sie bis zum Stopp. Die übrigen drei Spielarten haben je 20 %. Ohne Gitarre auf den Akkorden wird daraus „gezupft“.
+
+**Songs von früher:** Die neue Spielart kommt mit den Regeln 11. Gespeicherte Balladen (Regeln 7) behalten ihre Noten; der Test „ballad old“ hält 40 davon als Prüfsumme fest. Den neuen Klang (Hall, Gitarre) bekommen auch sie, denn die Feinwerte hängen am Stil. Alle anderen Stile klingen Sample für Sample wie vorher.
+
+**Anders als im Entwurf:** Hall, Panorama und Echo stehen in einer Reihe. Eine zweite Reihe unter dem Panorama hätte das Mischpult 40 px höher gemacht als seinen Platz im Gestell, es hätte in sich gescrollt. Es ist dafür 180 px breiter.
+
+**Hall wechseln, ohne zu warten:** Einen Hall zu bauen dauert 10 bis 15 ms, so lange wie sonst der ganze Stilwechsel. Die Engine behält deshalb jeden gebauten (`halls` in `engine.cpp`, höchstens zwei je Einstellung, 6 MB bei 4 s) und nimmt ihn geleert wieder. Der alte Hall klingt nach einem Wechsel 50 ms aus (`leaving`).
+
+**Gemessen** (acht Balladen mit den NAM-Profilen des Nutzers, Gitarre allein): Anteil von 2 bis 4 kHz −22,5 bis −30,0 dB, vorher −15,0 bis −21,7. Gelegter Takt bei 60 bpm: am Ende 13 bis 16 dB leiser als an der lautesten Stelle. Lautstärke von 24 Balladen im Mittel −15,0 LUFS. Last beim Spielen und warmer Stilwechsel wie vorher; der erste und der zweite Wechsel zur Ballade kosten einmalig rund 10 ms.
+
+**Geprüft (2026-12-31):** ctest 19 von 19, npm 56, Klangvergleich 232 von 232, Seitentests 723: im ganzen Lauf war einer rot (`profiles.spec.js`, Ziehen per Touch), ein Fehler im Test. Er berührte nach dem ersten Ziehen die alte Stelle, obwohl der Baum am Rand mitgescrollt hatte. Berichtigt, die Datei lief danach mit 72 von 72.
+
+**Bekannte Grenzen:** keine mehr; der Ausklang des Exports und die Feinwerte der Ballade sind behoben (Abschnitt „Reste vom 31. Dezember“).
+
+**Offen:** das Hörurteil. Nicht beauftragt: leiseres Schlagzeug in der Ballade, ein warmer Hall auch für Dreamy und Psychedelic, das künstliche Ausblenden der Gitarre in den anderen Stilen.
+
+## Reste vom 31. Dezember (seit 2026-12-31 in `develop`)
+
+Die Liste der offenen Fehler aus dieser Übergabe, abgearbeitet. Je Punkt Ursache und Korrektur:
+
+1. **Export schnitt den Hall der Ballade ab:** Der Ausklang war fest 2 s. Jetzt ist er so lang wie der Hall des Songs, mindestens 2 s (`SongSound::tailSeconds`). Gemessen an der Gitarre einer Ballade: Die Datei endet jetzt bei rund −55 dB, vorher bei −34 dB. Die Seite bekommt die Länge mit den Spuren (`events`, Feld `tail`).
+2. **Feinwerte der Ballade:** Seite und Export verglichen mit der Tabelle statt mit dem Wert des Stils (`usualValue` in `session.cpp`). In den eingefrorenen Sitzungen haben sich dadurch fünf Prüfsummen bewegt, darin nur `value` der fünf Feinwerte der Ballade.
+3. **Audiogerät:** Der Ton folgt jetzt dem Standardgerät des Systems (`DefaultDevice.h`), auch wenn beim Start keines da war. Ohne Gerät sagen es alle drei Seiten (`err.noDevice`). Wer in „Options“ selbst ein Gerät wählt, bleibt darauf, auch wenn später Kopfhörer dazukommen. Geprüft mit nachgebauten Geräten (`btg_device_tests`), nicht mit echten Kopfhörern.
+4. **Zwei Amps von TONE3000**, zwei Ursachen:
+   - Hatte TONE3000 auf die Auswahlseite noch nicht geantwortet, ging der nächste Amp verloren, und das Fenster blieb danach hängen. Eine Seite, die man im Laden verlässt, gilt als Fehler, JUCE öffnete dafür eine eigene Seite („Error code: 9“), und die brach die Anfrage des Amps ab. Das Fenster lässt sie jetzt weg (`pageLoadHadNetworkError` in `Tone3000.cpp`); bei einem echten Fehler zeigt WebView2 seine eigene. Gemessen an Paaren kurz nacheinander: vorher hing das Fenster in vier Läufen nach 17 bis 119 Paaren, jetzt 4.915 Paare ohne Verlust.
+   - Ein Amp von 665 KB hielt das Fenster der App gut 10 s an. Der Weg von JUCE zur Seite kopiert den ganzen Text einmal je Zeichen, das er maskiert. Jetzt geht er wie die anderen großen Texte über `emit` (`PluginEditor.cpp`), ebenso die Analyse eines eigenen Songs.
+5. **Variante:** Eine Zahl außerhalb von 1 bis 9999 sagt auf der Startseite, was erlaubt ist.
+6. **Englisch:** „Delete for good?“ heißt „Really delete?“, denn die Datei geht in den Papierkorb.
+7. **NAM-Manager:** Ein getippter Gruppenname gilt beim Hinzufügen auch ohne Enter. Dateien, die nicht gingen, stehen am Ende mit Namen da, auch abgelegte, die keine `.nam` sind.
+8. **Gitarre nach E-Piano und Synth (Dreamy):** Der Model D trägt dasselbe Preset wie die Gitarre, spielt aber keinen Amp. Die Wahl des Profils lief nur bei einem anderen Preset (`ampFollowsVoice` in `session.cpp`), jetzt auch, wenn die Stimme davor keinen Amp spielte.
+9. **Profil nur mit dem Teil „Klang“:** war schon seit `3656f72` behoben, nur die Notiz war alt.
+
+**Geprüft (2026-12-31):** ctest 20 von 20 (neu: `device`), npm 56, Klangvergleich 232 von 232 ohne Abweichung, Seitentests 715 von 715, `ui-check` und `track-page-check` ohne Befund. Die neuen Tests waren am alten Stand rot.
