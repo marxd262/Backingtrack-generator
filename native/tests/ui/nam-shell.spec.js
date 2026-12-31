@@ -67,8 +67,16 @@ test('TONE3000 aus dem Manager bleibt offen; load_tone lädt bestimmte Töne, au
     await page.setViewportSize({ width: 1280, height: 900 });
     const t3k = (fields) => page.evaluate((f) => import('./session.js').then((m) => m.post('tone3000', f)), fields);
     const pickers = () => mock.log.filter((l) => l.startsWith('authorize select_tone')).length;
+    // die längste Pause zwischen zwei Meldungen der Engine (30 je Sekunde): so lange stand das Fenster, während der große Amp (665 KB) zur Seite ging
+    await page.evaluate(() => import('./session.js').then(({ on }) => {
+      let last = performance.now();
+      window.__still = 0;
+      on('engine', () => { const now = performance.now(); window.__still = Math.max(window.__still, now - last); last = now; });
+    }));
     await t3k({ group: 'Clean' });
     await expect.poll(() => existsSync(join(app.folder, 'nam', 'Clean', 'Testamp Crunch.nam')), { timeout: 20_000 }).toBe(true);
+    await answered(page);
+    expect(await page.evaluate(() => window.__still)).toBeLessThan(3000);
     await expect.poll(pickers).toBe(2); // die Auswahl kam ein zweites Mal: das Fenster ist offen
     await t3k({ toneId: '7', group: 'Drive' });
     await t3k({ toneId: '8', group: 'Drive' });
@@ -88,6 +96,21 @@ test('TONE3000 aus dem Manager bleibt offen; load_tone lädt bestimmte Töne, au
     expect(once.log.filter((l) => l.startsWith('authorize select_tone'))).toHaveLength(1); // aus dem Amp-Fenster: eine Wahl, dann zu
   } finally {
     await once.close();
+  }
+});
+
+test('TONE3000: ein Amp kommt an, auch wenn die Auswahl im Fenster noch lädt (die Fehlerseite von JUCE bräche seine Anfrage ab)', async ({ app }) => {
+  const { startMock } = await import('../../tools/t3k-mock.mjs');
+  const mock = await startMock(a2, 'slowPicker', { 7: readFileSync(join(examples, 'lstm.nam'), 'utf8') }, 0);
+  try {
+    const page = await app.restart({}, { BTG_T3K_BASE: mock.base });
+    const t3k = (fields) => page.evaluate((f) => import('./session.js').then((m) => m.post('tone3000', f)), fields);
+    await t3k({ group: 'Clean' });
+    await expect.poll(() => mock.log.includes('authorize select_tone'), { timeout: 20_000 }).toBe(true);
+    await t3k({ toneId: '7', group: 'Drive' });
+    await expect.poll(() => existsSync(join(app.folder, 'nam', 'Drive', 'Testamp 7.nam')), { timeout: 10_000 }).toBe(true);
+  } finally {
+    await mock.close();
   }
 });
 

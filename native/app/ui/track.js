@@ -446,6 +446,7 @@ on('engine', (m) => {
   const title = (f.loading ? f.name : track?.name) ?? tr('track.none'); // the file that loads, else the song the page shows
   if (shown.title !== title) $('title').dataset.hintText = title;
   set('title', title);
+  set('track-device', m.device ? '' : tr('err.noDevice'));
 });
 $('loading-close').addEventListener('click', () => send('trackErrorSeen')); // the shell forgets why the last load failed
 // Diagnosis, only when the app runs with BTG_POSITION_LOG=<file>: twice a second the engine says where it is, and

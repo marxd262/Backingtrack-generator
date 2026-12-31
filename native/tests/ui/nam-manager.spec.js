@@ -214,6 +214,40 @@ test('Hinzufügen: Ziel-Gruppe, neue Gruppe, zwei Dateien, Zuletzt hinzugefügt;
   }
 });
 
+test('Hinzufügen: ein getippter Gruppenname gilt auch ohne Enter; was nicht ging, steht mit Namen da', async ({ page, app }) => {
+  prepare(app);
+  await openManager(page, 'Wavenet');
+  await page.locator('#nam-tab-add').click();
+  const add = (...files) => manager(page).locator('.nam-add-file').setInputFiles(files);
+  const note = manager(page).locator('.nam-note');
+  const type = async (name) => {
+    await page.locator('#nam-target').selectOption('__new');
+    await manager(page).locator('.nam-group-input').fill(name);
+  };
+  await type('Leads');
+  await add(join(dir(app), 'kaputt.nam'), join(examples, 'slimmable_wavenet.nam'), join(examples, 'my_model.nam'));
+  await expect(manager(page).locator('.nam-recent li')).toHaveCount(2);
+  expect(existsSync(join(dir(app), 'Leads', 'slimmable_wavenet.nam')) && existsSync(join(dir(app), 'Leads', 'my_model.nam'))).toBe(true);
+  await expect(page.locator('#nam-target')).toHaveValue('Leads');
+  await expect(note).toHaveText('Nicht hinzugefügt: kaputt.nam. Kein NAM-Profil, das die App spielen kann.');
+  // eine Gruppe, die es schon gibt, ist gemeint; fallen gelassene Dateien, die keine Profile sind, werden genannt
+  await type('clean');
+  await manager(page).locator('.nam-drop').evaluate((box, text) => {
+    const dropped = new DataTransfer();
+    dropped.items.add(new File([text], 'Slim.nam'));
+    dropped.items.add(new File(['x'], 'liste.txt'));
+    box.dispatchEvent(new DragEvent('drop', { dataTransfer: dropped, bubbles: true, cancelable: true }));
+  }, readFileSync(join(examples, 'slimmable_container.nam'), 'utf8'));
+  await expect(manager(page).locator('.nam-recent li')).toHaveCount(3);
+  expect(existsSync(join(dir(app), 'Clean', 'Slim.nam'))).toBe(true);
+  await expect(note).toHaveText('Nicht hinzugefügt: liste.txt. Kein NAM-Profil, das die App spielen kann.');
+  // auch TONE3000 bekommt die getippte Gruppe; eine, die nicht geht, sagt es, und nichts wird geholt
+  await type('Fuzz');
+  await manager(page).locator('.nam-t3k').click();
+  await expect(page.locator('#t3k-splash')).toBeVisible();
+  expect(existsSync(join(dir(app), 'Fuzz'))).toBe(true);
+});
+
 test('Einstellungen: Ordner, Qualität, automatische Wahl mit Beispiel; im Amp-Fenster die Marke „automatisch“', async ({ page, app }) => {
   prepare(app);
   await openManager(page, 'A2');

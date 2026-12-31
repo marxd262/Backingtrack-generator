@@ -9,7 +9,8 @@
 #include <memory>
 
 // The export of the session's song as MP3 or MP4 (PROTOKOLL.md section 7, message `exportAv`): the song once, from bar 1 to the loop's end, with
-// the mix as the player has it, then 2 s in which the reverb and the echo ring out (the layers muted: the engine would begin the song again).
+// the mix as the player has it, then a tail in which the reverb and the echo ring out (SongSound::tailSeconds; the layers muted: the engine would
+// begin the song again).
 // Beside the player, on threads and engines of its own at 48 kHz, from a copy of the session as it stood: the user plays and changes on meanwhile.
 // The video's pictures are ExportFrame's, at the position(beats) of the copy. The file is written beside the target and takes its place only
 // when it is whole; a cancel or a failure leaves an existing file as it was.
@@ -41,7 +42,6 @@ public:
     Status status() const; // any thread
 
     static constexpr int rate = 48000;
-    static constexpr double tailSeconds = 2.0;
     static constexpr int quality = 70; // the encoder's quality (1..100) when byQuality
 
 private:

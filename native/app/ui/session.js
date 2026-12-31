@@ -14,7 +14,7 @@ export const session = {
   // "layer id/variant" of every voice the engine reported ready since this load: such a pack is ready again at once (voices-panel.js voiceLoad).
   // shortcut: holds while the engine keeps every pack it read, upgrade: when the engine drops packs, the shell says which are loaded
   loaded: new Set(),
-  engine: { playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, at: 0 },
+  engine: { playing: false, standing: false, beats: 0, cursor: 0, bpm: 120, peaks: {}, device: 'unbekannt', at: 0 }, // device fehlt: kein Audiogerät
   undo: false, redo: false, // the song has a step back, one forth (undo.js)
   // the waveform of the session's song as far as the shell has rendered it ({ number, seconds, rate, peaks: Uint8Array, done }; 255: not yet),
   // and the one before it (a new song: shown faintly where the new one is not rendered yet)
@@ -140,7 +140,7 @@ on('corrections', (m) => { // before the own songs' page draws it: a control it 
   corrected.delete(m.seq);
 });
 on('position', (m) => { session.position = JSON.parse(m.json); tell('position'); });
-on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, events: JSON.parse(m.json) }; tell('lanes'); });
+on('events', (m) => { session.lanes = { number: m.number, bpm: m.bpm, beats: m.beats, tail: m.tail, events: JSON.parse(m.json) }; tell('lanes'); });
 on('wave', (m) => {
   if (session.wave && session.wave.number !== m.number) session.waveBefore = session.wave;
   session.wave = { number: m.number, seconds: m.seconds, rate: m.rate, done: m.done, peaks: Uint8Array.from(atob(m.peaks), (ch) => ch.charCodeAt(0)) };
@@ -160,7 +160,7 @@ on('engine', (m) => {
     starting.resolve(session.engine);
     starting = null;
   }
-  if (m.playing !== before.playing || m.standing !== before.standing || m.preview !== before.preview) tell('playing');
+  if (m.playing !== before.playing || m.standing !== before.standing || m.preview !== before.preview || !m.device !== !before.device) tell('playing');
 });
 on('language', (lang) => tell('language', lang));
 

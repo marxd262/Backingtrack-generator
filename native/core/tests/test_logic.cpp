@@ -2948,6 +2948,11 @@ int main(int argc, char** argv) {
             check(plays("off", ""), with + "dreamy's piano plays through an amp: " + amp().dump());
             voice("sample", "twelve");
             check(plays("warm", "302"), with + "dreamy's guitar does not get the style's amp: " + amp().dump());
+            // from the piano over the synth, which plays no amp but has the guitar's preset behind it already
+            voice("sample", "cp80");
+            voice("modeld", "poly");
+            voice("sample", "guitar");
+            check(plays("warm", "302"), with + "dreamy's guitar after the synth does not get the style's amp: " + amp().dump());
             // a profile with the voice alone brings the piano into a rock song; one with the sound brings its amp as it was saved
             voice("sample", "cp80");
             const auto save = [&](const char* id, const Json& parts) { go({ { "action", "profileSelect" }, { "key", "session" } }); go({ { "action", "saveProfile" }, { "name", id }, { "folder", nullptr }, { "parts", parts }, { "id", id } }); };
@@ -7647,6 +7652,20 @@ int main(int argc, char** argv) {
             check(changeOf(session.apply(set("mix/hall", "seconds", 3))) == changeOf({}), "setTunable takes the hall");
             const Json sample = Json::parse(session.probe(R"({"synth":"bass"})").tuning);
             check(!sample.contains("mix/hall") && !sample.contains("mix/style") && sample.value("chords/sample/guitar", Json()) == Json({ { "level", 2 } }), "a sample has the ballad's values: " + sample.dump());
+            // what the page marks as changed, and what the export holds, is measured against the style's value: the ballad's guitar rings (decay 0, the table says 3)
+            const auto decay = [&] {
+                const Json all = Json::parse(session.derived()).at("tunables");
+                for (const Json& e : all) if (e.at("key") == "chords/sample/guitar") for (const Json& v : e.at("values")) if (v.at("name") == "decay") return v;
+                return Json();
+            };
+            const auto exported = [&] { return Json::parse(session.tunablesFile()).value("chords/sample/guitar", Json::object()).value("decay", Json::object()).value("value", Json()); };
+            check(decay().at("value") == 0 && decay().at("now") == 0 && decay().at("changed") == false && exported().is_null(), "the ballad's own value: " + decay().dump());
+            session.apply(set("chords/sample/guitar", "decay", 3));
+            check(decay().at("value") == 0 && decay().at("now") == 3 && decay().at("changed") == true && exported() == 3, "the table's value over the ballad's: " + decay().dump() + session.tunablesFile());
+            session.apply(set("chords/sample/guitar", "decay", 0));
+            check(decay().at("changed") == false && exported().is_null(), "the ballad's value set by hand: " + decay().dump() + session.tunablesFile());
+            session.apply(actionText("setStyle", { { "style", "rock" }, { "from", "start" } }));
+            check(decay().at("value") == 3 && decay().at("now") == 0 && decay().at("changed") == true && exported() == 0, "the same value in another style: " + decay().dump() + session.tunablesFile());
         }
         // set and clamped
         check(only(set("bass/sample/finger", "level", 2)) == soundOnly && tuning() == json { { "bass/sample/finger", { { "level", 2 } } } }, "set: " + s.tuning());

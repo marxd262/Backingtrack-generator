@@ -281,6 +281,8 @@ test('ungültige Variantennummer (0, 10000, Buchstaben, leer) wird ignoriert, Fe
     await answered(page); // schickte die Seite etwas, stünde die Antwort hier
     await expect(field).toHaveValue('4711');
     expect(await shownChords(page), bad).toEqual(chords);
+    // eine Zahl außerhalb sagt, was erlaubt ist, bis man wieder tippt; ein geleertes Feld ist keine Eingabe
+    await expect(page.locator('#message')).toHaveText(bad ? 'Die Variante ist eine ganze Zahl von 1 bis 9999.' : '');
   }
   await field.fill('');
   await field.pressSequentially('abc');

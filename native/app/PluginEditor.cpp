@@ -461,6 +461,7 @@ private:
         events->setProperty ("number", lanes.number);
         events->setProperty ("bpm", lanes.bpm);
         events->setProperty ("beats", lanes.beats);
+        events->setProperty ("tail", lanes.tail);
         emit ("events", juce::var (events), &lanes.json);
     }
 
@@ -810,7 +811,7 @@ private:
             result->setProperty ("analysisMs", track.analysisMs);
             result->setProperty ("video", track.video.isNotEmpty());
             result->setProperty ("version", track.version);
-            browser.emitEventIfBrowserIsVisible ("analysis", juce::var (result));
+            emit ("analysis", juce::var (result));
             emitCorrections (processor.correctionsNow(), {}); // given before the track was published: this song's view (or a newer song's, whose analysis the next tick sends)
         }
         if (track.version != sentTrack || (wasLoading && ! loading)) sendRecent(); // a page that opened, a song loaded, a file that could not be
@@ -881,7 +882,7 @@ private:
     juce::TextButton leads[2];
     juce::ComboBox language;
     juce::Label status;
-    Tone3000 tone3000 { [this] (const juce::var& result) { browser.emitEventIfBrowserIsVisible ("tone3000", result); },
+    Tone3000 tone3000 { [this] (const juce::var& result) { emit ("tone3000", result); }, // with the whole profile: JUCE's way took 10 s for one of 670 KB
                         [this] (const juce::String& toneId) { return processor.namKnownTone (toneId); } };
     std::unique_ptr<juce::FileChooser> namChooser; // the manager's folder dialog while it is open
     Browser browser { juce::WebBrowserComponent::Options()

@@ -3,7 +3,7 @@
 // btg_export_tests; hier der ganze Weg von der Seite bis zur Datei, mit einem kurzen Song (die kleinste Form bei 200 bpm, etwa eine Minute).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, expect, answered, settled } from './fixture.js';
+import { test, expect, answered, fromSession, settled } from './fixture.js';
 
 test.use({ locale: 'de-DE' });
 test.setTimeout(180_000);
@@ -42,6 +42,14 @@ test('Export… öffnet den Dialog: MP4 mit Auflösung bis 4K, MP3 mit Qualität
   await dialog.locator('[data-format="mp3"]').click();
   await expect(dialog.locator('#export-mp4')).toBeHidden();
   await expect(dialog.locator('#export-kbps')).toHaveValue('192');
+  // der Ausklang gehört zur Länge: 2 s, bei der Ballade so lang wie ihr Hall
+  const shown = async () => { const [, m, s] = (await dialog.locator('#export-info').textContent()).match(/^Song (\d+):(\d\d)/); return Number(m) * 60 + Number(s); };
+  const length = async () => { const { beats, bpm } = await fromSession(page, 'lanes'); return (beats * 60) / bpm; };
+  expect(await shown()).toBe(Math.floor(await length() + 2));
+  await page.evaluate(async () => (await import('./session.js')).send({ action: 'setStyle', style: 'ballad', from: 'start' }));
+  await answered(page);
+  await expect.poll(async () => await shown() - await length()).toBeGreaterThan(3);
+  expect(await shown()).toBe(Math.floor(await length() + 4));
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });

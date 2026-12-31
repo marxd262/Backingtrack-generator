@@ -996,7 +996,7 @@ Entwurf `docs/superpowers/specs/2026-12-25-poly-synth-drohne-design.md` (Runde 1
 
 - Bei Emphasis über 8 könnte jeder Anschlag leise ticken (`kick_` in `startPoly`); kein Werk-Preset geht über 4,5.
 - Kein eigener Test für Sprung und Schleifenende mit mehreren Tönen in der Engine, und keiner dafür, dass nach dem Rückwechsel der Amp wieder da ist.
-- Älter als dieser Zweig: Ein Profil nur mit dem Teil „Klang“, gespeichert bei automatisch gewähltem Synth, bringt die alte Stimme des Profils mit (`profiles.cpp`, `auto`/`before`). In Dreamy spielt eine von Hand gewählte Gitarre nach E-Piano und Synth bis zur nächsten Variante durch den eingebauten Amp statt durch das NAM-Profil (`session.cpp`, `bringKeys`).
+- Beide Fehler, die hier standen, sind behoben: das Profil nur mit dem Teil „Klang“ (`3656f72`, 2026-12-26) und die Gitarre nach E-Piano und Synth in Dreamy (2026-12-31, Abschnitt „Reste vom 31. Dezember“).
 
 ## Drohne im Pad (2026-12-26, in `develop`)
 
@@ -1366,7 +1366,7 @@ Der Nutzer fand den Export von Videos langsam. Sein Ziel für den Rock-Song von 
 
 **Geprüft** (2026-12-27, `7b8eda3`): ctest 19 von 19, npm 55 von 55, Klang 227 von 227. Oberfläche in zwei vollen Läufen 681 und 680 von 682, die drei Ausfälle sind verschieden und einzeln grün: `form-panel.spec.js:210` (die Seite zeichnete nicht mehr, 9 von 9), `amps.spec.js:171` (die Verbindung zum WebView riss ab, kein Absturz im Protokoll von Windows, 60 von 60) und `nam-shell.spec.js:61`. Der Kern übersetzt mit Clang für Linux auf x86-64 und ARM. Der geänderte Klang-Code lief 264 Songs lang unter dem Speicherprüfer von MSVC (elf Stile, krumme Blockgrößen, Wechsel im Spiel) ohne Fund.
 
-**Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Die Ursache ist nicht gesucht.
+**Gefunden, nicht behoben:** `nam-shell.spec.js:61` fällt auch auf `develop` selten durch (1 von 70, hier 1 von 30): Zwei Amps, die kurz nacheinander von TONE3000 geladen werden, kommen dann nicht beide an. Behoben am 2026-12-31 (Abschnitt „Reste vom 31. Dezember“).
 
 ## Stil „LoFi“ (2026-12-28, per Squash in `develop`)
 
@@ -1524,6 +1524,24 @@ Entwurf `docs/superpowers/specs/2026-12-31-hall-je-instrument-design.md`, Plan `
 
 **Geprüft (2026-12-31):** ctest 19 von 19, npm 56, Klangvergleich 232 von 232, Seitentests 723: im ganzen Lauf war einer rot (`profiles.spec.js`, Ziehen per Touch), ein Fehler im Test. Er berührte nach dem ersten Ziehen die alte Stelle, obwohl der Baum am Rand mitgescrollt hatte. Berichtigt, die Datei lief danach mit 72 von 72.
 
-**Bekannte Grenzen:** Der Export hängt 2 s Ausklang an, der Hall der Ballade klingt 4 s: Der letzte Akkord wird bei rund −48 dB ausgeblendet. Die Seite der Feinwerte vergleicht mit dem Wert der Tabelle, nicht mit dem des Stils: Wer in einer Ballade den Ausklang der Gitarre auf 3 stellt, hört das, aber die Seite kennzeichnet es nicht, und der Export der Feinwerte lässt es weg.
+**Bekannte Grenzen:** keine mehr; der Ausklang des Exports und die Feinwerte der Ballade sind behoben (Abschnitt „Reste vom 31. Dezember“).
 
 **Offen:** das Hörurteil. Nicht beauftragt: leiseres Schlagzeug in der Ballade, ein warmer Hall auch für Dreamy und Psychedelic, das künstliche Ausblenden der Gitarre in den anderen Stilen.
+
+## Reste vom 31. Dezember (seit 2026-12-31 in `develop`)
+
+Die Liste der offenen Fehler aus dieser Übergabe, abgearbeitet. Je Punkt Ursache und Korrektur:
+
+1. **Export schnitt den Hall der Ballade ab:** Der Ausklang war fest 2 s. Jetzt ist er so lang wie der Hall des Songs, mindestens 2 s (`SongSound::tailSeconds`). Gemessen an der Gitarre einer Ballade: Die Datei endet jetzt bei rund −55 dB, vorher bei −34 dB. Die Seite bekommt die Länge mit den Spuren (`events`, Feld `tail`).
+2. **Feinwerte der Ballade:** Seite und Export verglichen mit der Tabelle statt mit dem Wert des Stils (`usualValue` in `session.cpp`). In den eingefrorenen Sitzungen haben sich dadurch fünf Prüfsummen bewegt, darin nur `value` der fünf Feinwerte der Ballade.
+3. **Audiogerät:** Der Ton folgt jetzt dem Standardgerät des Systems (`DefaultDevice.h`), auch wenn beim Start keines da war. Ohne Gerät sagen es alle drei Seiten (`err.noDevice`). Wer in „Options“ selbst ein Gerät wählt, bleibt darauf, auch wenn später Kopfhörer dazukommen. Geprüft mit nachgebauten Geräten (`btg_device_tests`), nicht mit echten Kopfhörern.
+4. **Zwei Amps von TONE3000**, zwei Ursachen:
+   - Hatte TONE3000 auf die Auswahlseite noch nicht geantwortet, ging der nächste Amp verloren, und das Fenster blieb danach hängen. Eine Seite, die man im Laden verlässt, gilt als Fehler, JUCE öffnete dafür eine eigene Seite („Error code: 9“), und die brach die Anfrage des Amps ab. Das Fenster lässt sie jetzt weg (`pageLoadHadNetworkError` in `Tone3000.cpp`); bei einem echten Fehler zeigt WebView2 seine eigene. Gemessen an Paaren kurz nacheinander: vorher hing das Fenster in vier Läufen nach 17 bis 119 Paaren, jetzt 4.915 Paare ohne Verlust.
+   - Ein Amp von 665 KB hielt das Fenster der App gut 10 s an. Der Weg von JUCE zur Seite kopiert den ganzen Text einmal je Zeichen, das er maskiert. Jetzt geht er wie die anderen großen Texte über `emit` (`PluginEditor.cpp`), ebenso die Analyse eines eigenen Songs.
+5. **Variante:** Eine Zahl außerhalb von 1 bis 9999 sagt auf der Startseite, was erlaubt ist.
+6. **Englisch:** „Delete for good?“ heißt „Really delete?“, denn die Datei geht in den Papierkorb.
+7. **NAM-Manager:** Ein getippter Gruppenname gilt beim Hinzufügen auch ohne Enter. Dateien, die nicht gingen, stehen am Ende mit Namen da, auch abgelegte, die keine `.nam` sind.
+8. **Gitarre nach E-Piano und Synth (Dreamy):** Der Model D trägt dasselbe Preset wie die Gitarre, spielt aber keinen Amp. Die Wahl des Profils lief nur bei einem anderen Preset (`ampFollowsVoice` in `session.cpp`), jetzt auch, wenn die Stimme davor keinen Amp spielte.
+9. **Profil nur mit dem Teil „Klang“:** war schon seit `3656f72` behoben, nur die Notiz war alt.
+
+**Geprüft (2026-12-31):** ctest 20 von 20 (neu: `device`), npm 56, Klangvergleich 232 von 232 ohne Abweichung, Seitentests 715 von 715, `ui-check` und `track-page-check` ohne Befund. Die neuen Tests waren am alten Stand rot.

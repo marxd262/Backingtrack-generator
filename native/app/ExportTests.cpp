@@ -422,6 +422,13 @@ void drawnOn (const juce::File& fonts) {
     }
 }
 
+// The tail is as long as the song's hall rings, but never shorter than the usual hall
+void tail() {
+    expect (SongSound::tailSeconds (R"({"mix/hall":{"seconds":4,"decay":1.7}})") == 4.0, "a hall of 4 s rings out");
+    for (const char* usual : { "{}", R"({"mix/hall":{"seconds":0.5}})", R"({"mix/hall":{"tone":2500}})", "" })
+        expect (SongSound::tailSeconds (usual) == 2.0, juce::String ("a tail of 2 s with the tuning ") + usual);
+}
+
 // The export's sound on its threads (SongSound.h): the samples one engine alone renders, to the bit; it ends when it is let go of, and says what failed
 void sound (const juce::File& trackFile) {
     const auto track = juce::JSON::parse (trackFile);
@@ -492,6 +499,7 @@ int main (int argc, char** argv) {
     writer (folder.getFile());
     frame (fonts);
     drawnOn (fonts);
+    tail();
     sound (juce::File (juce::String (argc > 2 ? argv[2] : "")));
     folder.getFile().deleteRecursively();
     std::printf ("%s\n", failures == 0 ? "export: all passed" : "export: failures");

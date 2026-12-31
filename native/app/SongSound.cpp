@@ -166,6 +166,10 @@ bool SongSound::Clock::next() {
     return true;
 }
 
+double SongSound::tailSeconds (const std::string& tuning) {
+    return juce::jmax (2.0, static_cast<double> (juce::JSON::parse (juce::String::fromUTF8 (tuning.c_str()))["mix/hall"]["seconds"]));
+}
+
 SongSound::SongSound (const btg::Engine::PackSource& packs, const WaveRenderer::Song& song, double rate, double tailSeconds) {
     using E = btg::Engine;
     const auto track = juce::JSON::parse (juce::String::fromUTF8 (song.state.data(), static_cast<int> (song.state.size())))["track"];

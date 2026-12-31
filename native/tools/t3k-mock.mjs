@@ -1,7 +1,7 @@
 // A stand-in for TONE3000's API (native/app/Tone3000.h) on 127.0.0.1, for the UI tests: the app gets its address as BTG_T3K_BASE. The select
 // page answers at once with the callback (a code, the state it was given, tone 42), as if the user had picked that tone; the token, the tone, its
 // models and the model's file follow the API's shapes as far as the app reads them. `mode`: "ok", "cancel" (the user closed the picker), "noModel",
-// "badUrl" (the tone's address is no https address), "slowLoad" (load_tone answers after 1.5 s). `byTone`: a model text per tone id (other tones than 42 are "Testamp <id>"); `picks`: how many
+// "badUrl" (the tone's address is no https address), "slowLoad" (load_tone answers after 1.5 s), "slowPicker" (the open picker is never answered). `byTone`: a model text per tone id (other tones than 42 are "Testamp <id>"); `picks`: how many
 // select_tone pickers answer (the manager's window shows the picker again after each choice: those stay open); load_tone always answers with its tone.
 //   import { startMock } from '../../tools/t3k-mock.mjs'; const mock = await startMock(modelText); ... mock.base ... mock.log ... await mock.close();
 import { createServer } from 'node:http';
@@ -18,7 +18,11 @@ export function startMock(modelText, mode = 'ok', byTone = {}, picks = 2) {
       log.push(`authorize ${prompt}${asked ? ` tone_id=${asked}` : ''}${url.searchParams.get('architecture') ? ` architecture=${url.searchParams.get('architecture')}` : ''}`);
       // the manager's window comes back to the picker after each choice: the second and later pickers are answered only when `picks` allows
       picked += prompt === 'select_tone' ? 1 : 0;
-      if (prompt === 'select_tone' && picked > picks) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<p>picker</p>'); }
+      if (prompt === 'select_tone' && picked > picks) {
+        if (mode === 'slowPicker') return;
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        return res.end('<p>picker</p>');
+      }
       if (mode === 'slowLoad' && prompt === 'load_tone') await new Promise((r) => setTimeout(r, 1500)); // a load still on its way while the test acts
       const back = new URL(url.searchParams.get('redirect_uri'));
       back.searchParams.set('state', url.searchParams.get('state'));
@@ -58,6 +62,6 @@ export function startMock(modelText, mode = 'ok', byTone = {}, picks = 2) {
   let base = '', picked = 0; // the picker answers `picks` times (a test's choices); later ones (the manager's window back at the picker) stay open
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
     base = `http://127.0.0.1:${server.address().port}`;
-    resolve({ base, log, close: () => new Promise((r) => server.close(r)) });
+    resolve({ base, log, close: () => new Promise((r) => { server.close(r); server.closeAllConnections(); }) });
   }));
 }
