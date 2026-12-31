@@ -476,6 +476,9 @@ body:has(.play:not([hidden])) main { max-width: none; padding: 0; background: no
 .meter::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--teal) 84%, var(--pink) 84%); clip-path: inset(calc((1 - var(--level, 0)) * 100%) 0 0 0); }
 .mix-ch > label.lbl { text-align: center; min-height: 2.4em; display: flex; align-items: flex-end; } /* Kanalname: Platz für zwei Zeilen, unten bündig */
 .mix-ch output { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Hall, Pan, Echo in einer Reihe: darunter wäre das Modul höher als seine Rack-Einheit und scrollte in sich */
+.mix-ch:has([data-sends]) { width: 7.2rem; margin-inline: 4px; } /* mehr Luft zum Nachbarn als zwischen den eigenen Knöpfen */
+.mix-knobs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
 .mix-ch .mute-key { width: 100%; justify-content: center; padding: 0 4px; font-size: 11px; flex-direction: column; gap: 3px; }
 .mix-master { display: flex; gap: 6px; margin-left: 8px; padding-left: 12px; border-left: 1.5px dotted var(--dots); }
 /* Fader: natives Range-Input, senkrecht; Schiene dunkel, Kappe weiß (wie rack.html) */

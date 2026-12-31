@@ -1,6 +1,7 @@
 // Mischpult der Spielseite (Rack-Modul): je Schicht ein Kanal mit senkrechtem Fader (0..100 %), LED-Pegelanzeige daneben, Pan-Knopf und
 // Stummtaste; rechts der Gesamtkanal (Fader und Pegelanzeige). Der Schalter "Alle Samples" sitzt im Modul Gesamtklang (#master-voices)
-// neben den Gesamt-Klangknöpfen (#mixer-master, baut timbre-panel.js).
+// neben den Gesamt-Klangknöpfen (#mixer-master, baut timbre-panel.js). Bei Bass, Akkorden, Pad und Lead
+// stehen links und rechts vom Pan ihre Anteile an Hall und Echo (setzt timbre-panel.js ein: es sind Klangfelder des Instruments).
 // Die Taste ist der einzige Schalter für Stumm (state().track.layers, Aktion toggleMute); die Spurnamen am Verlauf zeigen den Zustand nur an.
 // Fader und Pan schicken setLevel und setPan (die Sitzung speichert das Mischpult), die Pegel kommen mit den Meldungen der Engine.
 import { t } from './i18n/index.js';
@@ -18,7 +19,7 @@ export function initMixer() {
   const channels = {};
   const host = $('mixer');
   const strip = el('div', { className: 'mix-master' });
-  const { LAYER_IDS, DEFAULT_PAN } = session.tables;
+  const { LAYER_IDS, DEFAULT_PAN, DEFAULT_TIMBRE } = session.tables;
 
   function channel(name) {
     const ch = el('div', { className: 'mix-ch' });
@@ -46,7 +47,10 @@ export function initMixer() {
       caption.dataset.i18nHint = 'hint.pan';
       caption.setAttribute('aria-hidden', 'true'); // der Knopf heißt "Pan <Schicht>" (aria-label)
       cell.append(pan, caption);
-      ch.append(cell);
+      const knobs = el('div', { className: 'mix-knobs' });
+      if (DEFAULT_TIMBRE[name]?.reverb !== undefined) knobs.dataset.sends = name;
+      knobs.append(cell);
+      ch.append(knobs);
       createKnob(pan, { origin: 'center', size: 's', // eine gedoppelte Gitarre steht um die Mitte
         resetValue: () => (name === 'chords' && session.state.amps?.chords?.double && session.derived.usesJob.chords ? 0 : Math.round(DEFAULT_PAN[name] * 100)) });
       pan.addEventListener('input', () => {

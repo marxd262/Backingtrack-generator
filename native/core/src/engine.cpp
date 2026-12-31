@@ -86,6 +86,7 @@ struct Setup {
     float drumsGain = 1.0f; // the style's, on the drums alone (mix/style, drums)
     double masterGain = 0.6, styleGain = 1.0, shelfDb = 0.0, shelfHz = 800.0, width = 1.0;
     double reverbWet = 0.15, roomSend = 0.0, roomWet = 1.0, roomTone = 7000.0, roomSends[Engine::layerCount] = {};
+    detail::Sends sends[Engine::layerCount]; // the instruments' own shares (the drums and the percussion have roomSend)
     std::shared_ptr<detail::Convolver> reverb, room;
     double echoWet = 0.3, echoFeedback = 0.38, echoTone = 2400.0;
     // The sum's compressors (threshold dB, knee dB, ratio, attack s, release s) and the gains behind them: on = glue compressor, then
@@ -108,9 +109,14 @@ struct Engine::Impl {
     // control side, under `control` (every control call and prepare take it; the audio thread never)
     std::recursive_mutex control;
     double rate = 0.0; // of the last prepare: the rate the responses are built for
-    // The convolvers of the setups: the same objects while rate and mix.roomSize stay, so that their state goes on across knob moves.
+    // The convolvers of the setups: the same objects while rate, the style's hall and mix.roomSize stay, so that their state goes on across knob moves.
     std::shared_ptr<detail::Convolver> reverb, room;
+    std::array<double, 3> hall {}; // of `reverb`: seconds, decay, tone (mix/hall)
     double roomSize = NAN; // of `room`
+    // Every reverb built for this rate, by its hall: building one takes 10 to 15 ms, more than a style switch does otherwise. The audio thread's last hold on one
+    // (`leaving`) is never the last of all.
+    // shortcut: none is dropped while the rate stays (two of a hall at most, 6 MB each for one of 4 s), upgrade: drop the oldest when more than a handful of styles bring halls
+    std::vector<std::pair<std::array<double, 3>, std::shared_ptr<detail::Convolver>>> halls;
     PackSource source;
     // shortcut: packs are never released while the engine lives (tones point into them); release by reference count when memory matters.
     std::map<std::string, std::shared_ptr<const Pack>> packs;
@@ -143,11 +149,12 @@ struct Engine::Impl {
     VoiceState auditions[layerCount]; // audio side: a Model D layer's standing notes, one state each (they share its slot: a new note goes on from the last)
     float trim[layerCount]; // synth.js, LAYER_AUDIO
     bool roomLayer[layerCount]; // LAYER_AUDIO room: the layer goes into the reverb through roomSend
-    bool echoLayer[layerCount]; // LAYER_AUDIO echo: the layer feeds the echo
 
     // audio side
     std::shared_ptr<const PlaySong> song;
     std::shared_ptr<const Setup> setup;
+    std::shared_ptr<detail::Convolver> leaving; // the hall of the setup before, fading out with nothing going in (`halls` holds it, too)
+    int leavingLeft = 0;                        // frames of that fade still to come
     VoiceState states[layerCount];
     Tones tones;
     size_t next = 0;
@@ -310,7 +317,7 @@ struct Engine::Impl {
     bool glueWasIn = false, limiterWasIn = false; // in the chain in the last chunk (a compressor that comes back is reset)
     // the sends now (they follow the setup's values) and the room's return filters, and the tone their coefficients are for
     double reverbWetNow = 0.0, roomWetNow = 0.0, roomSendNow = 0.0, roomToneSet = 7000.0;
-    float roomSendsNow[layerCount] = {};
+    float roomSendsNow[layerCount] = {}, reverbSendsNow[layerCount] = {}, echoSendsNow[layerCount] = {};
     detail::Biquad roomHp[2], roomLp[2];
     detail::Echo echo;
     double echoWetNow = 0.0, echoFeedbackNow = 0.0, echoToneSet = 2400.0;
@@ -321,7 +328,7 @@ struct Engine::Impl {
     bool quiet = false;                         // stopped, faded, no tone and the layer chains drained: the chain is skipped
     float buffers[2][layerCount][2][CHUNK];     // [generation][layer][channel]: what each generation's tones and chains make
     float monoOut[CHUNK];                       // one Model D synth's chunk before it is added to its layer's buffer
-    float mixed[2][CHUNK], reverbIn[2][CHUNK], reverbOut[2][CHUNK], roomIn[2][CHUNK], roomOut[2][CHUNK], shelved[2][CHUNK];
+    float mixed[2][CHUNK], reverbIn[2][CHUNK], reverbOut[2][CHUNK], silence[CHUNK] = {}, leavingOut[2][CHUNK], roomIn[2][CHUNK], roomOut[2][CHUNK], shelved[2][CHUNK];
 
     Impl() {
         for (int l = 0; l < layerCount; ++l) {
@@ -330,7 +337,6 @@ struct Engine::Impl {
             muted[l] = false;
             trim[l] = static_cast<float>(detail::soundData().trim.at(LAYER_NAMES[l]));
             roomLayer[l] = detail::soundData().roomLayers.count(LAYER_NAMES[l]) > 0;
-            echoLayer[l] = detail::soundData().echoLayers.count(LAYER_NAMES[l]) > 0;
         }
         for (auto& p : peaks) p = 0.0f;
     }
@@ -406,6 +412,10 @@ struct Engine::Impl {
         made->roomSend = detail::drumParams(t.drums).roomSend;
         made->roomWet = mix.roomWet * detail::tunedValue("mix/room", "wet", withTuning);
         made->roomTone = detail::tunedValue("mix/room", "tone", withTuning);
+        made->sends[bass] = detail::sendsOf(t.bass.reverb, t.bass.echo);
+        made->sends[chords] = detail::sendsOf(t.chords.reverb, t.chords.echo);
+        made->sends[pad] = detail::sendsOf(t.pad.reverb, t.pad.echo);
+        made->sends[lead] = detail::sendsOf(t.lead.reverb, t.lead.echo);
         made->echoWet = mix.echoWet;
         made->echoFeedback = mix.echoFeedback;
         made->echoTone = mix.echoTone;
@@ -435,7 +445,21 @@ struct Engine::Impl {
                       { static_cast<float>(ceiling), 0, 20, 0.001f, 0.1f }, on ? std::pow(10.0, (v("gainDb") - autoMakeupDb(glueDb, glueRatio)) / 20) : 1.0,
                       on ? std::pow(10.0, -autoMakeupDb(ceiling, 20) / 20) : 1.0 };
         if (rate > 0) {
-            if (!reverb) reverb = std::make_shared<detail::Convolver>(detail::normalizedNoise("reverb", 2, 3, rate));
+            const auto own = withTuning.find("mix/hall"); // the style's (music.json styles[].fine), else the usual one
+            const auto hallValue = [&](const char* name, double usual, double least, double most) {
+                return own != withTuning.end() && own->second.count(name) ? std::clamp(own->second.at(name), least, most) : usual;
+            };
+            const std::array<double, 3> wanted { hallValue("seconds", 2, 0.5, 6), hallValue("decay", 3, 0.5, 6), hallValue("tone", 0, 0, 20000) };
+            if (!reverb || hall != wanted) {
+                auto kept = std::find_if(halls.begin(), halls.end(), [&](const auto& h) { return h.first == wanted && h.second.use_count() == 1; }); // no setup has it, nor `leaving`
+                if (kept == halls.end()) kept = halls.emplace(kept, wanted, std::make_shared<detail::Convolver>(detail::hallNoise(wanted[0], wanted[1], wanted[2], rate)));
+                else {
+                    std::atomic_thread_fence(std::memory_order_acquire); // after what the audio thread wrote before it let go
+                    kept->second->reset();
+                }
+                reverb = kept->second;
+                hall = wanted;
+            }
             if (!room || roomSize != mix.roomSize) {
                 room = std::make_shared<detail::Convolver>(detail::normalizedNoise("room", mix.roomSize, 6.9 / mix.roomSize, rate));
                 roomSize = mix.roomSize;
@@ -492,7 +516,11 @@ struct Engine::Impl {
             reverbWetNow = setup->reverbWet;
             roomWetNow = setup->roomWet;
             roomSendNow = setup->roomSend;
-            for (int l = 0; l < layerCount; ++l) roomSendsNow[l] = static_cast<float>(setup->roomSends[l]);
+            for (int l = 0; l < layerCount; ++l) {
+                roomSendsNow[l] = static_cast<float>(setup->roomSends[l]);
+                reverbSendsNow[l] = static_cast<float>(setup->sends[l].reverb);
+                echoSendsNow[l] = static_cast<float>(setup->sends[l].echo);
+            }
             roomToneSet = setup->roomTone;
             echoWetNow = setup->echoWet;
             echoFeedbackNow = setup->echoFeedback;
@@ -512,6 +540,7 @@ struct Engine::Impl {
             if (setup && setup->reverb) setup->reverb->reset();
             if (setup && setup->room) setup->room->reset();
         }
+        leaving = nullptr;
         echo.reset();
         for (detail::Biquad* f : { &roomHp[0], &roomHp[1], &roomLp[0], &roomLp[1] }) clear(*f);
     }
@@ -1022,7 +1051,7 @@ void Engine::prepare(double sampleRate) {
     Impl& m = *impl_;
     const std::lock_guard<std::recursive_mutex> hold(m.control);
     const bool newRate = sampleRate != m.rate;
-    if (newRate) { m.reverb = nullptr; m.room = nullptr; } // responses for the new rate
+    if (newRate) { m.reverb = nullptr; m.room = nullptr; m.halls.clear(); } // responses for the new rate
     m.rate = sampleRate;
     Impl::Voices voices = m.chosen;
     if (newRate) m.namRuns.clear(); // nothing renders now; the setups that point at them are replaced below
@@ -1119,6 +1148,10 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             }
             if (m.pendingSetup) {
                 const bool first = !m.setup;
+                if (!m.busIn && !m.busOut && m.setup && m.setup->reverb != m.pendingSetup->reverb) { // shortcut: one still fading from a change less than 50 ms ago is cut, upgrade: a second place if halls ever change that fast
+                    m.leaving = m.setup->reverb;
+                    m.leavingLeft = m.wetFadeFrames;
+                }
                 m.retiredSetup = std::move(m.setup);
                 m.setup = std::move(m.pendingSetup);
                 m.restart(false);
@@ -1432,7 +1465,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
         // First pass: the layers and the echo's return into the dry sum (m = dry · master gain), the reverb's input (m and the drums' send)
         // and the room's.
         if (!m.busIn) {
-            float sum[2][CHUNK] = {}, drumsSend[2][CHUNK] = {}, echoIn[2][CHUNK] = {};
+            float sum[2][CHUNK] = {}, drumsSend[2][CHUNK] = {}, echoIn[2][CHUNK] = {}, reverbMore[2][CHUNK] = {}; // reverbMore: what the instruments' own shares add to the dry sum's or take from it
             for (auto& channel : m.roomIn) std::fill(channel, channel + count, 0.0f);
             const auto follow = [&](float& now, float target, float* out) { // each frame's value on the way to the target
                 for (int i = 0; i < count; ++i) {
@@ -1456,19 +1489,24 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 }
             }
             for (int l = 0; l < layerCount; ++l) {
-                float gain[CHUNK], pan[CHUNK], send[CHUNK], x[CHUNK];
+                float gain[CHUNK], pan[CHUNK], send[CHUNK], reverbSend[CHUNK], echoSend[CHUNK], x[CHUNK];
                 follow(m.gainNow[l], m.gainTarget(l), gain);
                 follow(m.panNow[l], m.panTarget(l), pan);
                 follow(m.roomSendsNow[l], s ? static_cast<float>(s->roomSends[l]) : 0.0f, send);
+                const float toReverb = s ? static_cast<float>(s->sends[l].reverb) : 1.0f, toEcho = s ? static_cast<float>(s->sends[l].echo) : 0.0f;
+                const bool ownReverb = toReverb != 1.0f || m.reverbSendsNow[l] != 1.0f, echoes = toEcho != 0.0f || m.echoSendsNow[l] != 0.0f;
+                if (ownReverb) follow(m.reverbSendsNow[l], toReverb, reverbSend);
+                if (echoes) follow(m.echoSendsNow[l], toEcho, echoSend);
                 for (int i = 0; i < count; ++i) gain[i] *= m.trim[l];
                 for (int c = 0; c < 2; ++c) {
                     const float* const layer = m.buffers[m.tones.gen[l]][l][c]; // both generations' output (the chains above)
                     for (int i = 0; i < count; ++i) x[i] = layer[i] * gain[i]; // after mute, fader and trim: the drums' send taps here
                     if (m.roomLayer[l]) for (int i = 0; i < count; ++i) drumsSend[c][i] += x[i];
-                    if (m.echoLayer[l]) for (int i = 0; i < count; ++i) echoIn[c][i] += x[i];
+                    if (echoes) for (int i = 0; i < count; ++i) echoIn[c][i] += echoSend[i] * x[i];
                     const float side = c == 0 ? -1.0f : 1.0f; // synth.js balance: the room's send taps here
                     for (int i = 0; i < count; ++i) x[i] *= 1 + side * pan[i];
                     for (int i = 0; i < count; ++i) sum[c][i] += x[i];
+                    if (ownReverb) for (int i = 0; i < count; ++i) reverbMore[c][i] += (reverbSend[i] - 1) * x[i];
                     for (int i = 0; i < count; ++i) m.roomIn[c][i] += send[i] * x[i];
                     for (int i = 0; i < count; ++i) peak[l] = std::max(peak[l], std::fabs(x[i]));
                 }
@@ -1484,7 +1522,7 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
                 for (int c = 0; c < 2; ++c) {
                     const double dry = (sum[c][i] + m.wetAt[i] * m.echoWetNow * echoOut[c]) * m.masterGainNow;
                     m.mixed[c][i] = static_cast<float>(dry);
-                    m.reverbIn[c][i] = static_cast<float>(dry + m.roomSendNow * drumsSend[c][i]);
+                    m.reverbIn[c][i] = static_cast<float>(dry + m.roomSendNow * drumsSend[c][i] + m.masterGainNow * reverbMore[c][i]);
                 }
             }
         }
@@ -1500,6 +1538,14 @@ void Engine::render(float* left, float* right, int frames, const Transport::Bloc
             m.busIn(Bus::room, m.roomOut[0], m.roomOut[1], count);
         } else {
             Impl::resound(s ? s->reverb.get() : nullptr, m.reverbIn[0], m.reverbIn[1], m.reverbOut[0], m.reverbOut[1], count);
+            if (m.leaving) {
+                m.leaving->process(m.silence, m.silence, m.leavingOut[0], m.leavingOut[1], count);
+                for (int i = 0; i < count && m.leavingLeft > 0; ++i, --m.leavingLeft) {
+                    const float share = static_cast<float>(m.leavingLeft) / static_cast<float>(m.wetFadeFrames);
+                    for (int c = 0; c < 2; ++c) m.reverbOut[c][i] += share * m.leavingOut[c][i];
+                }
+                if (m.leavingLeft == 0) m.leaving = nullptr;
+            }
             Impl::resound(s ? s->room.get() : nullptr, m.roomIn[0], m.roomIn[1], m.roomOut[0], m.roomOut[1], count);
         }
         // Second pass (synth.js 88 to 91, 214 to 226): the bus is the dry sum, the reverb's return and the room's (120 Hz highpass, tone lowpass),

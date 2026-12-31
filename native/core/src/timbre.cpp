@@ -27,7 +27,7 @@ bool isNumber(const Json* v) { return v != nullptr && v->is_number(); }
 bool isFinite(const Json* v) { return isNumber(v) && std::isfinite(v->get<double>()); } // Number.isFinite
 double clamp01(double x) { return clamp(x, 0, 1); }                                    // Math.min(1, Math.max(0, x))
 
-// the field `group.field` of the timbre; a field the 49 do not have is a flaw of the data, not of a caller
+// the field `group.field` of the timbre; a field the 57 do not have is a flaw of the data, not of a caller
 double& fieldOf(Timbre& timbre, const std::string& group, const std::string& field) {
     double* found = nullptr;
     forEachField(timbre, [&](const char* g, const char* f, double& value) { if (found == nullptr && group == g && field == f) found = &value; });
@@ -129,7 +129,7 @@ Json resolveTrackTimbre(const Json& track) {
 namespace {
 // usesTimbreField; `complete`: the voices are completeVoices' already (completeVoices gives such voices back as they are)
 bool uses(const Json& voices, bool complete, const Json& path) {
-    static const char* const ALWAYS_ON[] = { "fuzz", "overdrive", "distortion", "vibrato", "chorus" }; // the chain and the modulation lie behind every voice
+    static const char* const ALWAYS_ON[] = { "fuzz", "overdrive", "distortion", "vibrato", "chorus", "reverb", "echo" }; // the chain, the modulation and the sends lie behind every voice
     const std::string text = jsStringOf(&path); // String(path).split('.')
     const size_t first = text.find('.');
     const std::string layer = text.substr(0, first);

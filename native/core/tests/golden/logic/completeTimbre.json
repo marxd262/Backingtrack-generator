@@ -1,8 +1,8 @@
 {"fn":"completeTimbre","of":6,"every":1,"cases":[
-{"in":{},"sum":"7bbed07aca91a29f"},
-{"in":null,"sum":"7bbed07aca91a29f"},
-{"in":[],"sum":"7bbed07aca91a29f"},
-{"in":"text","sum":"7bbed07aca91a29f"},
-{"in":{"chords":[0.1],"master":{"brightness":0.2,"echo":-1,"extra":1,"reverb":"0.3","roomSize":null,"width":1.5},"nope":{"a":1},"pad":null},"sum":"20b5df20081debf2"},
-{"in":{"bass":{"cutoff":0},"drums":{"room":0.75},"lead":{"fuzz":1}},"sum":"66e31dda9c9bbe28"}
+{"in":{},"sum":"8b0ad9180f35985a"},
+{"in":null,"sum":"8b0ad9180f35985a"},
+{"in":[],"sum":"8b0ad9180f35985a"},
+{"in":"text","sum":"8b0ad9180f35985a"},
+{"in":{"chords":[0.1],"master":{"brightness":0.2,"echo":-1,"extra":1,"reverb":"0.3","roomSize":null,"width":1.5},"nope":{"a":1},"pad":null},"sum":"c375bcb781719ed3"},
+{"in":{"bass":{"cutoff":0},"drums":{"room":0.75},"lead":{"fuzz":1}},"sum":"adf2a32b1467b50b"}
 ]}

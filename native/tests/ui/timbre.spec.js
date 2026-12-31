@@ -20,10 +20,10 @@ const BAR_TIMEOUT = 10_000;
 const SEED = 1234;
 const FUNK_1234 = {
   'drums.kickPunch': 85, 'drums.kickLength': 35, 'drums.snareTone': 73, 'drums.snareSnap': 100, 'drums.hatBright': 43, 'drums.hatLength': 50, 'drums.room': 0,
-  'bass.sub': 0, 'bass.fuzz': 0, 'bass.overdrive': 0, 'bass.distortion': 0, 'bass.pluck': 90, 'bass.cutoff': 55, 'bass.resonance': 50, 'bass.roundness': 0, 'bass.vibrato': 0, 'bass.chorus': 0,
-  'chords.brightness': 74, 'chords.length': 30, 'chords.vibrato': 0, 'chords.chorus': 0, 'chords.tremolo': 0, 'chords.fuzz': 0, 'chords.overdrive': 0, 'chords.distortion': 0,
-  'pad.attack': 50, 'pad.cutoff': 50, 'pad.lfoSpeed': 52, 'pad.lfoDepth': 50, 'pad.shimmer': 0, 'pad.thickness': 50, 'pad.fuzz': 0, 'pad.overdrive': 0, 'pad.distortion': 0, 'pad.vibrato': 0, 'pad.chorus': 0,
-  'lead.fuzz': 0, 'lead.overdrive': 0, 'lead.distortion': 0, 'lead.vibrato': 0, 'lead.chorus': 0,
+  'bass.sub': 0, 'bass.fuzz': 0, 'bass.overdrive': 0, 'bass.distortion': 0, 'bass.pluck': 90, 'bass.cutoff': 55, 'bass.resonance': 50, 'bass.roundness': 0, 'bass.vibrato': 0, 'bass.chorus': 0, 'bass.reverb': 50, 'bass.echo': 0,
+  'chords.brightness': 74, 'chords.length': 30, 'chords.vibrato': 0, 'chords.chorus': 0, 'chords.tremolo': 0, 'chords.fuzz': 0, 'chords.overdrive': 0, 'chords.distortion': 0, 'chords.reverb': 50, 'chords.echo': 50,
+  'pad.attack': 50, 'pad.cutoff': 50, 'pad.lfoSpeed': 52, 'pad.lfoDepth': 50, 'pad.shimmer': 0, 'pad.thickness': 50, 'pad.fuzz': 0, 'pad.overdrive': 0, 'pad.distortion': 0, 'pad.vibrato': 0, 'pad.chorus': 0, 'pad.reverb': 50, 'pad.echo': 50,
+  'lead.fuzz': 0, 'lead.overdrive': 0, 'lead.distortion': 0, 'lead.vibrato': 0, 'lead.chorus': 0, 'lead.reverb': 50, 'lead.echo': 50,
   'master.brightness': 50, 'master.echo': 49, 'master.reverb': 50, 'master.width': 50, 'master.roomSize': 50, 'master.roomWet': 50, 'master.tape': 0, 'master.crackle': 0,
 };
 // resolveTimbre der Web-App (src/core/timbre.js 40) in Prozent: Funk (bass.fuzz 0), Funk mit bass "gritty" und bassSound "sub" (bass.sub 60,
@@ -45,6 +45,10 @@ test.beforeEach(async ({ page }) => {
 const fields = async (page) => Object.entries((await fromSession(page, 'tables')).DEFAULT_TIMBRE).flatMap(([group, fs]) => Object.keys(fs).map((field) => [group, field]));
 // Knöpfe der Schichten liegen im Instrument-Modul, die Gesamt-Knöpfe (master) im Mixer
 const group = (page, id) => (id === 'master' ? page.locator('#mixer-master') : page.locator(`.instrument[data-layer="${id}"]`));
+// Hall und Echo eines Instruments stehen in seinem Kanal im Mixer
+const SENDS = ['reverb', 'echo'];
+const sends = (page, id) => page.locator(`#mixer [data-sends="${id}"]`);
+const inModule = (g, f) => g === 'master' || !SENDS.includes(f);
 const slider = (page, g, f) => page.locator(`#timbre-${g}-${f}`);
 const position = (page) => page.locator('#play-position');
 const playGo = (page) => page.locator('#play-go');
@@ -58,16 +62,17 @@ async function playFast(page) {
   await expect(position(page)).toHaveText('Takt 2 von 96', { timeout: BAR_TIMEOUT });
 }
 
-test('49 Knöpfe in 5 Modulen und im Mixer, alle beschriftet ohne rohen Schlüsselnamen; ein Modul je Schicht in Reihenfolge', async ({ page }) => {
+test('57 Knöpfe in 5 Modulen und im Mixer, alle beschriftet ohne rohen Schlüsselnamen; ein Modul je Schicht in Reihenfolge', async ({ page }) => {
   const { DEFAULT_TIMBRE, LAYER_IDS } = await fromSession(page, 'tables');
   const FIELDS = await fields(page);
-  expect(FIELDS).toHaveLength(49);
+  expect(FIELDS).toHaveLength(57);
   expect(await page.locator('.instrument').evaluateAll((els) => els.map((e) => e.dataset.layer))).toEqual(LAYER_IDS);
   for (const [g, fs] of Object.entries(DEFAULT_TIMBRE)) {
     await expect(group(page, g), g).toHaveCount(1);
     // gezählt werden die Klangfelder (timbre-…); das Akkord-Modul hat dazu die zwei Orgel-Knöpfe (voices-ui.spec.js)
-    await expect(group(page, g).locator('input[type="range"][id^="timbre-"]'), g).toHaveCount(Object.keys(fs).length);
-    await expect(group(page, g).locator('.knob:has([id^="timbre-"])'), g).toHaveCount(Object.keys(fs).length);
+    await expect(group(page, g).locator('input[type="range"][id^="timbre-"]'), g).toHaveCount(Object.keys(fs).filter((f) => inModule(g, f)).length);
+    await expect(group(page, g).locator('.knob:has([id^="timbre-"])'), g).toHaveCount(Object.keys(fs).filter((f) => inModule(g, f)).length);
+    if (g !== 'master') await expect(sends(page, g).locator('.knob input[id^="timbre-"]'), g).toHaveCount(Object.keys(fs).filter((f) => !inModule(g, f)).length);
   }
   for (const [g, f] of FIELDS) {
     const label = await page.locator(`label[for="timbre-${g}-${f}"]`).textContent();
@@ -302,7 +307,7 @@ test('Tab-Reihenfolge im Modul: Stimme, Aufgabe, Detailknöpfe in Lesereihenfolg
     if (!/lcd-btn/.test(at.key)) seen.push(at.key); // die Tasten ‹ › am Display sind Teil von Stimme und Aufgabe
     await page.keyboard.press('Tab');
   }
-  expect(seen).toEqual(['voice-lead', 'job-lead', ...Object.keys(DEFAULT_TIMBRE.lead).map((f) => `timbre-lead-${f}`), 'push timbre-reset']);
+  expect(seen).toEqual(['voice-lead', 'job-lead', ...Object.keys(DEFAULT_TIMBRE.lead).filter((f) => inModule('lead', f)).map((f) => `timbre-lead-${f}`), 'push timbre-reset']);
 });
 
 test('Aktivitäts-LED: bei laufender Wiedergabe leuchtet das Schlagzeug-Modul samt Spur, das stumme Percussion-Modul nicht', async ({ page }) => {

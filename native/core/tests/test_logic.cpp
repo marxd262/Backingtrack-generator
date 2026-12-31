@@ -563,7 +563,7 @@ const std::map<std::string, std::function<json(const json&)>> FUNCTIONS {
     { "fxChainThrows", [](const json& in) {
         try { fxChainParams(0.5, 0, 0, layerOf(in.get<std::string>())); return json { { "threw", false } }; }
         catch (const std::invalid_argument&) { return json { { "threw", true } }; } } },
-    // the 49 fields in the order and with the defaults of DEFAULT_TIMBRE
+    // the 57 fields in the order and with the defaults of DEFAULT_TIMBRE
     { "timbreFields", [](const json&) {
         Timbre t;
         json names = json::array(), defaults = json::array();
@@ -2276,10 +2276,10 @@ int main(int argc, char** argv) {
         const auto check = [&](bool ok, const std::string& what) { ++bandFieldChecks; if (!ok) { std::printf("FAIL: band field: %s\n", what.c_str()); ++bandFieldWrong; } };
         std::ifstream funkFile(std::filesystem::path(argv[1]) / ".." / ".." / "track-funk.json");
         const Json funk = Json::parse(std::string(std::istreambuf_iterator<char>(funkFile), std::istreambuf_iterator<char>()));
-        // 1: 1 to 10 or nothing
+        // 1: 1 to 11 or nothing
         const auto refused = [&](const Json& value) { Json t = funk; t["band"] = value; return btg::validateTrack(t.dump()).find("badBand") != std::string::npos; };
-        check(refused(11) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1 to 10 is not refused with badBand");
-        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(5) && !refused(6) && !refused(7) && !refused(8) && !refused(9) && !refused(10) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1 to 9, null or no field is refused");
+        check(refused(12) && refused(0) && refused(1.5) && refused(true) && refused("1"), "a value that is not 1 to 11 is not refused with badBand");
+        check(!refused(1) && !refused(2) && !refused(3) && !refused(4) && !refused(5) && !refused(6) && !refused(7) && !refused(8) && !refused(9) && !refused(10) && !refused(11) && !refused(nullptr) && btg::validateTrack(funk.dump()) == "[]", "1 to 11, null or no field is refused");
         const auto act = [](btg::Session& session, const Json& a) { session.apply(a.dump()); };
         const auto bandOf = [](const btg::Session& session) { return Json::parse(session.state()).at("track").value("band", 0); }; // 0: no field
         const auto style = [&](btg::Session& session, const char* id) { act(session, { { "action", "setStyle" }, { "style", id }, { "from", "start" } }); };
@@ -2467,15 +2467,15 @@ int main(int argc, char** argv) {
         check(loaded(Json::object({ { "rhythm", Json::object({ { "band", 1 } }) } })) == 1, "a rhythm part does not bring its band");
         const auto rules = [](int band) { return Json::object({ { "rhythm", Json::object({ { "band", band } }) } }); };
         for (const int band : { 2, 3, 4, 5 }) check(loaded(rules(band)) == band && sanitizeParts(rules(band)).at("parts").at("rhythm").value("band", 0) == band, "a rhythm part does not keep the rules " + std::to_string(band));
-        check(sanitizeParts(rules(11)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 11");
-        // the numbers 6 to 10 are synthwave, the ballad, LoFi, Metal and Jazz themselves: they come with their style only, and its song keeps them
-        for (const int style : { 6, 7, 8, 9, 10 }) {
+        check(sanitizeParts(rules(12)).at("parts").dump().find("band") == std::string::npos, "a rhythm part keeps the rules 12");
+        // the numbers from 6 on are synthwave, the ballad (7, 11), LoFi, Metal and Jazz themselves: they come with their style only, and its song keeps them
+        for (const int style : { 6, 7, 8, 9, 10, 11 }) {
             const std::string number = std::to_string(style);
             check(sanitizeParts(rules(style)).at("parts").at("rhythm").value("band", 0) == style, "a rhythm part does not keep the rules " + number);
             check(loaded(rules(style)) == 0, "a rhythm part gives a song without a plan the rules " + number);
-            for (const int band : { 1, 5, 6, 7, 8, 9, 10 }) if (band != style) { open["track"]["band"] = band; check(loaded(rules(style)) == band, "a rhythm part gives a song with the rules " + std::to_string(band) + " the rules " + number); }
+            for (const int band : { 1, 5, 6, 7, 8, 9, 10, 11 }) if (band != style) { open["track"]["band"] = band; check(loaded(rules(style)) == band, "a rhythm part gives a song with the rules " + std::to_string(band) + " the rules " + number); }
             open["track"]["band"] = style;
-            for (const int band : { 1, 5, 6, 7, 8, 9, 10 }) check(loaded(rules(band)) == style, "a rhythm part takes a song its rules " + number + " and leaves it " + std::to_string(band));
+            for (const int band : { 1, 5, 6, 7, 8, 9, 10, 11 }) check(loaded(rules(band)) == style, "a rhythm part takes a song its rules " + number + " and leaves it " + std::to_string(band));
             open["track"].erase("band");
         }
         // a style part alone: a song with a plan takes the style's rules, else the page says country and the band plays rock's; one without keeps its notes
@@ -2487,8 +2487,11 @@ int main(int argc, char** argv) {
         both["rhythm"] = Json::object({ { "band", 1 } });
         check(loaded(both) == 1, "with a rhythm part the style part decides about the band");
         // 8: the copies of the factory profiles
-        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 5 }, { "blues", 5 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 }, { "synthwave", 6 }, { "ballad", 7 }, { "lofi", 8 }, { "metal", 9 }, { "jazz", 10 } })
+        for (const auto& [id, band] : std::map<std::string, int> { { "funk", 5 }, { "blues", 5 }, { "rock", 2 }, { "reggae", 3 }, { "psych", 4 }, { "dreamy", 4 }, { "synthwave", 6 }, { "ballad", 11 }, { "lofi", 8 }, { "metal", 9 }, { "jazz", 10 } })
             check(factoryParts(id).at("rhythm").value("band", 0) == band, "the factory profile " + id + " has the wrong band");
+        // a ballad saved before the rules 11 keeps its own when it is loaded
+        Json oldBallad = Json::object({ { "style", Json::object({ { "style", "ballad" }, { "tags", factoryParts("ballad").at("style").at("tags") } }) }, { "rhythm", Json::object({ { "band", 7 } }) } });
+        check(loaded(oldBallad) == 7, "a profile of a ballad with the rules 7 does not keep them");
         // 9: the page draws the lanes anew
         Json with = funk;
         with["band"] = 1;
@@ -7539,6 +7542,26 @@ int main(int argc, char** argv) {
     } catch (const std::exception& error) { std::printf("FAIL: the check of importLegacy threw: %s\n", error.what()); ++legacyWrong; }
     std::printf("legacy: %d of %d checks wrong (importLegacy takes a text of the old page as a session made on it does, a damaged one not, nothing over a stored one, nothing twice;"
                 " state().legacy says per text taken, stored, damaged or failed)\n", legacyWrong, legacyChecks);
+    // The shares of an instrument in the reverb and the echo (docs/superpowers/plans/2026-12-31-hall-je-instrument.md, Task 1): a song saved before there were any has the
+    // usual ones, and their knobs work with every voice
+    int sharesWrong = 0;
+    {
+        const auto check = [&](bool ok, const std::string& what) { if (!ok) { ++sharesWrong; std::printf("FAIL: shares in reverb and echo: %s\n", what.c_str()); } };
+        const json old = json::parse(resolveTrackTimbre(Json::parse(R"({"seed":3,"tags":{},"timbre":{"bass":{"sub":0.3},"chords":{"length":0.7},"lead":{}}})")).dump());
+        for (const char* layer : { "bass", "chords", "pad", "lead" }) {
+            check(old.at(layer).value("reverb", -1.0) == 0.5 && old.at(layer).value("echo", -1.0) == (std::string(layer) == "bass" ? 0 : 0.5), std::string(layer) + " of a song from before has another share");
+            for (const char* id : { "synth", "sample", "modeld" }) for (const char* field : { "reverb", "echo" })
+                check(usesTimbreField(Json { { layer, { { "id", id } } } }, Json(std::string(layer) + "." + field)), std::string(layer) + "." + field + " does nothing with the voice " + id);
+        }
+        check(!old.at("drums").contains("reverb") && !old.contains("percussion"), "the drums have a second knob for the reverb");
+        // the chord sound "reverberant" turns the chords' reverb up and nothing else
+        json tagged = json::parse(resolveTimbre(Json::parse(R"({"chordSound":["reverberant"]})")).dump());
+        const json untagged = json::parse(resolveTimbre(Json::object()).dump());
+        check(std::abs(tagged.at("chords").at("reverb").get<double>() - 0.73) < 1e-9, "reverberant does not set the chords' reverb to 73 %");
+        tagged["chords"]["reverb"] = untagged.at("chords").at("reverb");
+        check(tagged == untagged, "reverberant changes more than the chords' reverb");
+    }
+
     // Task 35a-1: the audition's fine values (PROTOKOLL.md section 3), cases of their own (the web's generator has no such state): set, held to the table's min and max,
     // refused (as every action that is not valid: nothing changes, every flag false), replaced (replaceKey), dropped; tuning() with and without the organ's values;
     // derived().tunables for a chosen voice with a table and without; the export with none, one and several changed values, laid over sound.json's entries; never stored:
@@ -7584,6 +7607,47 @@ int main(int argc, char** argv) {
             check(style.contains("level") ? t.value("mix/style", Json()) == level : !t.contains("mix/style"), "the level of " + style.at("id").get<std::string>() + ": " + session.tuning());
         }
         check(changeOf(s.apply(set("mix/style", "db", 3))) == changeOf({}), "setTunable takes the style's level");
+        // the fine values a style brings (styles[].fine, docs/superpowers/plans/2026-12-31-hall-je-instrument.md, Task 3): each within its table's limits and on its steps, or
+        // the hall's; in tuning() with the style and gone without it; the user's value goes before the style's, which keeps the others; no sample of an amp or synth has them
+        {
+            const std::map<std::string, std::pair<double, double>> hall { { "seconds", { 0.5, 6 } }, { "decay", { 0.5, 6 } }, { "tone", { 500, 20000 } } };
+            int styled = 0;
+            for (const Json& style : musicTable().at("styles")) {
+                const Json fine = style.value("fine", Json::object());
+                const std::string id = style.at("id").get<std::string>();
+                SequenceStorage own;
+                btg::Session session(own);
+                session.apply(START);
+                session.apply(actionText("setStyle", { { "style", id }, { "from", "start" } }));
+                const Json t = Json::parse(session.tuning());
+                for (const auto& [key, names] : fine.items()) for (const auto& [name, value] : names.items()) {
+                    ++styled;
+                    const double v = value.get<double>();
+                    if (key == "mix/hall") check(hall.count(name) > 0 && ((v >= hall.at(name).first && v <= hall.at(name).second) || (name == "tone" && v == 0)), id + ": " + key + " " + name);
+                    else {
+                        const Json spec = sound.value(key, Json::object()).value(name, Json());
+                        const double steps = spec.is_null() ? 0.5 : (v - spec.at("min").get<double>()) / spec.at("step").get<double>();
+                        check(!spec.is_null() && v >= spec.at("min").get<double>() && v <= spec.at("max").get<double>() && std::fabs(steps - std::round(steps)) < 1e-9, id + ": " + key + " " + name);
+                    }
+                    check(t.value(key, Json::object()).value(name, Json()) == value, id + " does not bring " + key + " " + name + ": " + session.tuning());
+                }
+                const btg::Session::Change c = session.apply(actionText("setStyle", { { "style", id == "funk" ? "rock" : "funk" }, { "from", "start" } }));
+                const Json after = Json::parse(session.tuning());
+                for (const auto& [key, names] : fine.items()) check(!after.contains(key), key + " of " + id + " stays with the next style");
+                check(fine.empty() || c.sound, "leaving " + id + " does not send the sound");
+            }
+            check(styled > 0, "no style brings fine values");
+            SequenceStorage own;
+            btg::Session session(own);
+            session.apply(START);
+            session.apply(actionText("setStyle", { { "style", "ballad" }, { "from", "start" } }));
+            session.apply(set("chords/sample/guitar", "level", 2));
+            const Json t = Json::parse(session.tuning()), guitar = t.value("chords/sample/guitar", Json::object());
+            check(guitar.value("level", 0.0) == 2 && guitar.value("decay", -1.0) == 0 && guitar.contains("highDb"), "the user's level beside the ballad's values: " + session.tuning());
+            check(changeOf(session.apply(set("mix/hall", "seconds", 3))) == changeOf({}), "setTunable takes the hall");
+            const Json sample = Json::parse(session.probe(R"({"synth":"bass"})").tuning);
+            check(!sample.contains("mix/hall") && !sample.contains("mix/style") && sample.value("chords/sample/guitar", Json()) == Json({ { "level", 2 } }), "a sample has the ballad's values: " + sample.dump());
+        }
         // set and clamped
         check(only(set("bass/sample/finger", "level", 2)) == soundOnly && tuning() == json { { "bass/sample/finger", { { "level", 2 } } } }, "set: " + s.tuning());
         only(set("bass/sample/finger", "level", 100));
@@ -8325,7 +8389,7 @@ int main(int argc, char** argv) {
     if (!accept) std::printf("frozen: %zu cases checked of the %zu the set was frozen from, in the files of %s\n", read, frozenOf, argv[1]);
     if (structural) std::printf("FAIL: %d frozen file(s) or case(s) are not what they must be\n", structural);
     const bool failed = different || untested || close || deepWrong || seedWrong || styleWrong || shapesWrong || ledWrong || fullnessWrong || bandFieldWrong || keysFieldWrong || doubleWrong || namWrong || synthWrong || formWrong || outsideKeyWrong || progressionsWrong || storageWrong || viewWrong || outsideWrong || profileDepthWrong || replaceWrong || replaceUnmet
-                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
+                        || derivedWrong || (derivedChecks == 0 && !accept) || legacyWrong || sharesWrong || tunablesWrong || ampsWrong || tracksWrong || generatorWrong || blocksOrderWrong || blocksWrong || codeOptionsWrong || spanWrong || codeSessionWrong || codeStorageWrong || holdsWrong
                         || progressionListWrong || partProgressionsWrong || progressionCountWrong || progressionStartsWrong
                         || outsideChordsWrong || guideWrong || guideSessionWrong || previewWrong || structural;
     if (accept) { // the frozen cases of the core as it is now; nothing is written when anything but a case's result is wrong

@@ -640,7 +640,8 @@
         "biting",
         "chorused",
         "tremolo",
-        "ringing"
+        "ringing",
+        "reverberant"
       ]
     },
     {
@@ -715,6 +716,9 @@
     },
     "ringing": {
       "chords.length": 0.4
+    },
+    "reverberant": {
+      "chords.reverb": 0.23
     },
     "swelling": {
       "pad.attack": 0.4
@@ -4084,13 +4088,17 @@
     {
       "id": "ballad",
       "level": 0.5,
+      "fine": {
+        "mix/hall": {"seconds": 4, "decay": 1.7, "tone": 2500},
+        "chords/sample/guitar": {"level": 1.3, "decay": 0, "strum": 0.03, "highDb": -12, "highHz": 2200}
+      },
       "synth":  {"bass": {"chance": 0, "presets": ["soft-bass"]},
                  "chords": {"chance": 0.1, "presets": ["soft-keys"]},
                  "pad": {"chance": 0.25, "presets": ["warm-pad", "airy-pad"]},
                  "lead": {"chance": 0.15, "presets": ["flute-lead", "violin-lead"]}},
       "bpm": 72,
       "tempo": [62, 82],
-      "band": 7,
+      "band": 11,
       "keys": 1,
       "tags": {
         "drums": [],
@@ -4112,7 +4120,8 @@
           "round"
         ],
         "chordSound": [
-          "chorused"
+          "ringing",
+          "reverberant"
         ],
         "padSound": [
           "swelling"

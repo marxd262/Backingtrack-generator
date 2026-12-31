@@ -1504,3 +1504,26 @@ Entwurf `docs/superpowers/specs/2026-12-30-eigene-songs-design.md`, Plan `docs/s
 **Test:** `settings.spec.js`, „liegt maximiert genau auf der Fläche …“. Den Fehler zeigt er nur auf einem Rechner, der oben oder links eine Leiste hat; auf anderen ist er immer grün. Einmal von Hand gemessen: beide Bildschirme, maximieren im Betrieb, minimieren und zurück, wieder normal.
 
 **Geprüft** (2026-12-31): Seitentests 709 von 711; die zwei übrigen warten auf das TONE3000-Fenster (`amps.spec.js:273`, `nam-shell.spec.js:61`), liefen in die Zeitgrenze und waren einzeln wiederholt in 10 von 10 Läufen grün. `ui-check` und `track-page-check` ohne Befund, nacheinander: Nebeneinander meldete `ui-check` zwei abgebrochene Bild-Anfragen. ctest und Klangvergleich liefen nicht, am Kern ist nichts geändert.
+
+## Hall und Echo je Instrument, ruhige Ballade (2026-12-31, per Squash in `develop`)
+
+Entwurf `docs/superpowers/specs/2026-12-31-hall-je-instrument-design.md`, Plan `docs/superpowers/plans/2026-12-31-hall-je-instrument.md`. Vertrag: PROTOKOLL.md bei `mix/style` und bei `track`. Anlass: Eine erzeugte Ballade klang gegen echte Backing-Tracks mechanisch, ihre Gitarre beißend.
+
+1. **Hall und Echo je Instrument:** Bass, Akkorde, Pad und Lead haben im Mischpult links und rechts vom Panorama je einen Regler. Es sind acht neue Klangfelder (`bass.reverb` … `lead.echo`, `sound_model.cpp`). Profile, Rückgängig und Zurücksetzen gehen deshalb von selbst. 50 % ist der Anteil von vorher, 100 % das 16-Fache im Hall (+24 dB) und das 4-Fache im Echo, der Bass hat 0 % Echo. Es bleibt bei einem Hall und einem Echo für den Song; ihre Gesamtregler gelten weiter. Schlagzeug und Percussion behalten ihren Raumregler.
+2. **Neuer Akkordklang „hallig“** (`reverberant`): Hall der Akkorde auf 73 %.
+3. **Feinwerte je Stil** (`fine` in `music.json`), darunter der Hall selbst (`mix/hall`: Länge, Abfall, Höhengrenze). Nur die Ballade nutzt sie: 4 s langer Hall mit weichen Höhen (sonst 2 s), Gitarre mit sanfterem Höhenregal, langsamerem Anschlag und ohne künstliches Ausblenden (`decay` 0).
+4. **Spielart „gelegt“** der Ballade (`BandWay::laid`, 40 % der Varianten): Die Gitarre legt die Töne eines Akkords von unten nach oben in die erste Hälfte des Takts und lässt sie stehen, in der Strophe wie im Refrain. Vor einem Stopp halten sie bis zum Stopp. Die übrigen drei Spielarten haben je 20 %. Ohne Gitarre auf den Akkorden wird daraus „gezupft“.
+
+**Songs von früher:** Die neue Spielart kommt mit den Regeln 11. Gespeicherte Balladen (Regeln 7) behalten ihre Noten; der Test „ballad old“ hält 40 davon als Prüfsumme fest. Den neuen Klang (Hall, Gitarre) bekommen auch sie, denn die Feinwerte hängen am Stil. Alle anderen Stile klingen Sample für Sample wie vorher.
+
+**Anders als im Entwurf:** Hall, Panorama und Echo stehen in einer Reihe. Eine zweite Reihe unter dem Panorama hätte das Mischpult 40 px höher gemacht als seinen Platz im Gestell, es hätte in sich gescrollt. Es ist dafür 180 px breiter.
+
+**Hall wechseln, ohne zu warten:** Einen Hall zu bauen dauert 10 bis 15 ms, so lange wie sonst der ganze Stilwechsel. Die Engine behält deshalb jeden gebauten (`halls` in `engine.cpp`, höchstens zwei je Einstellung, 6 MB bei 4 s) und nimmt ihn geleert wieder. Der alte Hall klingt nach einem Wechsel 50 ms aus (`leaving`).
+
+**Gemessen** (acht Balladen mit den NAM-Profilen des Nutzers, Gitarre allein): Anteil von 2 bis 4 kHz −22,5 bis −30,0 dB, vorher −15,0 bis −21,7. Gelegter Takt bei 60 bpm: am Ende 13 bis 16 dB leiser als an der lautesten Stelle. Lautstärke von 24 Balladen im Mittel −15,0 LUFS. Last beim Spielen und warmer Stilwechsel wie vorher; der erste und der zweite Wechsel zur Ballade kosten einmalig rund 10 ms.
+
+**Geprüft (2026-12-31):** ctest 19 von 19, npm 56, Klangvergleich 232 von 232, Seitentests 723: im ganzen Lauf war einer rot (`profiles.spec.js`, Ziehen per Touch), ein Fehler im Test. Er berührte nach dem ersten Ziehen die alte Stelle, obwohl der Baum am Rand mitgescrollt hatte. Berichtigt, die Datei lief danach mit 72 von 72.
+
+**Bekannte Grenzen:** Der Export hängt 2 s Ausklang an, der Hall der Ballade klingt 4 s: Der letzte Akkord wird bei rund −48 dB ausgeblendet. Die Seite der Feinwerte vergleicht mit dem Wert der Tabelle, nicht mit dem des Stils: Wer in einer Ballade den Ausklang der Gitarre auf 3 stellt, hört das, aber die Seite kennzeichnet es nicht, und der Export der Feinwerte lässt es weg.
+
+**Offen:** das Hörurteil. Nicht beauftragt: leiseres Schlagzeug in der Ballade, ein warmer Hall auch für Dreamy und Psychedelic, das künstliche Ausblenden der Gitarre in den anderen Stilen.

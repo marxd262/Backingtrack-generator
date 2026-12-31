@@ -1304,6 +1304,8 @@ test('Touch: 400 ms Halten ohne Bewegung, dann Ziehen legt auf einem Ordner ab (
   await expect(markers(page)).toHaveCount(0);
   expect(await stored(page)).toBe(before);
   // pointercancel mitten im Ziehen
+  await item(page, 'P').scrollIntoViewIfNeeded(); // am Rand hat der Baum mitgescrollt
+  at = await center(grip(page, 'P'));
   await touch(page, 'pointerdown', at);
   await page.waitForTimeout(500);
   const z = await center(item(page, 'Z').locator('.tree-label'));
